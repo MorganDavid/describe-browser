@@ -4,8 +4,8 @@
 
 use crate::{
     browser::{Browser, PageEvent, WebEngine},
-    browser_window::{BrowserWindow, reserve_shortcuts},
     core_api_for_mods::core_api_for_mods,
+    layout::{WindowLayout, choose_layout, reserve_shortcuts},
     mod_finder::{ModFailure, ModFinder},
     mod_runtime::ModRuntime,
     reactivity::when_something_changes,
@@ -13,89 +13,116 @@ use crate::{
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Entity, Window, prelude::*};
 
-/// Fills `window` with a browser. `report_failure` hears about mods that don't
-/// work.
+/// Fills `window` with a browser. `report_problem` hears about mods that don't
+/// work, and mistakes in `layout.json`.
 pub fn connect_boxes(
     engine: Box<dyn WebEngine>,
     events: UnboundedReceiver<PageEvent>,
     mod_finder: &ModFinder,
-    report_failure: impl Fn(&ModFailure) + 'static,
+    report_problem: impl Fn(&str) + 'static,
     window: &mut Window,
     cx: &mut App,
-) -> Entity<BrowserWindow> {
+) -> Entity<WindowLayout> {
+    let layout = choose_layout(mod_finder.read_layout_files());
+    for problem in layout.errors.iter().chain(&layout.warnings) {
+        report_problem(problem);
+    }
+
     let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
 
     let core_api = core_api_for_mods(&browser, window.window_handle());
+    let report_failure = move |failure: &ModFailure| report_problem(&failure.to_string());
     let mod_runtime = ModRuntime::new(core_api, report_failure, cx)
         .expect("the JavaScript engine should always start");
     let types = mod_runtime.type_declarations();
     if let Err(error) = types.and_then(|types| mod_finder.write_types_for_editors(&types)) {
         eprintln!("could not write types for mods: {error:#}");
     }
-    let vertical_tabs =
-        mod_runtime.start_mod(mod_finder.find_mod_folders("vertical-tabs"), window, cx);
+    let mod_views = layout.places().map(|place| {
+        let copies = mod_finder.find_mod_folders(&place.mod_id);
+        let mod_view = mod_runtime.start_mod(copies, window, cx);
+        (place.id.clone(), mod_view)
+    });
+    let mod_views = mod_views.collect();
     when_something_changes(move |_, cx| mod_runtime.redraw_every_mod(cx), cx);
 
-    cx.new(|cx| BrowserWindow::new(browser, vertical_tabs, window, cx))
+    cx.new(|cx| WindowLayout::new(browser, layout, mod_views, window, cx))
 }
 
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        browser_window, fake_web_engine::FakeWeb, tabs::TabId, temporary_folder::TemporaryFolder,
+    use crate::{fake_web_engine::FakeWeb, layout, tabs::TabId, temporary_folder::TemporaryFolder};
+    use gpui::{
+        Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
     };
-    use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
     use std::{cell::RefCell, path::Path, rc::Rc};
 
     struct Setup {
         web: FakeWeb,
         /// Has `setup`, the setup folder, in it.
         folder: TemporaryFolder,
-        failures: Rc<RefCell<Vec<ModFailure>>>,
+        problems: Rc<RefCell<Vec<String>>>,
     }
 
-    /// Opens a browser with the real shipped mods and, if there is one, your own
-    /// copy of `vertical-tabs`.
+    /// Opens a browser with the real shipped mods and layout and, if there is
+    /// one, your own copy of `vertical-tabs`.
     fn open<'a>(
         your_vertical_tabs: Option<&str>,
         cx: &'a mut TestAppContext,
     ) -> (Setup, &'a mut VisualTestContext) {
+        let mods: Vec<_> = your_vertical_tabs
+            .map(|code| ("vertical-tabs", code))
+            .into_iter()
+            .collect();
+        open_with(None, &mods, cx)
+    }
+
+    /// Opens a browser with your own layout and mods, over the shipped ones.
+    fn open_with<'a>(
+        your_layout: Option<&str>,
+        your_mods: &[(&str, &str)],
+        cx: &'a mut TestAppContext,
+    ) -> (Setup, &'a mut VisualTestContext) {
         cx.update(|cx| {
             gpui_shell::init(cx);
-            browser_window::init(cx);
+            layout::init(cx);
         });
         let (web, events) = FakeWeb::new();
         let setup = Setup {
             web,
             folder: TemporaryFolder::new(),
-            failures: Rc::default(),
+            problems: Rc::default(),
         };
-        if let Some(code) = your_vertical_tabs {
+        if let Some(layout) = your_layout {
+            setup.folder.write("setup/layout.json", layout);
+        }
+        for (name, code) in your_mods {
             let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
             let write = |file, text| {
-                let path = format!("setup/mods/vertical-tabs/{file}");
+                let path = format!("setup/mods/{name}/{file}");
                 setup.folder.write(&path, text);
             };
             write("mod.json", description);
             write("main.js", code);
         }
-        let shipped_mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
-        let mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped_mods);
+        // This repository is arranged like the app's own folder.
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+        let mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
         let engine = Box::new(setup.web.clone());
-        let heard = setup.failures.clone();
-        let report = move |failure: &ModFailure| heard.borrow_mut().push(failure.clone());
+        let heard = setup.problems.clone();
+        let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let browser_window = connect_boxes(engine, events, &mod_finder, report, window, cx);
-            OnlyChild(browser_window)
+            let window_layout = connect_boxes(engine, events, &mod_finder, report, window, cx);
+            OnlyChild(window_layout)
         });
         cx.run_until_parked();
         (setup, cx)
     }
 
     /// Test windows need a view made on the spot.
-    struct OnlyChild(Entity<BrowserWindow>);
+    struct OnlyChild(Entity<WindowLayout>);
 
     impl Render for OnlyChild {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -144,10 +171,10 @@ export default class TestMod extends View {{
             serde_json::from_str(report).unwrap()
         }
 
-        fn only_failure(&self) -> String {
-            let failures = self.failures.borrow();
-            assert_eq!(failures.len(), 1, "{failures:?}");
-            failures[0].to_string()
+        fn only_problem(&self) -> String {
+            let problems = self.problems.borrow();
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            problems[0].clone()
         }
     }
 
@@ -183,7 +210,7 @@ export default class TestMod extends View {{
             let loads = calls.iter().filter(|call| call.starts_with("load "));
             assert_eq!(loads.count(), 1);
         }
-        assert!(setup.failures.borrow().is_empty());
+        assert!(setup.problems.borrow().is_empty());
     }
 
     #[gpui::test]
@@ -305,7 +332,7 @@ export default class TestMod extends View {{
     fn changing_a_tab_while_drawing_is_an_error_with_file_and_line(cx: &mut TestAppContext) {
         let code = test_mod("core.closeTab(core.getShownTab()?.id ?? '');", "");
         let (setup, cx) = open(Some(&code), cx);
-        let failure = setup.only_failure();
+        let failure = setup.only_problem();
         for expected in [
             "vertical-tabs: ",
             "closeTab() can't be used while drawing",
@@ -325,7 +352,7 @@ export default class TestMod extends View {{
         ] {
             let mut cx = cx.new_app();
             let (setup, cx) = open(Some(code), &mut cx);
-            let failure = setup.only_failure();
+            let failure = setup.only_problem();
             assert!(failure.starts_with("vertical-tabs: "), "{failure}");
             assert!(failure.contains("setup/mods/vertical-tabs/main.js"));
             let bounds = cx.debug_bounds("mod-failures").unwrap();
@@ -341,7 +368,7 @@ export default class TestMod extends View {{
     fn the_page_is_usable_when_a_mod_can_not_draw(cx: &mut TestAppContext) {
         let code = test_mod(r#"throw new Error("oh no");"#, "");
         let (setup, cx) = open(Some(&code), cx);
-        let failure = setup.only_failure();
+        let failure = setup.only_problem();
         assert!(failure.starts_with("vertical-tabs: "), "{failure}");
         assert!(failure.contains("oh no"), "{failure}");
 
@@ -350,7 +377,7 @@ export default class TestMod extends View {{
         assert_eq!(tabs.len(), 2);
         assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
         // Failing in the same way again isn't news.
-        assert_eq!(setup.failures.borrow().len(), 1);
+        assert_eq!(setup.problems.borrow().len(), 1);
     }
 
     #[gpui::test]
@@ -360,5 +387,164 @@ export default class TestMod extends View {{
         assert!(types.contains(r#"declare module "core/tabs""#));
         assert!(types.contains("export function getOpenTabs(): readonly Tab[];"));
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
+    }
+
+    fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+        cx.debug_bounds(name)
+            .unwrap_or_else(|| panic!("{name} is not on screen"))
+    }
+
+    fn click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    /// Something a mod does when it is clicked, that a test can see.
+    fn opens(address: &str) -> String {
+        test_mod("", &format!("core.openTab('{address}');"))
+    }
+
+    fn address_of_newest_tab(setup: &Setup) -> String {
+        let tab = *setup.web.open_tabs().last().unwrap();
+        setup.web.calls(tab)[0].clone()
+    }
+
+    #[gpui::test]
+    fn the_shipped_layout_has_the_tabs_beside_the_page(cx: &mut TestAppContext) {
+        let (setup, cx) = open(None, cx);
+        let tabs = bounds_of("place vertical-tabs", cx);
+        let pages = bounds_of("pages", cx);
+        assert_eq!((tabs.left(), tabs.right()), (px(0.), px(240.)));
+        assert_eq!(pages.left(), tabs.right());
+        assert!(setup.problems.borrow().is_empty());
+        assert!(cx.debug_bounds("layout-errors").is_none());
+    }
+
+    #[gpui::test]
+    fn swapping_the_entries_moves_the_tabs_to_the_right(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [{ "pages": true }, { "mod": "vertical-tabs", "size": 240 }] }"#;
+        let (setup, cx) = open_with(Some(layout), &[], cx);
+        let tabs = bounds_of("place vertical-tabs", cx);
+        let pages = bounds_of("pages", cx);
+        assert_eq!(pages.left(), px(0.));
+        assert_eq!(tabs.left(), pages.right());
+        assert_eq!(tabs.size.width, px(240.));
+
+        // The mod works there too.
+        cx.simulate_keystrokes("cmd-t");
+        let first = setup.web.open_tabs()[0];
+        assert_ne!(setup.find_shown_tab(cx), Some(first));
+        click(tabs.origin + point(px(60.), px(20.)), cx);
+        assert_eq!(setup.find_shown_tab(cx), Some(first));
+        assert!(setup.problems.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_second_mod_needs_only_a_folder_and_a_line(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "vertical-tabs", "size": 240 },
+            { "mod": "notes", "size": 100 },
+            { "pages": true }
+        ] }"#;
+        let notes = opens("https://notes.example/");
+        let (setup, cx) = open_with(Some(layout), &[("notes", &notes)], cx);
+        click(bounds_of("place notes", cx).center(), cx);
+        assert_eq!(address_of_newest_tab(&setup), "load https://notes.example/");
+        // The first mod heard about it. Start from the first tab, so that each
+        // click has something to change.
+        cx.simulate_keystrokes("ctrl-tab");
+        assert_eq!(click_every_row(&setup, cx), setup.web.open_tabs());
+        assert!(setup.problems.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn one_mod_in_two_places_keeps_two_states(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "counter", "size": 100 },
+            { "mod": "counter", "id": "another", "size": 100 },
+            { "pages": true }
+        ] }"#;
+        let counter = test_mod(
+            "",
+            "this.clicks = (this.clicks ?? 0) + 1; core.openTab(`https://${this.clicks}/`);",
+        );
+        let (setup, cx) = open_with(Some(layout), &[("counter", &counter)], cx);
+        for (place, expected) in [
+            ("place counter", "load https://1/"),
+            ("place counter", "load https://2/"),
+            ("place another", "load https://1/"),
+        ] {
+            click(bounds_of(place, cx).center(), cx);
+            assert_eq!(address_of_newest_tab(&setup), expected);
+        }
+    }
+
+    #[gpui::test]
+    fn a_broken_mod_shows_why_in_its_place_and_the_rest_works(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "broken", "size": 200 },
+            { "mod": "good", "size": 100 },
+            { "pages": true }
+        ] }"#;
+        let throws = test_mod(r#"throw new Error("oh no");"#, "");
+        for (broken, expected) in [
+            (Some("export default class {"), "broken/main.js"),
+            (Some(throws.as_str()), "oh no"),
+            (None, "not installed"),
+        ] {
+            let mut cx = cx.new_app();
+            let good = opens("https://good.example/");
+            let mut mods = vec![("good", good.as_str())];
+            mods.extend(broken.map(|code| ("broken", code)));
+            let (setup, cx) = open_with(Some(layout), &mods, &mut cx);
+            let problem = setup.only_problem();
+            assert!(problem.starts_with("broken: "), "{problem}");
+            assert!(problem.contains(expected), "{problem}");
+            let message = bounds_of("mod-failures", cx);
+            let place = bounds_of("place broken", cx);
+            assert_eq!(message.left(), place.left());
+            assert!(message.right() <= place.right());
+
+            click(bounds_of("place good", cx).center(), cx);
+            assert_eq!(address_of_newest_tab(&setup), "load https://good.example/");
+            assert!(bounds_of("pages", cx).size.width > px(0.));
+            let newest = setup.web.open_tabs().last().copied();
+            assert_eq!(setup.find_shown_tab(cx), newest);
+        }
+    }
+
+    #[gpui::test]
+    fn a_broken_layout_shows_why_and_the_shipped_one_is_used(cx: &mut TestAppContext) {
+        let (setup, cx) = open_with(Some("{ \"row\": [\n oops"), &[], cx);
+        {
+            let problems = setup.problems.borrow();
+            assert_eq!(problems.len(), 2, "{problems:?}");
+            assert!(problems[0].contains("setup/layout.json"));
+            assert!(problems[0].contains("line 2"));
+            assert!(problems[1].starts_with("Using the layout in "));
+        }
+        let errors = bounds_of("layout-errors", cx);
+        let tabs = bounds_of("place vertical-tabs", cx);
+        assert_eq!(tabs.top(), errors.bottom());
+        assert_eq!(tabs.size.width, px(240.));
+        assert_eq!(bounds_of("pages", cx).left(), tabs.right());
+    }
+
+    #[gpui::test]
+    fn dragging_a_line_runs_no_mod_code(cx: &mut TestAppContext) {
+        let code = test_mod("", "report(this.renders);");
+        let (setup, cx) = open(Some(&code), cx);
+        let before = setup.click_and_get_report(cx);
+        let edge = point(bounds_of("pages", cx).left(), px(300.));
+        cx.simulate_mouse_down(edge, MouseButton::Left, Modifiers::default());
+        for x in 0..50 {
+            let at = edge + point(px(x as f32), px(0.));
+            cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::default());
+        }
+        let end = edge + point(px(49.), px(0.));
+        cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(bounds_of("place vertical-tabs", cx).right(), end.x);
+        assert_eq!(setup.click_and_get_report(cx), before);
     }
 }

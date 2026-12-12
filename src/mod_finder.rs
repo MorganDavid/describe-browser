@@ -1,5 +1,6 @@
-//! Turns a mod's name into the folders to try, yours first. Nothing else knows
-//! where mods live, how `mod.json` is read, or about `--config`.
+//! Finds what is in your setup folder and what the app ships with: the folders
+//! of a mod, and the text of `layout.json`. Yours come first. Nothing else knows
+//! where they live, how `mod.json` is read, or about `--config`.
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
@@ -27,9 +28,18 @@ const EDITOR_SETTINGS: &str = r#"{
 const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
                           /types/\n/jsconfig.json\n";
 
+/// Both folders are arranged the same way: `mods/` and `layout.json`.
 pub struct ModFinder {
     setup_folder: PathBuf,
-    shipped_mods_folder: PathBuf,
+    shipped_folder: PathBuf,
+}
+
+/// One copy of `layout.json`. Whether it makes sense hasn't been looked at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayoutFile {
+    pub path: PathBuf,
+    /// Or why it can't be read.
+    pub text: Result<String, String>,
 }
 
 /// A mod whose `mod.json` makes sense. Its code hasn't been looked at.
@@ -66,34 +76,55 @@ struct ModDescriptionFile {
 }
 
 impl ModFinder {
-    pub fn new(setup_folder: PathBuf, shipped_mods_folder: PathBuf) -> Self {
+    pub fn new(setup_folder: PathBuf, shipped_folder: PathBuf) -> Self {
         Self {
             setup_folder,
-            shipped_mods_folder,
+            shipped_folder,
         }
     }
 
     /// Uses the setup folder named by `--config`, or else the usual one. The
-    /// shipped mods are in the app itself.
+    /// shipped files are in the app itself.
     pub fn from_command_line() -> Result<Self> {
         let arguments = std::env::args_os().skip(1);
         let setup_folder = choose_setup_folder(arguments, std::env::var_os("HOME"))?;
         let program = std::env::current_exe().context("could not find the app's own folder")?;
         let contents_folder = program.parent().and_then(Path::parent);
         let contents_folder = contents_folder.context("could not find the app's own folder")?;
-        Ok(Self::new(
-            setup_folder,
-            contents_folder.join("Resources/mods"),
-        ))
+        Ok(Self::new(setup_folder, contents_folder.join("Resources")))
+    }
+
+    /// Every copy of `layout.json`, in the order to try them. You may have none.
+    pub fn read_layout_files(&self) -> Vec<LayoutFile> {
+        let yours = self.setup_folder.join("layout.json");
+        let shipped = self.shipped_folder.join("layout.json");
+        // Checked without following links, so that a broken link is reported.
+        let you_have_one = fs::symlink_metadata(&yours).is_ok();
+        let paths = you_have_one.then_some(yours).into_iter().chain([shipped]);
+        paths
+            .map(|path| LayoutFile {
+                text: fs::read_to_string(&path)
+                    .map_err(|error| format!("could not be read: {error}")),
+                path,
+            })
+            .collect()
     }
 
     /// Every copy of a mod, in the order to try them. A copy that can't be used
     /// keeps its place, so that the next one can be tried and the problem shown.
     /// The list is never empty.
     pub fn find_mod_folders(&self, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
+        // A layout can ask for any name, but not for a folder somewhere else.
+        let mut parts = Path::new(mod_id).components();
+        let (Some(Component::Normal(name)), None) = (parts.next(), parts.next()) else {
+            return vec![Err(not_a_mod_name(mod_id))];
+        };
+        if name != mod_id {
+            return vec![Err(not_a_mod_name(mod_id))];
+        }
         let folders_to_search = [
             self.setup_folder.join("mods"),
-            self.shipped_mods_folder.clone(),
+            self.shipped_folder.join("mods"),
         ];
         let mut copies: Vec<_> = folders_to_search
             .iter()
@@ -133,6 +164,13 @@ impl ModFinder {
             write_file(&git_ignore, GIT_IGNORE)?;
         }
         Ok(())
+    }
+}
+
+fn not_a_mod_name(mod_id: &str) -> ModFailure {
+    ModFailure {
+        mod_id: mod_id.into(),
+        message: "not a mod's name. It should be the name of a folder in \"mods\"".into(),
     }
 }
 
@@ -205,11 +243,11 @@ mod tests {
     #[test]
     fn your_copy_comes_before_the_shipped_one() {
         let folder = TemporaryFolder::new();
-        folder.write("shipped/tabs/mod.json", GOOD);
+        folder.write("shipped/mods/tabs/mod.json", GOOD);
         let finder = finder_in(&folder);
         let shipped = FoundMod {
             id: "tabs".into(),
-            folder: folder.path().join("shipped/tabs"),
+            folder: folder.path().join("shipped/mods/tabs"),
             entry_file: "main.js".into(),
             core_version: "1".into(),
         };
@@ -231,7 +269,7 @@ mod tests {
     #[test]
     fn a_copy_with_a_bad_description_is_reported_in_its_place() {
         let folder = TemporaryFolder::new();
-        folder.write("shipped/tabs/mod.json", GOOD);
+        folder.write("shipped/mods/tabs/mod.json", GOOD);
         let finder = finder_in(&folder);
         for (description, expected) in [
             ("{", "line 1"),
@@ -262,6 +300,52 @@ mod tests {
         assert_eq!(copies.len(), 1);
         let failure = copies[0].as_ref().unwrap_err().to_string();
         assert!(failure.starts_with("tabs: not installed"), "{failure}");
+    }
+
+    #[test]
+    fn a_mod_name_can_not_lead_to_another_folder() {
+        let folder = TemporaryFolder::new();
+        folder.write("shipped/other/mod.json", GOOD);
+        folder.write("shipped/mods/mod.json", GOOD);
+        folder.write("shipped/mods/tabs/mod.json", GOOD);
+        let elsewhere = folder.path().join("shipped/other").display().to_string();
+        for name in ["", ".", "..", "../other", "./tabs", "tabs/", &elsewhere] {
+            let copies = finder_in(&folder).find_mod_folders(name);
+            assert_eq!(copies.len(), 1);
+            let failure = copies[0].as_ref().unwrap_err();
+            assert!(failure.message.contains("not a mod's name"), "{failure}");
+        }
+    }
+
+    #[test]
+    fn your_layout_comes_before_the_shipped_one() {
+        let folder = TemporaryFolder::new();
+        folder.write("shipped/layout.json", "shipped");
+        let finder = finder_in(&folder);
+        let shipped = LayoutFile {
+            path: folder.path().join("shipped/layout.json"),
+            text: Ok("shipped".into()),
+        };
+        assert_eq!(finder.read_layout_files(), std::slice::from_ref(&shipped));
+
+        folder.write("setup/layout.json", "not even JSON");
+        let yours = LayoutFile {
+            path: folder.path().join("setup/layout.json"),
+            text: Ok("not even JSON".into()),
+        };
+        assert_eq!(finder.read_layout_files(), [yours, shipped]);
+    }
+
+    #[test]
+    fn a_layout_that_can_not_be_read_keeps_its_place() {
+        let folder = TemporaryFolder::new();
+        // A folder with the file's name.
+        folder.write("setup/layout.json/file", "");
+        let files = finder_in(&folder).read_layout_files();
+        assert_eq!(files.len(), 2);
+        for file in files {
+            assert!(file.text.unwrap_err().contains("could not be read"));
+        }
     }
 
     #[test]

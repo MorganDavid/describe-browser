@@ -21,6 +21,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
 cp "target/$profile/change-browse" "$app/Contents/MacOS/change-browse"
 cp -R mods "$app/Contents/Resources/mods"
+cp layout.json "$app/Contents/Resources/layout.json"
 codesign --force --sign - "$app"
 
 # So that --config can be relative to where you are.
