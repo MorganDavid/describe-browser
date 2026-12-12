@@ -2,7 +2,7 @@
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-12): stages 0 to 5 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Live reload comes next in stage 6. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-12): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
@@ -11,9 +11,9 @@ A macOS browser where almost everything around the web page is a mod. You ask an
 ./run.sh --config <folder>     # use another setup folder
 ```
 
-To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, edit `main.js` and start the browser again. Your copy is used instead of the shipped one. If it can't load, the browser says why and uses the shipped one.
+To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, and edit `main.js`. Your copy is used instead of the shipped one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
 
-To move things, or to add a mod, put a `layout.json` in your setup folder and start the browser again. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
+To move things, or to add a mod, put a `layout.json` in your setup folder. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
 
 ```json
 { "row": [
@@ -25,7 +25,22 @@ To move things, or to add a mod, put a `layout.json` in your setup folder and st
 ] }
 ```
 
-Drag the line between two places to resize them. The new size lasts until you quit. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
+Drag the line between two places to resize them. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
+
+### For agents
+
+With the browser open, run these in another terminal:
+
+```sh
+browser=target/debug/change-browse.app/Contents/MacOS/change-browse
+$browser check              # run this after every change: types, then errors
+$browser errors             # what is wrong now, with file and line
+$browser shot [file.png]    # a picture of the window, without web pages
+```
+
+Add `--config <folder>` if the browser was started with it. The exit code is 0 if nothing is wrong, 1 if something is, and 2 if part of it couldn't be checked. `check` needs [Node](https://nodejs.org), and `run.sh` downloads TypeScript for it the first time. `shot` isn't in builds made with `--release`.
+
+Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md).
 
 ## The idea in one picture
 

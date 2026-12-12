@@ -40,7 +40,7 @@ flowchart TB
     checkShipped -->|"yes"| places
     checkShipped -->|"no: keep the error"| onlyPage["Use the page alone"]
     onlyPage --> places
-    places --> startMods["For each place, find its mod and start it.<br/>A mod that fails gives a view that says why"]
+    places --> startMods["For each place, find its mod and start it.<br/>If a mod fails, its place says why"]
     startMods --> openTab["Open the first tab"]
     openTab --> draw["Draw the rows and columns.<br/>Put each view in its place, and the page in its area"]
     draw --> errors{"Was a layout refused?"}
@@ -49,7 +49,8 @@ flowchart TB
 ```
 
 - One mistake refuses the whole file, so you never get half a layout.
-- A setting the browser doesn't know is ignored, with a warning in the terminal.
+- A setting the browser doesn't know is ignored, with a warning in the terminal and in `change-browse errors`.
+- Saving `layout.json` moves things at once, and mods that only moved keep their state. If it is refused, the layout on screen stays.
 - A place with `hidden` gets a running mod too. It just isn't drawn.
 
 ## 3. Dragging the line between two places
@@ -73,7 +74,7 @@ sequenceDiagram
     Layout->>Layout: Give one side more space and the other less
     Layout->>Mods: New size, once
     Layout->>Page: New size, once
-    Note over Layout: Kept until you quit
+    Note over Layout: Kept until you quit or save layout.json
 ```
 
 - Pages are resized once because heavy ones can't keep up. [We measured it](research/two-page-test.md).

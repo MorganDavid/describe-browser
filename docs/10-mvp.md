@@ -174,7 +174,7 @@ export default class VerticalTabs extends View {
 - Your copy of `vertical-tabs` is used instead of the shipped one.
 - The tests for tabs, focus and shortcuts still pass.
 
-**Known limits:** an endless loop while drawing freezes the window for up to 2 seconds. Stage 6 shortens that. Saving a mod's file does nothing until stage 6.
+**Known limits:** an endless loop while drawing freezes the window for up to 2 seconds. gpui-shell fixes that time.
 
 ### Stage 5: the layout (M)
 
@@ -228,6 +228,12 @@ Built. See [how it works](stage-5-how-it-works.md).
 **Read first:** [Mod language](06-mod-language.md), [mod runtime research](research/mod-runtime.md), [the first mod's review](research/first-mod-transcript-review.md)
 
 Live reload shows you a change at once. The commands let an agent see it too, so it can fix its own mistakes. As in Herdr, the agent isn't sent errors: its guide tells it to run `check` after every change.
+
+**Result:** all four parts are built. What we learned:
+
+- gpui-shell's time limits are fixed: 2 seconds for drawing, 5 for a click and 10 for loading. An endless loop freezes the window for that long. Shorter limits need a patched gpui-shell.
+- If a mod forgets `await` or `catch`, an error in its asynchronous code is lost. gpui-shell doesn't report those.
+- The JavaScript engine keeps old versions of a mod's code until you quit. Each is small.
 
 #### Part 1: live reload
 
@@ -290,6 +296,13 @@ Types catch mistakes in code that hasn't run yet, such as a misspelled function 
 - Does turning on `test-support` change how the real app behaves?
 - Does it work when the window is covered or minimised?
 
+**Result:** it works without a patch, also when the window is covered or minimised.
+
+- `test-support` changes two things in the real app: it notes where named elements were drawn, and in debug builds it lets the window's drawing be read back, which costs a little speed. Everything else it adds only runs in tests.
+- It is a cargo feature, `window-pictures`, which `run.sh` turns on except with `--release`.
+- The page's area is blank. Tab titles and addresses that mods draw are visible.
+- The command writes the file, not the browser. Otherwise an agent in a sandbox could have the browser write anywhere.
+
 If it needs a patched GPUI, stop, write down why, and leave `shot` until after the MVP. Stage 6 is finished without it.
 
 **Pages are left out.** WebKit draws them separately, so their area should be blank. Check that it is, because pages can be private.
@@ -339,7 +352,7 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 
 ## After the MVP
 
-1. **More for agents:** `check` without a running browser, which loads and draws each mod once, and `shot`, if stage 6 left it out. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
+1. **More for agents:** `check` without a running browser, which loads and draws each mod once, and `shot` in release builds. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
 2. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
 3. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
 4. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods. Resizing with the pointer also saves to `layout.json`.
