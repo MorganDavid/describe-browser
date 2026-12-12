@@ -1,4 +1,7 @@
+mod browser;
 mod browser_window;
+mod reactivity;
+mod tabs;
 mod web;
 
 use browser_window::BrowserWindow;
@@ -7,9 +10,7 @@ use gpui::{
     prelude::*,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
-use web::WebEngine;
-
-const START_URL: &str = "https://duckduckgo.com/";
+use web::WebKit;
 
 actions!(change_browse, [Quit]);
 
@@ -21,7 +22,6 @@ fn main() {
             browser_window::init(cx);
             set_up_menus(cx);
 
-            let engine = WebEngine::new();
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("change-browse".into()),
@@ -29,11 +29,10 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            let window = cx.open_window(options, move |window, cx| {
-                let page = engine
-                    .open_page(START_URL, window, cx)
-                    .expect("could not open the first page");
-                cx.new(|cx| BrowserWindow::new(page, window, cx))
+            let window = cx.open_window(options, |window, cx| {
+                let (sender, events) = futures::channel::mpsc::unbounded();
+                let engine = Box::new(WebKit::new(sender));
+                cx.new(|cx| BrowserWindow::new(engine, events, window, cx))
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
