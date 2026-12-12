@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph modlayer["Mods (TSX, replaceable)"]
+    subgraph modlayer["Mods (JavaScript, replaceable)"]
         direction LR
         win["window"]
         vt["vertical-tabs"]
@@ -17,13 +17,13 @@ flowchart TB
         direction LR
         uiapi["UI elements"]
         tabapi["Tabs"]
-        dataapi["Storage and interfaces"]
+        dataapi["Storage and data mods"]
         cmdapi["Commands, events, decisions"]
     end
 
     subgraph corelayer["Rust core"]
         direction LR
-        runtime["Mod runtime"]
+        runtime["Mod runtime and read tracking"]
         tabstore["Tab store"]
         storage["Storage"]
         bus["Command and event bus"]
@@ -50,7 +50,7 @@ flowchart TB
 | 2 | **Tab store** | Tab facts, closed tabs, panes and what each shows | Order, folders, pins, names, how panes are laid out |
 | 3 | **Storage** | Databases, limits, backups, secrets | What the data means |
 | 4 | **Bus** | Delivering commands, events and decisions | What most commands do |
-| 5 | **Mod runtime** | Loading, reloading, limits, errors | Mod state that must survive a restart |
+| 5 | **Mod runtime** | Loading, reloading, limits, errors, [redrawing views when data changes](09-reactivity.md) | Mod state that must survive a restart |
 | 6 | **UI host** | Elements, drag sessions, animation, overlays, focus | Layout and appearance |
 | 7 | **Safety** | The few screens listed [below](#what-the-core-draws) | Everyday settings screens |
 | 8 | **Developer tools** | Command-line tool, `check`, `shot`, generated types | The agent itself |
@@ -120,7 +120,7 @@ sequenceDiagram
     Window-->>Agent: Picture of the result
 ```
 
-The core needs no change, because `lastViewedAt` is already a fact it records. Mods with a service follow a stricter order, described in [Mod language](06-mod-language.md#loading-and-reloading).
+The core needs no change, because `lastViewedAt` is already a fact it records. Data mods follow a stricter order, described in [Mod language](06-mod-language.md#loading-and-reloading).
 
 ## Threads
 
@@ -128,7 +128,7 @@ The core needs no change, because `lastViewedAt` is already a fact it records. M
 |---|---|
 | Main thread | GPUI, every WebKit call, all mod JavaScript |
 | Storage thread | SQLite |
-| Background threads | Compiling TSX, file watching, image decoding, backups |
+| Background threads | File watching, image decoding, backups |
 | WebKit's own processes | Page content, networking, graphics |
 
 Mod JavaScript shares the main thread with the interface because that is how gpui-kit works. So **a slow mod can make the interface stutter**. Time limits reduce this, and dragging, scrolling and animation run in Rust so they don't wait for mods.
@@ -153,16 +153,14 @@ flowchart LR
 ```text
 change-browse.app/Contents/Resources/
     mods/                                       shipped mods, read-only
-    interfaces/                                 shipped contracts, read-only
     defaults.json                               default settings and shortcuts
 ~/.config/change-browse/
     mods/<id>/                                  your mods and edited copies
-    interfaces/<name>@<n>/                      contracts you or your agent added
-    settings.json                               your changes: providers, shortcuts, limits
+    settings.json                               your changes: chosen data mods, shortcuts, limits
     AGENTS.md, types/                           regenerated on every start
 ~/Library/Application Support/<bundle id>/
     core.db                                     tabs, closed tabs, panes, windows
-    mods/<install id>/data.db                   one database per mod
+    mods/<install id>/data.db                   settings for every mod; databases for data mods
     backups/
     versions/                                   last good copy of each mod
 ```
@@ -182,6 +180,7 @@ Code and data are separate, so editing a mod's folder can't damage its database.
 | ARC-7 | The command-line tool uses a local socket only you can access, never a network port | Must |
 | ARC-8 | Runs from a real `.app` with a fixed bundle ID, even in development | Must |
 | ARC-9 | Targets macOS 14 or later | Must |
-| ARC-10 | Leaves room for separate processes for untrusted mods | Later |
+| ARC-10 | Every mod is either a view mod or a data mod, and data only flows from core to data mods to views | Must |
+| ARC-11 | Leaves room for separate processes for untrusted mods | Later |
 
 ARC-8 matters because WebKit chooses its default storage folder from the bundle ID. Changing it would appear to sign you out of everything.

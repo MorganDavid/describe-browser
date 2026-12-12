@@ -2,8 +2,8 @@
 
 The browser view has two halves:
 
-- The **core** creates and controls live pages, and offers mods a `<Page>` element.
-- The **`browser-view` mod** decides where `<Page>` goes and what surrounds it.
+- The **core** creates and controls live pages, and offers mods a `Page` element.
+- The **`browser-view` mod** decides where `Page` goes and what surrounds it.
 
 Evidence: [research/browser-view.md](research/browser-view.md).
 
@@ -50,29 +50,29 @@ Menus are then ordinary GPUI drawing. GPUI's own example shows a command palette
 
 ## The page element
 
-```tsx
-import { Page, Stack, Column, Text } from "core/ui";
+```js
+import { View, v_flex, div, text } from "gpui-kit";
+import { Page, Mod } from "core/ui";
 import { usePane, useTab } from "core/tabs";
-import { ModView } from "core/mods";
 
-export default function BrowserView({ pane }: { pane: string }) {
-  const tab = useTab(usePane(pane).tabId);
+export default class BrowserView extends View {
+  render(cx) {
+    const tab = useTab(usePane(this.props.pane).tabId);
 
-  if (!tab) return <Text>No tab open</Text>;
-  if (tab.content.type === "mod") return <ModView content={tab.content} />;
+    if (!tab) return text("No tab open");
+    if (tab.content.type === "mod") return Mod.new(tab.content.mod, tab.content.props);
 
-  return (
-    <Stack grow>
-      <Page tab={tab.id} grow />
-      {tab.live === "loading" && <Column top={0} height={2} background="accent" />}
-    </Stack>
-  );
+    return v_flex().relative().size_full()
+      .child(Page.new(tab.id).size_full())
+      .when(tab.live === "loading", (el) =>
+        el.child(div().absolute().top(0).left(0).w_full().h(2).bg(cx.theme().accent)));
+  }
 }
 ```
 
 The loading bar is stacked **over** the page. Placing it above the page in a column would resize the page on every load.
 
-`<Page>` takes a tab ID. A mod never receives the native view. One page can appear in **one place at a time**; a second `<Page>` for the same tab shows a placeholder.
+`Page` takes a tab ID. A mod never receives the native view. One page can appear in **one place at a time**; a second `Page` for the same tab shows a placeholder.
 
 ## Page lifecycle
 
@@ -211,7 +211,7 @@ Private API rules out the Mac App Store, so plan to distribute the app directly.
 
 | ID | Requirement | Level |
 |---|---|---|
-| WEB-1 | Show a live page wherever a mod places `<Page>` | Must |
+| WEB-1 | Show a live page wherever a mod places `Page` | Must |
 | WEB-2 | Menus and dialogs draw above pages and take clicks and typing correctly | Must |
 | WEB-3 | Show two or more pages side by side | Must |
 | WEB-4 | App shortcuts work while a page has focus | Must |

@@ -35,20 +35,21 @@ A GPUI window, one `WKWebView` through `NativeView`, and a menu on top.
 
 If most of these fail, reconsider a Swift app.
 
-### B. The mod language
+### B. Data mods and reactivity
 
-No browser. Two TSX mods, `bookmarks` and `list`, where `list` calls `useBookmarks()`.
+No browser. One data mod, `bookmarks`, and two view mods that read it with `useDatamod("bookmarks")`. All plain JavaScript. The full checklist is in [Reactivity](09-reactivity.md#what-must-be-proven).
 
 | Must pass | If it fails |
 |---|---|
-| TSX loads, and errors show the right line | Use gpui-kit's builder style |
-| `useState`, `useEffect` and a text input work | Let the component layer create inputs after the first draw |
-| `bookmarks` code uses its own storage when called from `list` | Must be fixed; the data design depends on it |
-| Reloading `bookmarks` keeps `list` on screen | Reload both |
+| A data mod runs with no view | Give it a hidden view |
+| `bookmarks` uses its own storage whoever calls it | Must be fixed; the data design depends on it |
+| Adding a bookmark updates both views. Redrawing everything is fine at first. | Must be fixed |
+| Switching to redraw-by-source needs no change to the mods | Must be fixed before writing more mods |
+| Reloading `bookmarks` keeps old data on screen | Reload its views too |
 | A broken save changes nothing | Must be fixed |
-| 500 rows, each with its own click handler and `useState`, scroll smoothly | Handle clicks at list level and keep rows stateless |
-| Changing one row's title runs only that row | Accept whole-list updates and measure the cost |
-| A service fails partway through a migration and everything returns to the old version | Must be fixed |
+| A migration fails partway and everything returns to the old version | Must be fixed |
+| 500 rows with changing titles stay smooth | Split busy parts into nested views |
+| An agent writes three small mods correctly from our guide | Improve the guide and examples; then reconsider TSX |
 
 ### C. Mods inside mods
 
@@ -64,6 +65,7 @@ After A and B. A `window` mod places `vertical-tabs`, `horizontal-tabs` and a pa
 ## Phase 1: smallest real browser
 
 - Core tab store, saving and restoring
+- Read tracking by source ([stage 2](09-reactivity.md#build-it-in-three-stages)), data mods and their databases
 - `window`, `browser-view`, `organizer`, `vertical-tabs`, a basic `address-bar`
 - Popups, JavaScript dialogs, file upload, basic downloads, permission prompts
 - Panes: create, split, focus and close
@@ -74,7 +76,7 @@ After A and B. A `window` mod places `vertical-tabs`, `horizontal-tabs` and a pa
 
 ## Phase 2: prove customisation
 
-Add `horizontal-tabs`, `bookmarks`, `command-palette` and `toasts`. Then give an agent these 20 requests **without changing the core**:
+Add `horizontal-tabs`, `bookmarks`, `bookmarks-panel`, `command-palette` and `toasts`. Then give an agent these 20 requests **without changing the core**:
 
 1. Put more space between tabs
 2. Star tabs I haven't read today
@@ -102,7 +104,7 @@ Most need only Phase 1 abilities. These need something more, so it must be ready
 | Request | Needs |
 |---|---|
 | 5 | Overlays, hover at the window edge |
-| 9 | Timers in services, and your approval for closing many tabs |
+| 9 | Timers in data mods, and your approval for closing many tabs |
 | 13 | Page snapshots, images from memory |
 | 15 | The `toasts` mod |
 | 16 | Clipboard, shortcuts |
@@ -139,8 +141,8 @@ Numbers are from [Interface](05-ui.md#what-exists-and-what-we-add).
 
 | Phase | Building blocks |
 |---|---|
-| **0** (prototype quality) | 1 `<Mod>`, 2 `<Page>`, 2b list rows, 3 drag and drop |
-| **1** | 1, 2, 2b, 3 and 5 overlays properly; 6 focus and scroll; 7 shortcuts |
+| **0** (prototype quality) | 1 `Mod`, 2 `Page`, 3 drag and drop |
+| **1** | 1, 2, 3 and 5 overlays properly; 6 focus and scroll; 7 shortcuts |
 | **2** | 4 layout animation; 8 images from memory |
 | **3** | 10 scale, rotate and colour animation |
 | **4** | 9 multiple windows |
@@ -149,7 +151,8 @@ Numbers are from [Interface](05-ui.md#what-exists-and-what-we-add).
 
 | Risk | Why it matters | Response |
 |---|---|---|
-| **Hooks and live list rows don't fit gpui-kit** | It forbids creating state while drawing | Prototype B; builder style as fallback |
+| **Data mods don't fit gpui-shell** | It has no mods without views, and runs code as the caller | Prototype B; needs a patch |
+| **Agents write the less familiar style badly** | Customising by agent is the whole point | Good guide and examples; TSX later if needed |
 | **`NativeView` is three weeks old** | All layering depends on it | Prototype A; pin the version |
 | **gpui-kit changes quickly** | Updates may break us | Pinned copy, few patches, offer them upstream |
 | **One slow mod affects all** | The interface could stutter | Limits; drag and scroll in Rust; pause bad mods |

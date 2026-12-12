@@ -111,9 +111,9 @@ The organizer keeps four promises:
 
 An ordinary function in the organizer decides where a tab goes. The core knows nothing about it.
 
-```ts
-// mods/organizer/assign.ts
-export function assign(tab: Tab): Place {
+```js
+// mods/organizer/assign.js
+export function assign(tab) {
   if (isGoogleSearch(tab)) return { list: "top" };
   if (isSite(tab, "notion.so", "notion.com")) {
     return { list: "side", folder: { key: "notion", name: "Notion" } };
@@ -130,8 +130,9 @@ This isn't the fixed `match`/`put` format we rejected. It is normal code in a re
 
 ## Attaching data to a tab
 
-```ts
-const [note, setNote] = useTabData(tab.id, "note", "");
+```js
+const note = useTabData(tab.id, "note", "");   // while drawing: read and follow
+tabs.setData(tab.id, "note", "read later");    // in a click: change
 ```
 
 Each mod has a private space on every tab, up to 64 KiB.
@@ -174,7 +175,7 @@ When the visible tab closes, the core asks a mod what to show next (`pane.next`)
 | TAB-3 | Every close can be undone, including closing many at once, except private tabs | Must |
 | TAB-4 | Every open tab is reachable, even if a mod hides it | Must |
 | TAB-5 | Mods can attach private data to a tab | Must |
-| TAB-6 | A title change in one tab doesn't redraw every row | Must |
+| TAB-6 | A title change doesn't redraw mods that don't show tabs | Must |
 | TAB-7 | The order is shared by every view that shows it | Must |
 | TAB-8 | If a mod closes more than 10 tabs without your click, hold the closing and ask once. You can allow that mod from then on, for example for automatic archiving. | Must |
 | TAB-9 | Stays smooth with 500 tabs | Should |

@@ -6,6 +6,37 @@ How a change anywhere reaches the screen. One model covers core facts, saved set
 
 **The core remembers what each view read while drawing. When any of it changes, the core redraws that view.** Nobody subscribes or sends updates by hand.
 
+We can always tell what changed, because **there is only one way to change anything**: a core function. Mods can't open SQLite directly, so every `put`, `delete`, `kv.set` and `tabs.open` passes through code that can say "this changed".
+
+That also means we can start simple.
+
+## Build it in three stages
+
+The mod's code is **the same in every stage**. Only the core gets more selective.
+
+| Stage | When something changes | Identified by | Use for |
+|---|---|---|---|
+| **1. Everything** | Rerun the queries in use and redraw every visible view, once per frame | Nothing; one shared version number | Prototype B |
+| **2. By source** | Redraw only views that read that source | A name: `tabs`, `panes`, `kv:window`, `data:bookmarks` | First real version |
+| **3. By item** | Redraw only views that read that item or result | `tab:12`, `db:bookmarks/bookmarks`, one query's result | Only where measurements show a need |
+
+```mermaid
+flowchart LR
+    w["Any change: tabs.open, kv.set, db.put"] --> p["publish(key)"]
+    p --> s{"Which stage?"}
+    s -->|"1"| all["Every visible view"]
+    s -->|"2"| some["Views that read this source"]
+    s -->|"3"| few["Views that read this item"]
+```
+
+**The gap we leave for later** is two functions in the core, `read(key)` and `publish(key)`. From day one, every read and every change passes its detailed key, such as `tab:12`. Stage 1 ignores the key, stage 2 uses only the first part, and stage 3 uses all of it. Moving up a stage changes those two functions and no mods.
+
+**Stage 2 may be enough for good.** "Redraw all the tabs when any tab changes" is perfectly acceptable if it takes a millisecond or two. Herdr works at about this level.
+
+**Stage 1 has one known weakness.** Loading pages report progress many times a second, which would redraw everything each time. Grouping to once per frame limits it, and it is fine for a prototype, but it would waste battery in daily use.
+
+The rest of this document describes the full design, stage 3. Stages 1 and 2 are the same with less precise keys.
+
 ```mermaid
 flowchart LR
     subgraph sources["Sources: real data"]
@@ -102,7 +133,7 @@ The data mod and the view never talk directly. The data mod doesn't know who is 
 
 ## How the core does it
 
-Everything readable has a **key** and a **version number**:
+Everything readable has a **key** and a **version number**. The key is made of who owns the data and what it is:
 
 | Key | Changes when |
 |---|---|
@@ -110,7 +141,7 @@ Everything readable has a **key** and a **version number**:
 | `tab:12` | That tab changes |
 | `panes:w1` | A pane in window 1 changes |
 | `kv:window/sidebarWidth` | That setting changes |
-| `db:bookmarks/bookmarks` | That collection changes |
+| `db:bookmarks/bookmarks` | That collection changes: first the mod, then the collection |
 | `query:bookmarks.list({"folder":"Work"})` | That query's result changes |
 
 ```rust
@@ -212,25 +243,33 @@ Hover, animation and dragging don't run `render()` at all.
 
 Prototype B tests this with a small data mod and two views:
 
-1. Adding a bookmark redraws both views that show bookmarks, and no others.
-2. A change that gives the same result redraws nothing.
-3. 100 changes in one click cause one redraw.
-4. Reloading the data mod keeps the old data on screen, marked `stale`.
-5. Turning it off gives `missing`, and both views keep working.
-6. A query that also reads tabs updates when a tab opens.
-7. 500 rows with titles changing every second stay smooth.
+**Stage 1, must pass:**
+
+1. Adding a bookmark updates both views that show bookmarks.
+2. 100 changes in one click cause one redraw.
+3. Reloading the data mod keeps the old data on screen, marked `stale`.
+4. Turning it off gives `missing`, and both views keep working.
+5. A query that also reads tabs updates when a tab opens.
+6. 500 rows with titles changing every second: measure the time per redraw.
+
+**Then switch on stage 2, without editing the mods:**
+
+7. A view that doesn't read bookmarks isn't redrawn.
+8. Measure test 6 again. If it fits comfortably within a frame, don't build stage 3.
 
 ## Requirements
 
 | ID | Requirement | Level |
 |---|---|---|
 | RX-1 | A view redraws when anything it read changes, with no subscribing | Must |
-| RX-2 | A view is not redrawn by things it didn't read | Must |
+| RX-2 | A view is not redrawn by sources it didn't read (stage 2) | Must for the first real version |
 | RX-3 | Core facts, settings and data mods all follow the same model | Must |
 | RX-4 | Each view redraws at most once per frame | Must |
-| RX-5 | An unchanged result stops the update | Must |
+| RX-5 | An unchanged result stops the update (stage 3) | Later, if measured as needed |
 | RX-6 | Reading never blocks drawing | Must |
 | RX-7 | Asking for a change while drawing is refused with a clear error | Must |
 | RX-8 | Old data stays on screen while a data mod reloads | Must |
 | RX-9 | Queries nobody is watching don't run | Should |
 | RX-10 | `browser why <mod>` shows what made a view redraw | Should |
+| RX-11 | Moving from one stage to the next needs no change to any mod | Must |
+| RX-12 | Every read and change passes a detailed key from the start | Must |

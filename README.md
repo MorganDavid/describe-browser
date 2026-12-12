@@ -9,7 +9,7 @@ A macOS browser where everything you see is a mod. You ask an AI agent for a cha
 ```mermaid
 flowchart TB
     person["You"] -->|"ask for a change"| agent["AI agent in any terminal"]
-    agent -->|"edits files, runs check and shot"| files["Mod files (TSX)"]
+    agent -->|"edits files, runs check and shot"| files["Mod files (JavaScript)"]
 
     subgraph app["The browser"]
         mods["Mods: window, tabs, address bar, bookmarks, history"]
@@ -51,9 +51,10 @@ Otherwise, it is a mod.
 | Web pages | `WKWebView`, called directly from Rust, behind our own adapter | [Browser view](docs/02-browser-view.md) |
 | Menus over pages | GPUI's `NativeView`, which places the page behind the interface | [Browser view](docs/02-browser-view.md) |
 | Tabs | Core owns the facts; mods own order, folders and pins | [Tabs](docs/03-tabs.md) |
-| Storage | SQLite: one core file, plus one per mod | [Storage and data mods](docs/04-storage-and-data-mods.md) |
-| Sharing data | Versioned interfaces, such as `bookmarks@1` | [Storage and data mods](docs/04-storage-and-data-mods.md) |
-| Mod language | TSX with React-style components and hooks | [Mod language](docs/06-mod-language.md) |
+| Storage | SQLite: one core file, plus one per data mod | [Storage and data mods](docs/04-storage-and-data-mods.md) |
+| Sharing data | Data mods, which have no view and never depend on each other. All are used the same way: `useDatamod("bookmarks")` | [Storage and data mods](docs/04-storage-and-data-mods.md) |
+| Updating the screen | The core tracks what each view reads and redraws it on change | [Reactivity](docs/09-reactivity.md) |
+| Mod language | Plain JavaScript in gpui-shell's style, with no compile step | [Mod language](docs/06-mod-language.md) |
 | Terminal | Postponed; use a separate terminal app | [Roadmap](docs/08-roadmap.md) |
 
 ## Reading order
@@ -61,26 +62,27 @@ Otherwise, it is a mod.
 1. [Architecture](docs/01-architecture.md): what is core, what is a mod, how they connect
 2. [Browser view](docs/02-browser-view.md): pages, layering, popups, the engine adapter
 3. [Tabs](docs/03-tabs.md): the tab record, lifecycle, order, restore
-4. [Storage and data mods](docs/04-storage-and-data-mods.md): databases, `useBookmarks()`, events, commands
+4. [Storage and data mods](docs/04-storage-and-data-mods.md): databases, `useDatamod()`, events, commands
 5. [Interface](docs/05-ui.md): elements, dragging, collapsing, animation
 6. [Mod language](docs/06-mod-language.md): how mods are written, loaded, checked and reloaded
 7. [Core mods](docs/07-core-mods.md): the first mods and how they fit together
 8. [Roadmap](docs/08-roadmap.md): prototypes, build order, risks, open questions
+9. [Reactivity](docs/09-reactivity.md): how a change anywhere reaches the screen
 
-Short on time? Read 1, 7 and 8.
+Short on time? Read 1, 7, 8 and 9.
 
-The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**.
+The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**. The research notes are kept as written. In particular, they discuss TSX, hooks and `bookmarks@1` interfaces, which we have since dropped, and one wrongly says long-list rows can't have click handlers.
 
 ## Words used here
 
 | Word | Meaning |
 |---|---|
 | **Core** | The Rust program. Mods cannot change it. |
-| **Mod** | A folder of TSX that draws something, provides data, or both |
-| **Service** | The part of a mod that runs with nothing on screen |
-| **View** | The part of a mod that draws |
-| **Interface** | A named, versioned contract for shared data, such as `bookmarks@1` |
-| **Provider** | The mod currently implementing an interface |
+| **Mod** | A folder of JavaScript. It is either a view mod or a data mod. |
+| **View mod** | Draws something. Can read any data mod. |
+| **Data mod** | Owns data and never draws. Can read only the core and itself. |
+| **Query** | Something you can read from a data mod |
+| **Action** | A change you can ask a data mod to make |
 | **Page** | One live `WKWebView` |
 | **Tab** | The core's lasting record of something you opened. It may or may not have a live page. |
 | **Pane** | The core's record of a place in a window that shows one tab |
