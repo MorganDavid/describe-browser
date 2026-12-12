@@ -2,7 +2,16 @@
 
 A macOS browser where everything you see is a mod. You ask an AI agent for a change, it edits a mod, and the window updates.
 
-**Status (2026-12-12): stages 0 to 3 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, all in Rust. Mods come next, in stage 4. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-12): stages 0 to 4 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, and the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js). Mods inside mods come next, in stage 5. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+
+## Try it
+
+```sh
+./run.sh                       # your mods are in ~/.config/change-browse/mods/
+./run.sh --config <folder>     # use another setup folder
+```
+
+To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, edit `main.js` and start the browser again. Your copy is used instead of the shipped one. If it can't load, the browser says why and uses the shipped one.
 
 ## The idea in one picture
 
