@@ -1,5 +1,9 @@
 mod browser;
 mod browser_window;
+mod connect_boxes;
+mod core_api_for_mods;
+#[cfg(test)]
+mod fake_web_engine;
 mod mod_finder;
 mod mod_runtime;
 mod reactivity;
@@ -8,20 +12,28 @@ mod tabs;
 mod temporary_folder;
 mod web;
 
-use browser_window::BrowserWindow;
+use connect_boxes::connect_boxes;
 use gpui::{
     App, KeyBinding, Menu, MenuItem, OsAction, QuitMode, TitlebarOptions, WindowOptions, actions,
-    prelude::*,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
+use mod_finder::ModFinder;
 use web::WebKit;
 
 actions!(change_browse, [Quit]);
 
 fn main() {
+    let mod_finder = match ModFinder::from_command_line() {
+        Ok(mod_finder) => mod_finder,
+        Err(error) => {
+            eprintln!("{error:#}");
+            std::process::exit(2);
+        }
+    };
+    mod_runtime::print_messages_from_mods();
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(|cx: &mut App| {
+        .run(move |cx: &mut App| {
             gpui_shell::init(cx);
             browser_window::init(cx);
             set_up_menus(cx);
@@ -33,10 +45,11 @@ fn main() {
                 }),
                 ..Default::default()
             };
-            let window = cx.open_window(options, |window, cx| {
+            let window = cx.open_window(options, move |window, cx| {
                 let (sender, events) = futures::channel::mpsc::unbounded();
                 let engine = Box::new(WebKit::new(sender));
-                cx.new(|cx| BrowserWindow::new(engine, events, window, cx))
+                let report_failure = |failure: &_| eprintln!("{failure}");
+                connect_boxes(engine, events, &mod_finder, report_failure, window, cx)
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
