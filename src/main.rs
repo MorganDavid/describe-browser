@@ -1,7 +1,10 @@
 mod browser;
 mod browser_window;
+mod mod_finder;
 mod reactivity;
 mod tabs;
+#[cfg(test)]
+mod temporary_folder;
 mod web;
 
 use browser_window::BrowserWindow;
