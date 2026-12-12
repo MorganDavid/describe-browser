@@ -89,7 +89,28 @@ The most important test in the MVP.
 - All reads go through `read(key)` and all changes through `publish(key)`. For now, `publish` redraws everything, at most once per frame. See [Reactivity](09-reactivity.md#build-it-in-three-stages).
 - Temporary shortcuts to open, close and switch.
 
-**Done when** you can switch between five real sites without any of them reloading, and closing one shows another.
+**How the tab store works**
+
+The store is a list in Rust, held in memory. It is the only place that knows which tabs exist. Changes come from two directions and take the same path:
+
+```mermaid
+flowchart LR
+    mod["A mod or shortcut: tabs.show(12)"] --> store["Tab store: update the tab"]
+    webkit["WebKit: the title changed"] --> store
+    store -->|"only if something really changed"| pub["publish(tab:12)"]
+    pub --> views["Views redraw and read the tabs again"]
+```
+
+- This is the same reactivity system that settings and data mods will use later. Tabs are its first user.
+- `useTabs()` returns the tabs at once, with no `loading` status, because they are already in memory.
+- Live pages are kept separately, matched by tab ID. Mods get plain data, never the page.
+- Tabs are in Rust rather than a data mod because WebKit needs an immediate answer when a site opens a new window, and because a broken mod must not lose your tabs.
+
+**Does this need storage first?** No. Nothing in the MVP has to outlive the app except your logins, and WebKit saves cookies and site data itself. Saving tabs comes with SQLite after the MVP. Only the store will need to change: it will load tabs at startup and save after each change. `useTabs()` and every mod stay the same.
+
+**Done when**
+- You can switch between five real sites without any of them reloading, and closing one shows another.
+- Setting a title to the value it already has causes no redraw.
 
 ### Stage 4: the first mod (M)
 
@@ -187,9 +208,10 @@ export default class Window extends View {
 
 ## After the MVP
 
-1. **Data mods:** one data mod with no view, read by two views (prototype B). This is the largest unproven piece left.
-2. **`organizer`** with SQLite, so order and folders are kept, and tabs survive quitting.
-3. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
-4. Dragging, then horizontal tabs.
+1. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
+2. **Saving to SQLite:** first the tab store, so tabs survive quitting, then databases for data mods.
+3. **`organizer`**, so order and folders are kept.
+4. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
+5. Dragging, then horizontal tabs.
 
 Then continue with the [roadmap](08-roadmap.md).
