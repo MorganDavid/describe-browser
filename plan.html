@@ -1939,7 +1939,8 @@ fn publish(key: Key, value: Value) {
 <tr><td><strong><code>browser-view</code> mod</strong></td><td>Shows the current tab's page</td></tr>
 </tbody>
 </table></div>
-<p><strong>Not included:</strong> data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened and are lost when you quit.</p>
+<p><strong>Not included:</strong> data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened.</p>
+<p><strong>Nothing is saved.</strong> Everything is in memory: tabs, mod state, cookies and logins. Quitting gives you a clean start. The only files the MVP reads are the mods themselves.</p>
 <h2 id="doc-docs-10-mvp--the-stages">The stages</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
     s0["0. Set up: an empty GPUI window"] --&gt; s1["1. One live web page"]
@@ -1960,7 +1961,7 @@ fn publish(key: Key, value: Value) {
 <ul>
 <li>Install Rust. Full Xcode isn't needed.</li>
 <li>A Rust project in this repository that opens an empty GPUI window.</li>
-<li>Run it as a real <code>.app</code> with a fixed bundle ID, because WebKit's storage location depends on it.</li>
+<li>Run it as a real <code>.app</code> with a fixed bundle ID, because WebKit's storage location will depend on it once we start saving data.</li>
 <li>Pin one GPUI version that has the <code>NativeView</code> click fix <strong>and</strong> works with gpui-shell. Add both now, even though gpui-shell isn't used until stage 4.</li>
 </ul>
 <p><strong>Done when</strong> one command builds and opens the window, with GPUI, <code>NativeView</code> and gpui-shell all compiling together.</p>
@@ -1971,12 +1972,13 @@ fn publish(key: Key, value: Value) {
 <li>A <code>WKWebView</code>, called directly from Rust, shown through <code>NativeView</code> in the right-hand part of the window.</li>
 <li>An empty GPUI panel on the left, where the sidebar will go.</li>
 <li>One fixed address.</li>
+<li>WebKit's in-memory data store (<code>nonPersistentDataStore</code>), shared by all pages, so no cookies or site data are written to disk.</li>
 </ul>
 <p><strong>Done when</strong></p>
 <ul>
 <li>The page loads, scrolls, plays video and accepts typing.</li>
 <li>Resizing the window keeps the page in the right place.</li>
-<li>You can sign in to a site, quit, reopen and still be signed in.</li>
+<li>You can sign in to a site and stay signed in until you quit. After reopening, you are signed out.</li>
 </ul>
 <p><strong>If it fails:</strong> run GPUI's own <code>native_view</code> example and compare.</p>
 <h3 id="doc-docs-10-mvp--stage-2-a-menu-over-the-page-sm">Stage 2: a menu over the page (S–M)</h3>
@@ -2018,7 +2020,7 @@ fn publish(key: Key, value: Value) {
 <li>Live pages are kept separately, matched by tab ID. Mods get plain data, never the page.</li>
 <li>Tabs are in Rust rather than a data mod because WebKit needs an immediate answer when a site opens a new window, and because a broken mod must not lose your tabs.</li>
 </ul>
-<p><strong>Does this need storage first?</strong> No. Nothing in the MVP has to outlive the app except your logins, and WebKit saves cookies and site data itself. Saving tabs comes with SQLite after the MVP. Only the store will need to change: it will load tabs at startup and save after each change. <code>useTabs()</code> and every mod stay the same.</p>
+<p><strong>Does this need storage first?</strong> No. The MVP saves nothing, so the list in memory is enough. When SQLite comes later, the store will load tabs at startup and save after each change. <code>useTabs()</code> and every mod stay the same.</p>
 <p><strong>Done when</strong></p>
 <ul>
 <li>You can switch between five real sites without any of them reloading, and closing one shows another.</li>
@@ -2104,6 +2106,7 @@ fn publish(key: Key, value: Value) {
 <p><strong>Done when</strong> at least 7 of 8 work. For any that fail, write down whether a <strong>fact</strong>, an <strong>action</strong> or a <strong>building block</strong> was missing, or the guide was unclear.</p>
 <h2 id="doc-docs-10-mvp--rules-while-building">Rules while building</h2>
 <ul>
+<li><strong>No saving.</strong> No SQLite, settings file, <code>kv</code> or tab list on disk. If a mod needs to remember something, it keeps it on <code>this</code> and loses it on reload.</li>
 <li><strong>No features in Rust.</strong> If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. Stage 2's temporary menu is the one exception, and stage 7 removes it.</li>
 <li><strong>Finish each stage's checks before starting the next.</strong></li>
 <li><strong>Commit at the end of each stage</strong>, so there is always a working version to return to.</li>
@@ -2112,7 +2115,7 @@ fn publish(key: Key, value: Value) {
 <h2 id="doc-docs-10-mvp--after-the-mvp">After the MVP</h2>
 <ol>
 <li><strong>Data mods:</strong> one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.</li>
-<li><strong>Saving to SQLite:</strong> first the tab store, so tabs survive quitting, then databases for data mods.</li>
+<li><strong>Saving:</strong> switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods.</li>
 <li><strong><code>organizer</code></strong>, so order and folders are kept.</li>
 <li><strong>Redraw by source</strong> (stage 2 of <a href="#doc-docs-09-reactivity--build-it-in-three-stages">Reactivity</a>).</li>
 <li>Dragging, then horizontal tabs.</li>
