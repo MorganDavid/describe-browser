@@ -115,6 +115,13 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
     }
 }
 
+/// The types that a real browser writes.
+#[cfg(test)]
+pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
+    let (setup, _) = tests::open(None, cx);
+    setup.folder.read("setup/types/core.d.ts")
+}
+
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]
 mod tests {
@@ -126,17 +133,17 @@ mod tests {
     };
     use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
-    struct Setup {
+    pub(super) struct Setup {
         web: FakeWeb,
         /// Has `setup`, the setup folder, in it.
-        folder: TemporaryFolder,
+        pub(super) folder: TemporaryFolder,
         questions: UnboundedSender<Question>,
         problems: Rc<RefCell<Vec<String>>>,
     }
 
     /// Opens a browser with the real shipped mods and layout and, if there is
     /// one, your own copy of `vertical-tabs`.
-    fn open<'a>(
+    pub(super) fn open<'a>(
         your_vertical_tabs: Option<&str>,
         cx: &'a mut TestAppContext,
     ) -> (Setup, &'a mut VisualTestContext) {
