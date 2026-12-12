@@ -131,7 +131,7 @@ Apply for the passkey entitlement at the start of this phase, or sooner.
 
 ## Phase 4: wider features
 
-Multiple windows and dragging tabs out, extensions, passkeys, terminal tabs, sharing mods, and letting an agent read a tab you approve.
+Multiple windows and dragging tabs out, extensions, passkeys, terminal tabs, and letting an agent read a tab you approve.
 
 **Terminal:** use a separate app for now. The agent needs only the mod files and the `browser` command, so nothing is blocked. Tabs already allow a new content type later.
 
@@ -158,7 +158,7 @@ Numbers are from [Interface](05-ui.md#what-exists-and-what-we-add).
 | **`NativeView` is three weeks old** | All layering depends on it | Prototype A; pin the version |
 | **gpui-kit changes quickly** | Updates may break us | Pinned copy, few patches, offer them upstream |
 | **One slow mod affects all** | The interface could stutter | Limits; drag and scroll in Rust; pause bad mods |
-| **Mods aren't isolated** | A browser holds your logins | Only your own mods at first; no mod store |
+| **Mods aren't isolated** | A browser holds your logins | Only your own mods and those from people you trust; `add` asks first; no mod store |
 | **Passkeys and Keychain** | Some people can't switch without them | Test early; apply early |
 | **Pages hidden from VoiceOver** | The browser would exclude people | Fix before public release |
 | **Scope** | A browser is huge | Don't start Phase 3 until Phase 2 passes |

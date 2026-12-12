@@ -157,7 +157,7 @@ change-browse.app/Contents/Resources/
 ~/.config/change-browse/
     mods/<id>/                                  your mods and edited copies
     settings.json                               your changes: chosen data mods, shortcuts, limits
-    AGENTS.md, types/                           regenerated on every start
+    AGENTS.md, jsconfig.json, types/            regenerated on every start, ignored by Git
 ~/Library/Application Support/<bundle id>/
     core.db                                     tabs, closed tabs, panes, windows
     mods/<install id>/data.db                   settings for every mod; databases for data mods

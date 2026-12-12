@@ -55,7 +55,7 @@ sequenceDiagram
     Win->>AB: Place the address bar, sidebar and pane
     Core->>AB: No tabs yet, so focus the address field
     Note over AB: You type an address or a search
-    AB->>Core: tabs.open(...) in the active pane
+    AB->>Core: openTab(...) in the active pane
 ```
 
 Defaults shipped with the app: one sidebar, no top bar, a search engine setting, and the usual shortcuts (new tab, close tab, reopen, address field, next and previous tab). If any mod fails during first launch, the recovery screen appears.
@@ -71,7 +71,7 @@ sequenceDiagram
     participant WebKit
 
     You->>VT: Click a row
-    VT->>Core: tabs.show(id)
+    VT->>Core: showTab(id)
     Core->>Core: Put the tab in the active pane, update lastViewedAt
     Core->>WebKit: Wake or create the page if needed
     Core-->>BV: The pane's tab changed

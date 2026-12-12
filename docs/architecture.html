@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black box architecture</title>
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Nine black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change or a tab click. Also known as a component or data-flow diagram.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
+--field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59;--hot-text:light-dark(#b5301b,#ff8c79)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(16px,calc((100vw - 1180px)/2))}
+.field{background:var(--field);color:#fff}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.05;margin:0 0 12px;letter-spacing:-.02em}
+h2{font-size:26px;line-height:1.15;margin:0 0 14px;letter-spacing:-.01em}
+h3{font-size:17px;margin:0 0 8px}
+p{max-width:68ch;margin:0 0 14px}
+code{font:.88em/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:700px;max-width:980px;height:auto;margin:auto}
+svg text{font:15px Inter,system-ui,sans-serif;fill:#fff}
+.box{cursor:pointer;outline:none}
+.box rect{fill:var(--box);stroke:#fff;stroke-opacity:.35;stroke-width:1.5}
+.box.next rect{stroke-dasharray:6 5;stroke-opacity:.75}
+.box .name{font-weight:700;font-size:18px}
+.box .job{font-size:14px;fill:#c9d8d2}
+.box.js rect{fill:var(--pale)}
+.box.js text{fill:#10201c}
+.box:hover rect,.box:focus-visible rect{stroke:var(--pale);stroke-opacity:1;stroke-width:3}
+.box.on rect{stroke:var(--hot);stroke-opacity:1;stroke-width:4;stroke-dasharray:none}
+.edge path{fill:none;stroke:#b9d3ca;stroke-width:1.8;marker-end:url(#arrow)}
+.edge text{fill:#dcebe5}
+.edge.on path{stroke:var(--hot);stroke-width:3.5;marker-end:url(#arrow-hot)}
+.edge.on text{fill:#ffc0b5;font-weight:700}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0 18px}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:6px;border:1.5px solid #fff9;background:none;color:#fff;cursor:pointer}
+button:hover{background:#ffffff1c}
+button[aria-pressed=true]{background:var(--pale);border-color:var(--pale);color:#10201c}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+#step{min-height:54px;margin:0;flex:1 1 320px}
+.contract{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);gap:20px;align-items:stretch}
+.contract>div{padding:20px;background:var(--soft);border-radius:6px}
+.contract .middle{background:var(--box);color:#fff}
+.middle p{margin-bottom:10px}
+.middle .file{color:#b9c9c2}
+ul{list-style:none;padding:0;margin:0}
+li{padding:8px 0;border-top:1px solid var(--line)}
+li:first-child{border-top:0;padding-top:0}
+li span{display:block;color:var(--muted);font-size:15px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,56px)}
+.rules li{padding:11px 0}
+.leak b{color:var(--hot-text)}
+@media(max-width:760px){.contract,.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+
+<section class="band field">
+  <h1>Nine black boxes, one loop</h1>
+  <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
+  <div class="bar" id="flows"></div>
+  <div class="bar">
+    <button id="back" type="button">Back</button>
+    <button id="forward" type="button">Next</button>
+    <p id="step" aria-live="polite"></p>
+  </div>
+  <div class="scroll">
+    <svg viewBox="0 0 980 716" role="group" aria-label="Nine boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser.">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
+        <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
+      </defs>
+      <g id="edges"></g><g id="boxes"></g>
+      <g>
+        <rect x="10" y="612" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="627">Rust, exists today</text>
+        <rect x="10" y="642" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-dasharray="5 4"/><text x="54" y="657">Rust, built in stage 4</text>
+        <rect x="10" y="672" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="687">JavaScript, anyone can replace it</text>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<section class="band" aria-live="polite">
+  <h2 id="contract-name"></h2>
+  <div class="contract">
+    <div><h3>Goes in</h3><ul id="ins"></ul></div>
+    <div class="middle"><p id="job"></p><p><b>Hides:</b> <span id="hides"></span></p><p><b>Could be swapped for:</b> <span id="swap"></span></p><p class="file"><code id="file"></code></p></div>
+    <div><h3>Comes out</h3><ul id="outs"></ul></div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--soft)">
+  <div class="two">
+    <div>
+      <h2>Rules that keep the boxes closed</h2>
+      <ul class="rules">
+        <li><b>Only plain data crosses the JavaScript line.</b><span>Text, numbers, lists and objects. Never a page, a window or a Rust value.</span></li>
+        <li><b>One box owns each fact.</b><span>The tab store owns tabs. Everyone else gets a copy.</span></li>
+        <li><b>Changes and requests take different routes.</b><span>Facts go up through the change notifier. Requests go down through the core API. No box updates the screen by itself.</span></li>
+        <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. <code>main.rs</code> connects them to their listeners.</span></li>
+        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, gpui-shell only in the mod runtime and the core API. GPUI is shared by the boxes that draw.</span></li>
+      </ul>
+    </div>
+    <div class="leak">
+      <h2>Leaks to fix in stage 4</h2>
+      <ul class="rules">
+        <li><b>The tab store can be changed from outside.</b><span><code>Browser.tabs</code> is public, so the window could change a tab without its page knowing. Make it private and offer a read-only view.</span></li>
+        <li><b>The change notifier redraws windows itself.</b><span><code>publish()</code> calls <code>refresh_windows()</code>, which doesn't rerun mods. Let listeners register, and connect the mod runtime in <code>main.rs</code>.</span></li>
+      </ul>
+      <h2 style="margin-top:28px">Fine for now</h2>
+      <ul class="rules">
+        <li><b>The browser also handles focus and page views.</b><span>That is why it needs the window, and why requests from mods run just after the click.</span></li>
+        <li><b>The window contains test features.</b><span>The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const escapeHtml = text => text.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Each in and out is [what, explanation].
+const boxes = {
+  finder: {x:10,y:20,name:'Mod finder',short:'Which folder is it?',next:1,file:'new: src/mod_finder.rs',
+    job:'Turns a mod\'s name into the folders to try, yours first.',
+    hides:'where folders live, how mod.json is read, --config.', swap:'a finder that reads from memory, for tests.',
+    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name'],['Two folders','Your mods and the shipped mods, set once at the start']],
+    outs:[['List of found mods, in order','Each has its ID, folder, entry file and core version'],['Error','Not installed, or mod.json is wrong']]},
+  runtime: {x:340,y:20,name:'Mod runtime',short:'Runs JavaScript',next:1,file:'new: src/mod_runtime.rs, around gpui-shell',
+    job:'Runs mods and turns what they describe into something GPUI can draw.',
+    hides:'the JavaScript engine, descriptions, stored click functions, time limits.', swap:'another script engine, without changing the tab code.',
+    ins:[['start_mod(found mods)','Tries each in order until one works'],['redraw_every_mod()','Something changed. Many calls cause one redraw per frame.'],['Clicks','From the window, through GPUI']],
+    outs:[['A view','The window places it without knowing what is inside'],['Mod failure','Mod ID, message, and file and line when known']]},
+  mod: {x:670,y:20,name:'Mod',short:'vertical-tabs',js:1,next:1,file:'new: mods/vertical-tabs/main.js',
+    job:'Decides what things look like and what a click means.',
+    hides:'layout, colours, wording and its own temporary state.', swap:'any other mod with the same folder name.',
+    ins:[['render()','Called when it should describe itself again'],['Plain data','From getOpenTabs() and getShownTab()'],['Click functions run','When you click something it drew']],
+    outs:[['A description','div, text, spacing, click functions'],['Function calls','showTab(id), closeTab(id), openTab(url)']]},
+  window: {x:10,y:200,h:276,name:'Window',short:'Places the views',file:'src/browser_window.rs',
+    job:'Puts the mod\'s view and the web page side by side, and passes input on.',
+    hides:'sizes, positions and keyboard shortcuts.', swap:'the window mod, in stage 5.',
+    ins:[['A mod\'s view','From the mod runtime'],['The shown page\'s view','From the browser; empty when no tab is open'],['Your clicks and keys','From macOS, through GPUI']],
+    outs:[['Pixels','Drawn by GPUI'],['Clicks','To the view under the pointer'],['Shortcuts','New tab, close, back, forward, reload']]},
+  notifier: {x:340,y:200,name:'Change notifier',short:'Says what changed',file:'src/reactivity.rs',
+    job:'Passes on "this changed" without knowing who cares.',
+    hides:'who is listening and, later, who read what.', swap:'a version that redraws only the mods that read the change.',
+    ins:[['publish(key)','Such as Tab(12). Only for real changes.'],['read(key)','Notes who read what. Ignored for now.'],['when_something_changes(listener)','New in stage 4']],
+    outs:[['Calls each listener with the key','Today it redraws the windows instead']]},
+  api: {x:670,y:200,name:'Core API',short:'core/tabs',next:1,file:'new: src/core_api_for_mods.rs',
+    job:'The only door between JavaScript and the browser.',
+    hides:'Rust types, ID conversion and delayed requests.', swap:'fake tabs, so a mod can be checked without a browser.',
+    ins:[['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, closeTab, navigateTab','Refused while drawing'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing']],
+    outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt }'],['One request to the browser','Runs just after the click'],['A clear error','Such as "showTab() can\'t be used while drawing"']]},
+  store: {x:340,y:380,name:'Tab store',short:'Remembers tabs',file:'src/tabs.rs',
+    job:'The only place that knows which tabs exist.',
+    hides:'how tabs are kept. Later, saving to disk.', swap:'a store backed by SQLite, with the same functions.',
+    ins:[['add, remove, update, show','From the browser only'],['tabs(), tab(id), shown()','Questions from anyone']],
+    outs:[['Tabs','Address, title, loading state and times'],['publish(key)','Only if something really changed']]},
+  browser: {x:670,y:380,name:'Browser',short:'Tabs and pages in step',file:'src/browser.rs',
+    job:'Carries out requests, keeping each tab matched to its live page.',
+    hides:'which page belongs to which tab, page lifetimes, focus.', swap:'nothing soon. It is the centre, so keep it small.',
+    ins:[['open, close, show','From the core API and shortcuts'],['navigate, back, forward, reload','From the core API and shortcuts'],['Page events','Changed, Opened, Closed']],
+    outs:[['Updates to the tab store','After every request or event'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the window to place']]},
+  engine: {x:670,y:600,name:'Web engine',short:'Runs web pages',file:'src/web.rs',
+    job:'Creates live web pages and reports what they do.',
+    hides:'everything about WebKit, including cookies.', swap:'the fake engine our tests already use. One day, Chromium.',
+    ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page']],
+    outs:[['Page events','Changed, Opened, Closed'],['Page state','Address, title, loading or ready'],['A native view','The window shows it but never looks inside']]},
+};
+
+// id: [from, to, path, label x, label y, anchor, label]
+const edges = {
+  found:['finder','runtime','M230 68H340',285,59,'middle','mod folders'],
+  render:['runtime','mod','M560 50H670',615,41,'middle','run render()'],
+  describe:['mod','runtime','M670 88H560',615,107,'middle','description'],
+  call:['mod','api','M740 116V200',732,163,'end','function calls'],
+  data:['api','mod','M820 200V116',829,163,'start','plain data'],
+  request:['api','browser','M820 296V380',829,343,'start','requests'],
+  tabs:['store','api','M520 380V338H740V296',640,330,'middle','tabs'],
+  update:['browser','store','M670 428H560',615,419,'middle','updates'],
+  changed:['store','notifier','M420 380V296',429,343,'start','changed'],
+  redraw:['notifier','runtime','M450 200V116',459,163,'start','redraw mods'],
+  view:['runtime','window','M380 116V152H90V200',230,145,'middle',"mod's view"],
+  click:['window','runtime','M150 200V176H410V116',280,194,'middle','clicks'],
+  page:['browser','window','M730 476V514H150V476',445,506,'middle',"page's view"],
+  keys:['window','browser','M90 476V544H790V476',445,563,'middle','shortcuts'],
+  command:['browser','engine','M830 476V600',821,583,'end','commands'],
+  event:['engine','browser','M862 600V476',871,583,'start','page events'],
+};
+
+const flows = {
+  'A page title changes': [
+    ['event','WebKit says the page changed. The web engine sends the event Changed(tab 12).'],
+    ['update','The browser asks the page for its state, then stores the new title.'],
+    ['changed','The title is different, so the tab store announces that tab 12 changed. If it were the same, everything would stop here.'],
+    ['redraw','The notifier tells the mod runtime. It waits for the next frame, so many changes cause one redraw.'],
+    ['render','The mod runtime runs the mod\'s render().'],
+    ['call','The mod calls getOpenTabs().'],
+    ['tabs','The core API reads the tabs from the store.'],
+    ['data','The mod gets a plain copy, including the new title.'],
+    ['describe','The mod returns a full new description. The old one is replaced, not compared.'],
+    ['view','GPUI draws the mod\'s view in the window.'],
+  ],
+  'You click a tab': [
+    ['click','You click a row. The window passes the click to the mod\'s view.'],
+    ['render','Here the mod runtime runs the row\'s stored click function, not render().'],
+    ['call','The mod calls showTab("7").'],
+    ['request','The core API checks the call, then passes on the request just after the click finishes.'],
+    ['update','The browser marks tab 7 as shown and gives its page the keyboard.'],
+    ['changed','The store announces that the shown tab changed.'],
+    ['redraw','From here, mods redraw exactly as they do for a title change.'],
+    ['page','The window also places tab 7\'s page. It was already loaded, so it doesn\'t reload.'],
+  ],
+  'The browser starts': [
+    ['found','The finder looks for vertical-tabs in your folder, then in the shipped mods.'],
+    ['render','The mod runtime loads the first one that works and runs it.'],
+    ['describe','The mod describes its interface.'],
+    ['view','The window places the mod\'s view in the left panel.'],
+    ['command','Separately, the browser asks the web engine to open the first page.'],
+    ['page','The window places the page beside the mod. If every copy of the mod failed, this would still work.'],
+  ],
+};
+
+$('edges').innerHTML = Object.entries(edges).map(([id,[,,path,x,y,anchor,label]]) =>
+  `<g class="edge" data-id="${id}"><path d="${path}"/><text x="${x}" y="${y}" text-anchor="${anchor}">${label}</text></g>`).join('');
+$('boxes').innerHTML = Object.entries(boxes).map(([id,b]) => {
+  const height = b.h || 96, middle = b.y + height / 2;
+  return `<g class="box${b.next ? ' next' : ''}${b.js ? ' js' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${b.name}: ${b.short}">
+    <rect x="${b.x}" y="${b.y}" width="220" height="${height}" rx="6"/>
+    <text class="name" x="${b.x+110}" y="${middle-4}" text-anchor="middle">${b.name}</text>
+    <text class="job" x="${b.x+110}" y="${middle+19}" text-anchor="middle">${b.short}</text></g>`;
+}).join('');
+$('flows').innerHTML = Object.keys(flows).map(name => `<button type="button" data-flow="${name}">${name}</button>`).join('');
+
+let flow = 'A page title changes', step = 0;
+
+const highlight = (boxIds, edgeIds) => {
+  for (const el of document.querySelectorAll('.box')) el.classList.toggle('on', boxIds.includes(el.dataset.id));
+  for (const el of document.querySelectorAll('.edge')) el.classList.toggle('on', edgeIds.includes(el.dataset.id));
+};
+const showContract = id => {
+  const b = boxes[id];
+  const rows = list => list.map(([what, why]) => `<li><code>${escapeHtml(what)}</code><span>${escapeHtml(why)}</span></li>`).join('');
+  $('contract-name').textContent = b.name;
+  for (const key of ['job','hides','swap','file']) $(key).textContent = b[key];
+  $('ins').innerHTML = rows(b.ins);
+  $('outs').innerHTML = rows(b.outs);
+};
+const showFlowButtons = () => {
+  for (const el of document.querySelectorAll('[data-flow]')) el.setAttribute('aria-pressed', String(el.dataset.flow === flow));
+  $('back').disabled = !flow || step === 0;
+  $('forward').disabled = !flow || step === flows[flow].length - 1;
+};
+const showStep = () => {
+  const [edgeId, text] = flows[flow][step];
+  highlight([edges[edgeId][1]], [edgeId]);
+  showContract(edges[edgeId][1]);
+  $('step').textContent = `Step ${step + 1} of ${flows[flow].length}. ${text}`;
+  showFlowButtons();
+};
+const pickBox = id => {
+  flow = null;
+  highlight([id], Object.keys(edges).filter(e => edges[e][0] === id || edges[e][1] === id));
+  showContract(id);
+  $('step').textContent = `${boxes[id].name}: ${boxes[id].job} Its contract is below the diagram.`;
+  showFlowButtons();
+};
+
+$('flows').addEventListener('click', event => {
+  const name = event.target.dataset.flow;
+  if (name) { flow = name; step = 0; showStep(); }
+});
+$('back').addEventListener('click', () => { step--; showStep(); });
+$('forward').addEventListener('click', () => { step++; showStep(); });
+$('boxes').addEventListener('click', event => {
+  const box = event.target.closest('.box');
+  if (box) pickBox(box.dataset.id);
+});
+$('boxes').addEventListener('keydown', event => {
+  const box = event.target.closest('.box');
+  if (box && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); pickBox(box.dataset.id); }
+});
+showStep();
+}
+</script>
+</body>
+</html>

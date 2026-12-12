@@ -1,0 +1,14 @@
+# Build with black boxes
+
+The code is split into black boxes with clear inputs and outputs, mapped in [docs/architecture.html](docs/architecture.html). Read the map before changing `src/`.
+
+**Inside a box**, change anything, as long as its inputs, outputs, failures and timing stay the same. Test it only through those.
+
+**Between boxes**, review every change carefully. This is our main defence against spaghetti code.
+
+- Prefer a change inside one box. Otherwise, make the smallest interface change that works.
+- Never reach into another box. Improve its interface instead.
+- Each fact has one owner.
+- Update the map in the same change.
+
+If any interface changed, end your reply with a section called **"Black box interface changes"**: which boxes, what now crosses between them, and why.
