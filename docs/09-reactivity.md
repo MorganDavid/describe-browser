@@ -17,7 +17,7 @@ The mod's code is **the same in every stage**. Only the core gets more selective
 | Stage | When something changes | Identified by | Use for |
 |---|---|---|---|
 | **1. Everything** | Rerun the queries in use and redraw every visible view, once per frame | Nothing; one shared version number | Prototype B |
-| **2. By source** | Redraw only views that read that source | A name: `tabs`, `panes`, `kv:window`, `data:bookmarks` | First real version |
+| **2. By source** | Redraw only views that read that source | A name: `tabs`, `panes`, `layout`, `kv:vertical-tabs`, `data:bookmarks` | First real version |
 | **3. By item** | Redraw only views that read that item or result | `tab:12`, `db:bookmarks/bookmarks`, one query's result | Only where measurements show a need |
 
 ```mermaid
@@ -45,19 +45,18 @@ flowchart LR
         db[("Data mod databases")]
     end
     subgraph queries["Queries: worked out by data mods"]
-        items["organizer.items"]
+        items["tab-organizer.items"]
         list["bookmarks.list"]
     end
     subgraph views["Views: what you see"]
         vt["vertical-tabs"]
         bp["bookmarks-panel"]
-        win["window"]
     end
     tabs --> items --> vt
     tabs --> vt
     db --> items
     db --> list --> bp
-    kv --> win
+    kv --> vt
 ```
 
 There are only these three steps. Because a data mod can't use another data mod, a query never depends on another mod's query, so a change passes through **at most one query** before reaching a view.
@@ -96,8 +95,9 @@ export default class BookmarksPanel extends View {
 | State | Where it lives | What redraws the view |
 |---|---|---|
 | Tabs, panes, pages | Core | Automatic |
+| Where each mod sits, its size, whether it is hidden | Core, in the [layout](05-ui.md#the-layout) | Automatic |
 | Bookmarks, folders, history | Data mod | Automatic |
-| Sidebar width, open folders | `kv` | Automatic |
+| Open folders | `kv` | Automatic |
 | Menu open, text being typed | `this` | You call `cx.notify()` |
 
 ## How a change reaches the view
@@ -141,7 +141,8 @@ Everything readable has a **key** and a **version number**. The key is made of w
 | `tabs` | A tab opens, closes or has any visible change |
 | `tab:12` | That tab changes |
 | `panes:w1` | A pane in window 1 changes |
-| `kv:window/sidebarWidth` | That setting changes |
+| `layout` | A place moves, or is resized, shown or hidden |
+| `kv:vertical-tabs/openFolders` | That setting changes |
 | `db:bookmarks/bookmarks` | That collection changes: first the mod, then the collection |
 | `query:bookmarks.list({"folder":"Work"})` | That query's result changes |
 
@@ -161,7 +162,7 @@ fn publish(key: Key, value: Value) {
 }
 ```
 
-Views and queries are tracked by the same code. That is why `organizer.items` updates when a tab opens, even though nothing in the organizer's database changed.
+Views and queries are tracked by the same code. That is why `tab-organizer.items` updates when a tab opens, even though nothing in its database changed.
 
 Notes about what was read are replaced on every draw. If a section closes and stops reading bookmarks, bookmarks no longer redraw that view.
 

@@ -2,8 +2,10 @@
 
 The browser view has two halves:
 
-- The **core** creates and controls live pages, and offers mods a `Page` element.
-- The **`browser-view` mod** decides where `Page` goes and what surrounds it.
+- The **web engine** creates and controls live pages.
+- The **[layout](05-ui.md#the-layout)** puts them on screen, in its `pages` area.
+
+Both are in the core. Mods decide what surrounds a page, not how it is placed.
 
 Evidence: [research/browser-view.md](research/browser-view.md).
 
@@ -48,32 +50,29 @@ Menus are then ordinary GPUI drawing. GPUI's own example shows a command palette
 
 `NativeView` is about three weeks old. Use `gpui-pre` 0.3.16 or later, because in 0.3.14 even hover-only elements above a page block its clicks. By release date, 0.3.16 should include the fix; the first prototype has to confirm it.
 
-## The page element
+## Where pages appear
+
+The core draws each [pane](03-tabs.md#panes) like this:
+
+| The pane's tab | What the core draws |
+|---|---|
+| A web page | The live page |
+| A mod | That mod's view |
+| None, or the page crashed | A plain message |
+
+Mods add the rest: the address bar, and a [`pane-header`](05-ui.md#panes-and-splits) with a title and buttons when there is more than one pane. Either can show `tab.live` as a loading bar. It must be drawn over the page or inside the mod's own space, because adding a row would resize the page on every load.
+
+### The `Page` element
+
+**After the MVP.** A mod that [places everything itself](05-ui.md#mods-inside-mods) can place a page too:
 
 ```js
-import { View, div } from "gpui-kit";
-import { v_flex } from "gpui-base";
-import { Page, Mod } from "core/ui";
-import { getPane, getTab } from "core/tabs";
+import { Page } from "core/ui";
 
-export default class BrowserView extends View {
-  render(cx) {
-    const tab = getTab(getPane(this.props.pane).tabId);
-
-    if (!tab) return div().child("No tab open");
-    if (tab.type === "mod") return Mod.new(tab.mod, tab.props);
-
-    return v_flex().relative().size_full()
-      .child(Page.new(tab.id).size_full())
-      .when(tab.live === "loading", (el) =>
-        el.child(div().absolute().top(0).left(0).w_full().h(2).bg(cx.theme().accent)));
-  }
-}
+Page.new(tab.id).size_full()
 ```
 
-The loading bar is stacked **over** the page. Placing it above the page in a column would resize the page on every load.
-
-`Page` takes a tab ID. A mod never receives the native view. One page can appear in **one place at a time**; a second `Page` for the same tab shows a placeholder.
+`Page` takes a tab ID. A mod never receives the native view. One page can appear in **one place at a time**; a second place for the same tab shows a message instead.
 
 ## Page lifecycle
 
@@ -212,7 +211,7 @@ Private API rules out the Mac App Store, so plan to distribute the app directly.
 
 | ID | Requirement | Level |
 |---|---|---|
-| WEB-1 | Show a live page wherever a mod places `Page` | Must |
+| WEB-1 | Show a live page wherever the layout puts it | Must |
 | WEB-2 | Menus and dialogs draw above pages and take clicks and typing correctly | Must |
 | WEB-3 | Show two or more pages side by side | Must |
 | WEB-4 | App shortcuts work while a page has focus | Must |

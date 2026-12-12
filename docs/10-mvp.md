@@ -2,7 +2,7 @@
 
 The MVP answers one question: **can you ask an agent to change the browser, and see it change, without touching Rust?**
 
-It is three mods and the smallest core that supports them. Where this document and the [roadmap](08-roadmap.md) differ, follow this one first. It covers most of prototypes A and C; basic sharing and data mods (prototype B) come straight after.
+It is one mod, a layout file and the smallest core that supports them. Where this document and the [roadmap](08-roadmap.md) differ, follow this one first. It covers prototype A and part of C; basic sharing and data mods (prototype B) come straight after.
 
 ## Full docs
 
@@ -24,14 +24,13 @@ The research notes hold source-level evidence. They are older, so the numbered d
 
 | Part | Does |
 |---|---|
-| **Core (Rust)** | Keeps tabs in memory, runs WebKit pages, loads mods, redraws everything on any change |
-| **`window` mod** | Places the sidebar next to the page |
+| **Core (Rust)** | Keeps tabs in memory, runs WebKit pages, loads mods, places mods and the page, redraws everything on any change |
+| **`layout.json`** | Says where each mod and the page go |
 | **`vertical-tabs` mod** | Address field, tab list, switch, close |
-| **`browser-view` mod** | Shows the current tab's page |
 
-**Not included:** data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened.
+**Not included:** data mods, SQLite, folders, dragging tabs or panes, horizontal tabs, split view, mods inside mods, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened.
 
-**Nothing is saved.** Everything is in memory: tabs, mod state, cookies and logins. Quitting gives you a clean start. The only files the MVP reads are the mods themselves, and the only ones it writes are types and guides for agents.
+**Nothing is saved.** Everything is in memory: tabs, mod state, cookies and logins. Quitting gives you a clean start. The only files the MVP reads are the mods and the layout, and the only ones it writes are types and guides for agents.
 
 ## The stages
 
@@ -44,7 +43,8 @@ flowchart TB
     fix --> s3
     g -->|"yes"| s3["3. Several tabs, in Rust"]
     s3 --> s4["4. The first mod"]
-    s4 --> s5["5. Mods inside mods"]
+    s4 --> s5a["5, part 1. Test two pages side by side"]
+    s5a --> s5["5, part 2. The layout file"]
     s5 --> s6["6. Live reload"]
     s6 --> s7["7. Finish the tabs mod"]
     s7 --> s8["8. The agent test"]
@@ -176,32 +176,48 @@ export default class VerticalTabs extends View {
 
 **Known limits:** an endless loop while drawing freezes the window for up to 2 seconds. Stage 6 shortens that. Saving a mod's file does nothing until stage 6.
 
-### Stage 5: mods inside mods (M)
+### Stage 5: the layout (M)
 
-**Read first:** [Mod language](06-mod-language.md), [Core mods](07-core-mods.md), [UI](05-ui.md), [mod runtime research](research/mod-runtime.md)
+**Read first:** [The layout](05-ui.md#the-layout), [Browser view](02-browser-view.md), [UI research](research/ui-primitives.md)
+
+The core owns where everything goes, and reads it from a file. There is no `window` mod.
+
+#### Part 1: the two-page test (S)
+
+A throwaway test, done first because it could change how the layout is built. Put **two heavy live pages** side by side and find out:
+
+- Is dragging the line between them smooth, or does a strip show at the edges? If it looks bad, move only the line and resize the pages once on release.
+- Is a drop preview drawn above a page?
+- Does a drag keep working while the pointer is over a page?
+- Does a page stay loaded when it moves, with its video and typed text intact?
+- Can `DockArea`, the docking system in gpui-base, do this while following our own layout? It keeps a layout of its own, and dropping in the middle groups panes as tabs instead of swapping them. If it can't, we write our own.
+
+**Done when** each question has an answer, written down in a new note, `docs/research/two-page-test.md`. Splits themselves come after the MVP.
+
+#### Part 2: the layout file
 
 **Build**
-- `Mod.new(id, props)`, which places another mod.
-- `Page.new(tabId)`, which places a live page.
-- The `window` and `browser-view` mods. The Rust code now draws only `window`.
+- The Layout box, `src/layout.rs`, grown from today's Window box. The temporary menu and shortcuts stay until stage 7.
+- `row`, `column`, `mod` and `pages`, with `id`, `size`, `min`, `max`, `resizable` and `hidden`. `pages` shows the current tab's page. `props`, `reveal` and the `header` mod come later.
+- A shipped `layout.json`, as below, which `run.sh` copies into the app's `Resources`.
+- Read `layout.json` from the setup folder, or else the shipped one. The mod finder reads the text, and the Layout box understands it.
+- Start one mod for each place. Any mod named in the file is used, not only `vertical-tabs`.
+- Drag the line between places to resize them, using what part 1 taught us. In the MVP the new size lasts until you quit.
 
-```js
-export default class Window extends View {
-  render(cx) {
-    return h_flex().size_full()
-      .child(Mod.new("vertical-tabs").w(240))
-      .child(Mod.new("browser-view").flex_1());
-  }
-}
+```json
+{ "row": [
+  { "mod": "vertical-tabs", "size": 240 },
+  { "pages": true }
+] }
 ```
 
 **Done when**
-- The whole window comes from the three mods.
-- Swapping the two lines in `window` moves the sidebar to the right.
-- An error in `vertical-tabs` shows an error box there, and the page keeps working.
-- A mod that includes itself is refused with an error.
-
-**If it fails:** let Rust place the mods from a simple layout file, as Herdr does. The window would then not be a mod, which is a real loss, so try hard here first.
+- The whole window comes from the layout file.
+- Swapping the two entries moves the sidebar to the right.
+- A second mod appears after adding its folder and one line to the layout.
+- An error in one mod shows an error box in its place, and the other mods and the page keep working.
+- A broken layout file shows an error and the shipped layout is used.
+- Dragging the sidebar's edge is smooth beside a heavy page.
 
 ### Stage 6: live reload (S–M)
 
@@ -209,11 +225,12 @@ export default class Window extends View {
 
 **Build**
 - Watch the mod folders and reload a mod when its files change.
-- Keep the last working version on screen when a new one fails.
+- Watch `layout.json` and move things when it changes. Mods that only moved keep their state.
+- Keep the last working version of a mod or the layout on screen when a new one fails.
 - Show the error in the window and print it with file and line.
 
 **Done when**
-- Saving a change updates the window within a second, and no page reloads.
+- Saving a change to a mod or the layout updates the window within a second, and no page reloads.
 - Saving broken code changes nothing except to show the error.
 - Fixing it clears the error.
 - An endless loop in a mod is stopped, and you can still use the browser.
@@ -235,7 +252,7 @@ export default class Window extends View {
 **Read first:** [Mod language](06-mod-language.md), [Core mods](07-core-mods.md)
 
 **Build**
-- A short `AGENTS.md`: what each mod does, the `core` functions, and how to check a change.
+- A short `AGENTS.md`: what each mod does, the `core` functions, [when to change the layout and when to change a mod](05-ui.md#which-file-to-change), and how to check a change.
 - `browser fork`, and a menu item that opens the setup folder.
 
 **Then ask Claude Code, with no changes to Rust allowed:**
@@ -254,18 +271,20 @@ export default class Window extends View {
 ## Rules while building
 
 - **No saving.** No SQLite, settings file, `kv` or tab list on disk. If a mod needs to remember something, it keeps it on `this` and loses it on reload.
-- **No features in Rust.** If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. Stage 2's temporary menu is the one exception, and stage 7 removes it.
+- **No features in Rust.** If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. The layout knows that a mod has a place, not what the mod is for. Stage 2's temporary menu is the one exception, and stage 7 removes it.
 - **Finish each stage's checks before starting the next.**
 - **Commit at the end of each stage**, so there is always a working version to return to.
 - **Take shortcuts in mods, not in the core API.** Mods are easy to rewrite later; names that mods depend on are not.
 
 ## After the MVP
 
-1. **Basic sharing:** `browser add`, and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
+1. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
 2. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
-3. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods.
-4. **`organizer`**, so order and folders are kept.
+3. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods. Resizing with the pointer also saves to `layout.json`.
+4. **`tab-organizer`**, so order and folders are kept, and `props`, so one mod can show different lists.
 5. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
-6. Dragging, then horizontal tabs.
+6. [Panes and splits](05-ui.md#panes-and-splits), with dragging, building on the stage 5 test.
+7. Dragging tabs, then horizontal tabs.
+8. [Mods inside mods](05-ui.md#mods-inside-mods), for windows the layout can't describe.
 
 Then continue with the [roadmap](08-roadmap.md).

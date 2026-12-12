@@ -10,7 +10,7 @@ Evidence: [research/tabs-data.md](research/tabs-data.md).
 
 | | **Data mod** | **View mod** |
 |---|---|---|
-| Examples | `organizer`, `bookmarks`, `history` | `window`, `vertical-tabs`, `address-bar` |
+| Examples | `tab-organizer`, `bookmarks`, `history` | `vertical-tabs`, `address-bar`, `bookmarks-panel` |
 | Draws something | Never | Always |
 | Runs | Once, all the time | Once for each place it is shown |
 | Database | Yes | No, only small saved settings |
@@ -22,7 +22,7 @@ Evidence: [research/tabs-data.md](research/tabs-data.md).
 flowchart LR
     core["Core: tabs, pages, storage"]
     subgraph data["Data mods"]
-        org["organizer"]
+        org["tab-organizer"]
         bm["bookmarks"]
         hist["history"]
     end
@@ -53,7 +53,7 @@ Rule 3 means data mods can't depend on each other in a loop, so there is no load
 |---|---|
 | Show bookmarks with their last visit | The view reads `bookmarks` and `history` and joins them |
 | Two views need the same join | Each keeps its own copy of the helper, so each can be shared by itself |
-| Archive old tabs, but not pinned ones | Add it to `organizer`, which already knows what is pinned |
+| Archive old tabs, but not pinned ones | Add it to `tab-organizer`, which already knows what is pinned |
 | A mod that truly needs both | Make one data mod that owns both |
 
 The cost is that a joined result can't itself be offered as a data mod. We can relax the rule later without breaking mods; adding it later would break them. So we start strict.
@@ -254,7 +254,7 @@ await db.write([{ put: "bookmarks", value }, { delete: "bookmarks", key }]);   /
 | **Event** | "This happened" | Everyone interested | Others carry on |
 | **Decision** | "What should happen?" | In order; the first answer wins | Skipped; the core default is used |
 
-**Commands** are always named `<mod>.<name>`. A data mod's actions are commands automatically. A view mod can add commands about what is on screen, such as `address-bar.focus`; these go to the focused copy, or the most recently used one.
+**Commands** are named `<mod>.<name>`. The core has a few of its own, such as `layout.toggle`, so no mod can be called `layout`. A data mod's actions are commands automatically. A view mod can add commands about what is on screen, such as `address-bar.focus`; these go to the focused copy, or the most recently used one.
 
 **Events** come only from the core: navigation, title and icon changes, tab opened, shown, hidden, closed, reopened and forgotten, downloads, blocked popups, window focus, the person going idle or returning, the Mac sleeping and waking, and "clear browsing data". These are enough for history to be a mod. The core briefly stores navigation events so a reloading history mod doesn't miss visits.
 

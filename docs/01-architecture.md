@@ -6,16 +6,15 @@
 flowchart TB
     subgraph modlayer["Mods (JavaScript, replaceable)"]
         direction LR
-        win["window"]
         vt["vertical-tabs"]
-        bv["browser-view"]
-        org["organizer"]
+        ab["address-bar"]
+        org["tab-organizer"]
         bm["bookmarks"]
     end
 
     subgraph apilayer["Core API (the only way in)"]
         direction LR
-        uiapi["UI elements"]
+        uiapi["UI elements and layout"]
         tabapi["Tabs"]
         dataapi["Storage and data mods"]
         cmdapi["Commands, events, decisions"]
@@ -25,6 +24,7 @@ flowchart TB
         direction LR
         runtime["Mod runtime and read tracking"]
         tabstore["Tab store"]
+        layout["Layout"]
         storage["Storage"]
         bus["Command and event bus"]
         safety["Permissions and recovery"]
@@ -47,15 +47,16 @@ flowchart TB
 | # | Subsystem | Owns | Does not own |
 |---|---|---|---|
 | 1 | **Web engine adapter** | Pages, profiles, downloads, page permissions | Where pages appear |
-| 2 | **Tab store** | Tab facts, closed tabs, panes and what each shows | Order, folders, pins, names, how panes are laid out |
+| 2 | **Tab store** | Tab facts, closed tabs, panes and what each shows | Order, folders, pins, names, where panes sit |
 | 3 | **Storage** | Databases, limits, backups, secrets | What the data means |
 | 4 | **Bus** | Delivering commands, events and decisions | What most commands do |
 | 5 | **Mod runtime** | Loading, reloading, limits, errors, [redrawing views when data changes](09-reactivity.md) | Mod state that must survive a restart |
-| 6 | **UI host** | Elements, drag sessions, animation, overlays, focus | Layout and appearance |
+| 6 | **UI host** | Elements, dragging items such as tabs, animation, overlays, focus | Appearance |
 | 7 | **Safety** | The few screens listed [below](#what-the-core-draws) | Everyday settings screens |
 | 8 | **Developer tools** | Command-line tool, `check`, `shot`, generated types | The agent itself |
+| 9 | **[Layout](05-ui.md#the-layout)** | Where each mod and pane sits, sizes, splits, and dragging panes and edges | What a mod draws, which panes exist |
 
-The terminal would be a ninth subsystem. It is postponed.
+The terminal would be a tenth subsystem. It is postponed.
 
 ## What is core and what is a mod?
 
@@ -65,7 +66,9 @@ The terminal would be a ninth subsystem. It is postponed.
 | Tab order, folders, pins, colours, custom names | | ✓ |
 | "Unread", "stale", "archive after 12 hours" | | ✓ |
 | Loading and drawing a page | ✓ | |
-| Where the page sits, splits, rounded frames | | ✓ |
+| Where each mod and page sits, its size, splits | ✓ | |
+| Where a mod would like to go when first added | | ✓ |
+| A pane's title and buttons | | ✓ |
 | The drag itself: preview, drop detection, scrolling at edges | ✓ | |
 | What can be dragged, and what a drop does | | ✓ |
 | Animation frames | ✓ | |
@@ -78,7 +81,7 @@ The terminal would be a ninth subsystem. It is postponed.
 
 ## What the core draws
 
-Everything else on screen is a mod. These are exceptions because a website could abuse them, or because they must work when mods don't.
+Everything else on screen is a mod. Most of these are exceptions because a website could abuse them, or because they must work when mods don't.
 
 | Core interface | Why |
 |---|---|
@@ -88,10 +91,12 @@ Everything else on screen is a mod. These are exceptions because a website could
 | "This mod is closing many tabs" and similar warnings | A mod can't be the judge of itself |
 | Recovery screen | Must work with every mod off |
 | Error box in place of a failed mod | The mod can't draw it |
+| Lines between places, pane handles and drop previews | They belong to the [layout](05-ui.md#the-layout), and must stay fast |
+| A plain message in an empty or crashed pane | No page or mod is there to draw it |
 
 File pickers are the normal macOS ones.
 
-These appear in a **protected layer** above all mod overlays. Prompts always show the site's true address, and the macOS menu bar has a "Page Info" item that does too. The everyday address bar is a mod. This protects you from *websites*; a malicious *mod* is a different problem, covered under [Trust](#trust).
+Prompts, warnings and the recovery screen appear in a **protected layer** above all mod overlays. Prompts always show the site's true address, and the macOS menu bar has a "Page Info" item that does too. The everyday address bar is a mod. This protects you from *websites*; a malicious *mod* is a different problem, covered under [Trust](#trust).
 
 ## A change from start to finish
 
@@ -153,13 +158,15 @@ flowchart LR
 ```text
 change-browse.app/Contents/Resources/
     mods/                                       shipped mods, read-only
+    layout.json                                 the shipped layout
     defaults.json                               default settings and shortcuts
 ~/.config/change-browse/
     mods/<id>/                                  your mods and edited copies
+    layout.json                                 where each mod goes
     settings.json                               your changes: chosen data mods, shortcuts, limits
     AGENTS.md, jsconfig.json, types/            regenerated on every start, ignored by Git
 ~/Library/Application Support/<bundle id>/
-    core.db                                     tabs, closed tabs, panes, windows
+    core.db                                     tabs, closed tabs, panes and their arrangement, windows, mods already seen
     mods/<install id>/data.db                   settings for every mod; databases for data mods
     backups/
     versions/                                   last good copy of each mod
@@ -182,5 +189,6 @@ Code and data are separate, so editing a mod's folder can't damage its database.
 | ARC-9 | Targets macOS 14 or later | Must |
 | ARC-10 | Every mod is either a view mod or a data mod, and data only flows from core to data mods to views | Must |
 | ARC-11 | Leaves room for separate processes for untrusted mods | Later |
+| ARC-12 | The core owns the [layout](05-ui.md#the-layout). It knows which mod goes where, but not what any mod does | Must |
 
 ARC-8 matters because WebKit chooses its default storage folder from the bundle ID. Changing it would appear to sign you out of everything.

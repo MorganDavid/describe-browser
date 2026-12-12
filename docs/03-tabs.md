@@ -92,13 +92,15 @@ There is **no** `move`, `pin`, `group` or `nextTab`. "Next" depends on the list 
 
 ## Panes
 
-A pane is a place that shows one tab. The core records which panes exist and what they show. **The `window` mod decides where they go**, including splits.
+**After the MVP**, which shows one tab at a time.
+
+A pane is one part of the window's `pages` area, showing one tab. The core records which panes exist and what they show. **The core's [layout](05-ui.md#the-layout) decides where they go.** How splitting and dragging work is in [Panes and splits](05-ui.md#panes-and-splits).
 
 ```ts
 interface Pane { id: PaneId; window: WindowId; tabId?: TabId }
 
 getPanes(window);  getPane(id);  getActivePane(window)
-createPane({ window, tabId? });  closePane(id);  focusPane(id)
+createPane({ tabId?, beside?, side? });  closePane(id);  focusPane(id)
 ```
 
 - Every window starts with one pane. IDs are unique across windows.
@@ -106,23 +108,24 @@ createPane({ window, tabId? });  closePane(id);  focusPane(id)
 - The **shown tab** is the one in the active pane.
 - `showTab(id)` uses the active pane. If the tab is already visible in that window, that pane is focused instead.
 - `showTab(id, pane)` moves the tab there. The pane it left asks `pane.next` what to show.
+- `createPane` puts the new pane to the `side` (`left`, `right`, `top` or `bottom`) of the pane named by `beside`. Without them, it goes to the right of the active pane. It opens in the same window as that pane.
 - Closing a pane never closes its tab.
 - Not drawing a pane hides its page. It isn't closed or reloaded.
 
 ## Order and folders
 
-If a sidebar and a top bar each kept their own order, they could disagree or show a tab twice. One data mod, **`organizer`**, keeps the arrangement and both views read it.
+If a sidebar and a top bar each kept their own order, they could disagree or show a tab twice. One data mod, **`tab-organizer`**, keeps the order and folders, and both views read it.
 
 ```mermaid
 flowchart LR
-    core["Core: unordered tabs"] --> org["organizer mod: lists, folders, order, pins"]
+    core["Core: unordered tabs"] --> org["tab-organizer mod: lists, folders, order, pins"]
     org -->|"list: side"| vt["vertical-tabs"]
     org -->|"list: top"| ht["horizontal-tabs"]
     vt -->|"move this after that"| org
     ht -->|"move this after that"| org
 ```
 
-The organizer keeps four promises:
+The tab organizer keeps four promises:
 
 1. Every open tab is in exactly one list.
 2. An unknown tab gets a place; it is never dropped. If nothing on screen shows its list, it appears in the default list.
@@ -131,10 +134,10 @@ The organizer keeps four promises:
 
 ### "Put Notion in a folder, and Google results on top"
 
-An ordinary function in the organizer decides where a tab goes. The core knows nothing about it.
+An ordinary function in the tab organizer decides where a tab goes. The core knows nothing about it.
 
 ```js
-// mods/organizer/assign.js
+// mods/tab-organizer/assign.js
 export function assign(tab) {
   if (isGoogleSearch(tab)) return { list: "top" };
   if (isSite(tab, "notion.so", "notion.com")) {
@@ -144,7 +147,7 @@ export function assign(tab) {
 }
 ```
 
-The organizer creates the folder the first time it is needed. The `key` identifies it, so renaming it on screen doesn't create a second one.
+The tab organizer creates the folder the first time it is needed. The `key` identifies it, so renaming it on screen doesn't create a second one.
 
 If you drag a tab somewhere yourself, that choice wins over `assign` until the tab closes. Navigation runs `assign` again for tabs you haven't placed by hand.
 
@@ -169,7 +172,7 @@ Each mod has a private space on every tab, up to 64 KiB.
 
 ### Private tabs
 
-Mods need the `tabs.private` permission to see private tabs. Without it, `getOpenTabs()` leaves them out and no events arrive. The shipped organizer and tab views have it, because otherwise private tabs would be invisible. The organizer keeps their positions in tab data, which stays in memory, never in its database.
+Mods need the `tabs.private` permission to see private tabs. Without it, `getOpenTabs()` leaves them out and no events arrive. The shipped tab organizer and tab views have it, because otherwise private tabs would be invisible. The tab organizer keeps their positions in tab data, which stays in memory, never in its database.
 
 ## Closing and restoring
 

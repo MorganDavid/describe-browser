@@ -16,7 +16,7 @@ import { useDatamod } from "core/data";
 export default class VerticalTabs extends View {
   render(cx) {
     const { list } = this.props;
-    const { data } = useDatamod("organizer").items({ list });
+    const { data } = useDatamod("tab-organizer").items({ list });
     const open = new Map(getOpenTabs().map((t) => [t.id, t]));
 
     return v_flex().gap(4).children((data ?? []).map((item) =>
@@ -107,7 +107,9 @@ A view mod's `mod.json`:
   "version": "1.0.0",
   "core": "1",
   "entry": "main.js",
-  "uses": { "organizer": 1 },
+  "place": "left",
+  "size": 240,
+  "uses": { "tab-organizer": 1 },
   "commands": { "rename": { "title": "Rename tab" } },
   "permissions": ["tabs.read", "tabs.control"]
 }
@@ -117,14 +119,17 @@ A view mod's `mod.json`:
 
 A data mod's is in [Storage and data mods](04-storage-and-data-mods.md#writing-a-data-mod). The core reads `mod.json` without running the mod, so it knows every command, dependency and permission in advance.
 
-`uses` is information, not a loading order. If `organizer` is missing, the view still loads and gets `status: "missing"`.
+`place` is a suggestion for where the mod goes when it is first added. After that, [your layout decides](05-ui.md#how-a-mod-says-where-it-goes).
+
+`uses` is information, not a loading order. If `tab-organizer` is missing, the view still loads and gets `status: "missing"`.
 
 ## What a mod can import
 
 | Import | Gives | Who |
 |---|---|---|
 | `gpui-kit`, `gpui-base` | Elements, styles, inputs, animation | View mods |
-| `core/ui` | `Page`, `Mod`, dragging, overlays | View mods |
+| `core/ui` | Dragging, overlays; later `Page` and `Mod`, for [placing other mods](05-ui.md#mods-inside-mods) | View mods |
+| `core/layout` | Show, hide, resize and move places in the [layout](05-ui.md#the-layout) | View mods |
 | `core/data` | `useDatamod`, `useDatamods`, `datamod` | View mods |
 | `core/data` | `dataMod`, `openDb` | Data mods |
 | `core/tabs`, `core/pages`, `core/storage`, `core/system` | The core's abilities, listed below | Both |
@@ -149,6 +154,7 @@ If a mod can't do something with this list, that is a gap in the core. Phases re
 | `core/tabs` | Read tabs, panes and windows | `tabs.read` | 1 |
 | | Open, close, show, navigate, sleep; create and focus panes | `tabs.control` | 1 |
 | | See private tabs | `tabs.private` | 3 |
+| `core/layout` | Read places; show, hide, resize and move them | `layout` | 1 |
 | `core/pages` | Find, zoom, print | `tabs.control` | 2 |
 | | Snapshots | `pages.snapshot` | 2 |
 | | Add items to the page's right-click menu | `pages.menu` | 2 |
@@ -249,7 +255,7 @@ This comes [just after the MVP](10-mvp.md#after-the-mvp). Sharing uses Git; ther
 
 | To share | Do this | Others use it with |
 |---|---|---|
-| Your whole setup | Push `~/.config/change-browse/` | `change-browse --config <folder>`, which leaves their own setup alone |
+| Your whole setup, with its layout | Push `~/.config/change-browse/` | `change-browse --config <folder>`, which leaves their own setup alone |
 | One mod, in its own repository | Push the mod's folder | `browser add alice/fancy-tabs` |
 | One mod from a setup | Nothing more | `browser add alice/my-setup/mods/vertical-tabs` |
 
@@ -258,7 +264,8 @@ This comes [just after the MVP](10-mvp.md#after-the-mvp). Sharing uses Git; ther
 - Copies the files into your mods folder. They are yours to edit, and your setup still works if the original disappears.
 - Records the repository and commit, so updates can be merged later. Nothing updates by itself.
 - Shows the mod's permissions and asks before adding it.
-- Refuses to replace a mod you already have.
+- Puts it where its `place` suggests, in whatever layout you have. Move it afterwards and your choice wins.
+- Refuses to replace a mod you already have. To try another version of `vertical-tabs`, add it under another name and put that name in your layout.
 
 Mods are trusted code, so only add them from people you trust.
 
@@ -312,3 +319,4 @@ This makes mistakes visible and gives you something to review. As explained in [
 | MOD-15 | Running mods from people you don't trust safely | Later |
 | MOD-16 | A setup or a single mod can be shared through Git | Should, just after the MVP |
 | MOD-17 | Every mod works without files from outside its own folder | Must |
+| MOD-18 | An added mod that suggests a place appears without an agent or hand editing, in any layout | Must for `browser add` |

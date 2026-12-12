@@ -1,64 +1,62 @@
 # 7. Core mods
 
-You listed the browser view, vertical tabs and "something". That something is three mods: **`window`**, which places everything, **`organizer`**, which decides where each tab belongs, and **`address-bar`**, because without it you can't go anywhere.
+After the [MVP](10-mvp.md), which has only `vertical-tabs`, the browser needs four mods to be useful: **`vertical-tabs`**, which lists your tabs, **`tab-organizer`**, which remembers how they are arranged, **`address-bar`**, because without it you can't go anywhere, and **`pane-header`**, for when you split the window.
 
-"Core mod" means shipped with the browser. These use the same API as any other mod, and you can replace them.
+The window isn't a mod. The core's [layout](05-ui.md#the-layout) decides where each mod and page goes.
 
-## The first five
+"Core mod" means shipped with the browser. They use the same API as any other mod, and you can replace them.
+
+## The first four
 
 ```mermaid
 flowchart TB
     subgraph screen["What you see"]
-        window["window"]
         vt["vertical-tabs"]
         ab["address-bar"]
-        bv["browser-view"]
+        ph["pane-header"]
     end
     subgraph behind["Data mod: no view"]
-        org["organizer"]
+        org["tab-organizer"]
     end
-    core["Core: tabs, panes, pages"]
+    core["Core: tabs, panes, pages, layout"]
 
-    window -->|"places"| vt
-    window -->|"places"| ab
-    window -->|"places"| bv
     ab -->|"open, navigate"| core
     vt -->|"items, move"| org
     vt -->|"show, close"| core
-    bv -->|"which tab is in this pane?"| core
+    ph -->|"split, close"| core
     org -->|"which tabs exist?"| core
 ```
 
 | Mod | Type | Does | Commands |
 |---|---|---|---|
-| **`window`** | View | Arranges the sidebar and panes; remembers sizes and what is collapsed | `window.toggle-sidebar`, `window.split-pane`, `window.close-pane` |
-| **`browser-view`** | View | Shows the tab in one pane, with loading, crashed and empty states | None |
-| **`organizer`** | Data | Keeps lists, folders, pins and order; decides where new tabs go | All its actions, such as `organizer.move` and `organizer.nextTab` |
+| **`tab-organizer`** | Data | Keeps lists, folders, pins and order; decides which list new tabs go in | All its actions, such as `tab-organizer.move` and `tab-organizer.nextTab` |
 | **`vertical-tabs`** | View | Draws one list as rows, with dragging, closing and renaming | None |
 | **`address-bar`** | View | Shows and edits the address; decides whether text is an address or a search | `address-bar.focus`, `address-bar.new-tab` |
+| **`pane-header`** | View, once per pane | Shows a pane's title, with split and close buttons, when there is more than one pane | `pane-header.split`, `pane-header.close` |
 
-`browser-view` contains no web engine. It is a small mod around the core's `Page` element.
+Hiding the sidebar is the core command `layout.toggle`, which takes the place's ID. The pages themselves are drawn by the core.
 
 ### First launch
 
 ```mermaid
 sequenceDiagram
     participant Core
-    participant Org as organizer
-    participant Win as window
+    participant Org as tab-organizer
+    participant VT as vertical-tabs
     participant AB as address-bar
 
     Core->>Core: Create core.db, a profile, a window and one empty pane
     Core->>Org: Start data mods
     Org->>Org: Create the default list, "side"
-    Core->>Win: Draw the window mod
-    Win->>AB: Place the address bar, sidebar and pane
+    Core->>Core: Read the shipped layout
+    Core->>VT: Start it in its place
+    Core->>AB: Start it in its place
     Core->>AB: No tabs yet, so focus the address field
     Note over AB: You type an address or a search
     AB->>Core: openTab(...) in the active pane
 ```
 
-Defaults shipped with the app: one sidebar, no top bar, a search engine setting, and the usual shortcuts (new tab, close tab, reopen, address field, next and previous tab). If any mod fails during first launch, the recovery screen appears.
+Defaults shipped with the app: a sidebar, an address bar above the page, no tabs along the top, a search engine setting, and the usual shortcuts (new tab, close tab, reopen, address field, next and previous tab). If a mod fails, its place shows the error. If that leaves you no way to open a page, the recovery screen appears.
 
 ### What happens when you click a tab
 
@@ -67,29 +65,29 @@ sequenceDiagram
     actor You
     participant VT as vertical-tabs
     participant Core
-    participant BV as browser-view
+    participant Layout as Layout (core)
     participant WebKit
 
     You->>VT: Click a row
     VT->>Core: showTab(id)
     Core->>Core: Put the tab in the active pane, update lastViewedAt
     Core->>WebKit: Wake or create the page if needed
-    Core-->>BV: The pane's tab changed
-    BV->>Core: Draw Page for the new tab
+    Core-->>Layout: The pane's tab changed
+    Layout->>Layout: Draw the new tab's page
     Core-->>VT: lastViewedAt changed, so the star disappears
 ```
 
-The two mods never talk to each other. Both respond to the core, so either can be replaced alone.
+Mods never talk to each other here. The address bar hears about the new tab in the same way, so either can be replaced alone.
 
-## What the organizer offers
+## What `tab-organizer` offers
 
 ```ts
-// mods/organizer/types.d.ts
+// mods/tab-organizer/types.d.ts
 type Item =
   | { type: "tab"; id: TabId; folder: string | null; pinned: boolean; name?: string }
   | { type: "folder"; id: string; key?: string; name: string; parent: string | null };
 
-interface Organizer {
+interface TabOrganizer {
   queries: {
     items(q: { list: string }): Item[];          // tabs and folders, in order
     lists(): { id: string; count: number }[];
@@ -112,20 +110,20 @@ interface Organizer {
 Views use it like any data mod:
 
 ```js
-const { data } = useDatamod("organizer").items({ list: "side" });   // while drawing
-datamod("organizer").setPinned({ tabId, on: true });                // in a click
+const { data } = useDatamod("tab-organizer").items({ list: "side" });   // while drawing
+datamod("tab-organizer").setPinned({ tabId, on: true });                // in a click
 ```
 
 `items` returns one flat list in display order. Each item names its folder, so a view can indent or hide it.
 
-`attach` keeps tabs from disappearing. If `assign` sends a tab to `top` but no view shows `top`, the organizer returns it in the default list until one does. A collapsed sidebar still counts as showing its list.
+`attach` keeps tabs from disappearing. If `assign` sends a tab to `top` but no view shows `top`, the tab organizer returns it in the default list until one does. A collapsed sidebar still counts as showing its list.
 
 ## The next mods
 
 ```mermaid
 flowchart LR
     subgraph data["Data mods"]
-        org["organizer"]
+        org["tab-organizer"]
         bm["bookmarks"]
         hist["history"]
     end
@@ -154,12 +152,12 @@ No data mod points to another. That is [the rule](04-storage-and-data-mods.md#th
 
 | Order | Mod | Why at this point |
 |---|---|---|
-| 6 | `horizontal-tabs` | Proves two views can share one order, and dragging between mods |
-| 7 | `bookmarks` and `bookmarks-panel` | Proves a data mod with a separate view |
-| 8 | `command-palette` | Proves overlays and commands |
-| 9 | `toasts` | Draws the notices other mods send |
-| 10 | `history` | Proves events and large storage |
-| 11 | `downloads`, `find-in-page`, `settings` | Everyday needs |
+| 5 | `horizontal-tabs` | Proves two views can share one order, and dragging between mods |
+| 6 | `bookmarks` and `bookmarks-panel` | Proves a data mod with a separate view |
+| 7 | `command-palette` | Proves overlays and commands |
+| 8 | `toasts` | Draws the notices other mods send |
+| 9 | `history` | Proves events and large storage |
+| 10 | `downloads`, `find-in-page`, `settings` | Everyday needs |
 
 The address bar and palette call `useDatamods("suggest", { text })`, which asks every data mod that has a `suggest` query. A new data mod appears there without changing either view.
 
@@ -169,13 +167,14 @@ The address bar and palette call `useDatamods("suggest", { text })`, which asks 
 |---|---|
 | "More spacing between tabs" | `vertical-tabs/main.js` |
 | "Star tabs I haven't read today" | `vertical-tabs/main.js` |
-| "Notion links go in a subfolder" | `organizer/assign.js` |
-| "Vertical and horizontal tabs, only Google results on top" | `organizer/assign.js` and `window/main.js` |
-| "Show bookmarks under my tabs" | `window/main.js`, to place `bookmarks-panel` |
-| "Archive tabs after 12 hours" | `organizer/main.js`, which knows what is pinned |
+| "Put the address bar at the bottom" | `layout.json` |
+| "Notion links go in a subfolder" | `tab-organizer/assign.js` |
+| "Vertical and horizontal tabs, only Google results on top" | `tab-organizer/assign.js`, and `layout.json` to place `horizontal-tabs` |
+| "Show bookmarks under my tabs" | `layout.json`, to place `bookmarks-panel` |
+| "Archive tabs after 12 hours" | `tab-organizer/main.js`, which knows what is pinned |
 | "Show time spent on each site" | A new data mod, and a view to draw it |
 
-Requests about **where a tab belongs** go to the organizer. Requests to **remember something new** need a data mod. Requests about **how things look** go to a view. Requests about **what is on screen** go to the window. The agent guide should begin with that rule.
+Requests about **where a tab belongs** go to `tab-organizer`. Requests to **remember something new** need a data mod. Requests about **how things look** go to a view. Requests about **where a panel goes, or its size** go to `layout.json`. The agent guide should begin with that rule.
 
 ## Recovery screen
 
@@ -191,7 +190,7 @@ It opens with a fixed shortcut, from the macOS menu bar, or after repeated crash
 
 | ID | Requirement | Level |
 |---|---|---|
-| CM-1 | The first five mods make a usable, if basic, browser | Must |
+| CM-1 | The first four mods make a usable, if basic, browser | Must |
 | CM-2 | Each can be replaced without editing the others | Must |
 | CM-3 | Removing a folder never closes the tabs inside it | Must |
 | CM-4 | Vertical and horizontal tabs can show different lists at once | Must |
