@@ -4,12 +4,14 @@ use crate::mod_finder::LayoutFile;
 use gpui::{Axis, Pixels, px};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::{collections::HashSet, path::PathBuf};
 
 /// A layout that makes sense, and what was wrong on the way to it.
 pub struct ChosenLayout {
     pub(super) tree: LayoutTree,
-    /// Why a file was refused, and what is used instead. Shown in the window.
+    /// The file it came from, or `None` if none could be used.
+    pub file: Option<PathBuf>,
+    /// Why files before that one were refused.
     pub errors: Vec<String>,
     /// About settings that were ignored.
     pub warnings: Vec<String>,
@@ -23,43 +25,28 @@ pub struct Place {
     pub mod_id: String,
 }
 
-impl ChosenLayout {
-    /// Every place, including hidden ones. Each needs a view.
-    pub fn places(&self) -> impl Iterator<Item = &Place> {
-        self.tree
-            .entries
-            .iter()
-            .filter_map(|entry| match &entry.shows {
-                Shows::Mod(place) => Some(place),
-                _ => None,
-            })
-    }
-}
-
 /// Uses the first file that makes sense. If none does, the page gets the whole
 /// window, so there is always something to show.
 pub fn choose_layout(files: Vec<LayoutFile>) -> ChosenLayout {
     let mut errors = Vec::new();
-    for LayoutFile { path, text } in files {
-        let path = path.display();
+    for LayoutFile { path: file, text } in files {
+        let path = file.display();
         match text.and_then(|text| understand_layout(&text)) {
             Ok((tree, warnings)) => {
-                if !errors.is_empty() {
-                    errors.push(format!("Using the layout in {path} instead."));
-                }
                 let warnings = warnings.iter().map(|warning| format!("{path}: {warning}"));
                 return ChosenLayout {
                     tree,
                     errors,
                     warnings: warnings.collect(),
+                    file: Some(file),
                 };
             }
             Err(error) => errors.push(format!("{path}: {error}")),
         }
     }
-    errors.push("No layout could be used, so only the page is shown.".into());
     ChosenLayout {
         tree: LayoutTree::with_only_pages(),
+        file: None,
         errors,
         warnings: Vec::new(),
     }
@@ -96,7 +83,15 @@ pub(super) enum Shows {
 }
 
 impl LayoutTree {
-    fn with_only_pages() -> Self {
+    /// Every place, including hidden ones.
+    pub fn places(&self) -> impl Iterator<Item = &Place> {
+        self.entries.iter().filter_map(|entry| match &entry.shows {
+            Shows::Mod(place) => Some(place),
+            _ => None,
+        })
+    }
+
+    pub fn with_only_pages() -> Self {
         let pages = Entry {
             shows: Shows::Pages,
             size: None,
@@ -298,7 +293,7 @@ mod tests {
     /// The places' IDs and mods, from your file or else the shipped one.
     fn choose(yours: &str) -> (Vec<(String, String)>, ChosenLayout) {
         let layout = choose_layout(vec![file("yours", yours), file("shipped", SHIPPED)]);
-        let places = layout.places().cloned();
+        let places = layout.tree.places().cloned();
         let places = places.map(|place| (place.id, place.mod_id)).collect();
         (places, layout)
     }
@@ -357,10 +352,10 @@ mod tests {
         ] {
             let (places, layout) = choose(yours);
             assert_eq!(places, [("shipped".into(), "shipped".into())], "{yours}");
-            assert_eq!(layout.errors.len(), 2, "{yours}");
+            assert_eq!(layout.errors.len(), 1, "{yours}");
             assert!(layout.errors[0].starts_with("yours: "));
             assert!(layout.errors[0].contains(expected), "{}", layout.errors[0]);
-            assert!(layout.errors[1].contains("shipped"));
+            assert_eq!(layout.file, Some("shipped".into()));
         }
     }
 
@@ -395,7 +390,8 @@ mod tests {
         };
         let layout = choose_layout(vec![file("yours", "{"), unreadable]);
         assert!(layout.tree.shows_pages());
-        assert_eq!(layout.errors.len(), 3);
+        assert_eq!(layout.file, None);
+        assert_eq!(layout.errors.len(), 2);
         assert!(layout.errors[1].contains("permission denied"));
         assert!(choose_layout(Vec::new()).tree.shows_pages());
     }

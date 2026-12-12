@@ -4,8 +4,10 @@ mod core_api_for_mods;
 #[cfg(test)]
 mod fake_web_engine;
 mod layout;
+mod live_reload;
 mod mod_finder;
 mod mod_runtime;
+mod problem_list;
 mod reactivity;
 mod tabs;
 #[cfg(test)]
@@ -49,7 +51,7 @@ fn main() {
                 let (sender, events) = futures::channel::mpsc::unbounded();
                 let engine = Box::new(WebKit::new(sender));
                 let report_problem = |problem: &str| eprintln!("{problem}");
-                connect_boxes(engine, events, &mod_finder, report_problem, window, cx)
+                connect_boxes(engine, events, mod_finder, report_problem, window, cx)
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {

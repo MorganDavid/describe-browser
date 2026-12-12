@@ -5,8 +5,10 @@
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     fmt, fs,
+    os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
 
@@ -28,7 +30,15 @@ const EDITOR_SETTINGS: &str = r#"{
 const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
                           /types/\n/jsconfig.json\n";
 
+/// The files whose changes matter to a running mod.
+const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
+/// Looking at a mod's files stops here, so that a link to some huge folder can't
+/// slow the browser down.
+const MOST_WATCHED_FILES: usize = 2000;
+const DEEPEST_WATCHED_FOLDER: usize = 8;
+
 /// Both folders are arranged the same way: `mods/` and `layout.json`.
+#[derive(Clone)]
 pub struct ModFinder {
     setup_folder: PathBuf,
     shipped_folder: PathBuf,
@@ -40,6 +50,30 @@ pub struct LayoutFile {
     pub path: PathBuf,
     /// Or why it can't be read.
     pub text: Result<String, String>,
+}
+
+/// What files looked like at one moment, without what is in them. If two of
+/// these differ, something was saved in between.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FilesSeen {
+    /// Every copy of `layout.json`.
+    pub layout: FileStamps,
+    /// Every copy of each mod that was asked about, by its ID.
+    pub mods: BTreeMap<String, FileStamps>,
+}
+
+/// Can only be compared.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FileStamps(Vec<FileStamp>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct FileStamp {
+    path: PathBuf,
+    /// When the file or its details last changed. Unlike the time it was
+    /// modified, programs can't set this one back.
+    changed_at: (i64, i64),
+    size: u64,
+    inode: u64,
 }
 
 /// A mod whose `mod.json` makes sense. Its code hasn't been looked at.
@@ -114,18 +148,13 @@ impl ModFinder {
     /// keeps its place, so that the next one can be tried and the problem shown.
     /// The list is never empty.
     pub fn find_mod_folders(&self, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
-        // A layout can ask for any name, but not for a folder somewhere else.
-        let mut parts = Path::new(mod_id).components();
-        let (Some(Component::Normal(name)), None) = (parts.next(), parts.next()) else {
-            return vec![Err(not_a_mod_name(mod_id))];
-        };
-        if name != mod_id {
-            return vec![Err(not_a_mod_name(mod_id))];
+        if !is_mod_name(mod_id) {
+            return vec![Err(ModFailure {
+                mod_id: mod_id.into(),
+                message: "not a mod's name. It should be the name of a folder in \"mods\"".into(),
+            })];
         }
-        let folders_to_search = [
-            self.setup_folder.join("mods"),
-            self.shipped_folder.join("mods"),
-        ];
+        let folders_to_search = self.folders_with_mods();
         let mut copies: Vec<_> = folders_to_search
             .iter()
             .map(|folder| folder.join(mod_id))
@@ -151,6 +180,29 @@ impl ModFinder {
         copies
     }
 
+    /// Notes what the layout and these mods look like now, yours and the shipped
+    /// ones. Look before reading them, so that a save in between isn't missed.
+    pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
+        let mut seen = FilesSeen::default();
+        for folder in [&self.setup_folder, &self.shipped_folder] {
+            seen.layout.add_file(folder.join("layout.json"));
+        }
+        for mod_id in mod_ids {
+            let mut stamps = FileStamps::default();
+            if is_mod_name(&mod_id) {
+                for folder in self.folders_with_mods() {
+                    stamps.add_folder(&folder.join(&mod_id), 0);
+                }
+            }
+            seen.mods.insert(mod_id, stamps);
+        }
+        seen
+    }
+
+    fn folders_with_mods(&self) -> [PathBuf; 2] {
+        [&self.setup_folder, &self.shipped_folder].map(|folder| folder.join("mods"))
+    }
+
     /// Puts type declarations, and the settings that make editors use them, in
     /// your setup folder. Replaces those from the last start.
     pub fn write_types_for_editors(&self, type_declarations: &str) -> Result<()> {
@@ -167,10 +219,51 @@ impl ModFinder {
     }
 }
 
-fn not_a_mod_name(mod_id: &str) -> ModFailure {
-    ModFailure {
-        mod_id: mod_id.into(),
-        message: "not a mod's name. It should be the name of a folder in \"mods\"".into(),
+/// A layout can ask for any name, but not for a folder somewhere else.
+fn is_mod_name(mod_id: &str) -> bool {
+    let mut parts = Path::new(mod_id).components();
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(name)), None) if name == mod_id
+    )
+}
+
+impl FileStamps {
+    fn add_file(&mut self, path: PathBuf) {
+        // A file that isn't there is left out, which is a change too.
+        if let Ok(details) = fs::metadata(&path) {
+            self.0.push(FileStamp {
+                path,
+                changed_at: (details.ctime(), details.ctime_nsec()),
+                size: details.len(),
+                inode: details.ino(),
+            });
+        }
+    }
+
+    /// Follows links, because people link mods into their setup folder.
+    fn add_folder(&mut self, folder: &Path, depth: usize) {
+        let Ok(entries) = fs::read_dir(folder) else {
+            return;
+        };
+        let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.starts_with('.') || name == "node_modules" {
+                continue;
+            }
+            let file_type = path.extension().unwrap_or_default().to_string_lossy();
+            if path.is_dir() {
+                if depth < DEEPEST_WATCHED_FOLDER {
+                    self.add_folder(&path, depth + 1);
+                }
+            } else if WATCHED_FILE_TYPES.contains(&file_type.as_ref())
+                && self.0.len() < MOST_WATCHED_FILES
+            {
+                self.add_file(path);
+            }
+        }
     }
 }
 
@@ -346,6 +439,41 @@ mod tests {
         for file in files {
             assert!(file.text.unwrap_err().contains("could not be read"));
         }
+    }
+
+    #[test]
+    fn looking_again_shows_what_was_saved() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        folder.write("shipped/layout.json", "{}");
+        folder.write("setup/mods/tabs/main.js", "one");
+        folder.write("setup/mods/notes/main.js", "one");
+        let look = || finder.look_at_files(["tabs".into(), "notes".into(), "../x".into()]);
+        let first = look();
+        assert_eq!(look(), first);
+
+        // The same size, and as quickly as possible.
+        folder.write("setup/mods/tabs/main.js", "two");
+        let second = look();
+        assert_ne!(second.mods["tabs"], first.mods["tabs"]);
+        assert_eq!(second.mods["notes"], first.mods["notes"]);
+        assert_eq!(second.layout, first.layout);
+
+        folder.write("setup/mods/notes/parts/row.js", "");
+        folder.write("setup/layout.json", "{}");
+        let third = look();
+        assert_ne!(third.mods["notes"], second.mods["notes"]);
+        assert_ne!(third.layout, second.layout);
+
+        // None of these change what a mod does.
+        for file in [".main.js.swp", "README.md", "node_modules/x/index.js"] {
+            folder.write(&format!("setup/mods/tabs/{file}"), "");
+        }
+        assert_eq!(look(), third);
+
+        fs::remove_dir_all(folder.path().join("setup/mods/tabs")).unwrap();
+        assert_eq!(look().mods["tabs"], FileStamps::default());
+        assert_eq!(look().mods["../x"], FileStamps::default());
     }
 
     #[test]
