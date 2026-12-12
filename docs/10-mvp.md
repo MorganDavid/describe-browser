@@ -4,6 +4,22 @@ The MVP answers one question: **can you ask an agent to change the browser, and 
 
 It is three mods and the smallest core that supports them. Where this document and the [roadmap](08-roadmap.md) differ, follow this one first. It covers most of prototypes A and C; data mods (prototype B) come straight after.
 
+## Full docs
+
+This plan is the short version. Each stage links to the documents it needs. If they disagree with this plan about the MVP, this plan wins.
+
+- [1. Architecture](01-architecture.md)
+- [2. Browser view](02-browser-view.md)
+- [3. Tabs](03-tabs.md)
+- [4. Storage and data mods](04-storage-and-data-mods.md) (after the MVP)
+- [5. UI](05-ui.md)
+- [6. Mod language](06-mod-language.md)
+- [7. Core mods](07-core-mods.md)
+- [8. Roadmap](08-roadmap.md)
+- [9. Reactivity](09-reactivity.md)
+
+The research notes hold source-level evidence. They are older, so the numbered documents win over them.
+
 ## What it includes
 
 | Part | Does |
@@ -40,6 +56,8 @@ Sizes are rough guesses: **S** is a day or two, **M** is several days to two wee
 
 ### Stage 0: set up (S)
 
+**Read first:** [Architecture](01-architecture.md), [browser view research](research/browser-view.md), [mod runtime research](research/mod-runtime.md)
+
 **Build**
 - Install Rust. Full Xcode isn't needed.
 - A Rust project in this repository that opens an empty GPUI window.
@@ -51,6 +69,8 @@ Sizes are rough guesses: **S** is a day or two, **M** is several days to two wee
 **If it fails:** if no single version suits both, patch gpui-shell to use the newer GPUI. Find this out now, not in stage 4.
 
 ### Stage 1: one live web page (M)
+
+**Read first:** [Browser view](02-browser-view.md), [browser view research](research/browser-view.md)
 
 **Build**
 - A `WKWebView`, called directly from Rust, shown through `NativeView` in the right-hand part of the window.
@@ -66,6 +86,8 @@ Sizes are rough guesses: **S** is a day or two, **M** is several days to two wee
 **If it fails:** run GPUI's own `native_view` example and compare.
 
 ### Stage 2: a menu over the page (S–M)
+
+**Read first:** [Browser view](02-browser-view.md), [UI](05-ui.md), [browser view research](research/browser-view.md)
 
 The most important test in the MVP.
 
@@ -83,6 +105,8 @@ The most important test in the MVP.
 **If it fails:** patch GPUI's focus handling, or use a separate small window for menus. If neither works, stop and reconsider Swift.
 
 ### Stage 3: several tabs, in Rust (M)
+
+**Read first:** [Tabs](03-tabs.md), [Reactivity](09-reactivity.md), [tabs research](research/tabs-data.md)
 
 **Build**
 - The tab store: `id`, `url`, `title`, `live`, `openedAt`, `lastViewedAt`, and which tab is showing.
@@ -117,6 +141,8 @@ flowchart LR
 
 ### Stage 4: the first mod (M)
 
+**Read first:** [Mod language](06-mod-language.md), [UI](05-ui.md), [Reactivity](09-reactivity.md), [mod runtime research](research/mod-runtime.md)
+
 **Build**
 - Run gpui-shell inside our window.
 - `core/tabs`: `useTabs()`, `useActiveTab()` and the `tabs` operations.
@@ -136,6 +162,8 @@ export default class VerticalTabs extends View {
 **Watch for:** the cost of redrawing while pages load. Write down the time per redraw with 5 and with 50 tabs.
 
 ### Stage 5: mods inside mods (M)
+
+**Read first:** [Mod language](06-mod-language.md), [Core mods](07-core-mods.md), [UI](05-ui.md), [mod runtime research](research/mod-runtime.md)
 
 **Build**
 - `Mod.new(id, props)`, which places another mod.
@@ -162,6 +190,8 @@ export default class Window extends View {
 
 ### Stage 6: live reload (S–M)
 
+**Read first:** [Mod language](06-mod-language.md), [mod runtime research](research/mod-runtime.md)
+
 **Build**
 - Watch the mod folders and reload a mod when its files change.
 - Keep the last working version on screen when a new one fails.
@@ -175,6 +205,8 @@ export default class Window extends View {
 
 ### Stage 7: finish the tabs mod (S–M)
 
+**Read first:** [Core mods](07-core-mods.md), [UI](05-ui.md), [Tabs](03-tabs.md), [UI research](research/ui-primitives.md)
+
 **Build**, as mod code apart from any missing general abilities:
 - An address field that opens or navigates, and treats other text as a search.
 - A close button on each row, and a highlight on the current tab.
@@ -184,6 +216,8 @@ export default class Window extends View {
 **Done when** you can browse normally for 30 minutes using only this browser.
 
 ### Stage 8: the agent test (S)
+
+**Read first:** [Mod language](06-mod-language.md), [Core mods](07-core-mods.md)
 
 **Build**
 - A short `AGENTS.md`: what each mod does, the `core` functions, and how to check a change.
