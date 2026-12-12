@@ -299,7 +299,7 @@ Types catch mistakes in code that hasn't run yet, such as a misspelled function 
 **Result:** it works without a patch, also when the window is covered or minimised.
 
 - `test-support` changes two things in the real app: it notes where named elements were drawn, and in debug builds it lets the window's drawing be read back, which costs a little speed. Everything else it adds only runs in tests.
-- It is a cargo feature, `window-pictures`, which `run.sh` turns on except with `--release`.
+- So every build has it, including releases, where neither of those applies. Check this again when upgrading GPUI.
 - The page's area is blank. Tab titles and addresses that mods draw are visible.
 - The command writes the file, not the browser. Otherwise an agent in a sandbox could have the browser write anywhere.
 
@@ -352,7 +352,7 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 
 ## After the MVP
 
-1. **More for agents:** `check` without a running browser, which loads and draws each mod once, and `shot` in release builds. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
+1. **More for agents:** `check` without a running browser, which loads and draws each mod once. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
 2. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
 3. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
 4. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods. Resizing with the pointer also saves to `layout.json`.

@@ -64,7 +64,7 @@ This saves a picture of the window and prints its path. It loads what you saved 
 
 - It works while the window is covered, and needs no permission to record the screen.
 - The page's area is always blank. That isn't a mistake.
-- It says so if this build of the browser can't do it. Then tell the user that you haven't seen the change.
+- If it fails, tell the user that you haven't seen the change.
 
 ## Choose the file to change
 

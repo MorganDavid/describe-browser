@@ -4,25 +4,23 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[features]
-# For `change-browse shot`. `run.sh` turns it on, except for a release. It uses
-# GPUI's options for tests, the only way to have it draw into a picture.
-window-pictures = ["dep:image", "gpui/test-support", "gpui_platform/test-support"]
-
 # These versions move together. gpui-shell 0.13.0 requires exactly gpui-pre
 # 0.3.16, which is also the first release where a hover-only element above a
 # NativeView no longer blocks clicks on the page (zed#67686).
 [dependencies]
 anyhow = "1"
 futures = "0.3"
-gpui = { package = "gpui-pre", version = "=0.3.16" }
+# test-support is for `change-browse shot`: it is the only way to have GPUI draw
+# into a picture. In the app it changes nothing else that matters, but check that
+# again when upgrading. See stage 6 in docs/10-mvp.md.
+gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 # runtime_shaders compiles Metal shaders at launch, so Xcode isn't needed.
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "runtime_shaders"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "runtime_shaders", "test-support"] }
 # No default features: "webview" would switch everything to the GPUI Fast fork.
 # gpui-shell's own base library, for its text input.
 gpui-base = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
 gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs"] }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = "0.3"
@@ -30,6 +28,3 @@ objc2-web-kit = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tracing = "0.1"
-
-[dev-dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }

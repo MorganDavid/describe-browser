@@ -139,7 +139,7 @@ const boxes = {
     outs:[['Question','Errors or Picture. src/connect_boxes.rs answers it: first live reload loads what was saved, then the problem list or the window picture gives the answer.'],['Printed text and an exit code','0: nothing is wrong. 1: there are errors. 2: part of it was not checked.'],['A PNG file','Written by the command, not by the browser']]},
   picture: {x:340,y:880,name:'Window picture',short:'Draws to a PNG',file:'src/window_picture.rs',
     job:'Makes a picture of the window as it was last drawn, without its pages.',
-    hides:'GPUI\'s options for tests, which are only built in when run.sh makes a development build.', swap:'a patched GPUI that needs no test options.',
+    hides:'GPUI\'s options for tests, the only way to have it draw into a picture.', swap:'a patched GPUI that needs no test options.',
     ins:[['take_picture_of_window(window)','It may be covered or minimised. No screen-recording permission is needed.']],
     outs:[['A PNG file, or why not','The area of the page is blank, because WebKit draws that.']]},
   runtime: {x:340,y:170,name:'Mod runtime',short:'Runs JavaScript',file:'src/mod_runtime.rs, around gpui-shell',
