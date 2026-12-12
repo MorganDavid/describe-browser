@@ -1,5 +1,7 @@
 # 8. Roadmap
 
+**Start with the [MVP build plan](10-mvp.md).** It covers most of prototypes A and C below in a practical order. This document is the longer view.
+
 ## Order
 
 ```mermaid

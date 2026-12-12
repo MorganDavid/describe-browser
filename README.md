@@ -68,8 +68,9 @@ Otherwise, it is a mod.
 7. [Core mods](docs/07-core-mods.md): the first mods and how they fit together
 8. [Roadmap](docs/08-roadmap.md): prototypes, build order, risks, open questions
 9. [Reactivity](docs/09-reactivity.md): how a change anywhere reaches the screen
+10. [MVP build plan](docs/10-mvp.md): what to build first, in stages
 
-Short on time? Read 1, 7, 8 and 9.
+Short on time? Read 1, 9 and 10.
 
 The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**. The research notes are kept as written. In particular, they discuss TSX, hooks and `bookmarks@1` interfaces, which we have since dropped, and one wrongly says long-list rows can't have click handlers.
 
