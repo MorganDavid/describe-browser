@@ -45,7 +45,7 @@ flowchart TB
     s3 --> s4["4. The first mod"]
     s4 --> s5a["5, part 1. Test two pages side by side"]
     s5a --> s5["5, part 2. The layout file"]
-    s5 --> s6["6. Live reload"]
+    s5 --> s6["6. Live reload, and tools for the agent"]
     s6 --> s7["7. Finish the tabs mod"]
     s7 --> s8["8. The agent test"]
 ```
@@ -223,9 +223,13 @@ Built. See [how it works](stage-5-how-it-works.md).
 - A broken layout file shows an error and the shipped layout is used.
 - Dragging the sidebar's edge is smooth beside a heavy page.
 
-### Stage 6: live reload (S–M)
+### Stage 6: live reload and tools for the agent (M)
 
-**Read first:** [Mod language](06-mod-language.md), [mod runtime research](research/mod-runtime.md)
+**Read first:** [Mod language](06-mod-language.md), [mod runtime research](research/mod-runtime.md), [the first mod's review](research/first-mod-transcript-review.md)
+
+Live reload shows you a change at once. The commands let an agent see it too, so it can fix its own mistakes. As in Herdr, the agent isn't sent errors: its guide tells it to run `check` after every change.
+
+#### Part 1: live reload
 
 **Build**
 - Watch the mod folders and reload a mod when its files change.
@@ -238,6 +242,59 @@ Built. See [how it works](stage-5-how-it-works.md).
 - Saving broken code changes nothing except to show the error.
 - Fixing it clears the error.
 - An endless loop in a mod is stopped, and you can still use the browser.
+
+#### Part 2: `errors`
+
+`change-browse errors --config <folder>` asks the running browser what is wrong now, and prints it.
+
+**Build**
+- A local socket that only you can access, never a network port (ARC-7). Each setup folder has its own, so two browsers don't mix. `shot` uses it too.
+- **One list of current errors**, with one owner. The window and the command both read it, so an agent always gets at least what you see.
+- The layout's errors, and each mod's errors from loading, drawing and clicks, with file and line. A layout mistake with no line, such as a repeated `id`, names the entry instead.
+- An error goes away once it is fixed. Reloading a mod clears its click errors.
+- **Wait for the latest save.** If files have changed and the browser hasn't loaded them yet, wait until it has. Otherwise an agent could save, ask at once and be told that all is well.
+- Say which version is running, such as "your change failed, so the previous version is still showing".
+- Recent `console.log()` messages from mods, kept apart from the errors.
+- Exit with 0 if there are no errors and 1 if there are. If the browser isn't running, say so and exit with 2, so that silence never looks like success.
+
+**Done when**
+- An agent can break a mod, read the error, fix it and see `errors` come back empty, with nobody pasting anything.
+- The same works for `layout.json`.
+- Saving a broken file and asking at once always reports the error.
+- It answers while a mod is stuck in an endless loop, or soon after the loop is stopped.
+
+**In the window,** show every error for now, including errors from clicks, which stage 5 only prints. A setting to hide them comes after the MVP.
+
+#### Part 3: `check`
+
+`change-browse check --config <folder>` is the one command an agent runs after every change. It checks the types in all your mods, then does what `errors` does.
+
+Types catch mistakes in code that hasn't run yet, such as a misspelled function in a click. A trial with TypeScript 5.9.3 took 0.3 seconds. It found a wrong import, event name, tab field, method, argument type and argument count. It missed a misspelled theme colour, because `cx` has no type in plain JavaScript.
+
+**Build**
+- Set `noImplicitAny` to `false` in the `jsconfig.json` we write. Without that, the trial gave about 30 complaints about working mods, which would hide the real mistakes. With it, two were left, both about one array argument.
+- Run TypeScript's checker with the types in `types/`. For the MVP it needs Node, and `run.sh` copies a fixed version of TypeScript into the app. Mods still run without either.
+- If Node is missing, or the browser isn't running, say which half was skipped and exit with 2.
+- Tell agents to run it after every change, in the [mod-writing skill](../.claude/skills/change-mod-writing/SKILL.md).
+
+**Done when**
+- The shipped mod passes.
+- A misspelled function inside a click is reported without clicking.
+- An agent with only the skill runs `check` after its change without being asked.
+
+#### Part 4: `shot`, if it stays easy
+
+`change-browse shot [file.png] --config <folder>` saves a picture of the window and prints its path.
+
+**Try first, for up to a day.** GPUI 0.3.16 can already draw a window to a picture on macOS, with `Window::render_to_image`, but only when its `test-support` option is on. Herdr patched GPUI to avoid that option. Try it without a patch, in development builds only, and find out:
+- Does turning on `test-support` change how the real app behaves?
+- Does it work when the window is covered or minimised?
+
+If it needs a patched GPUI, stop, write down why, and leave `shot` until after the MVP. Stage 6 is finished without it.
+
+**Pages are left out.** WebKit draws them separately, so their area should be blank. Check that it is, because pages can be private.
+
+**Done when** an agent can move the sidebar, take a picture and see that it moved, without screen-recording permission.
 
 ### Stage 7: finish the tabs mod (S–M)
 
@@ -256,7 +313,7 @@ Built. See [how it works](stage-5-how-it-works.md).
 **Read first:** [Mod language](06-mod-language.md), [Core mods](07-core-mods.md)
 
 **Build**
-- A short `AGENTS.md`: what each mod does, the `core` functions, [when to change the layout and when to change a mod](05-ui.md#which-file-to-change), and how to check a change.
+- A short `AGENTS.md`: what each mod does, the `core` functions, [when to change the layout and when to change a mod](05-ui.md#which-file-to-change), and how to check a change with `check` and `shot`.
 - `browser fork`, and a menu item that opens the setup folder.
 
 **Then ask Claude Code, with no changes to Rust allowed:**
@@ -282,13 +339,14 @@ Built. See [how it works](stage-5-how-it-works.md).
 
 ## After the MVP
 
-1. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
-2. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
-3. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods. Resizing with the pointer also saves to `layout.json`.
-4. **`tab-organizer`**, so order and folders are kept, and `props`, so one mod can show different lists.
-5. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
-6. [Panes and splits](05-ui.md#panes-and-splits), with dragging, building on the stage 5 test.
-7. Dragging tabs, then horizontal tabs.
-8. [Mods inside mods](05-ui.md#mods-inside-mods), for windows the layout can't describe.
+1. **More for agents:** `check` without a running browser, which loads and draws each mod once, and `shot`, if stage 6 left it out. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
+2. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
+3. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
+4. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods. Resizing with the pointer also saves to `layout.json`.
+5. **`tab-organizer`**, so order and folders are kept, and `props`, so one mod can show different lists.
+6. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
+7. [Panes and splits](05-ui.md#panes-and-splits), with dragging, building on the stage 5 test.
+8. Dragging tabs, then horizontal tabs.
+9. [Mods inside mods](05-ui.md#mods-inside-mods), for windows the layout can't describe.
 
 Then continue with the [roadmap](08-roadmap.md).

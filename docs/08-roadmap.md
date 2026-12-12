@@ -76,7 +76,7 @@ After A. Dragging rows between mods also needs B. The core places `vertical-tabs
 - Popups, JavaScript dialogs, file upload, basic downloads, permission prompts
 - Panes: create, split, drag, focus and close
 - Recovery screen and the other core-drawn prompts
-- `check`, `shot`, `fork`, `errors`, `undo`
+- `undo`, `check` without a running browser, and `shot` if the MVP left it out. `errors`, `fork` and a first `check` come with [the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m)
 
 **Done when** you can browse for an hour, quit, reopen and find everything where you left it.
 

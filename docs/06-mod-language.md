@@ -280,8 +280,10 @@ Mods are trusted code, so only add them from people you trust.
 | `browser do <command>` | Run any command |
 | `browser data <mod>` | List a data mod's queries and actions, and who uses them |
 | `browser why <mod>` | What made a view redraw |
-| `browser errors` | Recent errors by mod |
+| `browser errors` | What is wrong now in the layout and each mod, with file and line |
 | `browser undo <mod>` | Return to the previous version |
+
+`errors`, a first `check` and, if it is easy, `shot` come in [stage 6 of the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m). That `check` covers types and the errors in the running browser; the rest follows later. Until there is an installed `browser` command, they are run as `change-browse errors` and so on.
 
 `AGENTS.md` and the type files are rewritten at every start to match the installed version. Because the style is less familiar to agents, **the guide and example mods are part of the product**, not an extra.
 
@@ -290,7 +292,7 @@ Two cautions:
 - `check` can't prove a mod is right. It doesn't click everything or wait for later states.
 - `shot` can capture private page content. Pages are hidden in it by default; showing them needs an extra option.
 
-Checking types requires TypeScript's checker, which mods don't need in order to run. How to bundle it is an open question.
+Checking types requires TypeScript's checker, which mods don't need in order to run. The MVP runs it with Node. How to bundle it without Node is an open question.
 
 ## Permissions
 
