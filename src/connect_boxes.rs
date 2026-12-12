@@ -4,7 +4,9 @@
 
 use crate::{
     browser::{Browser, PageEvent, WebEngine},
-    commands_for_agents::{ALL_IS_WELL, Answer, Question, Request, SOMETHING_IS_WRONG},
+    commands_for_agents::{
+        ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
+    },
     core_api_for_mods::core_api_for_mods,
     layout::{WindowLayout, reserve_shortcuts},
     live_reload::LiveReload,
@@ -12,10 +14,11 @@ use crate::{
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::when_something_changes,
+    window_picture::take_picture_of_window,
 };
 use anyhow::Result;
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
-use gpui::{App, AsyncApp, Entity, Window, prelude::*};
+use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Window, prelude::*};
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say. `questions` come from
@@ -55,8 +58,11 @@ pub fn connect_boxes(
         window,
         cx,
     );
-    cx.spawn(async move |cx| answer_questions(questions, &live_reload, &problems, cx).await)
-        .detach();
+    let window = window.window_handle();
+    cx.spawn(async move |cx| {
+        answer_questions(questions, &live_reload, &problems, window, cx).await
+    })
+    .detach();
     window_layout
 }
 
@@ -65,6 +71,7 @@ async fn answer_questions(
     mut questions: UnboundedReceiver<Question>,
     live_reload: &LiveReload,
     problems: &Entity<ProblemList>,
+    window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     while let Some(question) = questions.next().await {
@@ -79,6 +86,21 @@ async fn answer_questions(
                 Answer {
                     text: report.text,
                     exit_code,
+                    picture: Vec::new(),
+                }
+            }
+            Request::Picture => {
+                match window.update(cx, |_, window, _| take_picture_of_window(window))? {
+                    Ok(picture) => Answer {
+                        text: String::new(),
+                        exit_code: ALL_IS_WELL,
+                        picture,
+                    },
+                    Err(error) => Answer {
+                        text: format!("could not take a picture: {error:#}"),
+                        exit_code: COULD_NOT_TELL,
+                        picture: Vec::new(),
+                    },
                 }
             }
         };

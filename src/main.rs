@@ -14,6 +14,7 @@ mod tabs;
 #[cfg(test)]
 mod temporary_folder;
 mod web;
+mod window_picture;
 
 use anyhow::Result;
 use commands_for_agents::{

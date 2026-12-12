@@ -30,6 +30,8 @@ const TIME_BEFORE_SAYING_WE_WAIT: Duration = Duration::from_secs(3);
 pub enum Request {
     /// What is wrong now?
     Errors,
+    /// What does the window look like?
+    Picture,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,6 +39,9 @@ pub struct Answer {
     /// Printed as it is.
     pub text: String,
     pub exit_code: u8,
+    /// A PNG file, or nothing. It follows the rest as it is, because it is long.
+    #[serde(skip)]
+    pub picture: Vec<u8>,
 }
 
 /// Something an agent wants to know. Dropping it says that nobody can answer.
@@ -99,14 +104,19 @@ fn pass_on_question(mut stream: UnixStream, questions: &UnboundedSender<Question
             answer.recv().unwrap_or_else(|_| Answer {
                 text: "The browser is closing.".into(),
                 exit_code: COULD_NOT_TELL,
+                picture: Vec::new(),
             })
         }
         Err(_) => Answer {
             text: "The browser that is open doesn't know this command. Restart it.".into(),
             exit_code: COULD_NOT_TELL,
+            picture: Vec::new(),
         },
     };
-    stream.write_all(&serde_json::to_vec(&answer)?)?;
+    let mut bytes = serde_json::to_vec(&answer)?;
+    bytes.push(b'\n');
+    bytes.extend(answer.picture);
+    stream.write_all(&bytes)?;
     Ok(())
 }
 
@@ -152,7 +162,12 @@ fn ask_at(socket: &Path, request: &Request) -> Result<Answer> {
         }
     }
     ensure!(!answer.is_empty(), "the browser quit before it answered");
-    serde_json::from_slice(&answer).context("the browser gave an answer that makes no sense")
+    // JSON never has a line break inside its text.
+    let end_of_line = answer.iter().position(|byte| *byte == b'\n');
+    let picture = answer.split_off(end_of_line.map_or(answer.len(), |end| end + 1));
+    let answer = serde_json::from_slice(&answer)
+        .context("the browser gave an answer that makes no sense")?;
+    Ok(Answer { picture, ..answer })
 }
 
 /// The name comes from the folder's real path, so every way of writing the path
@@ -220,6 +235,7 @@ mod tests {
         let expected = Answer {
             text: "Two\nlines".into(),
             exit_code: 1,
+            picture: b"a\nb\n\xff".into(),
         };
         let given = expected.clone();
         let browser = thread::spawn(move || {
