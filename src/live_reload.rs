@@ -82,10 +82,9 @@ impl LiveReload {
         }
     }
 
-    /// Loads everything that was saved since the last time, however recently.
-    /// When it returns, the list of problems is about the files as they are.
-    /// Fails only if the window has closed.
-    pub fn load_what_changed(&self, cx: &mut AsyncApp) -> Result<()> {
+    /// Loads everything that was saved since the last time, however recently. Fails
+    /// only if the window has closed.
+    fn load_what_changed(&self, cx: &mut AsyncApp) -> Result<()> {
         let before = self.loaded.borrow().clone();
         let mut seen = self
             .mod_finder
@@ -120,6 +119,13 @@ impl LiveReload {
         self.mod_runtime.reload_mods(changed, self.window, cx)
     }
 
+    /// Loads what was saved and draws it, even if the window is covered. Then the
+    /// list of problems has everything. Fails only if the window has closed.
+    pub fn bring_problems_up_to_date(&self, cx: &mut AsyncApp) -> Result<()> {
+        self.load_what_changed(cx)?;
+        self.mod_runtime.draw_now(self.window, cx)
+    }
+
     fn mod_ids(&self, cx: &App) -> Vec<String> {
         let places = self.window_layout.read(cx).places();
         places.map(|place| place.mod_id.clone()).collect()
@@ -133,8 +139,15 @@ impl LiveReload {
         } else {
             say_which_layout_is_used(in_use)
         };
-        let (errors, warnings) = (refused.errors, refused.warnings);
-        self.tell_about_layout(errors, Some(used_instead), warnings, false, cx);
+        let in_use = in_use.map(Path::to_path_buf);
+        let result = LoadResult {
+            problems: refused.errors,
+            used_instead: Some(used_instead),
+            warnings: refused.warnings,
+            running_from: in_use.map(|file| file.display().to_string()),
+            ..Default::default()
+        };
+        self.tell_about_layout(result, cx);
     }
 
     /// Also starts the mods that weren't on screen yet, and notes what their files
@@ -163,8 +176,16 @@ impl LiveReload {
 
         let was_refused = !layout.errors.is_empty();
         let used_instead = was_refused.then(|| say_which_layout_is_used(layout.file.as_deref()));
-        let (errors, warnings) = (layout.errors.clone(), layout.warnings.clone());
-        self.tell_about_layout(errors, used_instead, warnings, true, cx);
+        let running_from = layout.file.as_ref().map(|file| file.display().to_string());
+        let result = LoadResult {
+            problems: layout.errors.clone(),
+            used_instead,
+            warnings: layout.warnings.clone(),
+            is_new_version: true,
+            running_from,
+            ..Default::default()
+        };
+        self.tell_about_layout(result, cx);
         self.window_layout.update(cx, |window_layout, cx| {
             window_layout.set_layout(layout, new_views, cx);
         });
@@ -177,23 +198,9 @@ impl LiveReload {
         });
     }
 
-    fn tell_about_layout(
-        &self,
-        problems: Vec<String>,
-        used_instead: Option<String>,
-        warnings: Vec<String>,
-        is_new_version: bool,
-        cx: &mut App,
-    ) {
-        let result = LoadResult {
-            name: String::new(),
-            problems,
-            used_instead,
-            warnings,
-            is_new_version,
-        };
-        self.problems.update(cx, |list, cx| {
-            list.set_load_result(About::Layout, result, cx)
+    fn tell_about_layout(&self, result: LoadResult, cx: &mut App) {
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::Layout, result, cx);
         });
     }
 }

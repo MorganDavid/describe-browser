@@ -1,6 +1,6 @@
 //! Finds what is in your setup folder and what the app ships with: the folders
 //! of a mod, and the text of `layout.json`. Yours come first. Nothing else knows
-//! where they live, how `mod.json` is read, or about `--config`.
+//! where they live, or how `mod.json` is read.
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
@@ -117,15 +117,18 @@ impl ModFinder {
         }
     }
 
-    /// Uses the setup folder named by `--config`, or else the usual one. The
-    /// shipped files are in the app itself.
-    pub fn from_command_line() -> Result<Self> {
-        let arguments = std::env::args_os().skip(1);
-        let setup_folder = choose_setup_folder(arguments, std::env::var_os("HOME"))?;
+    /// Uses this setup folder, or else the usual one. The shipped files are in the
+    /// app itself.
+    pub fn for_setup_folder(setup_folder: Option<PathBuf>) -> Result<Self> {
+        let setup_folder = choose_setup_folder(setup_folder, std::env::var_os("HOME"))?;
         let program = std::env::current_exe().context("could not find the app's own folder")?;
         let contents_folder = program.parent().and_then(Path::parent);
         let contents_folder = contents_folder.context("could not find the app's own folder")?;
         Ok(Self::new(setup_folder, contents_folder.join("Resources")))
+    }
+
+    pub fn setup_folder(&self) -> &Path {
+        &self.setup_folder
     }
 
     /// Every copy of `layout.json`, in the order to try them. You may have none.
@@ -271,21 +274,12 @@ fn write_file(path: &Path, contents: &str) -> Result<()> {
     fs::write(path, contents).with_context(|| format!("could not write {}", path.display()))
 }
 
-fn choose_setup_folder(
-    arguments: impl IntoIterator<Item = OsString>,
-    home_folder: Option<OsString>,
-) -> Result<PathBuf> {
-    let mut arguments = arguments.into_iter();
-    let Some(argument) = arguments.next() else {
+fn choose_setup_folder(chosen: Option<PathBuf>, home_folder: Option<OsString>) -> Result<PathBuf> {
+    let Some(folder) = chosen else {
         let home_folder = home_folder.context("HOME is not set; use --config <folder>")?;
         return Ok(Path::new(&home_folder).join(".config/change-browse"));
     };
-    let (true, Some(folder), None) = (argument == "--config", arguments.next(), arguments.next())
-    else {
-        bail!("usage: change-browse [--config <folder>]");
-    };
     // Checked, because a misspelled name would otherwise look like an empty setup.
-    let folder = PathBuf::from(folder);
     if !folder.is_dir() {
         bail!("--config: there is no folder at {}", folder.display());
     }
@@ -477,24 +471,15 @@ mod tests {
     }
 
     #[test]
-    fn the_command_line_can_name_another_setup_folder() {
+    fn the_setup_folder_can_be_another_one_that_exists() {
         let folder = TemporaryFolder::new();
-        let other_setup = folder.path().as_os_str().to_owned();
-        let choose = |arguments: &[&std::ffi::OsStr]| {
-            let arguments = arguments.iter().map(|&argument| argument.to_owned());
-            choose_setup_folder(arguments, Some("/Users/someone".into()))
-        };
+        let choose = |chosen| choose_setup_folder(chosen, Some("/Users/someone".into()));
         assert_eq!(
-            choose(&[]).unwrap(),
+            choose(None).unwrap(),
             Path::new("/Users/someone/.config/change-browse")
         );
-        assert_eq!(
-            choose(&["--config".as_ref(), &other_setup]).unwrap(),
-            folder.path()
-        );
-        assert!(choose(&["--config".as_ref()]).is_err());
-        assert!(choose(&["--other".as_ref(), &other_setup]).is_err());
-        assert!(choose(&["--config".as_ref(), "/no/such/folder".as_ref()]).is_err());
+        assert_eq!(choose(Some(folder.path().into())).unwrap(), folder.path());
+        assert!(choose(Some("/no/such/folder".into())).is_err());
     }
 
     #[test]

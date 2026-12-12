@@ -17,6 +17,7 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-fe
 # gpui-shell's own base library, for its text input.
 gpui-base = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
 gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs"] }
+libc = "0.2"
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"

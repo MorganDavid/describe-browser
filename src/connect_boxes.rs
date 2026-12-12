@@ -4,6 +4,7 @@
 
 use crate::{
     browser::{Browser, PageEvent, WebEngine},
+    commands_for_agents::{ALL_IS_WELL, Answer, Question, Request, SOMETHING_IS_WRONG},
     core_api_for_mods::core_api_for_mods,
     layout::{WindowLayout, reserve_shortcuts},
     live_reload::LiveReload,
@@ -12,15 +13,17 @@ use crate::{
     problem_list::{About, LoadResult, ProblemList},
     reactivity::when_something_changes,
 };
-use futures::channel::mpsc::UnboundedReceiver;
-use gpui::{App, Entity, Window, prelude::*};
-use std::rc::Rc;
+use anyhow::Result;
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use gpui::{App, AsyncApp, Entity, Window, prelude::*};
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
-/// work, and mistakes in `layout.json`.
+/// work, mistakes in `layout.json`, and what mods say. `questions` come from
+/// agents.
 pub fn connect_boxes(
     engine: Box<dyn WebEngine>,
     events: UnboundedReceiver<PageEvent>,
+    questions: UnboundedReceiver<Question>,
     mod_finder: ModFinder,
     print_problem: impl Fn(&str) + 'static,
     window: &mut Window,
@@ -36,7 +39,6 @@ pub fn connect_boxes(
     };
     let mod_runtime =
         ModRuntime::new(core_api, tell, cx).expect("the JavaScript engine should always start");
-    let mod_runtime = Rc::new(mod_runtime);
     let types = mod_runtime.type_declarations();
     if let Err(error) = types.and_then(|types| mod_finder.write_types_for_editors(&types)) {
         eprintln!("could not write types for mods: {error:#}");
@@ -45,15 +47,44 @@ pub fn connect_boxes(
     when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
 
     let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
-    LiveReload::start(
+    let live_reload = LiveReload::start(
         mod_finder,
         mod_runtime,
         window_layout.clone(),
-        problems,
+        problems.clone(),
         window,
         cx,
     );
+    cx.spawn(async move |cx| answer_questions(questions, &live_reload, &problems, cx).await)
+        .detach();
     window_layout
+}
+
+/// Until the window closes.
+async fn answer_questions(
+    mut questions: UnboundedReceiver<Question>,
+    live_reload: &LiveReload,
+    problems: &Entity<ProblemList>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    while let Some(question) = questions.next().await {
+        live_reload.bring_problems_up_to_date(cx)?;
+        let answer = match question.request {
+            Request::Errors => {
+                let report = problems.read_with(cx, |problems, _| problems.write_report());
+                let exit_code = match report.has_problems {
+                    true => SOMETHING_IS_WRONG,
+                    false => ALL_IS_WELL,
+                };
+                Answer {
+                    text: report.text,
+                    exit_code,
+                }
+            }
+        };
+        question.answer(answer);
+    }
+    Ok(())
 }
 
 /// Puts what the mod runtime says in the list, which knows nothing about mods.
@@ -64,6 +95,7 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
             problems: reasons,
             used_instead,
             is_new_version,
+            running_from,
         } => {
             let result = LoadResult {
                 name: news.mod_id.into(),
@@ -71,10 +103,15 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
                 used_instead,
                 warnings: Vec::new(),
                 is_new_version,
+                running_from: running_from.map(|folder| folder.display().to_string()),
             };
             problems.set_load_result(about, result, cx);
         }
         ModEvent::Drawn { problems: reasons } => problems.set_draw_problems(about, reasons, cx),
+        ModEvent::Failed { problem } => problems.add_problem(about, problem, cx),
+        ModEvent::Said { level, text } => {
+            problems.add_message(format!("{} {level}: {text}", news.mod_id));
+        }
     }
 }
 
@@ -83,6 +120,7 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
 mod tests {
     use super::*;
     use crate::{fake_web_engine::FakeWeb, layout, tabs::TabId, temporary_folder::TemporaryFolder};
+    use futures::channel::mpsc::{UnboundedSender, unbounded};
     use gpui::{
         Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
     };
@@ -92,6 +130,7 @@ mod tests {
         web: FakeWeb,
         /// Has `setup`, the setup folder, in it.
         folder: TemporaryFolder,
+        questions: UnboundedSender<Question>,
         problems: Rc<RefCell<Vec<String>>>,
     }
 
@@ -119,8 +158,10 @@ mod tests {
             layout::init(cx);
         });
         let (web, events) = FakeWeb::new();
+        let (sender, questions) = unbounded();
         let setup = Setup {
             web,
+            questions: sender,
             folder: TemporaryFolder::new(),
             problems: Rc::default(),
         };
@@ -137,7 +178,8 @@ mod tests {
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let window_layout = connect_boxes(engine, events, mod_finder, report, window, cx);
+            let window_layout =
+                connect_boxes(engine, events, questions, mod_finder, report, window, cx);
             OnlyChild(window_layout)
         });
         cx.run_until_parked();
@@ -179,6 +221,16 @@ export default class TestMod extends View {{
             };
             write("mod.json", description);
             write("main.js", code);
+        }
+
+        /// What `change-browse errors` would print, and its exit code.
+        fn ask_for_errors(&self, cx: &mut VisualTestContext) -> (String, u8) {
+            let (question, answer) = Question::new(Request::Errors);
+            self.questions.unbounded_send(question).unwrap();
+            // No time passes, so live reload can't have noticed anything by itself.
+            cx.run_until_parked();
+            let answer = answer.try_recv().unwrap();
+            (answer.text, answer.exit_code)
         }
 
         /// Returns what was printed since the last time.
@@ -531,6 +583,58 @@ export default class TestMod extends View {{
         assert!(cx.debug_bounds("layout-problems").is_none());
         assert!(cx.debug_bounds("place notes").is_none());
         assert_eq!(count_loads(&setup), 1);
+    }
+
+    #[gpui::test]
+    fn errors_are_about_the_files_as_they_are_now(cx: &mut TestAppContext) {
+        let (setup, cx) = open(None, cx);
+        let (text, exit_code) = setup.ask_for_errors(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(text.starts_with("No errors.\n"), "{text}");
+        assert!(text.contains("/mods/vertical-tabs"), "{text}");
+
+        for (broken, expected) in [
+            ("export default class {".to_string(), "main.js:1"),
+            (test_mod("missing();", ""), "main.js:7:"),
+        ] {
+            setup.write_mod("vertical-tabs", &broken);
+            let (text, exit_code) = setup.ask_for_errors(cx);
+            assert_eq!(exit_code, 1);
+            assert!(text.contains(expected), "{text}");
+            assert!(text.contains("previous version"), "{text}");
+        }
+        // It works until it is clicked.
+        setup.write_mod("vertical-tabs", &test_mod("", "missing();"));
+        assert_eq!(setup.ask_for_errors(cx).1, 0);
+        click_panel(100., cx);
+        let (text, exit_code) = setup.ask_for_errors(cx);
+        assert_eq!(exit_code, 1);
+        assert!(text.contains("main.js:8:"), "{text}");
+        // The window shows it too.
+        assert!(cx.debug_bounds("mod-problems").is_some());
+
+        setup.write_mod("vertical-tabs", &test_mod("", ""));
+        assert_eq!(setup.ask_for_errors(cx).1, 0);
+        assert!(cx.debug_bounds("mod-problems").is_none());
+    }
+
+    #[gpui::test]
+    fn errors_include_the_layout(cx: &mut TestAppContext) {
+        let (setup, cx) = open(None, cx);
+        let twice = r#"{ "row": [{ "mod": "vertical-tabs" }, { "mod": "vertical-tabs" }] }"#;
+        setup.folder.write("setup/layout.json", twice);
+        let (text, exit_code) = setup.ask_for_errors(cx);
+        assert_eq!(exit_code, 1);
+        assert!(text.contains("the id \"vertical-tabs\""), "{text}");
+
+        let odd = r#"{ "row": [{ "mod": "vertical-tabs", "colour": 1 }, { "pages": true }] }"#;
+        setup.folder.write("setup/layout.json", odd);
+        let (text, exit_code) = setup.ask_for_errors(cx);
+        assert_eq!(exit_code, 0);
+        assert!(
+            text.contains("Warnings:") && text.contains("\"colour\""),
+            "{text}"
+        );
     }
 
     #[gpui::test]
