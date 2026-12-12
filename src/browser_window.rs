@@ -5,6 +5,7 @@
 
 use crate::{
     browser::{Browser, PageEvent, WebEngine},
+    reactivity::when_something_changes,
     tabs::{Live, TabId},
 };
 use anyhow::Result;
@@ -52,6 +53,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-]", Forward, None),
         KeyBinding::new("cmd-r", Reload, None),
     ]);
+    when_something_changes(|_, cx| cx.refresh_windows(), cx);
 }
 
 /// Pages see keys first, so without this a page could keep our shortcuts.
@@ -101,8 +103,8 @@ impl BrowserWindow {
     /// Shows the tab `step` places after this one, in the order they opened.
     fn switch_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.update(cx, |browser, cx| {
-            let tabs = browser.tabs.tabs();
-            let shown = browser.tabs.shown();
+            let tabs = browser.read_tab_store().tabs();
+            let shown = browser.read_tab_store().shown();
             let Some(index) = tabs.iter().position(|tab| Some(tab.id) == shown) else {
                 return;
             };
@@ -120,7 +122,7 @@ impl BrowserWindow {
         cx.listener(move |this, _: &A, window, cx| {
             this.close_menu(window, cx);
             this.browser.update(cx, |browser, cx| {
-                if let Some(tab) = browser.tabs.shown() {
+                if let Some(tab) = browser.read_tab_store().shown() {
                     act(browser, tab, window, cx);
                 }
             });
@@ -167,7 +169,7 @@ impl BrowserWindow {
             format!("https://{address}")
         };
         let browser = self.browser.read(cx);
-        if let Some(tab) = browser.tabs.shown() {
+        if let Some(tab) = browser.read_tab_store().shown() {
             report(browser.navigate(tab, &url));
         }
     }
@@ -206,8 +208,8 @@ impl BrowserWindow {
 
     fn render_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let browser = self.browser.read(cx);
-        let shown = browser.tabs.shown();
-        let titles = browser.tabs.tabs().iter().map(|tab| {
+        let shown = browser.read_tab_store().shown();
+        let titles = browser.read_tab_store().tabs().iter().map(|tab| {
             let name = if tab.title.is_empty() {
                 &tab.url
             } else {
@@ -417,13 +419,15 @@ mod tests {
 
     fn tab_ids(view: &Entity<BrowserWindow>, cx: &mut VisualTestContext) -> Vec<TabId> {
         view.read_with(cx, |view, cx| {
-            let tabs = view.browser.read(cx).tabs.tabs();
+            let tabs = view.browser.read(cx).read_tab_store().tabs();
             tabs.iter().map(|tab| tab.id).collect()
         })
     }
 
     fn shown(view: &Entity<BrowserWindow>, cx: &mut VisualTestContext) -> Option<TabId> {
-        view.read_with(cx, |view, cx| view.browser.read(cx).tabs.shown())
+        view.read_with(cx, |view, cx| {
+            view.browser.read(cx).read_tab_store().shown()
+        })
     }
 
     fn right_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
