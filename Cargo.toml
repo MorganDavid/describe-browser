@@ -22,6 +22,7 @@ objc2-foundation = "0.3"
 objc2-web-kit = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tracing = "0.1"
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }

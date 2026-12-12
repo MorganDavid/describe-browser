@@ -1173,6 +1173,7 @@ dependencies = [
  "objc2-web-kit",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]
