@@ -1,6 +1,6 @@
 ---
 name: change-mod-writing
-description: How to write or change a mod for the change-browse browser. Use when asked to change how the browser looks or behaves, such as its tab list, or to create, edit or debug a mod.
+description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to move or resize parts of the window, or to create, edit or debug a mod.
 ---
 
 # Writing a change-browse mod
@@ -9,11 +9,11 @@ A mod is a folder of plain JavaScript that draws part of the browser. There is n
 
 ## What works so far
 
-- The browser loads one mod, `vertical-tabs`, the list of tabs on the left. A mod with any other name is not loaded yet.
-- Saving a file does nothing until the browser is restarted.
+- The browser loads every mod named in `layout.json`. The shipped layout has one, `vertical-tabs`, the list of tabs on the left.
+- Saving a mod or the layout does nothing until the browser is restarted.
 - Nothing is saved when the browser quits: tabs, logins and mod state all go.
 
-Not built yet: moving or resizing the panel, using a second mod, live reload, and replacing the shortcuts or the right-click menu. Where a mod sits will be set in `layout.json`, not in the mod's code. If a request needs one of these, say so. Don't work around it in Rust.
+Not built yet: live reload, `props`, splitting the page area, and replacing the shortcuts or the right-click menu. If a request needs one of these, say so. Don't work around it in Rust.
 
 ## Change a mod
 
@@ -21,6 +21,39 @@ Not built yet: moving or resizing the panel, using a second mod, live reload, an
 2. If `mods/vertical-tabs/` isn't in it, copy the shipped one there: `mods/vertical-tabs/` in this repository, or `Contents/Resources/mods/` inside the app. Edit the copy. It is used instead of the shipped one.
 3. Edit `main.js`.
 4. Restart the browser and check the result. In this repository: `./run.sh [--config <folder>]`.
+
+## Choose the file to change
+
+| Request | Change |
+|---|---|
+| Move, resize, hide or add a panel | `layout.json` |
+| Change what is inside a panel | The mod |
+
+A mod can't choose its own place. Never set a panel's position or width in its code.
+
+## The layout
+
+`layout.json` in the setup folder. Without one, the shipped layout is used: `layout.json` in this repository, or in the app's `Contents/Resources/`. Copy that to start.
+
+```json
+{ "row": [
+  { "mod": "vertical-tabs", "size": 240 },
+  { "pages": true }
+] }
+```
+
+- `row` puts its entries side by side, and `column` puts them above each other. They can go inside each other.
+- `mod` is the name of a mod's folder. `pages` is the web page. Use it once.
+- Optional, on any entry: `size`, `min` and `max` in pixels along the row or column, `resizable` (`false` stops its edges being dragged), `hidden`, and `id`.
+- Entries without a `size` share the space that is left. Usually only `pages` has none.
+- To use one mod twice, give one of them an `id`.
+- It is plain JSON: no comments, and no comma after the last entry.
+
+## Add a mod
+
+1. Create `mods/<name>/` in the setup folder, with the two files below.
+2. Add `{ "mod": "<name>", "size": 200 }` to `layout.json`.
+3. Restart the browser.
 
 ## Files
 
@@ -94,4 +127,5 @@ A tab is `{ id, title, url, live, openedAt, lastViewedAt }`.
 
 - Errors from loading or drawing appear in the mod's place and in the terminal, with the mod's name and usually the file and line.
 - If your copy can't load, the shipped one runs instead, with the error above it. Seeing tabs doesn't prove that your copy works.
+- If `layout.json` has a mistake, the shipped layout is used and the error is shown at the top of the window. Settings the browser doesn't know are ignored, with a warning in the terminal.
 - Errors in clicks, and `console.log()`, appear only in the terminal.

@@ -2,16 +2,30 @@
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-12): stages 0 to 4 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, and the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js). The layout file, which says where each mod goes, comes next in stage 5. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-12): stages 0 to 5 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Live reload comes next in stage 6. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
 ```sh
-./run.sh                       # your mods are in ~/.config/change-browse/mods/
+./run.sh                       # your setup folder is ~/.config/change-browse/
 ./run.sh --config <folder>     # use another setup folder
 ```
 
 To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, edit `main.js` and start the browser again. Your copy is used instead of the shipped one. If it can't load, the browser says why and uses the shipped one.
+
+To move things, or to add a mod, put a `layout.json` in your setup folder and start the browser again. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
+
+```json
+{ "row": [
+  { "pages": true },
+  { "size": 240, "column": [
+    { "mod": "vertical-tabs" },
+    { "mod": "notes", "size": 120 }
+  ] }
+] }
+```
+
+Drag the line between two places to resize them. The new size lasts until you quit. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 
 ## The idea in one picture
 
@@ -82,7 +96,7 @@ Otherwise, it is a mod.
 9. [Reactivity](docs/09-reactivity.md): how a change anywhere reaches the screen
 10. [MVP build plan](docs/10-mvp.md): what to build first, in stages
 
-Short on time? Read 1, 9 and 10. For the code as it is built, see the [black box map](docs/architecture.html).
+Short on time? Read 1, 9 and 10. For the code as it is built, see the [black box map](docs/architecture.html) and [how the window layout works](docs/stage-5-how-it-works.md).
 
 The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**. The research notes are kept as written. In particular, they discuss TSX, hooks, `bookmarks@1` interfaces and the window as a mod, which we have since dropped, they call the `tab-organizer` mod `organizer`, and one wrongly says long-list rows can't have click handlers.
 

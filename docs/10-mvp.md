@@ -194,10 +194,14 @@ A throwaway test, done first because it could change how the layout is built. Pu
 
 **Done when** each question has an answer, written down in a new note, `docs/research/two-page-test.md`. Splits themselves come after the MVP.
 
+**Result:** live resizing looks bad, so only the line moves and pages resize once, on release. We write our own layout instead of using `DockArea`. See [the test](research/two-page-test.md).
+
 #### Part 2: the layout file
 
+Built. See [how it works](stage-5-how-it-works.md).
+
 **Build**
-- The Layout box, `src/layout.rs`, grown from today's Window box. The temporary menu and shortcuts stay until stage 7.
+- The Layout box, `src/layout.rs`, grown from the Window box of stage 4. The temporary menu and shortcuts stay until stage 7.
 - `row`, `column`, `mod` and `pages`, with `id`, `size`, `min`, `max`, `resizable` and `hidden`. `pages` shows the current tab's page. `props`, `reveal` and the `header` mod come later.
 - A shipped `layout.json`, as below, which `run.sh` copies into the app's `Resources`.
 - Read `layout.json` from the setup folder, or else the shipped one. The mod finder reads the text, and the Layout box understands it.

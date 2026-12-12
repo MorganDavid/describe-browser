@@ -6,9 +6,9 @@ Date: 12 December 2026. Part 1 of [stage 5](../10-mvp.md#part-1-the-two-page-tes
 
 | Question | Answer | How we know |
 |---|---|---|
-| Is dragging the line between two live pages smooth? | **No, so we don't do it.** Heavy pages fall behind, by up to 0.7 seconds | Measured, with the screen locked |
-| Does a strip show at the edges? | **Expect one**, for a frame or two, in black | Read in source. Nobody has seen it |
-| Is a drop preview drawn above a page? | **It should be.** It is ordinary GPUI content, like the menu from stage 2 | Read in source. Nobody has seen it |
+| Is dragging the line between two live pages smooth? | **No.** Heavy pages fall behind and stutter | Measured |
+| Does a strip show at the edges? | **Yes**, black, up to about 50 pixels wide | Seen in screenshots |
+| Is a drop preview drawn above a page? | **Yes** | Seen in a screenshot |
 | Does a drag keep working over a page? | **Yes** | Measured |
 | Does a page stay loaded when it moves? | **Yes**, with its video playing and its typed text | Measured |
 | Can `DockArea` follow our own layout? | **Not well.** We write our own | Read in source |
@@ -18,57 +18,55 @@ Date: 12 December 2026. Part 1 of [stage 5](../10-mvp.md#part-1-the-two-page-tes
 1. **Resize on release.** While you drag, only the line moves. The pages resize once, when you let go.
 2. **Write our own layout.** Don't use `DockArea`, or gpui-base's resizable panels.
 
-## Not checked by eye
+## What nobody has seen
 
-**The screen was locked during the whole test, so nobody has looked at it.** This matters:
-
-- macOS says a window on a locked screen is hidden. GPUI then stops drawing, and WebKit slows pages down.
-- We made the app draw by asking its view for a frame about every 16 ms. The drawing, the layout and the input were real. The screen was not.
-- The numbers show how far pages fall behind, but **not what it looks like**. With the screen on, pages may do better.
-- Moves and releases were mouse events put in the app's own queue. They pass through AppKit and GPUI like real ones. No hand moved a mouse.
-
-Still to look at: the strip, the drop preview, and how the line feels to drag.
+- **How dragging feels by hand.** Every drag here was made by a program. The screenshots are single moments, not video.
+- **The moment of release.** The source says to expect a black strip for a frame or two, as below. No screenshot caught one.
 
 ## How it was measured
 
 A small release build with two live `WKWebView`s from our own web engine, each in a GPUI `NativeView`, with an 8-pixel line between them. Window: 1300 × 800. Mac: Apple M6, macOS 27.2.1.
 
-| Run | Left page | Right page |
-|---|---|---|
-| A | YouTube, playing a video | The Verge, about 5,100 elements |
-| B | A very long source file on GitHub | The New York Times, about 5,000 elements |
+| Run | Left page | Right page | Screen |
+|---|---|---|---|
+| A | YouTube, playing a video | The Verge | Locked |
+| B | A very long source file on GitHub | The New York Times | Locked |
+| C | YouTube, playing a video | The New York Times | On |
 
-Each drag lasted 4 seconds and moved the line 260 pixels each way. Each page recorded its own size changes. "Behind" is the time from when the app drew a new width until the page heard of it.
+The drag moved the line 260 pixels each way, for 4 seconds in A and B and 12 seconds in C. The moves were mouse events put in the app's own queue, so they passed through AppKit and GPUI like real ones.
 
-### Dragging the line
+Run C is the one to trust. A and B happened while the Mac was locked. macOS then counts the window as hidden, so GPUI stops drawing and WebKit slows pages down. We made the app draw by asking its view for a frame every 16 ms.
 
-While resizing live, from two drags per run:
+### Dragging the line, with the screen on (run C)
 
-| Page | Size changes in 4 s | Behind, typical | Behind, worst | Longest time with no change |
+"Behind" is the time from when the app drew a new width until the page heard of it. "Between frames" is measured inside the page.
+
+| | Behind, typical | Behind, worst | Between frames, slowest 5% | Between frames, worst |
 |---|---|---|---|---|
-| YouTube | 55 to 93 | 8 to 29 ms | 76 ms | 268 ms |
-| The Verge | 48 to 71 | 10 to 14 ms | 115 ms | 439 ms |
-| GitHub | 68 to 74 | 7 to 10 ms | 151 ms | 282 ms |
-| The New York Times | 22 to 28 | 15 to 16 ms | **739 ms** | **2,158 ms** |
+| YouTube, resizing live | 11 ms | 43 ms | 29 ms | 80 ms |
+| The New York Times, resizing live | 7 ms | 165 ms | **132 ms** | **269 ms** |
+| Either page, resizing on release | not resized | not resized | 18 ms | 19 ms |
+| Either page, with no drag | not resized | not resized | 18 ms | 18 to 19 ms |
 
-- In both drags, The New York Times still had the wrong width 0.3 seconds after release.
-- The app itself kept up. It drew about every 18 ms, near the 16 ms we asked for. **The pages are the slow part.**
+- The New York Times went more than 100 ms without a size change 38 times in 12 seconds.
+- Of four screenshots during the live drag, all showed a black strip, beside the line or at the window's edge. The widest was about 50 pixels.
+- Resizing on release, the pages ran as if nothing was happening. The app itself drew every 8.3 ms, with 95% of frames within 8.6 ms.
 
-When resizing on release, each page changed size **0 times** during the drag, and the app drew every 16.7 ms.
+### The same with the screen locked (runs A and B)
 
-This compares the two ways on one machine. Don't use it as a frame rate.
+Pages did worse. The New York Times fell up to 739 ms behind, and once kept one size for 2.2 seconds. Resizing on release caused no size changes during the drag here either.
 
 ### Dragging over a page
 
-A drag from a handle above the pages went back and forth over both. The app heard 366 to 374 of 368 to 375 moves: all but the first one or two, which GPUI uses to tell a drag from a click. The drop preview was on the correct side when the drag stopped.
+A drag from a handle above the pages went back and forth over both. The app heard every move but one or two, such as 474 of 475 in run C. The first is lost because GPUI uses it to tell a drag from a click. The drop preview was on the correct side, above the page and its video.
 
 Once the button is down on our own content, AppKit sends the rest of the drag to us, even over a page.
 
-**One trap, from the source:** GPUI's `on_mouse_up` and `capture_any_mouse_up` run only if the pointer is over that element, and a page blocks whatever is behind it. So a release over a page can be missed. Listen on the window instead, with `window.on_mouse_event`.
+**One trap.** GPUI's `on_mouse_up` and `capture_any_mouse_up` run only if the pointer is over that element, and a page blocks whatever is behind it. The test missed a release over a page this way, and its line stayed on screen. Listen on the window instead, with `window.on_mouse_event`.
 
 ### Moving a page
 
-We swapped the pages, put them above each other inside a different element, then put them back. After each move, for every page:
+We swapped the pages, put them above each other inside a different element, then put them back, in all three runs. After each move, for every page:
 
 - the page reported the new position and size, and heard of only **one** size change;
 - `performance.timeOrigin` was the same, so it had not reloaded;
@@ -83,7 +81,7 @@ Versions: gpui-pre 0.3.16 and gpui-base 0.13.0.
 
 ### The strip
 
-`gpui-pre-macos/src/window/native_views.rs`, at `update_background`: a page's new frame reaches the screen "a frame or two before" the drawing that goes with it. The gap shows the window's background. That is black unless someone calls `NativeView::set_background`. Resizing on release makes this happen once, not all through the drag. If the flash is visible, give it the page's own colour.
+`gpui-pre-macos/src/window/native_views.rs`, at `update_background`: a page's new frame reaches the screen "a frame or two before" the drawing that goes with it. The gap shows the window's background. That is black unless someone calls `NativeView::set_background`. Resizing on release makes this happen once, not all through the drag. If a flash is visible then, give it the page's own colour.
 
 ### `DockArea`
 
@@ -94,8 +92,6 @@ Versions: gpui-pre 0.3.16 and gpui-base 0.13.0.
 - **It resizes live**, because it uses gpui-base's resizable panels. There is no choice to resize on release.
 - **It simplifies its tree.** A split with one child, or inside another split in the same direction, is merged away. Its tree would stop matching the file.
 
-There is a way round some of this. It can be locked and given a new layout after every change, or used only for drags that we handle. But then it does little more than draw splits, and the first, second and third points still get in the way.
+There is a way round some of this. It can be locked and given a new layout after every change, or used only for drags that we handle. But then it does little more than draw splits, and it would still resize live.
 
 `h_resizable` and `v_resizable` also resize live and keep sizes of their own. That makes two owners for one fact.
-
-Nothing here stops us using `DockArea` for something else later.
