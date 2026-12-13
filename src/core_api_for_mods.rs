@@ -3,9 +3,11 @@
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
 mod core_data;
+mod events;
 
 use crate::{
-    browser::Browser,
+    browser::{Browser, BrowserEvent, NewTab},
+    causes::Cause,
     data_mods::DataMods,
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
@@ -15,7 +17,7 @@ use crate::{
 use anyhow::Result;
 use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
-    make_core_data_for_view_mods, make_run_data_mod,
+    make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
@@ -51,6 +53,11 @@ const TYPES_FOR_CORE_TABS: &str = r#"
     readonly openedAt: number;
     /** When the tab was last on screen, in milliseconds. Missing if it never was. */
     readonly lastViewedAt?: number;
+    /**
+     * The `id` of the tab it was opened from, which may have closed since. Missing if
+     * there is none, and after a restart.
+     */
+    readonly openerId?: string;
   }
 
   // These work anywhere. Your view draws again by itself when tabs change.
@@ -60,8 +67,8 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   /** The tab on screen, or `null` if none is open. */
   export function getShownTab(): Tab | null;
 
-  // These work in clicks and other events, but not while drawing. The change
-  // happens just after the event, so reading tabs before then shows the old
+  // These work in clicks, and in the actions and events of a data mod, but not while
+  // drawing. The change happens just after the event, so reading tabs before then shows the old
   // state. An ID of a tab that has gone does nothing. Text that isn't an ID, or
   // isn't a full address, is an error.
 
@@ -124,6 +131,14 @@ pub fn core_api_for_mods(
     }
 }
 
+/// Tells the data mods that want to know what happened.
+pub fn tell_data_mods(event: &BrowserEvent, data_mods: &Entity<DataMods>, cx: &mut App) {
+    let (name, arguments) = events::describe_event(event);
+    data_mods.update(cx, |data_mods, cx| {
+        data_mods.tell_event(name, &to_json(&arguments), event.cause.chain(), cx);
+    });
+}
+
 fn make_core_tabs(caller: Caller) -> HostModule {
     HostModule::new("core/tabs")
         .declarations(TYPES_FOR_CORE_TABS)
@@ -149,22 +164,22 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             let caller = caller.clone();
             move |arguments| {
                 let url = read_address("openTab", arguments, 0)?;
-                caller.request("openTab", move |browser, window, cx| {
-                    browser.open(&url, window, cx)
+                caller.request("openTab", move |browser, cause, window, cx| {
+                    browser.open(NewTab::with_url(&url), cause, window, cx)
                 })
             }
         })
         .function(
             "showTab",
-            caller.request_for_tab("showTab", |browser, tab, window, cx| {
-                browser.show(tab, window, cx);
+            caller.request_for_tab("showTab", |browser, tab, cause, window, cx| {
+                browser.show(tab, cause, window, cx);
                 Ok(())
             }),
         )
         .function(
             "closeTab",
-            caller.request_for_tab("closeTab", |browser, tab, window, cx| {
-                browser.close(tab, window, cx);
+            caller.request_for_tab("closeTab", |browser, tab, cause, window, cx| {
+                browser.close(tab, cause, window, cx);
                 Ok(())
             }),
         )
@@ -173,28 +188,28 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             move |arguments| {
                 let tab = read_tab_id("navigateTab", arguments, 0)?;
                 let url = read_address("navigateTab", arguments, 1)?;
-                caller.request("navigateTab", move |browser, window, cx| {
+                caller.request("navigateTab", move |browser, _, window, cx| {
                     browser.navigate(tab, &url, window, cx)
                 })
             }
         })
         .function(
             "goBackInTab",
-            caller.request_for_tab("goBackInTab", |browser, tab, _, _| {
+            caller.request_for_tab("goBackInTab", |browser, tab, _, _, _| {
                 browser.back(tab);
                 Ok(())
             }),
         )
         .function(
             "goForwardInTab",
-            caller.request_for_tab("goForwardInTab", |browser, tab, _, _| {
+            caller.request_for_tab("goForwardInTab", |browser, tab, _, _, _| {
                 browser.forward(tab);
                 Ok(())
             }),
         )
         .function(
             "reloadTab",
-            caller.request_for_tab("reloadTab", |browser, tab, window, cx| {
+            caller.request_for_tab("reloadTab", |browser, tab, _, window, cx| {
                 browser.reload(tab, window, cx)
             }),
         )
@@ -237,7 +252,7 @@ impl Caller {
         let error = if self.calling_mod.is_drawing() {
             "while drawing. Call it from a click or another event."
         } else if self.is_in_query.get() {
-            "in a query. Call it from an action."
+            "in a query. Call it from an action or event."
         } else {
             return Ok(());
         };
@@ -246,14 +261,38 @@ impl Caller {
         )))
     }
 
+    /// Who asks, and what that came from. Fails if a data mod has nothing to do now, or
+    /// if mods seem to set each other off without end.
+    fn find_cause(&self, function: &str) -> Result<Cause, HostError> {
+        let (id, version) = (&self.calling_mod.id, self.calling_mod.version());
+        if self.calling_mod.kind == ModKind::View {
+            return Ok(Cause::view_mod(id));
+        }
+        let chain = with_data_mods(&self.data_mods, |data_mods, _| {
+            data_mods.what_may_change_things(id, version).cloned()
+        })?;
+        let chain = chain.ok_or_else(|| {
+            HostError::new(format!(
+                "{function}() works only until an action or event has finished. Call it in one, \
+                 and `await` everything that it does"
+            ))
+        })?;
+        chain
+            .count_change()
+            .map_err(|error| HostError::new(format!("{function}() failed: {error}")))?;
+        Ok(Cause::data_mod(id, chain))
+    }
+
     /// Asks the browser for a change. It runs just after the click or event,
     /// because it needs the window, which is in use until then.
     fn request(
         &self,
         function: &'static str,
-        act: impl FnOnce(&mut Browser, &mut Window, &mut Context<Browser>) -> Result<()> + 'static,
+        act: impl FnOnce(&mut Browser, Cause, &mut Window, &mut Context<Browser>) -> Result<()>
+        + 'static,
     ) -> HostResult {
         self.refuse_while_only_reading(function)?;
+        let cause = self.find_cause(function)?;
         let Self {
             calling_mod,
             browser,
@@ -264,7 +303,7 @@ impl Caller {
             cx.defer(move |cx| {
                 // Either may have gone, if the window is closing.
                 let result = window.update(cx, |_, window, cx| {
-                    browser.update(cx, |browser, cx| act(browser, window, cx))
+                    browser.update(cx, |browser, cx| act(browser, cause, window, cx))
                 });
                 if let Ok(Ok(Err(error))) = result {
                     calling_mod.report_failure(format!("{function}() failed: {error:#}"));
@@ -278,13 +317,13 @@ impl Caller {
     fn request_for_tab(
         &self,
         function: &'static str,
-        act: fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) -> Result<()>,
+        act: fn(&mut Browser, TabId, Cause, &mut Window, &mut Context<Browser>) -> Result<()>,
     ) -> impl Fn(&HostArguments) -> HostResult + 'static {
         let caller = self.clone();
         move |arguments| {
             let tab = read_tab_id(function, arguments, 0)?;
-            caller.request(function, move |browser, window, cx| {
-                act(browser, tab, window, cx)
+            caller.request(function, move |browser, cause, window, cx| {
+                act(browser, tab, cause, window, cx)
             })
         }
     }
@@ -339,8 +378,12 @@ fn plain_tab(tab: &Tab) -> HostValue {
         .field("url", tab.url.as_str())
         .field("live", live)
         .field("openedAt", milliseconds(tab.opened_at));
-    match tab.last_viewed_at {
+    let plain = match tab.last_viewed_at {
         Some(time) => plain.field("lastViewedAt", milliseconds(time)),
+        None => plain,
+    };
+    match tab.opener {
+        Some(opener) => plain.field("openerId", opener.to_string()),
         None => plain,
     }
     .into()

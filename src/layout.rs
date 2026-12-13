@@ -9,7 +9,8 @@ mod layout_file;
 pub use layout_file::{ChosenLayout, Place, choose_layout};
 
 use crate::{
-    browser::Browser,
+    browser::{self, Browser},
+    causes::Cause,
     problem_list::{About, ProblemList},
     reactivity::when_something_changes,
     tabs::TabId,
@@ -191,7 +192,8 @@ impl WindowLayout {
 
     fn open_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.update(cx, |browser, cx| {
-            report(browser.open(START_URL, window, cx))
+            let new_tab = browser::NewTab::with_url(START_URL);
+            report(browser.open(new_tab, Cause::browser(), window, cx));
         });
     }
 
@@ -205,7 +207,7 @@ impl WindowLayout {
             };
             let next = (index as isize + step).rem_euclid(tabs.len() as isize);
             let next = tabs[next as usize].id;
-            browser.show(next, window, cx);
+            browser.show(next, Cause::browser(), window, cx);
         });
     }
 
@@ -636,7 +638,10 @@ impl Render for WindowLayout {
                 this.close_menu(window, cx);
                 this.switch_tab(-1, window, cx);
             }))
-            .on_action(Self::on_shown_tab::<CloseTab>(cx, Browser::close))
+            .on_action(Self::on_shown_tab::<CloseTab>(
+                cx,
+                |browser, tab, window, cx| browser.close(tab, Cause::browser(), window, cx),
+            ))
             .on_action(Self::on_shown_tab::<Back>(cx, |browser, tab, _, _| {
                 browser.back(tab)
             }))
@@ -891,6 +896,7 @@ mod tests {
         let tab = TabId::new();
         let opened = PageEvent::Opened {
             tab,
+            opener: opener.unwrap(),
             url: "https://example.com/".into(),
             page: web.page(tab),
         };

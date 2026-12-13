@@ -2,7 +2,11 @@
 //! `core/run-data-mod`, which only `start_data_mod.js` uses. These turn calls into
 //! requests for the data mods box, and back.
 
-use super::{BUSY, Caller, with_app};
+use super::{
+    BUSY, Caller,
+    events::{NAMES_OF_EVENTS, TYPES_OF_EVENTS},
+    with_app,
+};
 use crate::{
     data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind, say_it_froze},
     mod_runtime::CallingMod,
@@ -83,11 +87,16 @@ const TYPES_FOR_DATA_MODS: &str = r#"
     queries?: { [name: string]: (queryArguments: any) => any };
     /** Views ask for these. They run one at a time, and may change things. */
     actions?: { [name: string]: (actionArguments: any) => any };
+    /**
+     * Run when something happens, one at a time and between actions. They may change
+     * things too. Every data mod that lists an event gets it, in no promised order.
+     */
+    events?: Events;
   }
 
   /**
    * Saves one object, or several at once. Several are all saved, or none of them.
-   * Only in actions. `await` it, or you won't hear that it failed.
+   * Only in actions and events. `await` it, or you won't hear that it failed.
    *
    * Without an `id` it is new, and what you get back has one. With an `id` it
    * replaces what was saved, so include the fields that stay the same.
@@ -98,7 +107,7 @@ const TYPES_FOR_DATA_MODS: &str = r#"
   export function getItem(id: string): Promise<any>;
   /** Everything this data mod saved, in the order it was first saved. At most 10,000. */
   export function getAllItems(): Promise<any[]>;
-  /** Deletes one item, or several at once. Only in actions. One that has gone is fine. */
+  /** Deletes one item, or several at once. Only in actions and events. One that has gone is fine. */
   export function deleteItem(id: string | string[]): Promise<void>;
   /** A new GUID, for something inside an item. Don't sort by it. */
   export function newId(): string;
@@ -111,14 +120,16 @@ pub(super) fn make_core_data_for_view_mods(caller: &Caller) -> HostModule {
 
 /// For data mods.
 pub(super) fn make_core_data_for_data_mods(caller: &Caller) -> HostModule {
-    add_functions_for_data_mods(new_core_data(), caller).declarations(TYPES_FOR_DATA_MODS)
+    add_functions_for_data_mods(new_core_data(), caller)
+        .declarations(format!("{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}"))
 }
 
 /// Editors and `check` have one file of types for all mods, so it has both.
 pub(super) fn make_core_data_for_types(caller: &Caller) -> HostModule {
     let module = add_functions_for_view_mods(new_core_data(), caller);
-    add_functions_for_data_mods(module, caller)
-        .declarations(format!("{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}"))
+    add_functions_for_data_mods(module, caller).declarations(format!(
+        "{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}"
+    ))
 }
 
 fn new_core_data() -> HostModule {
@@ -203,15 +214,15 @@ impl Caller {
     fn refuse_outside_actions(&self, function: &str) -> Result<(), HostError> {
         self.refuse_while_only_reading(function)?;
         let (id, version) = (&self.calling_mod.id, self.calling_mod.version());
-        let is_in_action = with_data_mods(&self.data_mods, |data_mods, _| {
-            data_mods.is_running_action(id, version)
+        let may_change_things = with_data_mods(&self.data_mods, |data_mods, _| {
+            data_mods.what_may_change_things(id, version).is_some()
         })?;
-        if is_in_action {
+        if may_change_things {
             return Ok(());
         }
         Err(HostError::new(format!(
-            "{function}() works only until an action has finished. Call it in an action, and \
-             `await` everything that the action does"
+            "{function}() works only until an action or event has finished. Call it in one, and \
+             `await` everything that it does"
         )))
     }
 }
@@ -346,6 +357,7 @@ pub(super) fn make_run_data_mod(
 ) -> HostModule {
     let (id, version) = (calling_mod.id.clone(), calling_mod.version().clone());
     HostModule::new("core/run-data-mod")
+        .function("getNamesOfEvents", |_| Ok(NAMES_OF_EVENTS.to_vec().into()))
         .function("offerFunctions", {
             let (id, version) = (id.clone(), version.clone());
             let data_mods = data_mods.clone();
@@ -353,6 +365,7 @@ pub(super) fn make_run_data_mod(
                 let offered = OfferedFunctions {
                     queries: read_names(arguments.value(0)?),
                     actions: read_names(arguments.value(1)?),
+                    events: read_names(arguments.value(2)?),
                 };
                 with_data_mods(&data_mods, |data_mods, _| {
                     data_mods.set_offered_functions(&id, &version, offered);
@@ -424,7 +437,7 @@ pub(super) fn make_run_data_mod(
         })
 }
 
-fn with_data_mods<Output>(
+pub(super) fn with_data_mods<Output>(
     data_mods: &WeakEntity<DataMods>,
     act: impl FnOnce(&mut DataMods, &mut Context<DataMods>) -> Output,
 ) -> Result<Output, HostError> {
@@ -434,9 +447,15 @@ fn with_data_mods<Output>(
 }
 
 fn plain_request(request: Request) -> HostValue {
+    // As a data mod exports them.
+    let group = match request.kind {
+        RequestKind::Query => "queries",
+        RequestKind::Action => "actions",
+        RequestKind::Event => "events",
+    };
     HostObject::new()
         .field("id", request.id.to_string())
-        .field("isQuery", request.kind == RequestKind::Query)
+        .field("group", group)
         .field("name", request.name)
         .field("arguments", to_host_value(request.arguments))
         .into()
@@ -467,7 +486,7 @@ fn read_optional_arguments(function: &str, arguments: &HostArguments) -> Result<
 }
 
 /// The data mods box knows only JSON. Like `JSON.stringify`, this has no `NaN`.
-fn to_json(value: &HostValue) -> Value {
+pub(super) fn to_json(value: &HostValue) -> Value {
     /// Above this, not every whole number is different in JavaScript.
     const LARGEST_EXACT: f64 = 9_007_199_254_740_992.;
     match value {

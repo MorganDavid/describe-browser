@@ -57,6 +57,9 @@ pub struct Tab {
     /// When the tab was last on screen, set when it appears and again when it
     /// goes. `None` if it never was.
     pub last_viewed_at: Option<SystemTime>,
+    /// The tab that this one was opened from. It may have closed since. Not saved, so
+    /// `None` after a restart.
+    pub opener: Option<TabId>,
 }
 
 /// Tabs are kept in the order they were opened.
@@ -83,7 +86,7 @@ impl TabStore {
     }
 
     /// Adds a tab without showing it.
-    pub fn add(&mut self, id: TabId, url: String, cx: &mut App) {
+    pub fn add(&mut self, id: TabId, url: String, opener: Option<TabId>, cx: &mut App) {
         self.tabs.push(Tab {
             id,
             url,
@@ -91,6 +94,7 @@ impl TabStore {
             live: Live::Loading,
             opened_at: SystemTime::now(),
             last_viewed_at: None,
+            opener,
         });
         publish(Key::Tab(id), cx);
         publish(Key::Tabs, cx);
@@ -102,17 +106,17 @@ impl TabStore {
         publish(Key::Tabs, cx);
     }
 
-    /// Removes a tab. If it was showing, nothing is showing afterwards.
-    pub fn remove(&mut self, id: TabId, cx: &mut App) {
+    /// Removes a tab, and returns it as it was. If it was showing, nothing is showing
+    /// afterwards.
+    pub fn remove(&mut self, id: TabId, cx: &mut App) -> Option<Tab> {
         if self.shown == Some(id) {
             self.show(None, cx);
         }
-        let count = self.tabs.len();
-        self.tabs.retain(|tab| tab.id != id);
-        if self.tabs.len() != count {
-            publish(Key::Tab(id), cx);
-            publish(Key::Tabs, cx);
-        }
+        let index = self.tabs.iter().position(|tab| tab.id == id)?;
+        let removed = self.tabs.remove(index);
+        publish(Key::Tab(id), cx);
+        publish(Key::Tabs, cx);
+        Some(removed)
     }
 
     pub fn show(&mut self, id: Option<TabId>, cx: &mut App) {

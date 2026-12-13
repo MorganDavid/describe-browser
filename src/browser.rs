@@ -1,10 +1,13 @@
 //! Everything you can do with tabs. It keeps the tab store and the live pages
 //! in step, and is the only code that changes either.
 
-use crate::tabs::{Live, Tab, TabId, TabStore};
+use crate::{
+    causes::Cause,
+    tabs::{Live, Tab, TabId, TabStore},
+};
 use anyhow::Result;
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
-use gpui::{Context, FocusHandle, Focusable, NativeView, Window};
+use gpui::{Context, EventEmitter, FocusHandle, Focusable, NativeView, Window};
 use std::{collections::HashMap, ffi::c_void, ptr::NonNull};
 
 pub trait WebEngine {
@@ -37,11 +40,56 @@ pub enum PageEvent {
     /// A page asked for a new window, and the engine already made its page.
     Opened {
         tab: TabId,
+        /// The tab of the page that asked.
+        opener: TabId,
         url: String,
         page: Box<dyn WebPage>,
     },
     /// The page closed itself.
     Closed(TabId),
+}
+
+/// Something that happened to tabs. Sent with `cx.emit`, after it happened. Tabs that
+/// come back when the browser starts send nothing.
+pub struct BrowserEvent {
+    pub what: Happened,
+    pub cause: Cause,
+}
+
+/// Each has copies of tabs from that moment.
+#[allow(clippy::enum_variant_names)]
+pub enum Happened {
+    TabOpened {
+        tab: Tab,
+    },
+    /// Another tab came on screen.
+    TabShown {
+        tab: TabId,
+        /// It may just have closed.
+        previous: Option<TabId>,
+    },
+    TabClosed {
+        tab: Tab,
+        was_shown: bool,
+    },
+}
+
+impl EventEmitter<BrowserEvent> for Browser {}
+
+/// How to open a tab.
+pub struct NewTab {
+    /// Chosen by whoever asks, so that it is known before the tab is open.
+    pub id: TabId,
+    pub url: String,
+}
+
+impl NewTab {
+    pub fn with_url(url: &str) -> Self {
+        Self {
+            id: TabId::new(),
+            url: url.into(),
+        }
+    }
 }
 
 pub struct Browser {
@@ -127,31 +175,68 @@ impl Browser {
         self.tabs.restore(tabs, cx);
         let shown = shown.filter(|shown| self.tabs.tab(*shown).is_some());
         if let Some(shown) = shown.or_else(|| self.tabs.most_recently_viewed()) {
-            self.show(shown, window, cx);
+            self.bring_on_screen(shown, window, cx);
         }
     }
 
     /// Opens a tab and shows it.
-    pub fn open(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let tab = TabId::new();
-        let page = self.engine.open_page(tab, url)?;
-        self.add_page(tab, url.into(), page, window, cx)
+    pub fn open(
+        &mut self,
+        new_tab: NewTab,
+        cause: Cause,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let page = self.engine.open_page(new_tab.id, &new_tab.url)?;
+        self.add_page(new_tab, None, page, cause, window, cx)
     }
 
     /// Closes a tab. If it was showing, the most recently viewed one is next.
-    pub fn close(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn close(&mut self, tab: TabId, cause: Cause, window: &mut Window, cx: &mut Context<Self>) {
         let was_shown = self.tabs.shown() == Some(tab);
-        self.tabs.remove(tab, cx);
+        let Some(closed) = self.tabs.remove(tab, cx) else {
+            return;
+        };
         self.pages.remove(&tab);
+        let what = Happened::TabClosed {
+            tab: closed,
+            was_shown,
+        };
+        cx.emit(BrowserEvent {
+            what,
+            cause: cause.clone(),
+        });
         if was_shown {
             match self.tabs.most_recently_viewed() {
-                Some(next) => self.show(next, window, cx),
+                Some(next) => self.show_after(next, Some(tab), cause, window, cx),
                 None => window.focus(&self.empty_focus, cx),
             }
         }
     }
 
-    pub fn show(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show(&mut self, tab: TabId, cause: Cause, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_after(tab, self.tabs.shown(), cause, window, cx);
+    }
+
+    /// `previous` is what was on screen before.
+    fn show_after(
+        &mut self,
+        tab: TabId,
+        previous: Option<TabId>,
+        cause: Cause,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let was_shown = self.tabs.shown() == Some(tab);
+        self.bring_on_screen(tab, window, cx);
+        if !was_shown && self.tabs.shown() == Some(tab) {
+            let what = Happened::TabShown { tab, previous };
+            cx.emit(BrowserEvent { what, cause });
+        }
+    }
+
+    /// Tells nobody. Does nothing if the tab has gone.
+    fn bring_on_screen(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(known) = self.tabs.tab(tab) else {
             return;
         };
@@ -215,16 +300,24 @@ impl Browser {
 
     fn add_page(
         &mut self,
-        tab: TabId,
-        url: String,
+        new_tab: NewTab,
+        opener: Option<TabId>,
         page: Box<dyn WebPage>,
+        cause: Cause,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        self.put_in_window(tab, page, false, window, cx)?;
-        self.tabs.add(tab, url, cx);
-        self.refresh_tab(tab, cx);
-        self.show(tab, window, cx);
+        let NewTab { id, url } = new_tab;
+        self.put_in_window(id, page, false, window, cx)?;
+        self.tabs.add(id, url, opener, cx);
+        self.refresh_tab(id, cx);
+        if let Some(tab) = self.tabs.tab(id).cloned() {
+            cx.emit(BrowserEvent {
+                what: Happened::TabOpened { tab },
+                cause: cause.clone(),
+            });
+        }
+        self.show(id, cause, window, cx);
         Ok(())
     }
 
@@ -269,12 +362,19 @@ impl Browser {
     fn handle_event(&mut self, event: PageEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             PageEvent::Changed(tab) => self.refresh_tab(tab, cx),
-            PageEvent::Opened { tab, url, page } => {
-                if let Err(error) = self.add_page(tab, url, page, window, cx) {
+            PageEvent::Opened {
+                tab: id,
+                opener,
+                url,
+                page,
+            } => {
+                let new_tab = NewTab { id, url };
+                let opened = self.add_page(new_tab, Some(opener), page, Cause::page(), window, cx);
+                if let Err(error) = opened {
                     eprintln!("could not open the new tab: {error:#}");
                 }
             }
-            PageEvent::Closed(tab) => self.close(tab, window, cx),
+            PageEvent::Closed(tab) => self.close(tab, Cause::page(), window, cx),
         }
     }
 
