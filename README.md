@@ -48,6 +48,14 @@ Add `--config <folder>` if the browser was started with it. The exit code is 0 i
 
 Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md).
 
+To test how well an agent manages, give it a setup of its own:
+
+```sh
+./new-config.sh <name>
+```
+
+This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. The folder has a copy of the skill. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
+
 ## The idea in one picture
 
 ```mermaid
