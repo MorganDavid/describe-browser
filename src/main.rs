@@ -12,6 +12,7 @@ mod mod_finder;
 mod mod_runtime;
 mod problem_list;
 mod reactivity;
+mod restart;
 mod storage;
 mod tab_saver;
 mod tabs;
@@ -30,11 +31,15 @@ use gpui::{
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use mod_finder::ModFinder;
+use restart::open_again_after_quitting;
 use std::process::ExitCode;
 use storage::{IsInUse, Storage};
 use web::WebKit;
 
-actions!(change_browse, [Quit]);
+actions!(
+    change_browse,
+    [Quit, RestartWithoutYourMods, RestartWithYourMods]
+);
 
 fn main() -> ExitCode {
     let (command, mod_finder) = match understand_command_line() {
@@ -78,7 +83,7 @@ fn main() -> ExitCode {
         .run(move |cx: &mut App| {
             gpui_shell::init(cx);
             layout::init(cx);
-            set_up_menus(cx);
+            set_up_menus(&mod_finder, cx);
 
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -114,12 +119,31 @@ fn main() -> ExitCode {
 
 fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
     let arguments = understand_arguments(std::env::args_os().skip(1))?;
-    let mod_finder = ModFinder::for_setup_folder(arguments.setup_folder)?;
+    let mut mod_finder = ModFinder::for_setup_folder(arguments.setup_folder)?;
+    if arguments.without_your_mods {
+        mod_finder = mod_finder.ignoring_your_files();
+    }
     Ok((arguments.command, mod_finder))
 }
 
-fn set_up_menus(cx: &mut App) {
+fn set_up_menus(mod_finder: &ModFinder, cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
+    // In the menu bar, because no mod can break that.
+    let setup_folder = mod_finder.setup_folder().to_path_buf();
+    let restart = move |without_your_mods, cx: &mut App| match open_again_after_quitting(
+        &setup_folder,
+        without_your_mods,
+    ) {
+        Ok(()) => cx.quit(),
+        Err(error) => eprintln!("{error:#}"),
+    };
+    let restart_too = restart.clone();
+    cx.on_action(move |_: &RestartWithoutYourMods, cx| restart(true, cx));
+    cx.on_action(move |_: &RestartWithYourMods, cx| restart_too(false, cx));
+    let restart_item = match mod_finder.ignores_your_files() {
+        true => MenuItem::action("Restart With Your Mods", RestartWithYourMods),
+        false => MenuItem::action("Restart Without Your Mods", RestartWithoutYourMods),
+    };
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-x", Cut, None),
@@ -128,7 +152,11 @@ fn set_up_menus(cx: &mut App) {
         KeyBinding::new("cmd-a", SelectAll, None),
     ]);
     cx.set_menus([
-        Menu::new("change-browse").items([MenuItem::action("Quit change-browse", Quit)]),
+        Menu::new("change-browse").items([
+            restart_item,
+            MenuItem::separator(),
+            MenuItem::action("Quit change-browse", Quit),
+        ]),
         // macOS sends these to whatever has focus, including the page.
         Menu::new("Edit").items([
             MenuItem::os_action("Cut", Cut, OsAction::Cut),

@@ -33,6 +33,8 @@ To try a data mod, open the example with two bookmark panels that share one list
 ./run.sh --config examples/bookmarks-test
 ```
 
+If your mods break the browser, choose **Restart Without Your Mods** in the menu bar, or start it with `--without-your-mods`. Your files and data stay as they are.
+
 ### For agents
 
 With the browser open, run these in another terminal:

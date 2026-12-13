@@ -55,6 +55,7 @@ const DEEPEST_WATCHED_FOLDER: usize = 8;
 pub struct ModFinder {
     setup_folder: PathBuf,
     shipped_folder: PathBuf,
+    ignores_your_files: bool,
 }
 
 /// One copy of `layout.json`. Whether it makes sense hasn't been looked at.
@@ -138,7 +139,21 @@ impl ModFinder {
         Self {
             setup_folder,
             shipped_folder,
+            ignores_your_files: false,
         }
+    }
+
+    /// Finds only what is shipped, for when your mods are broken. Your files stay as
+    /// they are, and your data is the same.
+    pub fn ignoring_your_files(self) -> Self {
+        Self {
+            ignores_your_files: true,
+            ..self
+        }
+    }
+
+    pub fn ignores_your_files(&self) -> bool {
+        self.ignores_your_files
     }
 
     /// Uses this setup folder, or else the usual one. The shipped files are in the
@@ -175,7 +190,7 @@ impl ModFinder {
         let yours = self.setup_folder.join("layout.json");
         let shipped = self.shipped_folder.join("layout.json");
         // Checked without following links, so that a broken link is reported.
-        let you_have_one = fs::symlink_metadata(&yours).is_ok();
+        let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&yours).is_ok();
         let paths = you_have_one.then_some(yours).into_iter().chain([shipped]);
         paths
             .map(|path| LayoutFile {
@@ -223,24 +238,34 @@ impl ModFinder {
             })
             .collect();
         if copies.is_empty() {
-            let [yours, shipped] = folders_to_search;
+            let folders = folders_to_search.iter();
+            let folders: Vec<_> = folders.map(|it| it.display().to_string()).collect();
             copies.push(Err(ModFailure {
                 mod_id: mod_id.into(),
-                message: format!(
-                    "not installed. It should be in {} or {}",
-                    yours.display(),
-                    shipped.display()
-                ),
+                message: format!("not installed. It should be in {}", folders.join(" or ")),
             }));
         }
         copies
+    }
+
+    /// The shipped copy of a mod that you have a copy of too, or `None` if there
+    /// aren't both. For when yours loads, but doesn't work.
+    pub fn find_shipped_copy_behind_yours(
+        &self,
+        mod_id: &str,
+    ) -> Option<Result<FoundMod, ModFailure>> {
+        let mut copies = self.find_mod_folders(mod_id);
+        // At most one in each folder, yours first.
+        (copies.len() == self.folders_with_mods().len() && copies.len() > 1)
+            .then(|| copies.pop())
+            .flatten()
     }
 
     /// Notes what the layout and these mods look like now, yours and the shipped
     /// ones. Look before reading them, so that a save in between isn't missed.
     pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
         let mut seen = FilesSeen::default();
-        for folder in [&self.setup_folder, &self.shipped_folder] {
+        for folder in self.folders_to_search() {
             seen.layout.add_file(folder.join("layout.json"));
         }
         for mod_id in mod_ids {
@@ -255,8 +280,15 @@ impl ModFinder {
         seen
     }
 
-    fn folders_with_mods(&self) -> [PathBuf; 2] {
-        [&self.setup_folder, &self.shipped_folder].map(|folder| folder.join("mods"))
+    /// Yours first.
+    fn folders_to_search(&self) -> Vec<&Path> {
+        let yours = (!self.ignores_your_files).then_some(&*self.setup_folder);
+        yours.into_iter().chain([&*self.shipped_folder]).collect()
+    }
+
+    fn folders_with_mods(&self) -> Vec<PathBuf> {
+        let folders = self.folders_to_search().into_iter();
+        folders.map(|folder| folder.join("mods")).collect()
     }
 
     /// Puts type declarations, and the settings that make editors use them, in
@@ -278,7 +310,12 @@ impl ModFinder {
     /// each one offers. Call this again when one was added, removed or moved.
     pub fn write_types_of_data_mods(&self) -> Result<()> {
         let file = self.setup_folder.join("types/data-mods.d.ts");
-        let types = self.describe_data_mods();
+        // Also yours while they are ignored, because `check` still looks at those.
+        let all = Self {
+            ignores_your_files: false,
+            ..self.clone()
+        };
+        let types = all.describe_data_mods();
         // Editors look again at whatever is written.
         if fs::read_to_string(&file).is_ok_and(|written| written == types) {
             return Ok(());

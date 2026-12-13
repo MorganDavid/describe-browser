@@ -6,7 +6,7 @@
 use crate::{
     data_mods::{DataMods, say_it_froze},
     layout::{ChosenLayout, Place, WindowLayout, choose_layout},
-    mod_finder::{FilesSeen, ModFinder, ModKind},
+    mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, Freeze, LoadResult, ProblemList},
 };
@@ -57,6 +57,9 @@ pub struct LiveReload {
     frozen: RefCell<VecDeque<FrozenMod>>,
     /// When each mod froze lately, and was started again.
     restarts: RefCell<BTreeMap<About, Vec<Instant>>>,
+    /// Where your copy froze too often, so the shipped one is used until you save
+    /// yours.
+    use_the_shipped_copy: RefCell<BTreeSet<About>>,
 }
 
 impl LiveReload {
@@ -84,6 +87,7 @@ impl LiveReload {
             has_written_types: Cell::default(),
             frozen: RefCell::default(),
             restarts: RefCell::default(),
+            use_the_shipped_copy: RefCell::default(),
         });
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
         let layout = choose_layout(this.mod_finder.read_layout_files());
@@ -116,7 +120,7 @@ impl LiveReload {
     ) {
         let about = About::DataMod(mod_id.into());
         let was_data_mod = self.data_mods.read(cx).installed().any(|id| id == mod_id);
-        let copies = self.mod_finder.find_mod_folders(mod_id);
+        let copies = self.find_copies_to_try(&about, mod_id);
         let is_installed = self.mod_finder.list_mods().contains(mod_id);
         let is_data_mod = is_installed
             && match copies.iter().find_map(|copy| copy.as_ref().ok()) {
@@ -144,6 +148,23 @@ impl LiveReload {
         });
     }
 
+    fn find_copies_to_try(&self, about: &About, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
+        let use_the_shipped_copy = self.use_the_shipped_copy.borrow().contains(about);
+        let shipped = use_the_shipped_copy
+            .then(|| self.mod_finder.find_shipped_copy_behind_yours(mod_id))
+            .flatten();
+        match shipped {
+            Some(shipped) => vec![shipped],
+            None => self.mod_finder.find_mod_folders(mod_id),
+        }
+    }
+
+    /// Its files are different now, so it gets every chance again.
+    fn forget_freezes(&self, about: &About) {
+        self.restarts.borrow_mut().remove(about);
+        self.use_the_shipped_copy.borrow_mut().remove(about);
+    }
+
     /// Call this when a mod took too long. It is dealt with soon.
     pub fn note_freeze(self: &Rc<Self>, frozen_mod: FrozenMod, cx: &App) {
         self.frozen.borrow_mut().push_back(frozen_mod);
@@ -153,7 +174,7 @@ impl LiveReload {
             .detach();
     }
 
-    /// Stops what froze, and starts it again if it may. Returns whether anything had
+    /// Stops what froze, and starts it again if it may, or else the shipped copy. Returns whether anything had
     /// frozen. Fails only if the window has closed.
     fn deal_with_freezes(&self, cx: &mut AsyncApp) -> Result<bool> {
         let mut any = false;
@@ -175,7 +196,11 @@ impl LiveReload {
             while_loading,
         } = frozen_mod;
         let mut details = format!("it froze, so it was stopped: {problem}");
-        let mut name = None;
+        let mod_id = match &about {
+            About::DataMod(mod_id) => Some(mod_id.clone()),
+            About::Place(place_id) => self.find_mod_in(place_id, cx),
+            About::Types | About::Storage | About::Layout => None,
+        };
         if let About::DataMod(mod_id) = &about {
             let was_doing = self.data_mods.update(cx, |data_mods, cx| {
                 data_mods.stop_frozen(mod_id, &version, cx)
@@ -187,7 +212,6 @@ impl LiveReload {
                 let was_doing = was_doing.join(", ");
                 details.push_str(&format!("\nIt hadn't answered: {was_doing}"));
             }
-            name = Some(mod_id.clone());
         } else if let About::Place(place_id) = &about
             && self.mod_runtime.is_shown(place_id, cx)
         {
@@ -199,21 +223,53 @@ impl LiveReload {
         if start_again {
             runs_again = self.start_again(&about, cx)?;
         }
+        let mut in_window = None;
+        if !runs_again {
+            let name = mod_id.clone().unwrap_or_else(|| "It".into());
+            in_window = Some(say_it_froze(&name));
+        }
+        let shipped_runs = match &mod_id {
+            Some(mod_id) if !runs_again => self.use_shipped_copy(&about, mod_id, cx)?,
+            _ => false,
+        };
+        if let Some(mod_id) = mod_id.filter(|_| shipped_runs) {
+            in_window = Some(say_the_shipped_copy_runs(&mod_id));
+        }
         details.push_str(match (runs_again, start_again) {
+            _ if shipped_runs => {
+                "\nThe shipped copy runs instead, until yours is saved or the browser starts again."
+            }
             (true, _) => "\nIt was started again. If it freezes again soon, it stays stopped.",
             (false, true) => "\nIt couldn't be started again.",
             (false, false) => {
                 "\nIt stays stopped until its code is saved or the browser starts again."
             }
         });
-        let name = name.unwrap_or_else(|| "It".into());
         let freeze = Freeze {
             details,
-            in_window: (!runs_again).then(|| say_it_froze(&name)),
+            in_window,
+            runs_again: runs_again || shipped_runs,
         };
         self.problems
             .update(cx, |problems, cx| problems.set_freeze(about, freeze, cx));
         Ok(())
+    }
+
+    /// Runs the shipped copy instead of yours. Returns whether it runs now, which it
+    /// can't if there is none, or if it is the one that froze.
+    fn use_shipped_copy(&self, about: &About, mod_id: &str, cx: &mut AsyncApp) -> Result<bool> {
+        let shipped = self.mod_finder.find_shipped_copy_behind_yours(mod_id);
+        if shipped.is_none() || !self.use_the_shipped_copy.borrow_mut().insert(about.clone()) {
+            return Ok(false);
+        }
+        // Those were about yours.
+        self.restarts.borrow_mut().remove(about);
+        self.start_again(about, cx)
+    }
+
+    fn find_mod_in(&self, place_id: &str, cx: &AsyncApp) -> Option<String> {
+        let mut places = self.places(cx).into_iter();
+        Some(places.find(|place| place.id == place_id)?.mod_id)
     }
 
     /// Counts this freeze too.
@@ -236,15 +292,11 @@ impl LiveReload {
                 self.data_mods.read(cx).is_running(mod_id)
             }),
             About::Place(place_id) => {
-                let place = self.window_layout.read_with(cx, |layout, _| {
-                    let mut places = layout.places();
-                    places.find(|place| place.id == *place_id).cloned()
-                });
-                let Some(place) = place else {
+                let Some(mod_id) = self.find_mod_in(place_id, cx) else {
                     return Ok(false);
                 };
-                let copies = self.mod_finder.find_mod_folders(&place.mod_id);
-                let mods = vec![(place.id, copies)];
+                let copies = self.find_copies_to_try(about, &mod_id);
+                let mods = vec![(place_id.clone(), copies)];
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
                 Ok(self.mod_runtime.is_shown(place_id, cx))
             }
@@ -307,7 +359,7 @@ impl LiveReload {
         let changed: Vec<_> = changed
             .map(|place| {
                 let about = About::Place(place.id.clone());
-                self.restarts.borrow_mut().remove(&about);
+                self.forget_freezes(&about);
                 (place.id, self.mod_finder.find_mod_folders(&place.mod_id))
             })
             .collect();
@@ -327,8 +379,7 @@ impl LiveReload {
         let places = self.places(cx).into_iter();
         let in_layout: BTreeSet<_> = places.map(|place| place.mod_id).collect();
         for mod_id in have_changed {
-            let about = About::DataMod(mod_id.clone());
-            self.restarts.borrow_mut().remove(&about);
+            self.forget_freezes(&About::DataMod(mod_id.clone()));
             self.window.update(cx, |_, window, cx| {
                 self.load_if_data_mod(mod_id, &in_layout, window, cx);
             })?;
@@ -429,6 +480,8 @@ impl LiveReload {
             seen.mods.entry(mod_id).or_insert(stamps);
         }
         let new_views = places.into_iter().map(|place| {
+            // This place may have had a mod that froze.
+            self.forget_freezes(&About::Place(place.id.clone()));
             let copies = self.mod_finder.find_mod_folders(&place.mod_id);
             let view = self.mod_runtime.start_mod(&place.id, copies, window, cx);
             (place.id, view)
@@ -454,10 +507,14 @@ impl LiveReload {
             let places = self.window_layout.read(cx).places();
             places.map(|place| place.id.clone()).collect()
         };
-        self.restarts.borrow_mut().retain(|about, _| match about {
+        let is_there = |about: &About| match about {
             About::Place(place) => place_ids.contains(place),
             _ => true,
-        });
+        };
+        self.restarts
+            .borrow_mut()
+            .retain(|about, _| is_there(about));
+        self.use_the_shipped_copy.borrow_mut().retain(is_there);
         self.problems.update(cx, |problems, cx| {
             problems.keep_only_places(|id| place_ids.iter().any(|place| place == id), cx);
         });
@@ -474,6 +531,13 @@ impl LiveReload {
 fn look_at_every_mod(mod_finder: &ModFinder, mut mod_ids: BTreeSet<String>) -> FilesSeen {
     mod_ids.extend(mod_finder.list_mods());
     mod_finder.look_at_files(mod_ids)
+}
+
+fn say_the_shipped_copy_runs(mod_id: &str) -> String {
+    format!(
+        "Your copy of {mod_id} froze, so the shipped one runs until you save yours. Ask your \
+         agent to run `change-browse config-problems`."
+    )
 }
 
 fn say_which_layout_is_used(file: Option<&Path>) -> String {

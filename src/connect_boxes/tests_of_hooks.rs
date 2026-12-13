@@ -408,6 +408,108 @@ export default { events: { async "tab.onShow"() {
     assert!(said.contains("from 0 to 9000, but got 20000"), "{said}");
 }
 
+/// A data mod that never finishes anything.
+const STUCK: &str = r#"const never = () => new Promise(() => {});
+export default {
+  queries: { items: never, closedTabs: never },
+  events: { "browser.onStart": never, "tab.onOpen": never, "tab.onClose": never },
+};"#;
+
+fn let_mods_freeze(times: usize, cx: &mut VisualTestContext) {
+    for _ in 0..times {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(11));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
+    let names = ["history", "tab-opener", "tab-organizer"];
+    let (setup, cx) = open_with_data_mods(&names.map(|name| (name, STUCK)), cx);
+    assert!(setup.web.open_tabs().is_empty());
+    // The browser works meanwhile.
+    cx.simulate_keystrokes("cmd-t cmd-t cmd-w");
+    let_mods_freeze(4, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert_eq!(
+        text.matches("The shipped copy runs instead").count(),
+        3,
+        "{text}"
+    );
+    for name in names {
+        assert!(
+            !text.contains(&format!("{name} (data mod): nothing")),
+            "{text}"
+        );
+        assert!(!text.contains(&format!("setup/mods/{name}\n")), "{text}");
+    }
+    assert!(cx.debug_bounds("data-mod-problems").is_some());
+    cx.simulate_keystrokes("cmd-t cmd-w");
+    let before = setup.web.open_tabs().len();
+    click_reopen(cx);
+    assert_eq!(setup.web.open_tabs().len(), before + 1);
+
+    // Saving yours gives it another chance.
+    write_mod_of_kind(&setup.folder, "data", "history", "export default {};");
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(text.contains("setup/mods/history"), "{text}");
+    assert_eq!(
+        text.matches("The shipped copy runs instead").count(),
+        2,
+        "{text}"
+    );
+}
+
+#[gpui::test]
+fn the_shipped_view_takes_over_when_yours_freezes(cx: &mut TestAppContext) {
+    let code = test_mod("", "while (true) {}");
+    let (setup, cx) = open_with(None, &[("vertical-tabs", &code)], cx);
+    click_panel(100., cx);
+    setup.ask_for_problems(cx);
+    click_panel(100., cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(text.contains("The shipped copy runs instead"), "{text}");
+    assert!(!text.contains("vertical-tabs: nothing"), "{text}");
+    assert!(cx.debug_bounds("mod-problems").is_some());
+    cx.simulate_keystrokes("cmd-t cmd-w");
+    click_reopen(cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+
+    setup.write_mod("vertical-tabs", &test_mod("", ""));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(cx.debug_bounds("mod-problems").is_none());
+}
+
+#[gpui::test]
+fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "tab-organizer", STUCK);
+    write_mod_of_kind(&folder, "data", "mine", STUCK);
+    write_mod_in(&folder, "vertical-tabs", "broken(");
+    let layout = folder.path().join("setup/layout.json");
+    std::fs::write(&layout, "broken").unwrap();
+    std::fs::write(folder.path().join(IGNORE_YOUR_FILES), "").unwrap();
+    let (setup, cx) = open_in(folder, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(
+        text.starts_with("Your mods and layout.json are ignored."),
+        "{text}"
+    );
+    assert!(!text.contains("setup/"), "{text}");
+    assert!(cx.debug_bounds("notice").is_some());
+    cx.simulate_keystrokes("cmd-t cmd-w");
+    click_reopen(cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(std::fs::read_to_string(layout).unwrap(), "broken");
+    // `check` still looks at your mods, so it needs their types.
+    let types = setup.folder.path().join("setup/types/data-mods.d.ts");
+    assert!(std::fs::read_to_string(types).unwrap().contains("mine"));
+}
+
 /// Prints how long events take. Run it with
 /// `cargo test --release how_long_events_take -- --ignored --nocapture`.
 #[gpui::test]

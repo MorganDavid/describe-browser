@@ -180,7 +180,7 @@ Code and data are separate, so editing a mod's folder can't damage its database.
 | ID | Requirement | Level |
 |---|---|---|
 | ARC-1 | Shipped mods use only the public API | Must |
-| ARC-2 | With every mod disabled, you can open, see, switch and close tabs | Must |
+| ARC-2 | With every mod *of yours* disabled, you can open, see, switch and close tabs. The shipped mods are the way back: they take over from a copy of yours that doesn't load or keeps freezing, and **Restart Without Your Mods** in the menu bar uses only those | Must |
 | ARC-3 | A mod failing to load, draw or respond never closes a tab or page | Must |
 | ARC-4 | Restarting the mod runtime doesn't reload pages | Must |
 | ARC-5 | The core has no concept of bookmarks, folders, pins, sidebars or history | Must |
