@@ -3,6 +3,8 @@
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
 mod core_data;
+mod core_mac;
+mod core_page;
 mod decisions;
 mod events;
 
@@ -12,6 +14,8 @@ use crate::{
     data_mods::DataMods,
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
+    notifications::NotificationCenter,
+    permissions::Permission,
     storage::Storage,
     tabs::{Live, Tab, TabId, TabStore},
 };
@@ -20,6 +24,8 @@ use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
+use core_mac::{make_core_clipboard, make_core_notifications};
+use core_page::make_core_page;
 use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
@@ -61,6 +67,8 @@ const TYPES_FOR_CORE_TABS: &str = r#"
      * there is none, and after a restart.
      */
     readonly openerId?: string;
+    /** How large its page is drawn. 1 is normal. See `setPageZoom` in `core/page`. */
+    readonly zoom: number;
   }
 
   // These work anywhere. Your view draws again by itself when tabs change.
@@ -105,6 +113,7 @@ pub fn core_api_for_mods(
     browser: &Entity<Browser>,
     data_mods: &Entity<DataMods>,
     storage: Storage,
+    notification_center: Rc<dyn NotificationCenter>,
     window: AnyWindowHandle,
 ) -> CoreApi {
     let make_caller = {
@@ -118,13 +127,22 @@ pub fn core_api_for_mods(
             only_reads_in: Rc::default(),
         })
     };
+    let make_modules_for_all_mods = Rc::new(move |caller: &Caller| {
+        vec![
+            make_core_clipboard(caller),
+            make_core_notifications(caller, &notification_center),
+            make_core_page(caller),
+            make_core_tabs(caller.clone()),
+        ]
+    });
     CoreApi {
         version: CORE_API_VERSION,
         make_modules_for: Box::new({
             let make_caller = make_caller.clone();
+            let make_shared = make_modules_for_all_mods.clone();
             move |calling_mod| {
                 let caller = make_caller(calling_mod);
-                let mut modules = vec![make_core_tabs(caller.clone())];
+                let mut modules = make_shared(&caller);
                 match caller.calling_mod.kind {
                     ModKind::View => modules.push(make_core_data_for_view_mods(&caller)),
                     ModKind::Data => modules.extend([
@@ -141,7 +159,9 @@ pub fn core_api_for_mods(
         }),
         make_modules_for_types: Box::new(move |calling_mod| {
             let caller = make_caller(calling_mod);
-            vec![make_core_data_for_types(&caller), make_core_tabs(caller)]
+            let mut modules = make_modules_for_all_mods(&caller);
+            modules.push(make_core_data_for_types(&caller));
+            modules
         }),
         code_that_starts_data_mods: CODE_THAT_STARTS_DATA_MODS,
     }
@@ -306,6 +326,18 @@ impl Caller {
             }
             Ok(read(browser.read(cx).read_tab_store()))
         })
+    }
+
+    /// Refuses what you haven't allowed, and says how to ask for it.
+    fn refuse_without(&self, function: &str, permission: &Permission) -> Result<(), HostError> {
+        if self.calling_mod.may(permission) {
+            return Ok(());
+        }
+        Err(HostError::new(format!(
+            "{function}() works only if the mod may {permission}. Add {:?} to \"needs\" in its \
+             mod.json, and allow it in the window",
+            permission.as_written()
+        )))
     }
 
     /// Refuses a change while the mod is only meant to read, because it could cause
@@ -498,7 +530,8 @@ fn plain_tab(tab: &Tab) -> HostValue {
         .field("title", tab.title.as_str())
         .field("url", tab.url.as_str())
         .field("live", live)
-        .field("openedAt", milliseconds(tab.opened_at));
+        .field("openedAt", milliseconds(tab.opened_at))
+        .field("zoom", tab.zoom);
     let plain = match tab.last_viewed_at {
         Some(time) => plain.field("lastViewedAt", milliseconds(time)),
         None => plain,

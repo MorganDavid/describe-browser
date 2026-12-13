@@ -16,6 +16,8 @@ use crate::{
     live_reload::{FrozenMod, LiveReload},
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
+    notifications::NotificationCenter,
+    permissions::{Permissions, PermissionsChanged},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     storage::Storage,
@@ -42,6 +44,8 @@ pub struct OutsideWorld {
     pub mod_finder: ModFinder,
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
+    pub permissions: Permissions,
+    pub notification_center: Rc<dyn NotificationCenter>,
 }
 
 const YOUR_MODS_ARE_OFF: &str = "Your mods and layout.json are ignored. They are still in your \
@@ -62,7 +66,10 @@ pub fn connect_boxes(
         mod_finder,
         storage,
         storage_news,
+        permissions,
+        notification_center,
     } = outside_world;
+    let permissions = cx.new(|_| permissions);
     let problems = cx.new(|_| ProblemList::new(print_problem));
     list_storage_news(storage_news, &problems, cx);
     if mod_finder.ignores_your_files() {
@@ -123,7 +130,13 @@ pub fn connect_boxes(
     });
 
     let_data_mods_decide(&browser, &data_mods, cx);
-    let core_api = core_api_for_mods(&browser, &data_mods, storage, window.window_handle());
+    let core_api = core_api_for_mods(
+        &browser,
+        &data_mods,
+        storage,
+        notification_center,
+        window.window_handle(),
+    );
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {
         if let ModEvent::Froze {
@@ -164,7 +177,8 @@ pub fn connect_boxes(
     };
     cx.subscribe(&browser, pass_on_event).detach();
 
-    let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
+    let window_layout =
+        cx.new(|cx| WindowLayout::new(browser, problems.clone(), permissions.clone(), window, cx));
     let told = data_mods.clone();
     let started = LiveReload::start(
         mod_finder,
@@ -172,14 +186,24 @@ pub fn connect_boxes(
         window_layout.clone(),
         data_mods,
         problems.clone(),
+        permissions.clone(),
         move |cx| tell_data_mods_that_the_browser_started(&told, cx),
         window,
         cx,
     );
     live_reload.set(Rc::downgrade(&started)).ok();
+    let told = Rc::downgrade(&started);
+    cx.subscribe(&permissions, move |_, changed: &PermissionsChanged, _| {
+        if let Some(live_reload) = told.upgrade() {
+            live_reload.load_again(&changed.mod_id);
+        }
+    })
+    .detach();
     let window = window.window_handle();
-    cx.spawn(async move |cx| answer_questions(questions, &started, &problems, window, cx).await)
-        .detach();
+    cx.spawn(async move |cx| {
+        answer_questions(questions, &started, &problems, &permissions, window, cx).await
+    })
+    .detach();
     window_layout
 }
 
@@ -188,6 +212,7 @@ async fn answer_questions(
     mut questions: UnboundedReceiver<Question>,
     live_reload: &LiveReload,
     problems: &Entity<ProblemList>,
+    permissions: &Entity<Permissions>,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<()> {
@@ -200,8 +225,11 @@ async fn answer_questions(
                     true => SOMETHING_IS_WRONG,
                     false => ALL_IS_WELL,
                 };
+                let waiting =
+                    permissions.read_with(cx, |permissions, _| permissions.describe_waiting());
+                let parts: Vec<_> = waiting.into_iter().chain([report.text]).collect();
                 Answer {
-                    text: report.text,
+                    text: parts.join("\n\n"),
                     exit_code,
                     picture: Vec::new(),
                 }
@@ -310,6 +338,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
 
 #[cfg(test)]
 mod tests_of_hooks;
+#[cfg(test)]
+mod tests_of_requests;
 
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]
@@ -318,6 +348,7 @@ mod tests {
     use crate::{
         fake_web_engine::{FakeWeb, REFUSED_ADDRESS},
         layout,
+        notifications::{Notification, WasShown},
         tabs::TabId,
         temporary_folder::TemporaryFolder,
     };
@@ -334,6 +365,19 @@ mod tests {
         questions: UnboundedSender<Question>,
         problems: Rc<RefCell<Vec<String>>>,
         storage: Storage,
+        /// What mods showed.
+        pub(super) notifications: Rc<RefCell<Vec<Notification>>>,
+    }
+
+    struct FakeNotificationCenter(Rc<RefCell<Vec<Notification>>>);
+
+    impl NotificationCenter for FakeNotificationCenter {
+        fn show(&self, notification: Notification) -> WasShown {
+            let (sender, was_shown) = futures::channel::oneshot::channel();
+            self.0.borrow_mut().push(notification);
+            sender.send(Ok(())).ok();
+            was_shown
+        }
     }
 
     /// Opens a browser with the real shipped mods and layout and, if there is
@@ -416,7 +460,9 @@ mod tests {
             folder,
             problems: Rc::default(),
             storage: storage.clone(),
+            notifications: Rc::default(),
         };
+        let notifications = Rc::new(FakeNotificationCenter(setup.notifications.clone()));
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
         let mut mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
@@ -424,10 +470,13 @@ mod tests {
             mod_finder = mod_finder.ignoring_your_files();
         }
         let engine = Box::new(setup.web.clone());
+        let permissions = Permissions::open(&setup.folder.path().join("data"));
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
+                permissions,
+                notification_center: notifications,
                 engine,
                 page_events,
                 questions,
@@ -621,7 +670,15 @@ export default class TestMod extends View {{
 
         let shown = report["shown"].as_object().unwrap();
         let names: Vec<_> = shown.keys().map(String::as_str).collect();
-        let expected = ["id", "title", "url", "live", "openedAt", "lastViewedAt"];
+        let expected = [
+            "id",
+            "title",
+            "url",
+            "live",
+            "openedAt",
+            "zoom",
+            "lastViewedAt",
+        ];
         assert_eq!(names, expected);
         assert!(shown["id"].is_string());
         assert_eq!(shown["title"], "News");

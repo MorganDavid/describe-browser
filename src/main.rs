@@ -10,6 +10,8 @@ mod layout;
 mod live_reload;
 mod mod_finder;
 mod mod_runtime;
+mod notifications;
+mod permissions;
 mod problem_list;
 mod reactivity;
 mod restart;
@@ -30,9 +32,12 @@ use gpui::{
     App, KeyBinding, Menu, MenuItem, OsAction, QuitMode, TitlebarOptions, WindowOptions, actions,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
+use layout::AskAgainWhatModsMayDo;
 use mod_finder::ModFinder;
+use notifications::MacNotificationCenter;
+use permissions::Permissions;
 use restart::open_again_after_quitting;
-use std::process::ExitCode;
+use std::{process::ExitCode, rc::Rc};
 use storage::{IsInUse, Storage};
 use web::WebKit;
 
@@ -95,6 +100,8 @@ fn main() -> ExitCode {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let outside_world = OutsideWorld {
+                    permissions: Permissions::open(&data_folder),
+                    notification_center: Rc::new(MacNotificationCenter::new()),
                     engine: Box::new(WebKit::new(sender)),
                     page_events,
                     questions,
@@ -153,6 +160,7 @@ fn set_up_menus(mod_finder: &ModFinder, cx: &mut App) {
     ]);
     cx.set_menus([
         Menu::new("change-browse").items([
+            MenuItem::action("Ask Again What Mods May Do", AskAgainWhatModsMayDo),
             restart_item,
             MenuItem::separator(),
             MenuItem::action("Quit change-browse", Quit),
