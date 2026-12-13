@@ -1,0 +1,237 @@
+// One step for every hook: what to do, what should happen, and what did. `checklist-panel`
+// shows them. Each step has a Rust test with the same name as its `id`, in
+// src/connect_boxes/tests_of_test_config.rs.
+
+import { getAllItems, saveItem } from "core/data";
+import { getOpenTabs, openTab } from "core/tabs";
+import {
+  BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, LINKS, REDIRECTED_PAGE, TEST_PAGE,
+} from "./test-pages.js";
+
+/** @typedef {{ worked: boolean, happened: string }} Result */
+/**
+ * @typedef {object} State
+ * @property {Record<string, Result>} results By the `id` of the step.
+ * @property {string} [testPageId]
+ * @property {string} [closingId] The tab that the last step closes.
+ * @property {string} [chosenId] The tab that should be next.
+ */
+
+const STEPS = [
+  {
+    id: "browser_start_is_heard",
+    hook: "browser.onStart",
+    todo: "Nothing. It happens when the browser opens.",
+    expected: "This is ticked from the beginning.",
+  },
+  {
+    id: "an_opened_tab_is_heard",
+    hook: "tab.onOpen",
+    todo: "Press “Open test page”, above.",
+    expected: "A page with five links opens in a new tab.",
+  },
+  {
+    id: "a_shown_tab_is_heard",
+    hook: "tab.onShow",
+    todo: "Click the first tab in the list on the left.",
+    expected: "That tab comes on screen.",
+  },
+  {
+    id: "a_closed_tab_is_heard",
+    hook: "tab.onClose",
+    todo: "Press Cmd+T, then Cmd+W.",
+    expected: "A new tab opens, and closes again.",
+  },
+  {
+    id: "a_pressed_link_is_heard",
+    hook: "link.onPress",
+    todo: "On the test page, click “Ordinary link”.",
+    expected: "example.com opens in the same tab.",
+  },
+  {
+    id: "a_new_address_is_heard",
+    hook: "page.onNavigate",
+    todo: "The same click.",
+    expected: "The address above the page is now example.com.",
+  },
+  {
+    id: "a_loaded_page_is_heard",
+    hook: "page.onLoad",
+    todo: "The same click.",
+    expected: "This is ticked when the page is complete.",
+  },
+  {
+    id: "a_page_that_fails_is_heard",
+    hook: "page.onLoadFail",
+    todo: "Open the test page again, and click “Broken link”.",
+    expected: "No page loads. The reason appears here.",
+  },
+  {
+    id: "a_mod_opens_a_link_in_the_background",
+    hook: "link.onPressDecision",
+    todo: "On the test page, click “Background link”.",
+    expected: "A tab is added on the left, and the test page stays on screen.",
+  },
+  {
+    id: "a_mod_blocks_a_link",
+    hook: "link.onPressDecision",
+    todo: "On the test page, click “Blocked link”.",
+    expected: "The page doesn't change, and no tab opens.",
+  },
+  {
+    id: "a_mod_sends_a_link_elsewhere",
+    hook: "link.onPressDecision",
+    todo: "On the test page, click “Redirected link”.",
+    expected: "“Sent here by a mod” opens in the same tab, not example.com.",
+  },
+  {
+    id: "a_mod_chooses_the_next_tab",
+    hook: "tab.onCloseDecision",
+    todo: "Press “Open two tabs”, above. Then press Cmd+W.",
+    expected: "“Chosen by a mod” comes on screen, not the tab you were on before.",
+  },
+];
+
+/** What should happen to each link: the step, where it opens, and which address. */
+const LINK_STEPS = [
+  { id: "a_pressed_link_is_heard", link: LINKS.ordinary, where: "here", url: LINKS.ordinary },
+  { id: "a_mod_opens_a_link_in_the_background", link: LINKS.background, where: "backgroundTab", url: BACKGROUND_PAGE },
+  { id: "a_mod_blocks_a_link", link: LINKS.blocked, where: "nowhere", url: LINKS.blocked },
+  { id: "a_mod_sends_a_link_elsewhere", link: LINKS.redirected, where: "here", url: REDIRECTED_PAGE },
+];
+
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  queries: {
+    /** A step without a `result` hasn't been tried. */
+    async steps() {
+      const { results } = await readState();
+      return STEPS.map((step) => ({ ...step, result: results[step.id] ?? null }));
+    },
+  },
+
+  actions: {
+    openTestPage: () => changeState((state) => { state.testPageId = openTab(TEST_PAGE); }),
+
+    openTwoTabs: () => changeState((state) => {
+      // Never shown, so the browser by itself would not choose it.
+      state.chosenId = openTab(CHOSEN_PAGE, { show: false });
+      state.closingId = openTab(CLOSING_PAGE);
+    }),
+
+    startAgain: () => changeState(({ results }) => {
+      for (const { id, hook } of STEPS) if (hook !== "browser.onStart") delete results[id];
+    }),
+  },
+
+  events: {
+    "browser.onStart": () => changeState((state) => {
+      // Not what was ticked the last time.
+      state.results = { browser_start_is_heard: { worked: true, happened: "The browser started." } };
+    }),
+
+    "tab.onOpen": ({ tab, openedBy }) => changeState(({ results, testPageId }) => {
+      if (tab.id !== testPageId) return;
+      results.an_opened_tab_is_heard = {
+        worked: openedBy === "hooks-checklist",
+        happened: `A tab was opened by ${openedBy}.`,
+      };
+    }),
+
+    "tab.onShow": ({ tabId, previousTabId }) => changeState(({ results, closingId, chosenId }) => {
+      const tabs = getOpenTabs();
+      if (previousTabId !== null && previousTabId === closingId) {
+        const worked = tabId === chosenId;
+        results.a_mod_chooses_the_next_tab = {
+          worked,
+          happened: worked ? "The tab that the mod chose came next." : "Another tab came next.",
+        };
+      }
+      // A new tab is shown too, and so is the next one after closing. Those don't count.
+      // Either may have closed again by now.
+      const shown = tabs.find(({ id }) => id === tabId);
+      const previousIsOpen = tabs.some(({ id }) => id === previousTabId);
+      if (!shown || !previousIsOpen || tabs.at(-1) === shown) return;
+      results.a_shown_tab_is_heard = {
+        worked: true,
+        happened: `“${shown.title || "A tab without a title"}” came on screen.`,
+      };
+    }),
+
+    "tab.onClose": ({ tab, closedBy, wasShown }) => changeState(({ results, closingId }) => {
+      if (tab.id === closingId) return;
+      results.a_closed_tab_is_heard = {
+        worked: true,
+        happened: `A tab ${wasShown ? "on screen" : "in the background"} was closed by ${closedBy}.`,
+      };
+    }),
+
+    "link.onPress": ({ url, where, modifiers, mouseButton }) => changeState(({ results }) => {
+      // Cmd+click and middle click do something else on purpose.
+      if (modifiers.length > 0 || mouseButton !== "left") return;
+      const step = LINK_STEPS.find((step) => url === step.link || url === step.url);
+      if (!step) return;
+      results[step.id] = {
+        worked: where === step.where && url === step.url,
+        happened: describeWhere(where),
+      };
+    }),
+
+    "page.onNavigate": ({ url }) => changeState(({ results }) => {
+      if (url !== LINKS.ordinary) return;
+      results.a_new_address_is_heard = { worked: true, happened: `The address is now ${url}` };
+    }),
+
+    "page.onLoad": ({ url, milliseconds }) => changeState(({ results }) => {
+      if (url !== LINKS.ordinary) return;
+      results.a_loaded_page_is_heard = {
+        worked: true,
+        happened: `It loaded in ${Math.round(milliseconds)} milliseconds.`,
+      };
+    }),
+
+    "page.onLoadFail": ({ url, problem }) => changeState(({ results }) => {
+      if (url !== LINKS.broken) return;
+      results.a_page_that_fails_is_heard = { worked: true, happened: problem };
+    }),
+  },
+
+  // Only about the links and the tab of the checklist, so that everything else still
+  // works as usual.
+  decisions: {
+    "link.onPressDecision"({ url }) {
+      if (url === LINKS.background) return { where: "backgroundTab", url: BACKGROUND_PAGE };
+      if (url === LINKS.blocked) return { where: "nowhere" };
+      if (url === LINKS.redirected) return { where: "here", url: REDIRECTED_PAGE };
+    },
+
+    async "tab.onCloseDecision"({ closingTab }) {
+      const { closingId, chosenId } = await readState();
+      const isOpen = getOpenTabs().some(({ id }) => id === chosenId);
+      if (closingTab.id === closingId && isOpen) return chosenId;
+    },
+  },
+};
+
+export default dataMod;
+
+/** @returns {Promise<State>} */
+async function readState() {
+  const [state] = await getAllItems();
+  return state ?? { results: {} };
+}
+
+/** @param {(state: State) => void} change */
+async function changeState(change) {
+  const state = await readState();
+  change(state);
+  await saveItem(state);
+}
+
+/** @param {string} where */
+function describeWhere(where) {
+  if (where === "here") return "It opened in the same tab.";
+  if (where === "newTab") return "It opened in a new tab.";
+  if (where === "backgroundTab") return "It opened in the background.";
+  return "It opened nowhere.";
+}

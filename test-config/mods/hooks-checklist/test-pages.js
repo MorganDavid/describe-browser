@@ -1,0 +1,37 @@
+// The pages that the checklist opens. They are written here, so that they need no website.
+
+/** The links on the test page. A decision in `main.js` sends three of them elsewhere. */
+export const LINKS = {
+  ordinary: "https://example.com/?ordinary-link",
+  background: "https://example.com/?background-link",
+  blocked: "https://example.com/?blocked-link",
+  redirected: "https://example.com/?redirected-link",
+  broken: "https://this-website-does-not-exist.invalid/",
+};
+
+export const TEST_PAGE = makePage("Test page", `
+  <p>The list on the right says which link to click, and what should happen.</p>
+  <p><a href="${LINKS.ordinary}">Ordinary link</a></p>
+  <p><a href="${LINKS.broken}">Broken link</a></p>
+  <p><a href="${LINKS.background}">Background link</a></p>
+  <p><a href="${LINKS.blocked}">Blocked link</a></p>
+  <p><a href="${LINKS.redirected}">Redirected link</a></p>`);
+
+export const BACKGROUND_PAGE = makePage("Opened in the background",
+  "<p>A mod opened this behind the test page.</p>");
+export const REDIRECTED_PAGE = makePage("Sent here by a mod",
+  "<p>The link led to example.com, but a mod sent you here.</p>");
+export const CHOSEN_PAGE = makePage("Chosen by a mod",
+  "<p>If you see this after closing “Close this tab”, the mod decided which tab came next.</p>");
+export const CLOSING_PAGE = makePage("Close this tab", "<p>Press Cmd+W.</p>");
+
+/**
+ * @param {string} title
+ * @param {string} body
+ */
+function makePage(title, body) {
+  const html = `<!doctype html><meta charset="utf-8"><title>${title}</title>
+<style>:root { color-scheme: light dark } body { font: 18px/1.5 system-ui; margin: 48px }</style>
+<h1>${title}</h1>${body}`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}

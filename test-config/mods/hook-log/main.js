@@ -1,10 +1,11 @@
 // Writes down every hook, so that you can see them happen. `hook-log-panel` shows the list.
-// It also has an opinion about two things, to try the decisions. Change them and save.
 
 import { deleteItem, getAllItems, saveItem } from "core/data";
 import { getOpenTabs } from "core/tabs";
 
 const MOST_LINES = 200;
+/** The addresses of the test pages are very long, because the whole page is in them. */
+const LONGEST_TEXT = 80;
 
 /** @typedef {{ id: string, at: number, name: string, details: string }} Line */
 
@@ -29,18 +30,6 @@ const dataMod = {
       note("page.onLoad", { milliseconds, title, url }),
     "page.onLoadFail": ({ url, problem }) => note("page.onLoadFail", { problem, url }),
   },
-
-  decisions: {
-    /** Cmd+click shows the new tab at once. The shipped rule opens it in the background. */
-    "link.onPressDecision"({ url, modifiers }) {
-      if (modifiers.includes("cmd")) return { where: "newTab", url };
-    },
-
-    /** After closing a tab, go to the first one in the order they were opened. */
-    "tab.onCloseDecision"({ closingTab }) {
-      return getOpenTabs().find(({ id }) => id !== closingTab.id)?.id;
-    },
-  },
 };
 
 export default dataMod;
@@ -50,7 +39,7 @@ export default dataMod;
  * @param {object} details
  */
 async function note(name, details) {
-  await saveItem({ at: Date.now(), name, details: JSON.stringify(details) });
+  await saveItem({ at: Date.now(), name, details: JSON.stringify(details, shorten) });
   const tooOld = (await readLines()).slice(MOST_LINES);
   if (tooOld.length > 0) await deleteItem(tooOld.map(({ id }) => id));
 }
@@ -62,6 +51,15 @@ async function note(name, details) {
 async function readLines() {
   const lines = /** @type {Line[]} */ (await getAllItems());
   return lines.reverse();
+}
+
+/**
+ * @param {string} _name
+ * @param {unknown} value
+ */
+function shorten(_name, value) {
+  const isLong = typeof value === "string" && value.length > LONGEST_TEXT;
+  return isLong ? `${value.slice(0, LONGEST_TEXT)}…` : value;
 }
 
 /** @param {string} tabId */

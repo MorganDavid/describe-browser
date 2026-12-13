@@ -310,6 +310,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
 
 #[cfg(test)]
 mod tests_of_hooks;
+#[cfg(test)]
+mod tests_of_test_config;
 
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]

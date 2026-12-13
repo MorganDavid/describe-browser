@@ -117,11 +117,7 @@ mod tests {
     #[gpui::test]
     fn the_shipped_mods_and_the_examples_have_no_mistakes(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
-        for mods in [
-            "mods",
-            "examples/bookmarks-test/mods",
-            "examples/hooks-test/mods",
-        ] {
+        for mods in ["mods", "examples/bookmarks-test/mods", "test-config/mods"] {
             let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
             let mut copy = Command::new("cp");
             copy.arg("-R").arg(mods).arg(folder.path());
@@ -138,6 +134,8 @@ mod tests {
             "bookmarks-panel",
             "hook-log",
             "hook-log-panel",
+            "hooks-checklist",
+            "checklist-panel",
         ] {
             let code = folder.path().join("mods").join(name).join("main.js");
             assert!(code.is_file(), "{name}");

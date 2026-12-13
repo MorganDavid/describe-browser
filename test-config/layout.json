@@ -4,5 +4,8 @@
     { "mod": "address-bar", "size": 44 },
     { "pages": true }
   ] },
-  { "mod": "hook-log-panel", "size": 380 }
+  { "size": 420, "column": [
+    { "mod": "checklist-panel" },
+    { "mod": "hook-log-panel", "size": 240 }
+  ] }
 ] }
