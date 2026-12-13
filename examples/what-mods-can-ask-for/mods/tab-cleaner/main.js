@@ -13,7 +13,6 @@ const dataMod = {
   events: {
     "browser.onStart": closeOldTabs,
   },
-  menuItems: { "Close Tabs Not Viewed for a Week": "closeOldTabs" },
 };
 
 export default dataMod;

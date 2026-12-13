@@ -271,9 +271,9 @@ They last until the browser quits or `layout.json` is saved. `examples/what-mods
 
 Mods can't read or change what is in a page.
 
-## The menu bar, and doing something later
+## Doing something later
 
-Only for data mods. `menuItems` adds to the menu "Mods" at the top of the screen. Each runs an action, without arguments:
+Only for data mods:
 
 ```js
 import { runActionLater } from "core/data";
@@ -283,7 +283,6 @@ const HOUR = 60 * 60 * 1000;
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
   actions: { cleanUp },
-  menuItems: { "Clean Up Now": "cleanUp" },
   events: { "browser.onStart": cleanUp },
 };
 
@@ -297,7 +296,7 @@ function cleanUp() {
 
 - `runActionLater(milliseconds, action, actionArguments)` works in actions and events. Asking again for the same action and arguments only moves it.
 - To repeat something, wait at least a minute. Faster repeating is stopped.
-- It is forgotten when the browser quits, so ask again in `browser.onStart`. That event doesn't happen for a mod that was just added: use the menu item once, or restart.
+- It is forgotten when the browser quits, so ask again in `browser.onStart`. That event doesn't happen for a mod that was just added, so restart the browser.
 
 ## More than the browser itself
 

@@ -30,8 +30,6 @@ pub struct OfferedFunctions {
     pub events: Vec<String>,
     /// What it has an opinion about.
     pub decisions: Vec<String>,
-    /// What it adds to the menu bar: a name, and the action that it runs.
-    pub menu_items: Vec<(String, String)>,
 }
 
 /// Something for a data mod to do. It must answer with the same ID.
@@ -457,21 +455,6 @@ impl DataMods {
     /// Every data mod that is installed, whether or not it works.
     pub fn installed(&self) -> impl Iterator<Item = &String> {
         self.data_mods.keys()
-    }
-
-    /// What data mods that run add to the menu bar: its ID, a name and an action. A change
-    /// is told as [`Key::DataMod`].
-    pub fn list_menu_items(&self) -> Vec<(String, String, String)> {
-        let mut items = Vec::new();
-        for (id, data_mod) in &self.data_mods {
-            if let State::Running(version) = &data_mod.state {
-                let offered = version.offered.menu_items.iter();
-                items.extend(
-                    offered.map(|(name, action)| (id.clone(), name.clone(), action.clone())),
-                );
-            }
-        }
-        items
     }
 
     /// Results that views have stay, but nothing runs.
@@ -900,9 +883,9 @@ impl DataMods {
         self.run_action_in_chain(data_mod, action, arguments, chain, when_done, cx);
     }
 
-    /// Runs an action that nobody waits for, such as from the menu bar. If it fails, that is
+    /// Runs an action that nobody waits for. If it fails, that is
     /// told as an [`DataModNews::EventProblem`].
-    pub fn run_action_for_nobody(
+    fn run_action_for_nobody(
         &mut self,
         data_mod: &str,
         action: &str,
