@@ -257,7 +257,7 @@ Prototype B tests this with a small data mod and two views:
 5. A query that also reads tabs updates when a tab opens.
 6. 500 rows with titles changing every second: measure the time per redraw.
 
-All pass, except 3, which comes with reloading. Number 4 was tested with a data mod that isn't installed, because nothing can be turned off yet. For 6, see the [measurements](11-data-mods-plan.md#built).
+All pass. Number 4 was tested with a data mod that isn't installed, because nothing can be turned off yet. For 6, see the [measurements](11-data-mods-plan.md#built).
 
 **Then switch on stage 2, without editing the mods:**
 

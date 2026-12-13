@@ -47,7 +47,7 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 | 1 | There are errors. Each names the file, and usually the line |
 | 2 | Part of it was **not checked**, and it says which part and why. Don't report this as success |
 
-- "The previous version is still showing" means that your change isn't running.
+- "The previous version is still running" means that your change isn't running.
 - "Running now" lists the mods in the layout. If yours isn't there, add it to `layout.json`.
 - Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then.
 - Misspelled theme colours aren't found, because `cx` has no type.

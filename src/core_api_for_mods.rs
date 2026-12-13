@@ -211,10 +211,11 @@ impl Caller {
                 .upgrade()
                 .ok_or_else(|| HostError::new("the browser is closing"))?;
             if self.calling_mod.kind == ModKind::Data {
-                let id = &self.calling_mod.id;
-                self.data_mods
-                    .update(cx, |data_mods, _| data_mods.note_that_facts_were_read(id))
-                    .ok();
+                let (id, version) = (&self.calling_mod.id, self.calling_mod.version());
+                let note = |data_mods: &mut DataMods, _: &mut Context<DataMods>| {
+                    data_mods.note_that_facts_were_read(id, version);
+                };
+                self.data_mods.update(cx, note).ok();
             }
             Ok(read(browser.read(cx).read_tab_store()))
         })
