@@ -354,6 +354,8 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
 
 **Done when** an agent writes a data mod and a view for it, without help.
 
+Done on 13 December 2026: an agent with only the skill built a notes panel with a data mod. Its actions worked when run from code; nobody clicked it. What the skill lacked was added. It also missed a command that runs an action or a query from the terminal, which would be a good next step.
+
 ### Step 4: save data mods' data (M)
 
 **Decided: a simple key/value store.** The key is an ID from the browser, and the value is any JSON object. A data mod never describes tables or writes SQL.

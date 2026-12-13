@@ -50,7 +50,9 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 
 - "The previous version is still running" means that your change isn't running.
 - "Running now" lists the mods in the layout. If yours isn't there, add it to `layout.json`.
-- Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then.
+- Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then. You can [try actions yourself](#try-actions-without-clicking).
+- Work that `init()` starts with `cx.spawn` may finish after `check` does. Run it again to see its errors.
+- Messages from `console.log()` stay after a reload, so some may be from an older version.
 - Misspelled theme colours aren't found, because `cx` has no type.
 - `"$browser" config-problems` is the same without the types.
 - If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps` isn't allowed, ask them for the path to the app.
@@ -66,6 +68,20 @@ This saves a picture of the window and prints its path. It loads what you saved 
 - It works while the window is covered, and needs no permission to record the screen.
 - The page's area is always blank. That isn't a mistake.
 - If it fails, tell the user that you haven't seen the change.
+
+## Try actions without clicking
+
+Call the action from `init()` for a moment, look at the result with `check` and `shot`, then take the code out again:
+
+```js
+init(props, cx) {
+  cx.spawn(async (cx) => {
+    await runDataModAction("notes", "add", { text: "A test" });
+  });
+}
+```
+
+**This changes the user's real data, and runs again at every reload.** Only add things, delete exactly those afterwards, and tell the user.
 
 ## Choose the file to change
 
@@ -101,12 +117,13 @@ A mod can't choose its own place. Never set a panel's position or width in its c
   ```
 
 - To use one mod twice, give one of them an `id`.
+- The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
 
 ## Add a mod
 
 1. Create `mods/<name>/` in the setup folder, with the two files below.
-2. Add `{ "mod": "<name>", "size": 200 }` to `layout.json`.
+2. For a view mod, add `{ "mod": "<name>", "size": 200 }` to `layout.json`. After `pages` in a `row` is on the right. A [data mod](#data-mods) doesn't go in there.
 3. [Run `check`](#check-every-change).
 
 Write the mod first. Otherwise the window says that it isn't installed until you have.
@@ -151,6 +168,7 @@ export default class VerticalTabs extends View {
 - `div` and `svg` come from `gpui-kit`; `v_flex` and `h_flex` from `gpui-base`.
 - Text is a plain string: `.child("Hello")`. Plain numbers are pixels.
 - Give each row and anything clickable an `.id()`.
+- If `init` needs `cx`, it is the second argument: `init(props, cx)`.
 - For any other element or style, search `types/core.d.ts` in the setup folder. It is written at every start and matches the installed version. It is very large, so search it rather than reading it all.
 
 ## Text fields and buttons
@@ -164,7 +182,7 @@ export default class AddressField extends View {
   init() {
     this.lastUrl = "";
     this.field = InputState.new({ placeholder: "Address" });
-    this.field.on("submit", () => {
+    this.field.on("submit", (event, cx) => {
       const tab = getShownTab();
       const text = this.field.value().trim();
       if (tab && text) navigateTab(tab.id, this.addressFor(text));
@@ -179,6 +197,7 @@ export default class AddressField extends View {
   }
 
   render(cx) {
+    const colors = cx.theme().colors;
     const tab = getShownTab();
     const url = tab?.url ?? "";
     if (url !== this.lastUrl) {
@@ -188,7 +207,8 @@ export default class AddressField extends View {
     return h_flex().id("bar").size_full().items_center().px(8).gap(4)
       .child(Button.new("reload").size(28).tooltip("Reload").disabled(!tab)
         .child("↻").on_click(() => reloadTab(tab.id)))
-      .child(Input.new(this.field).flex_1().h(28).px(10).bg(cx.theme().colors.muted));
+      .child(Input.new(this.field).flex_1().h(28).px(10)
+        .bg(colors.background).border_1().border_color(colors.border));
   }
 }
 ```
@@ -199,8 +219,11 @@ export default class AddressField extends View {
 - Typing doesn't draw the mod again. If `render()` uses the text, call `cx.notify()` on `change`.
 - To tell whether someone has typed, compare `value()` with what you last set. Don't count `change` events.
 - For other keys, such as Escape, put `.on_key_down((event, cx) => …)` on an element around the `Input`.
-- For colours, use `cx.theme().colors`, such as `muted` and `border`. The type `ColorToken` in `types/core.d.ts` lists them all.
-- For text that should shrink to fit in a row, use `.flex_1().min_w_0().truncate()`.
+- For colours, use `cx.theme().colors`. The type `ColorToken` in `types/core.d.ts` lists them all. Panels are light grey, so `muted` and `accent` can hardly be seen on them. Use `background` with a `border` for fields, `border` behind a row under the mouse, `muted_foreground` for less important text, and `destructive` for errors.
+- `Button`, `Input`, `Checkbox` and the others from `gpui-base` have no look of their own. Give them a size, a colour and a border. A `Checkbox` draws no tick either: `Checkbox.new(id).checked(isDone).on_change((isDone, cx) => …)`, with the tick as its child.
+- For text with several lines, there is `TextareaState`.
+- For text that should shrink to fit in a row, use `.flex_1().min_w_0().truncate()`. To wrap it instead, use `.whitespace_normal()` in place of `.truncate()`.
+- For a list that scrolls below something that stays, use `.flex_1().min_h_0().overflow_y_scroll()` in a `v_flex().size_full()`.
 - To look up a function in `types/core.d.ts`, search for its name with `<` or `(` after it, such as `grep -nE '\btruncate[<(]'`.
 
 ## Tabs: `core/tabs`
@@ -279,6 +302,7 @@ async function readBookmarks() {
 - Only use an `id` that `saveItem()` returned, or a tab's `id` in a field such as `tabId`. Never sort by `id`; save a time or a position.
 - Don't keep your own copy in a variable. Read it again in each query and action. That is fast, and the copy would be lost on a reload.
 - If a mod has several kinds of item, give each a `type`, and filter by it.
+- Saved data isn't in the setup folder, but in `~/Library/Application Support/dev.changebrowse.browser/`. Never change it there. Use actions.
 - A mod can't read another mod's items. They belong to the mod's name, so a renamed mod starts empty.
 
 **Saved items have no fixed shape, and old ones lack any field you add later.** Handle that yourself, and don't ask the user about migrations.
