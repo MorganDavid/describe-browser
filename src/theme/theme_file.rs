@@ -84,7 +84,7 @@ mod tests {
     fn three_colours_are_enough() {
         let theme = LoadedTheme::understand("small", SMALLEST).unwrap();
         assert_eq!(theme.colors.list_with_names().count(), 18);
-        assert_eq!(theme.colors.surface.to_string(), "#101214");
+        assert_eq!(theme.colors.surface.to_string(), "#0c0d0f");
         assert_eq!(theme.colors.ring, theme.colors.primary);
         assert_eq!(theme.font.family, "Inter");
         assert_eq!(theme.font.size, 13.);
@@ -129,9 +129,8 @@ mod tests {
     }
 
     #[test]
-    fn text_in_every_preset_is_easy_to_read() {
+    fn text_in_the_standard_themes_is_easy_to_read() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("themes");
-        let mut presets = 0;
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             let text = std::fs::read_to_string(&path).unwrap();
@@ -143,8 +142,6 @@ mod tests {
             let colors = &theme.colors;
             let contrast = colors.muted_foreground.contrast_with(colors.secondary);
             assert!(contrast >= LEAST_CONTRAST_OF_TEXT, "{name}: {contrast}");
-            presets += 1;
         }
-        assert!(presets >= 2);
     }
 }

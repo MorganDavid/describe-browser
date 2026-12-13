@@ -2,11 +2,11 @@
 // search for. `tab-opener` decides what typed text means, and what a new tab shows.
 
 import { View, div } from "gpui-kit";
-import { Button, h_flex, Input, InputState } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { runDataModAction } from "core/data";
 import { getShownTab, goBackInTab, goForwardInTab, reloadTab, showTab } from "core/tabs";
-
-const HOVER_COLOR = "#e4e4e7";
+import { getTheme } from "core/theme";
+import { IconButton, TextField, TextFieldState } from "core/ui";
 
 export default class AddressBar extends View {
   init() {
@@ -15,7 +15,7 @@ export default class AddressBar extends View {
     this.hasSelectedEverything = false;
     /** What the field shows while nobody types in it. */
     this.address = "";
-    this.field = InputState.new({ placeholder: "Search, or type an address" });
+    this.field = TextFieldState.new("Search, or type an address");
     this.field.on("focus", (event, cx) => this.startTyping(cx));
     this.field.on("blur", (event, cx) => this.stopTyping(cx));
     this.field.on("submit", (event, cx) => this.openTypedText(cx));
@@ -24,10 +24,10 @@ export default class AddressBar extends View {
   render() {
     const tab = getShownTab();
     if (!this.isTyping) this.showAddress(tab?.url ?? "");
-    return h_flex().size_full().px(8).gap(4).bg("#fafafa")
-      .child(this.renderButton("back", "‹", "Back", tab, () => goBackInTab(tab.id)))
-      .child(this.renderButton("forward", "›", "Forward", tab, () => goForwardInTab(tab.id)))
-      .child(this.renderButton("reload", "⟳", "Reload", tab, () => reloadTab(tab.id)))
+    return h_flex().size_full().px(8).gap(4)
+      .child(this.renderButton("back", "arrow-left", "Back", tab, () => goBackInTab(tab.id)))
+      .child(this.renderButton("forward", "arrow-right", "Forward", tab, () => goForwardInTab(tab.id)))
+      .child(this.renderButton("reload", "rotate-cw", "Reload", tab, () => reloadTab(tab.id)))
       .child(div().id("address").flex_1().min_w_0()
         // Not as soon as the field has the keyboard, because the same click then puts the
         // cursor somewhere.
@@ -35,20 +35,15 @@ export default class AddressBar extends View {
         .on_key_down((event, cx) => {
           if (event.keystroke === "escape") this.giveKeyboardToPage(cx);
         })
-        .child(Input.new(this.field).h(28).px(10).rounded(6)
-          .bg("#ffffff").border_1().border_color("#d4d4d8")))
-      .child(this.renderButton("new-tab", "+", "New tab", true, (cx) =>
+        .child(TextField.new(this.field).h(28)))
+      .child(this.renderButton("new-tab", "plus", "New tab", true, (cx) =>
         this.runAction(cx, "openNewTab", {})))
       .when(this.problem !== "", (bar) => bar.child(
-        div().max_w(320).truncate().text_color("#b91c1c").child(this.problem)));
+        div().max_w(320).truncate().text_color(getTheme().destructive).child(this.problem)));
   }
 
-  renderButton(id, label, tooltip, isUsable, act) {
-    return Button.new(id).flex_none().size(28).rounded(6).text_lg().tooltip(tooltip)
-      .disabled(!isUsable)
-      .when(!isUsable, (button) => button.opacity(0.3))
-      .when(isUsable, (button) => button.hover((button) => button.bg(HOVER_COLOR)))
-      .child(label)
+  renderButton(id, icon, tooltip, isUsable, act) {
+    return IconButton.new(id, icon).small().tooltip(tooltip).disabled(!isUsable)
       .on_click((event, cx) => act(cx));
   }
 
@@ -68,7 +63,7 @@ export default class AddressBar extends View {
   selectEverythingOnce() {
     if (this.hasSelectedEverything) return;
     this.hasSelectedEverything = true;
-    this.field.set_selected_range({ start: 0, end: this.field.value().length });
+    this.field.select_all();
   }
 
   stopTyping(cx) {

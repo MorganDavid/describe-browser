@@ -155,7 +155,7 @@ impl Colors {
         let primary = given.primary?;
         let is_dark = background.is_dark();
         let surface = given.surface.unwrap_or_else(|| match is_dark {
-            true => background.mix_towards(BLACK, 0.3),
+            true => background.mix_towards(BLACK, 0.5),
             false => background.mix_towards(foreground, 0.045),
         });
         // From the colour of panels, so that each can be seen on one.

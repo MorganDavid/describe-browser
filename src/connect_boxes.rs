@@ -555,11 +555,34 @@ export default class TestMod extends View {{
         cx.run_until_parked();
     }
 
-    /// Clicks down the panel, and returns each tab that showed, in order.
+    /// In the shipped `vertical-tabs`, below its row "New tab", without pinned tabs.
+    const FIRST_ROW: f32 = 48.;
+    const HEIGHT_OF_ROW: f32 = 38.;
+
+    /// The middle of a row of the shipped `vertical-tabs`, for a tab or folder.
+    pub(super) fn middle_of_row(number: usize) -> f32 {
+        FIRST_ROW + HEIGHT_OF_ROW * (number as f32 + 0.5)
+    }
+
+    /// Right-clicks a tab of the shipped `vertical-tabs`. Its menu opens below its `bottom`.
+    pub(super) fn choose_in_menu(number: usize, x: f32, bottom: f32, cx: &mut VisualTestContext) {
+        right_click(point(px(x), px(bottom - 10.)), cx);
+        click_panel(bottom + 23. + 36. * number as f32, cx);
+        wait_a_second(cx);
+    }
+
+    pub(super) fn right_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        let (none, right) = (Modifiers::default(), MouseButton::Right);
+        cx.simulate_mouse_down(at, right, none);
+        cx.simulate_mouse_up(at, right, none);
+        cx.run_until_parked();
+    }
+
+    /// Clicks down the rows, and returns each tab that showed, in order.
     fn click_every_row(setup: &Setup, cx: &mut VisualTestContext) -> Vec<TabId> {
         let mut seen = Vec::new();
-        for y in (0..200).step_by(5) {
-            click_panel(y as f32, cx);
+        for row in 0..8 {
+            click_panel(middle_of_row(row), cx);
             seen.extend(setup.find_shown_tab(cx));
         }
         seen.dedup();
@@ -812,7 +835,7 @@ export default class TestMod extends View {{
 
             cx.simulate_keystrokes("cmd-t");
             let tabs = setup.web.open_tabs();
-            click_panel(f32::from(bounds.bottom()) + 20., cx);
+            click_panel(f32::from(bounds.bottom()) + middle_of_row(0), cx);
             assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
         }
     }
@@ -1064,7 +1087,7 @@ export default class Field extends View {
         cx.simulate_keystrokes("cmd-t");
         let first = setup.web.open_tabs()[0];
         assert_ne!(setup.find_shown_tab(cx), Some(first));
-        click(tabs.origin + point(px(60.), px(20.)), cx);
+        click(tabs.origin + point(px(60.), px(middle_of_row(0))), cx);
         assert_eq!(setup.find_shown_tab(cx), Some(first));
         assert!(setup.problems.borrow().is_empty());
     }
@@ -1224,7 +1247,7 @@ export default class Field extends View {
             if setup.web.open_tabs().len() > before {
                 opened.push(address_of_newest_tab(setup));
                 // Into the next row.
-                y += 30.;
+                y += 38.;
             } else {
                 y += 2.;
             }
@@ -1244,7 +1267,7 @@ export default class Field extends View {
         assert_eq!(open_each_bookmark(RIGHT, &setup, cx), [page, page]);
 
         // The button at the end of the first row.
-        click_in(RIGHT, 240. - 8. - 12., 55., cx);
+        click_in(RIGHT, 240. - 8. - 18., 66., cx);
         assert_eq!(open_each_bookmark(LEFT, &setup, cx), [page]);
         assert_eq!(open_each_bookmark(RIGHT, &setup, cx), [page]);
 
@@ -1289,10 +1312,9 @@ export default class Field extends View {
             let panel = "setup/mods/bookmarks-panel/main.js";
             // Text on screen can't be read back, so it is said as well.
             let code = folder.read(panel);
-            let shown = "panel.child(this.problem)";
+            let shown = "panel.child(renderProblem(this.problem))";
             assert!(code.contains(shown));
-            let said =
-                "{ console.log(`shows: ${this.problem}`); return panel.child(this.problem); }";
+            let said = "{ console.log(`shows: ${this.problem}`); return panel.child(renderProblem(this.problem)); }";
             folder.write(panel, &code.replace(shown, said));
             let fails = r#"export default { queries: { list: () => [] },
                 actions: { add() { throw new Error("no more room"); } } };"#;
@@ -1824,7 +1846,7 @@ export default class Counter extends View {
         click_in(LEFT, 60., 20., window);
         click_in(LEFT, 60., 20., window);
         assert_eq!(open_each_bookmark(RIGHT, &setup, window), [page, page]);
-        click_in(RIGHT, 240. - 8. - 12., 55., window);
+        click_in(RIGHT, 240. - 8. - 18., 66., window);
 
         let (setup, cx) = open_again(setup, cx);
         assert_eq!(open_each_bookmark(LEFT, &setup, cx), [page]);
@@ -2362,51 +2384,41 @@ export default class HorizontalTabs extends View {{
         assert!(text.contains("a folder can't go in a folder"), "{text}");
     }
 
-    /// The tabs in the shipped `vertical-tabs`, from the top, with the middle of each
-    /// row. Clicks in between, such as on a folder, are skipped.
-    fn find_rows(setup: &Setup, cx: &mut VisualTestContext) -> Vec<(usize, f32)> {
+    /// The tabs in the shipped `vertical-tabs`, from the top, without folders or pins.
+    fn read_rows(setup: &Setup, cx: &mut VisualTestContext) -> Vec<usize> {
         let mut all = setup.web.open_tabs();
         // Their IDs start with the time they were made.
         all.sort_by_key(|tab| tab.uuid());
-        let mut rows: Vec<(usize, Vec<f32>)> = Vec::new();
-        for y in 0..200 {
-            // Something else first, so that each click shows what it hit.
-            let y = y as f32;
-            let before = setup.find_shown_tab(cx);
-            click_panel(y, cx);
+        let rows = 0..all.len();
+        rows.map(|row| {
+            click_panel(middle_of_row(row), cx);
             let shown = setup.find_shown_tab(cx).unwrap();
-            let number = all.iter().position(|tab| *tab == shown).unwrap();
-            match rows.last_mut() {
-                Some((last, seen)) if *last == number && before == Some(shown) => seen.push(y),
-                _ => rows.push((number, vec![y])),
-            }
-        }
-        rows.iter()
-            .map(|(tab, seen)| (*tab, seen[0] + 10.))
-            .collect()
+            all.iter().position(|tab| *tab == shown).unwrap()
+        })
+        .collect()
     }
 
+    /// Up or down the list of tabs.
     fn drag(from: f32, to: f32, cx: &mut VisualTestContext) {
-        let at = |y| point(px(60.), px(y));
+        drag_to(point(px(60.), px(from)), point(px(60.), px(to)), cx);
+    }
+
+    pub(super) fn drag_to(from: Point<Pixels>, to: Point<Pixels>, cx: &mut VisualTestContext) {
         let (none, left) = (Modifiers::default(), MouseButton::Left);
-        cx.simulate_mouse_move(at(from), None, none);
-        cx.simulate_mouse_down(at(from), left, none);
-        for y in [from, (from + to) / 2., to] {
-            cx.simulate_mouse_move(at(y), left, none);
+        cx.simulate_mouse_move(from, None, none);
+        cx.simulate_mouse_down(from, left, none);
+        for at in [from, from + (to - from) / 2., to] {
+            cx.simulate_mouse_move(at, left, none);
         }
-        cx.simulate_mouse_up(at(to), left, none);
+        cx.simulate_mouse_up(to, left, none);
         cx.run_until_parked();
     }
 
     #[gpui::test]
     fn a_move_in_either_view_shows_in_both(cx: &mut TestAppContext) {
         let (setup, cx) = open_both_views(cx);
-        let order = |rows: &[(usize, f32)]| rows.iter().map(|(tab, _)| *tab).collect::<Vec<_>>();
-        // Start from another one, so that the first row can be found.
-        cx.simulate_keystrokes("ctrl-shift-tab");
-        let rows = find_rows(&setup, cx);
-        assert_eq!(order(&rows).last(), Some(&3));
-        let y_of = |tab: usize| rows.iter().rev().find(|row| row.0 == tab).unwrap().1;
+        assert_eq!(read_rows(&setup, cx), [0, 1, 2, 3]);
+        let y_of = middle_of_row;
         let shown = setup.find_shown_tab(cx);
         // Onto the lower part of the third row, and the upper part of the first.
         drag(y_of(0), y_of(2) + 7., cx);
@@ -2431,38 +2443,31 @@ export default class HorizontalTabs extends View {{
         // The other way round.
         let moved = rearrange(r#"await act("move", { id: tabs[2] });"#, &setup, cx);
         assert_eq!(moved, "2 3 1 0");
-        cx.simulate_keystrokes("ctrl-tab");
-        let rows = find_rows(&setup, cx);
-        assert!(order(&rows).ends_with(&[2, 3, 1, 0]), "{rows:?}");
+        assert_eq!(read_rows(&setup, cx), [2, 3, 1, 0]);
         assert!(setup.take_problems().is_empty());
     }
 
     #[gpui::test]
-    fn the_shipped_tabs_have_buttons_for_pins_and_folders(cx: &mut TestAppContext) {
+    fn the_shipped_tabs_have_pins_and_folders(cx: &mut TestAppContext) {
         let (setup, cx) = open_both_views(cx);
         let shown = setup.find_shown_tab(cx);
         let click_at = |x: f32, y: f32, cx: &mut VisualTestContext| {
             click(point(px(x), px(y)), cx);
             wait_a_second(cx);
         };
-        // Each row is as high as the first.
-        let rows = find_rows(&setup, cx);
-        let height = rows[rows.len() - 1].1 - rows[rows.len() - 2].1;
-        let row = |number: usize| 8. + height * (number as f32 + 0.5);
-        let (pin, rename, remove) = (190., 190., 214.);
-        click_panel(row(3), cx);
-        assert_eq!(setup.find_shown_tab(cx), shown);
+        let row = middle_of_row;
+        let (rename, remove) = (184., 212.);
 
-        click_at(pin, row(2), cx);
+        // Pin and Unpin are in the menu. A pinned tab is a tile at the top.
+        choose_in_menu(2, 60., row(2) + 18., cx);
         assert_eq!(arrangement(&setup, cx), "*2 0 1 3");
-        // The row itself wasn't clicked.
         assert_eq!(setup.find_shown_tab(cx), shown);
-        click_at(pin, row(0), cx);
+        choose_in_menu(2, 30., 60., cx);
         assert_eq!(arrangement(&setup, cx), "2 0 1 3");
 
         let bottom = cx.update(|window, _| window.viewport_size().height);
-        let new_folder = f32::from(bottom) - 20.;
-        click_at(40., new_folder, cx);
+        let new_folder = f32::from(bottom) - 28.;
+        click_at(28., new_folder, cx);
         // Its name can be changed at once.
         click_at(150., row(0), cx);
         cx.simulate_keystrokes("cmd-a");
