@@ -1100,3 +1100,86 @@ fn how_long_links_and_visits_take(cx: &mut TestAppContext) {
         println!("   a visit: {:?}, slowest {:?}", times[10], times[19]);
     }
 }
+
+// Step 8 of docs/12-hooks-plan.md: things that people ask for.
+
+#[gpui::test]
+fn a_mod_can_keep_at_most_20_tabs(cx: &mut TestAppContext) {
+    let code = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  events: {
+    "browser.onStart"() { for (let i = 0; i < 30; i++) openTab("https://many.example/"); },
+    "tab.onOpen"({ tab }) {
+      const tooMany = getOpenTabs().length - 20;
+      const others = getOpenTabs().filter(({ id }) => id !== tab.id);
+      others.sort((a, b) => (a.lastViewedAt ?? a.openedAt) - (b.lastViewedAt ?? b.openedAt));
+      for (const { id } of others.slice(0, Math.max(0, tooMany))) closeTab(id);
+    },
+  },
+};
+export default dataMod;"#;
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "at-most-20", code);
+    let (setup, cx) = open_in(folder, cx);
+    wait_a_second(cx);
+    assert_eq!(setup.web.open_tabs().len(), 20);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn a_mod_can_open_links_to_other_websites_in_the_background(cx: &mut TestAppContext) {
+    let code = r#"import { getOpenTabs } from "core/tabs";
+const findHost = (url) => /^https?:\/\/([^/?#]+)/.exec(url)?.[1];
+export default {
+  decisions: {
+    "link.onPressDecision"({ tabId, url }) {
+      const from = getOpenTabs().find(({ id }) => id === tabId);
+      if (from && findHost(from.url) !== findHost(url)) return { where: "backgroundTab", url };
+    },
+  },
+};"#;
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "other-websites", code);
+    let (setup, cx) = open_in(folder, cx);
+    let tab = setup.web.open_tabs()[0];
+    for (url, expected) in [("https://example.com/b", 1), ("https://other.example/", 2)] {
+        let press = crate::browser::LinkPress {
+            url: url.into(),
+            modifiers: gpui::Modifiers::default(),
+            mouse_button: Some(gpui::MouseButton::Left),
+            wants_new_tab: false,
+        };
+        setup.web.press_link(tab, press, cx);
+        assert_eq!(setup.web.open_tabs().len(), expected, "{url}");
+    }
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+}
+
+#[gpui::test]
+fn a_mod_can_show_how_long_pages_took(cx: &mut TestAppContext) {
+    let times = r#"import { getAllItems, saveItem } from "core/data";
+export default {
+  queries: { list: () => getAllItems() },
+  events: { "page.onLoad": async ({ url, milliseconds }) => { await saveItem({ url, milliseconds }); } },
+};"#;
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "load-times", times);
+    let view = format!(
+        "import {{ readFromDataMod }} from \"core/data\";\n{}",
+        test_mod(
+            r#"this.times = readFromDataMod("load-times", "list").data;"#,
+            "report(this.times.map(({ milliseconds }) => milliseconds));",
+        )
+    );
+    write_mod_in(&folder, "vertical-tabs", &view);
+    let (setup, cx) = open_in(folder, cx);
+    let loaded = crate::browser::PageEvent::Loaded {
+        tab: setup.web.open_tabs()[0],
+        url: "https://example.com/".into(),
+        took: std::time::Duration::from_millis(250),
+    };
+    setup.web.send(loaded, cx);
+    assert_eq!(setup.click_and_get_report(cx), serde_json::json!([250]));
+}

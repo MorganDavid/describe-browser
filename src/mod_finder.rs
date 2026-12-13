@@ -2,10 +2,6 @@
 //! of a mod, and the text of `layout.json`. Yours come first. Nothing else knows
 //! where they live, or how `mod.json` is read.
 
-mod permission;
-
-pub use permission::Permission;
-
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use std::{
@@ -115,8 +111,6 @@ pub struct FoundMod {
     pub entry_file: String,
     /// The version of the core API it was written for.
     pub core_version: String,
-    /// What it may do beyond the browser itself.
-    pub permissions: Vec<Permission>,
 }
 
 /// Why a mod, or one copy of it, can't be used.
@@ -138,8 +132,6 @@ struct ModDescriptionFile {
     r#type: ModKind,
     entry: String,
     core: String,
-    #[serde(default)]
-    permissions: Vec<String>,
 }
 
 impl ModFinder {
@@ -239,11 +231,10 @@ impl ModFinder {
             .map(|folder| folder.join(mod_id))
             .filter(|mod_folder| mod_folder.is_dir())
             .map(|mod_folder| {
-                self.read_mod_description(mod_id, &mod_folder)
-                    .map_err(|error| ModFailure {
-                        mod_id: mod_id.into(),
-                        message: format!("{error:#}"),
-                    })
+                read_mod_description(mod_id, &mod_folder).map_err(|error| ModFailure {
+                    mod_id: mod_id.into(),
+                    message: format!("{error:#}"),
+                })
             })
             .collect();
         if copies.is_empty() {
@@ -255,25 +246,6 @@ impl ModFinder {
             }));
         }
         copies
-    }
-
-    fn read_mod_description(&self, mod_id: &str, folder: &Path) -> Result<FoundMod> {
-        let mut found_mod = read_mod_description(mod_id, folder)?;
-        for permission in &found_mod.permissions {
-            if let Permission::Files(wanted) = permission
-                && overlap(wanted, &self.setup_folder)
-            {
-                // It could give itself, or another mod, whatever it likes.
-                bail!(
-                    "{}: no mod can get the folder that your mods are in, but \"permissions\" has {}",
-                    folder.join("mod.json").display(),
-                    wanted.display()
-                );
-            }
-        }
-        found_mod.permissions.sort();
-        found_mod.permissions.dedup();
-        Ok(found_mod)
     }
 
     /// Whether this folder of a mod is yours, and not shipped.
@@ -478,13 +450,6 @@ fn identify_setup(home_folder: &Path, setup_folder: &Path) -> Option<Uuid> {
     (!is_usual).then(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, path))
 }
 
-/// Whether one of these is in the other, also through links.
-fn overlap(one: &Path, other: &Path) -> bool {
-    let resolve = |folder: &Path| fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
-    let (one, other) = (resolve(one), resolve(other));
-    one.starts_with(&other) || other.starts_with(&one)
-}
-
 fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     let path = folder.join("mod.json");
     let text =
@@ -500,15 +465,7 @@ fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
             path.display()
         );
     }
-    let home_folder = std::env::var_os("HOME").unwrap_or_default();
-    let permissions = description.permissions.iter();
-    let permissions: Result<Vec<_>> = permissions
-        .map(|text| Permission::understand(text, Path::new(&home_folder)))
-        .collect();
-    let permissions =
-        permissions.with_context(|| format!("{}: \"permissions\"", path.display()))?;
     Ok(FoundMod {
-        permissions,
         id: mod_id.into(),
         kind: description.r#type,
         folder: folder.into(),
@@ -529,45 +486,6 @@ mod tests {
     }
 
     #[test]
-    fn a_mod_lists_its_permissions() {
-        let folder = TemporaryFolder::new();
-        let setup = folder.path().join("setup");
-        for (permissions, expected) in [
-            (r#"["notifications", "network:a.b", "network:A.B"]"#, Ok(2)),
-            (
-                r#"["everything"]"#,
-                Err("\"everything\" isn't a permission"),
-            ),
-            (
-                &format!(r#"["files:{}"]"#, setup.display()),
-                Err("the folder that your mods are in"),
-            ),
-            (
-                &format!(r#"["files:{}/mods"]"#, setup.display()),
-                Err("the folder that your mods are in"),
-            ),
-            (
-                &format!(r#"["files:{}"]"#, folder.path().display()),
-                Err("the folder that your mods are in"),
-            ),
-        ] {
-            let description = format!(
-                r#"{{ "type": "view", "entry": "main.js", "core": "1", "permissions": {permissions} }}"#
-            );
-            folder.write("setup/mods/needy/mod.json", &description);
-            let found = finder_in(&folder).find_mod_folders("needy").remove(0);
-            match (found, expected) {
-                (Ok(found), Ok(count)) => assert_eq!(found.permissions.len(), count),
-                (Err(failure), Err(text)) => {
-                    assert!(failure.message.contains(text), "{failure}");
-                    assert!(failure.message.contains("mod.json"), "{failure}");
-                }
-                (found, _) => panic!("{permissions}: {found:?}"),
-            }
-        }
-    }
-
-    #[test]
     fn your_copy_comes_before_the_shipped_one() {
         let folder = TemporaryFolder::new();
         folder.write("shipped/mods/tabs/mod.json", GOOD);
@@ -578,7 +496,6 @@ mod tests {
             folder: folder.path().join("shipped/mods/tabs"),
             entry_file: "main.js".into(),
             core_version: "1".into(),
-            permissions: Vec::new(),
         };
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(shipped.clone())]);
 
@@ -592,7 +509,6 @@ mod tests {
             folder: folder.path().join("setup/mods/tabs"),
             entry_file: "src/mine.js".into(),
             core_version: "2".into(),
-            permissions: Vec::new(),
         };
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(yours), Ok(shipped)]);
     }

@@ -1,7 +1,7 @@
 //! Understands the text of `layout.json`. The format is in docs/05-ui.md.
 
 use crate::mod_finder::LayoutFile;
-use gpui::{Axis, Pixels, Size, px, size};
+use gpui::{Axis, Pixels, px};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::{collections::HashSet, path::PathBuf};
@@ -71,9 +71,6 @@ pub(super) struct Entry {
     pub max: Option<Pixels>,
     pub resizable: bool,
     pub hidden: bool,
-    /// How large it is if it is drawn over the rest of the window, and takes no space in
-    /// its row or column.
-    pub floating: Option<Size<Pixels>>,
 }
 
 pub(super) enum Shows {
@@ -88,40 +85,10 @@ pub(super) enum Shows {
 impl LayoutTree {
     /// Every panel, including hidden ones.
     pub fn panels(&self) -> impl Iterator<Item = &Panel> {
-        self.panels_with_entries().map(|(_, panel)| panel)
-    }
-
-    pub fn panels_with_entries(&self) -> impl Iterator<Item = (EntryIndex, &Panel)> {
-        let entries = self.entries.iter().enumerate();
-        entries.filter_map(|(index, entry)| match &entry.shows {
-            Shows::Mod(panel) => Some((index, panel)),
+        self.entries.iter().filter_map(|entry| match &entry.shows {
+            Shows::Mod(panel) => Some(panel),
             _ => None,
         })
-    }
-
-    /// Those that are drawn over the rest of the window now. Later ones are on top.
-    pub fn floating_on_screen(&self) -> Vec<(EntryIndex, Size<Pixels>)> {
-        let entries = self.entries.iter().enumerate();
-        let floating = entries.filter_map(|(index, entry)| Some((index, entry.floating?)));
-        let is_shown = |index| {
-            !self
-                .path_to(index)
-                .iter()
-                .any(|&at| self.entries[at].hidden)
-        };
-        floating.filter(|&(index, _)| is_shown(index)).collect()
-    }
-
-    /// The entry, what it is in, what that is in, and so on.
-    pub fn path_to(&self, entry: EntryIndex) -> Vec<EntryIndex> {
-        let mut path = vec![entry];
-        while let Some(parent) = self.entries.iter().position(|possible| {
-            matches!(&possible.shows, Shows::Split { children, .. }
-                if children.contains(path.last().unwrap_or(&entry)))
-        }) {
-            path.push(parent);
-        }
-        path
     }
 
     pub fn with_only_pages() -> Self {
@@ -133,7 +100,6 @@ impl LayoutTree {
             max: None,
             resizable: true,
             hidden: false,
-            floating: None,
         };
         Self {
             entries: vec![pages],
@@ -144,18 +110,9 @@ impl LayoutTree {
     /// The entries of a row or column that take up space.
     pub fn visible_among(&self, children: &[EntryIndex]) -> Vec<EntryIndex> {
         let visible = children.iter().copied();
-        visible.filter(|&child| self.takes_space(child)).collect()
-    }
-
-    /// Not if everything in it is hidden, or an empty strip would stay.
-    fn takes_space(&self, entry: EntryIndex) -> bool {
-        let entry = &self.entries[entry];
-        !entry.hidden
-            && entry.floating.is_none()
-            && match &entry.shows {
-                Shows::Split { children, .. } => children.iter().any(|&at| self.takes_space(at)),
-                Shows::Mod(_) | Shows::Pages => true,
-            }
+        visible
+            .filter(|&child| !self.entries[child].hidden)
+            .collect()
     }
 
     /// Whether web pages have an area on screen.
@@ -188,27 +145,14 @@ struct EntryInFile {
     max: Option<f32>,
     resizable: Option<bool>,
     hidden: Option<bool>,
-    floating: Option<FloatingInFile>,
     #[serde(flatten)]
     unknown: Map<String, Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FloatingInFile {
-    width: f32,
-    height: f32,
 }
 
 /// The second part of the answer is warnings.
 fn understand_layout(text: &str) -> Result<(LayoutTree, Vec<String>), String> {
     let root: EntryInFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let mut reader = LayoutReader::default();
-    if root.floating.is_some() {
-        return Err(
-            "the first entry can't be \"floating\", because it has nothing below it".into(),
-        );
-    }
     let root = reader.add(root, "the first entry")?;
     let tree = LayoutTree {
         entries: reader.entries,
@@ -231,28 +175,13 @@ impl LayoutReader {
         for name in entry.unknown.keys() {
             self.warn_about_unknown_setting(name, location);
         }
-        let length = read_length("size", entry.size, location)?;
+        let size = read_length("size", entry.size, location)?;
         let min = read_length("min", entry.min, location)?;
         let max = read_length("max", entry.max, location)?;
         if let (Some(min), Some(max)) = (min, max)
             && min > max
         {
             return Err(format!("{location}: \"min\" is larger than \"max\""));
-        }
-        let floating = entry.floating.map(|floating| -> Result<_, String> {
-            if entry.r#mod.is_none() {
-                return Err(format!("{location}: only a \"mod\" can be \"floating\""));
-            }
-            let read = |name, length| read_length(name, Some(length), location);
-            let width = read("width", floating.width)?.unwrap_or_default();
-            let height = read("height", floating.height)?.unwrap_or_default();
-            Ok(size(width, height))
-        });
-        let floating = floating.transpose()?;
-        if floating.is_some() && (length.is_some() || min.is_some() || max.is_some()) {
-            self.warnings.push(format!(
-                "{location}: it is \"floating\", so \"size\", \"min\" and \"max\" are ignored"
-            ));
         }
         let id = entry.id.or_else(|| entry.r#mod.clone());
         if let Some(id) = &id
@@ -285,13 +214,12 @@ impl LayoutReader {
         };
         self.entries.push(Entry {
             shows,
-            size: length,
+            size,
             share: 1.,
             min,
             max,
             resizable: entry.resizable.unwrap_or(true),
             hidden: entry.hidden.unwrap_or(false),
-            floating,
         });
         Ok(self.entries.len() - 1)
     }
@@ -444,41 +372,6 @@ mod tests {
         assert_eq!(layout.warnings.len(), 2);
         assert!(layout.warnings[0].contains("\"colour\""));
         assert!(layout.warnings[1].contains("\"header\""));
-    }
-
-    #[test]
-    fn only_a_panel_with_a_width_and_a_height_can_float() {
-        let size = r#""floating": { "width": 10, "height": 20 }"#;
-        for (layout, expected) in [
-            (
-                format!(r#"{{ "mod": "a", {size} }}"#),
-                "the first entry can't be",
-            ),
-            (
-                format!(r#"{{ "row": [{{ "pages": true, {size} }}] }}"#),
-                "only a \"mod\"",
-            ),
-            (
-                r#"{ "row": [{ "mod": "a", "floating": true }] }"#.into(),
-                "line 1",
-            ),
-            (
-                r#"{ "row": [{ "mod": "a", "floating": { "width": 1 } }] }"#.into(),
-                "height",
-            ),
-            (
-                r#"{ "row": [{ "mod": "a", "floating": { "width": 1, "height": -1 } }] }"#.into(),
-                "\"height\" must be",
-            ),
-        ] {
-            let error = understand_layout(&layout).err().unwrap();
-            assert!(error.contains(expected), "{layout}: {error}");
-        }
-        let layout =
-            format!(r#"{{ "row": [{{ "mod": "a", "size": 5, {size} }}, {{ "pages": true }}] }}"#);
-        let (tree, warnings) = understand_layout(&layout).unwrap();
-        assert!(warnings[0].contains("are ignored"), "{warnings:?}");
-        assert_eq!(tree.floating_on_screen().len(), 1);
     }
 
     #[test]

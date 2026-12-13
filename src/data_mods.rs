@@ -10,7 +10,6 @@ use crate::{
     causes::Chain,
     reactivity::{Key, publish, read},
 };
-use futures::channel::oneshot;
 use gpui::{App, Context, Task};
 use serde_json::Value;
 use std::{
@@ -92,11 +91,6 @@ pub type ActionResult = Result<Value, String>;
 const LONGEST_ANSWER: Duration = Duration::from_secs(10);
 /// How many events may wait for one data mod that is busy or stopped.
 const MOST_WAITING_EVENTS: usize = 1000;
-/// How many actions one data mod may have asked for later.
-const MOST_LATER_ACTIONS: usize = 1000;
-/// After this long, an action isn't part of what led to it. A mod that repeats something
-/// this slowly does no harm.
-const A_NEW_BEGINNING_AFTER: Duration = Duration::from_secs(60);
 /// How long a decision may take in total. Someone is waiting to see what happens.
 const LONGEST_DECISION: Duration = Duration::from_millis(150);
 
@@ -125,18 +119,7 @@ pub struct DataMods {
     data_mods: BTreeMap<String, DataMod>,
     kept_results: HashMap<QueryName, KeptResult>,
     open_decisions: HashMap<Uuid, OpenDecision>,
-    later_actions: HashMap<LaterAction, Task<()>>,
     tell: TellNews,
-}
-
-/// An action that a data mod asked itself for. Asking again for the same one with the same
-/// arguments only moves it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct LaterAction {
-    data_mod: String,
-    action: String,
-    /// As JSON, with the names in order.
-    arguments: String,
 }
 
 /// Something that data mods were asked, and that isn't decided yet.
@@ -343,7 +326,6 @@ impl DataMods {
             data_mods: BTreeMap::new(),
             kept_results: HashMap::new(),
             open_decisions: HashMap::new(),
-            later_actions: HashMap::new(),
             tell: Box::new(tell),
         }
     }
@@ -443,8 +425,6 @@ impl DataMods {
         self.kept_results
             .retain(|name, _| &*name.data_mod != data_mod);
         self.data_mods.remove(data_mod);
-        self.later_actions
-            .retain(|later, _| later.data_mod != data_mod);
     }
 
     pub fn is_running(&self, data_mod: &str) -> bool {
@@ -878,112 +858,6 @@ impl DataMods {
         when_done: impl FnOnce(ActionResult) + 'static,
         cx: &mut Context<Self>,
     ) {
-        // A click led to it, so nothing came before.
-        let chain = Chain::default();
-        self.run_action_in_chain(data_mod, action, arguments, chain, when_done, cx);
-    }
-
-    /// Runs an action that nobody waits for. If it fails, that is
-    /// told as an [`DataModNews::EventProblem`].
-    fn run_action_for_nobody(
-        &mut self,
-        data_mod: &str,
-        action: &str,
-        arguments: Value,
-        chain: Chain,
-        cx: &mut Context<Self>,
-    ) {
-        let (sender, answer) = oneshot::channel();
-        let when_done = move |result: ActionResult| {
-            sender.send(result).ok();
-        };
-        self.run_action_in_chain(data_mod, action, arguments, chain, when_done, cx);
-        let data_mod = data_mod.to_string();
-        cx.spawn(async move |data_mods, cx| {
-            if let Ok(Err(problem)) = answer.await {
-                let tell = |data_mods: &mut Self, cx: &mut Context<Self>| {
-                    (data_mods.tell)(&data_mod, DataModNews::EventProblem(problem), cx);
-                };
-                data_mods.update(cx, tell).ok();
-            }
-        })
-        .detach();
-    }
-
-    /// Runs an action of a data mod after a while, for that data mod itself. It waits longer
-    /// if the data mod can't run then, and is forgotten when the browser quits or the data
-    /// mod is removed. `chain` led to it.
-    pub fn run_action_later(
-        &mut self,
-        data_mod: &str,
-        action: &str,
-        arguments: Value,
-        after: Duration,
-        chain: Chain,
-        cx: &mut Context<Self>,
-    ) -> Result<(), String> {
-        let known = self.data_mods.get_mut(data_mod);
-        if let Some(running) = known.and_then(DataMod::running) {
-            let actions = &running.offered.actions;
-            if !actions.iter().any(|offered| offered == action) {
-                return Err(say_what_is_offered(data_mod, "action", action, actions));
-            }
-        }
-        let later = LaterAction {
-            data_mod: data_mod.into(),
-            action: action.into(),
-            arguments: write_with_names_in_order(&arguments),
-        };
-        let of_this_one = self.later_actions.keys();
-        let of_this_one = of_this_one.filter(|known| known.data_mod == data_mod);
-        if !self.later_actions.contains_key(&later) && of_this_one.count() >= MOST_LATER_ACTIONS {
-            return Err(format!(
-                "{MOST_LATER_ACTIONS} actions of \"{data_mod}\" are waiting already"
-            ));
-        }
-        let chain = match after >= A_NEW_BEGINNING_AFTER {
-            true => Chain::default(),
-            false => chain,
-        };
-        let asked = later.clone();
-        let task = cx.spawn(async move |data_mods, cx| {
-            cx.background_executor().timer(after).await;
-            loop {
-                let run = |data_mods: &mut Self, cx: &mut Context<Self>| {
-                    if !data_mods.is_running(&asked.data_mod) {
-                        return None;
-                    }
-                    let (chain, arguments) = (chain.clone(), arguments.clone());
-                    let LaterAction {
-                        data_mod, action, ..
-                    } = &asked;
-                    // Before it runs, because it may ask for itself again.
-                    let this_task = data_mods.later_actions.remove(&asked);
-                    data_mods.run_action_for_nobody(data_mod, action, arguments, chain, cx);
-                    Some(this_task)
-                };
-                match data_mods.update(cx, run) {
-                    // It may be fixed soon.
-                    Ok(None) => cx.background_executor().timer(A_NEW_BEGINNING_AFTER).await,
-                    // Not dropped any sooner, because that would stop this.
-                    Ok(Some(this_task)) => return drop(this_task),
-                    Err(_) => return,
-                }
-            }
-        });
-        self.later_actions.insert(later, task);
-        Ok(())
-    }
-
-    fn run_action_in_chain(
-        &mut self,
-        data_mod: &str,
-        action: &str,
-        arguments: Value,
-        chain: Chain,
-        when_done: impl FnOnce(ActionResult) + 'static,
-        cx: &mut Context<Self>,
-    ) {
         let Some(asked) = self.data_mods.get_mut(data_mod) else {
             let installed: Vec<_> = self.data_mods.keys().cloned().collect();
             return when_done(Err(format!(
@@ -1016,7 +890,8 @@ impl DataMods {
             arguments,
         };
         let work = Work::Action(Box::new(when_done));
-        asked.waiting.push_back((request, work, chain));
+        // Only a click leads to an action, so nothing came before.
+        asked.waiting.push_back((request, work, Chain::default()));
         self.give_request_if_possible(data_mod, cx);
     }
 

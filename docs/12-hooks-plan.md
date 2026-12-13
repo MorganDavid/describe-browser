@@ -12,8 +12,8 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | **Built** on 13 December 2026. [What differs](#step-4) |
 | 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | **Built** on 13 December 2026. [What differs](#step-5) |
 | 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | **Built** on 13 December 2026, without the move to another thread. [What differs](#step-6) |
-| 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | **Built** on 13 December 2026, without [downloads](#later-downloads) and [`browser.onIdle`](#later-the-idle-event), which are put off. [What differs](#step-7) |
-| 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | **Nine of ten work.** The tenth needs downloads. Not yet tried by an agent that sees no Rust. [What differs](#step-8) |
+| 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | **Built, then removed** on 13 December 2026. These aren't hooks, and each needs its own requirements first. [What we learned](#later-what-mods-can-ask-for) |
+| 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | **Six of ten work.** The other four need step 7. Not yet tried by an agent that sees no Rust. [What differs](#step-8) |
 | Later: [shortcuts](#later-shortcuts), and [events from mods](#later-events-from-mods) | Not planned in detail |
 
 Where this disagrees with [Storage and data mods](04-storage-and-data-mods.md#commands-events-and-decisions), this one is newer. Places in the window are called **panels** here: see [step 4](#step-4-rename-places-to-panels-s).
@@ -463,13 +463,15 @@ Then move data mods [to their own thread](11-data-mods-plan.md#later-off-the-ui-
 
 ### Step 7: the rest of what mods can ask for (several M)
 
+> **Removed. Don't build this list.** Each row is a feature of its own. Write down its requirements first: see [Later: what mods can ask for](#later-what-mods-can-ask-for).
+
 Each row is a piece of its own, in this order:
 
 | Entity | What it is | Requests | Makes possible |
 |---|---|---|---|
 | `page` | The website inside a tab | Find, zoom | Page search |
 | `network` | Websites and services, without a page | Fetch data | GitHub lists, sync, AI tools |
-| `files` | Folders that the mod lists | Read and write | Export, notes as files |
+| `files` | Chosen folders | Read and write | Export, notes as files |
 | `clipboard` | What you copied | Read and write | Copy a tab's address, clipboard history |
 | `notifications` | Messages from macOS | Show one | Reminders |
 | `panel` | One area of the window | Show, hide, resize, draw above the page | Command palette, hidden sidebar |
@@ -479,7 +481,7 @@ The events `browser.onIdle` and those for `download`, with the `downloads` mod, 
 
 > **Decided: code that runs in pages isn't part of hooks.** User scripts are [a system of their own](13-site-mods-plan.md), with their own permissions. They cover dark mode, reader view, site fixes and ad blocking.
 
-gpui-shell can allow network, folders and the clipboard for each mod separately. **Decided on 13 December 2026:** a mod may do what its `mod.json` lists, such as `"permissions": ["network:api.github.com"]`, and nobody is asked.
+gpui-shell can allow network, folders and the clipboard for each mod separately. Today we allow none.
 
 **Never given to mods:** cookies and passwords, answers to camera or location questions, certificate errors, and the true address of a page.
 
@@ -538,6 +540,42 @@ What building it needs:
 
 Add it when a mod has to react to what another mod did. It would reverse a rule in [Storage and data mods](04-storage-and-data-mods.md#commands-events-and-decisions).
 
+## Later: what mods can ask for
+
+**Built as one batch, then removed on 13 December 2026.** Nothing shipped used it. The code is in git at commit `5982fb9`, for reference and not to bring back as it was. Take one at a time, requirements first.
+
+| Feature | What to settle first |
+|---|---|
+| Page search | Regex, a count and marking every match. See below |
+| Page zoom | For a tab or for a website, and whether it is remembered |
+| Websites | One safe way out. See below |
+| Files | Which folders. Never the setup folder, the shipped mods, `~/Library` or hidden folders |
+| Clipboard | Reading only after a click. Otherwise a mod can see every password that you copy |
+| Notifications | What a click on one does, and showing which mod sent it. The first one waits until you answer macOS, which can take longer than the 10 seconds an action has |
+| Panels that mods show, hide and resize | What is remembered after a restart |
+| A timer | What happens while the Mac sleeps, and after a restart |
+
+**Decided:** mods don't add items to the menu bar.
+
+### Page search
+
+The method was WebKit's `findString`. Tried on a real page on macOS 27.2:
+
+- It finds words that are split by formatting, and text in fields, frames and closed shadow roots. It skips hidden text.
+- It answers only whether there is a match, and marks only that one. There is no regex, count, or way to mark every match.
+- Those need a script of ours in the page. That wasn't tried. Mods would still only send a search and get a count.
+
+### Websites
+
+gpui-shell's `fetch` was switched on for the websites that a mod's `mod.json` named. That isn't safe enough:
+
+- gpui-shell has several ways out, each with its own check: `fetch`, WebSockets, raw connections, and images in formatted text. Naming a website opened all of them, on every port.
+- It allowed `http`. It didn't check whether a name leads to this Mac or the home network.
+- Nothing recorded what was sent, and a mod can read your open tabs.
+- A request may take 30 seconds, but a data mod must answer within 10.
+
+**If it comes back:** one box of ours that every request goes through, with gpui-shell's network off. Only `https`, only named websites, also after a redirect, no addresses on your own network, and a log that you can read.
+
 ## Later: downloads
 
 **Put off on 13 December 2026, because it is a large piece of work.** No code for it exists. Until then, the `download` row of step 7, its two events, the `downloads` mod, and "Show my downloads beside the page" in step 8 wait too.
@@ -583,7 +621,7 @@ A small program with a local web server: does pausing also report a failure, doe
 
 ## Later: the idle event
 
-**`browser.onIdle` is put off.** It isn't needed yet: `runActionLater` covers slow work that should happen now and then. It was written and tested with a fake clock, then removed, so it is small to add again:
+**`browser.onIdle` is put off.** It isn't needed yet. It was written and tested with a fake clock, then removed, so it is small to add again:
 
 - `CGEventSource::seconds_since_last_event_type`, in `objc2-core-graphics`, says how long ago the last key, click or movement was. Use the state `CombinedSessionState` and the event type `u32::MAX`, which means any input. It wasn't tried on a real Mac.
 - Look every 30 seconds, and tell data mods once when it reaches 5 minutes. Tell them again only after you have come back.
@@ -675,75 +713,25 @@ Nothing in `layout.json` ever said "place", so old files need no change. The rep
 
 ### Step 7
 
-**Downloads aren't built.** See [Later: downloads](#later-downloads).
-
-All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can-ask-for).
-
-#### Page
-
-- `core/page` has `findInPage(tabId, text, { backwards, caseSensitive })` and `setPageZoom(tabId, zoom)`. A zoom lasts for that tab until the browser quits.
-- **Finding tells a mod something about a page:** whether a text is in it. A mod could ask many times and learn more. We accept that, because page search can't work without it.
-
-#### Permissions: network, files, clipboard, notifications
-
-| Plan | Built | Why |
-|---|---|---|
-| First planned: you approve it once | **Nobody is asked.** A mod may do whatever its `mod.json` lists, and nothing else | Decided on 13 December 2026. A question in the window was built and removed. It is in commit `913097b`, for when people share mods |
-| Not mentioned | A mod never gets a folder that holds your setup, or is inside it, nor your whole home folder, `~/Library` or hidden folders | It could change other mods, or read passwords |
-
-- `permissions` can be `network:<host>`, `files:<folder>`, `clipboard:read`, `clipboard:write` and `notifications`. Anything else is an error.
-- `fetch` and `fs/promises` are gpui-shell's own. Only its messages are changed, because they told people to edit a file that our mods don't have.
-- **A mod with a website can send it what it knows,** such as your open tabs, without you noticing. Read the `mod.json` of mods that other people wrote.
-
-#### Panels
-
-| Plan | Built | Why |
-|---|---|---|
-| Show, hide, resize | `core/panels`. Showing can also put the cursor in the first text field | A command palette is useless without it. This was the missing "a mod can't focus a text field", solved without a patch, as planned |
-| Draw above the page | `"floating": { "width", "height" }` in `layout.json` | The layout decides where things are, not the mod |
-| Not mentioned | A row or column in which everything is hidden takes no space | Otherwise an empty strip stayed |
-| Not mentioned | Letting go of a dragged line draws every mod once | They can read the sizes now |
-
-**Seen in the real app:** the command palette over a live website.
-
-#### Timers
-
-| Plan | Built | Why |
-|---|---|---|
-| `menuBar`: add items | **No.** Built and removed | Decided on 13 December 2026 |
-| "`wait` covers timers" | Also `runActionLater(milliseconds, action, arguments)`, up to 30 days | `wait` takes at most 9 seconds, so nothing could happen every few minutes. Asking again for the same thing moves it, so there are never two |
-
-- `runActionLater` counts as a new beginning after a minute or more, so a mod can repeat something forever. Faster than that, the [loop guard](#rules) stops it.
-- It is forgotten when the browser quits. If the data mod is stopped or broken at that moment, the action waits until it runs again.
-- A timer begins at `browser.onStart`, so a mod that you add while the browser is open needs a restart, or an action that starts it.
-
-#### Not tried for real
-
-- **A notification from macOS.** Only tested with a fake, because the first one makes macOS ask you a question.
-- **The GitHub example against GitHub.** `fetch` was tested with a server on this Mac.
-- Finding and zooming in a real page. The calls compile against WebKit, and tests use a fake page.
+Removed. See [Later: what mods can ask for](#later-what-mods-can-ask-for).
 
 ### Step 8
 
 | Ask for | Result |
 |---|---|
 | Reopen the last closed tab | Shipped, in `history` and `vertical-tabs` |
-| Close tabs not viewed for a week | Example `tab-cleaner` |
+| Close tabs not viewed for a week | Works when the browser starts. Doing it daily needs a timer |
 | At most 20 tabs | Works, in a test |
 | Links to other sites in the background | Works, in a test |
-| History with search, export to a file | Example `history-panel` |
 | How long pages took | Works, in a test |
-| A command palette | Example `command-palette` |
-| Downloads beside the page | **Doesn't work.** See [Later: downloads](#later-downloads) |
-| GitHub pull requests beside the page | Examples `github-pull-requests` and `pull-requests-panel` |
+| History with search | `history` can search. No shipped view shows it |
+| Export history, a command palette, downloads, GitHub pull requests | **Don't work.** They need step 7 |
 
 **The same person wrote the browser and these mods.** The plan asks for an agent that sees only the setup folder and the skill. That is still to do.
 
-Writing them showed two limits: a data mod can't read another one, so the export is a view, and a query can be read only while drawing, so the export starts from `render()`.
-
 ## Decisions
 
-Nothing is open for steps 1 to 8.
+Nothing is open for steps 1 to 6.
 
 | Question | Decided |
 |---|---|

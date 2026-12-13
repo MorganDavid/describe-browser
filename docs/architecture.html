@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black box architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Seventeen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Sixteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
 --field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
@@ -56,7 +56,7 @@ li span{display:block;color:var(--muted);font-size:15px}
 <body>
 
 <section class="band field">
-  <h1>Seventeen black boxes, one loop</h1>
+  <h1>Sixteen black boxes, one loop</h1>
   <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
   <div class="bar" id="flows"></div>
   <div class="bar">
@@ -65,15 +65,15 @@ li span{display:block;color:var(--muted);font-size:15px}
     <p id="step" aria-live="polite"></p>
   </div>
   <div class="scroll">
-    <svg viewBox="-70 -34 1090 1334" role="group" aria-label="Seventeen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads mods and the layout from the mod finder. Errors go to the problem list, which the layout and the commands for agents read.">
+    <svg viewBox="-40 -24 1060 1134" role="group" aria-label="Sixteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads mods and the layout from the mod finder. Errors go to the problem list, which the layout and the commands for agents read.">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
         <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
       </defs>
       <g id="edges"></g><g id="boxes"></g>
       <g>
-        <rect x="10" y="1240" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="1255">Rust</text>
-        <rect x="10" y="1268" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="1283">JavaScript, anyone can replace it</text>
+        <rect x="10" y="1060" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="1075">Rust</text>
+        <rect x="10" y="1088" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="1103">JavaScript, anyone can replace it</text>
       </g>
     </svg>
   </div>
@@ -122,7 +122,7 @@ const boxes = {
     job:'Finds mods and layout.json, yours first, then the shipped ones.',
     hides:'where folders live, how mod.json is read, files for editors, where TypeScript is.', swap:'a finder that reads from memory, for tests.',
     ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name. Any other path is refused.'],['list_mods()','At every look at the files, so that new mods are noticed'],['read_layout_files()','At the start, and after a save'],['look_at_files(mod IDs)','Several times a second'],['is_in_your_folder(folder)','For live reload, because your decisions come before the shipped ones'],['find_shipped_copy_behind_yours(mod ID)','For live reload, when yours froze too often'],['ignoring_your_files()','Once, before anything else, for a browser started with --without-your-mods (src/restart.rs). Then it finds only what is shipped, but still writes the types of your mods.'],['Two folders','Your setup folder (from --config, or ~/.config/change-browse) and the shipped one, set once at the start. Both hold mods/ and layout.json.'],['write_types_for_editors(declarations)','Text from the mod runtime, at each start'],['write_types_of_data_mods()','After data mods were loaded. It finds them itself.']],
-    outs:[['Every copy of the mod, in order','Each is a found mod (ID, view or data, folder, entry file, core version and permissions) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['The ID of every installed mod','Also of those that can\'t be used'],['Every copy of layout.json, in order','Each has a path, and its text or why it can\'t be read. It doesn\'t know whether the text makes sense.'],['What files look like','Their times and sizes, only to be compared with an earlier look'],['Two paths','The setup folder and the TypeScript folder, for the commands'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
+    outs:[['Every copy of the mod, in order','Each is a found mod (ID, view or data, folder, entry file and core version) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['The ID of every installed mod','Also of those that can\'t be used'],['Every copy of layout.json, in order','Each has a path, and its text or why it can\'t be read. It doesn\'t know whether the text makes sense.'],['What files look like','Their times and sizes, only to be compared with an earlier look'],['Two paths','The setup folder and the TypeScript folder, for the commands'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
   reload: {x:340,y:20,name:'Live reload',short:'Loads what you save',file:'src/live_reload.rs',
     job:'Loads every mod and the layout at the start, and again when their files change.',
     hides:'how often it looks, waiting until a file is fully written, which mods a change is about, and how often a mod may freeze.', swap:'one that macOS tells about changes, instead of looking every 150 ms.',
@@ -156,8 +156,8 @@ const boxes = {
   layout: {x:10,y:350,h:276,name:'Layout',short:'Where everything sits',file:'src/layout.rs and src/layout/layout_file.rs',
     job:'Decides where every mod and the page sit, and draws them there.',
     hides:'how layout.json is understood, sizes, dragging lines, and the shortcuts, until mods can have those.', swap:'another layout library, with the same file format.',
-    ins:[['choose_layout(copies of layout.json)','From live reload. Uses the first that makes sense.'],['set_layout(layout, new views)','From live reload. Panels that stay keep their views.'],['Errors to show','From the problem list, above the panel they are about'],['A view for each panel','From the mod runtime, matched by the panel\'s ID'],['show_panel, hide_panel, resize_panel','From the core API, for mods. Kept until you quit or save layout.json.'],['The shown page\'s view','From the browser; empty when no tab is open. While the next tab is being chosen, it is the view of the one that closed, and nothing reacts.'],['Tabs, for reading only','From the browser, for the temporary shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks, drags and keys','From macOS, through GPUI']],
-    outs:[['Panels','The ID and mod of each, including hidden ones. Each needs a view.'],['read_panels()','For the core API: what is on screen, how large, and what floats. Every change is published.'],['Errors and warnings','Why a layout was refused, and settings that were ignored. Live reload puts them in the problem list.'],['Pixels','Drawn by GPUI. If no layout makes sense, the page fills the window.'],['Clicks','To the view under the pointer. Dragging a line runs no mod code until you let go, and then every mod is drawn once, because it can read the sizes.'],['A new size for the page','Once, when you let go of a line. Kept until you quit or save layout.json.'],['Shortcuts','New tab, close, back, forward, reload']]},
+    ins:[['choose_layout(copies of layout.json)','From live reload. Uses the first that makes sense.'],['set_layout(layout, new views)','From live reload. Panels that stay keep their views.'],['Errors to show','From the problem list, above the panel they are about'],['A view for each panel','From the mod runtime, matched by the panel\'s ID'],['The shown page\'s view','From the browser; empty when no tab is open. While the next tab is being chosen, it is the view of the one that closed, and nothing reacts.'],['Tabs, for reading only','From the browser, for the temporary shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks, drags and keys','From macOS, through GPUI']],
+    outs:[['Panels','The ID and mod of each, including hidden ones. Each needs a view.'],['Errors and warnings','Why a layout was refused, and settings that were ignored. Live reload puts them in the problem list.'],['Pixels','Drawn by GPUI. If no layout makes sense, the page fills the window.'],['Clicks','To the view under the pointer. Dragging a line runs no mod code.'],['A new size for the page','Once, when you let go of a line. Kept until you quit or save layout.json.'],['Shortcuts','New tab, close, back, forward, reload']]},
   notifier: {x:340,y:350,name:'Change notifier',short:'Says what changed',file:'src/reactivity.rs',
     job:'Passes on "this changed" without knowing who cares.',
     hides:'who is listening and, later, who read what.', swap:'a version that redraws only the mods that read the change.',
@@ -166,7 +166,7 @@ const boxes = {
   api: {x:670,y:350,name:'Core API',short:'core/tabs, core/data',file:'src/core_api_for_mods.rs and its folder',
     job:'The only door between JavaScript and the browser.',
     hides:'Rust types, ID conversion, delayed requests, and how a data mod waits for its next request.', swap:'fake tabs, so a mod can be checked without a browser.',
-    ins:[['The calling mod','From the mod runtime: its ID and kind, whether it is drawing, and a way to report a late failure'],['readFromDataMod, runDataModAction','View mods only. The first only while drawing, the second never then.'],['newId, saveItem, getItem, getAllItems, deleteItem','Data mods only. Saving and deleting only while an action runs.'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, loadTab, closeTab, navigateTab','Refused while drawing, and in a query. openTab returns the ID at once, and can open in the background.'],['wait(milliseconds)','Data mods only, at most 9 seconds'],['getPanels, showPanel, hidePanel, resizePanel','core/panels. The layout carries them out.'],['runActionLater(milliseconds, action)','Data mods only. The data mods box keeps the time, and forgets it when the browser quits.'],['findInPage, setPageZoom','core/page. A mod hears only whether a text was found.'],['readClipboard, writeClipboard, showNotification','Refused unless the mod.json of the mod lists it under permissions'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing, and in a query']],
+    ins:[['The calling mod','From the mod runtime: its ID and kind, whether it is drawing, and a way to report a late failure'],['readFromDataMod, runDataModAction','View mods only. The first only while drawing, the second never then.'],['newId, saveItem, getItem, getAllItems, deleteItem','Data mods only. Saving and deleting only while an action runs.'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, loadTab, closeTab, navigateTab','Refused while drawing, and in a query. openTab returns the ID at once, and can open in the background.'],['wait(milliseconds)','Data mods only, at most 9 seconds'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing, and in a query']],
     outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt, openerId }. The ID is a GUID, as text.'],['Events for data mods','tell_data_mods(event) turns what the browser says into a name, such as tab.onOpen, and plain data'],['Decisions','let_data_mods_decide() answers what the browser asks: where a link opens, and which tab is next. Every answer is checked here, and a wrong one is a problem.'],['One request to the browser','Runs just after the click'],['Items to save, find or delete','To the storage box, with the ID of the mod that asked. A mod can\'t name another.'],['Requests to the data mods box','And answers from data mods. Everything becomes JSON here.'],['{ status, data, error }','For a query: loading, ready, missing or error. It never waits.'],['A clear error, at once','For a change while drawing, an ID that isn\'t one, or an address that isn\'t complete. JavaScript gets it, with file and line.'],['A late failure','If the browser refuses the request after the click. Through the calling mod to the problem list, so agents see it.']]},
   store: {x:340,y:530,name:'Tab store',short:'Remembers tabs',file:'src/tabs.rs',
     job:'The only place that knows which tabs exist.',
@@ -176,7 +176,7 @@ const boxes = {
   browser: {x:670,y:530,name:'Browser',short:'Tabs and pages in step',file:'src/browser.rs',
     job:'Carries out requests, keeping each tab matched to its live page. A tab from before a restart has no page until it is shown.',
     hides:'which page belongs to which tab, page lifetimes, focus.', swap:'nothing soon. It is the centre, so keep it small.',
-    ins:[['open, close, show','From the core API and shortcuts, each with its cause (src/causes.rs). The browser never looks inside.'],['restore_tabs(tabs, shown)','From the tab saver, once, at the start'],['navigate, back, forward, reload','From the core API and shortcuts, each with its cause'],['find_in_page, set_page_zoom','From the core API'],['Page events','Changed, Opened (with the tab that asked), Closed, LinkPressed, Reached, Loaded, LoadFailed'],['A decider','Answers where a link opens and which tab is next, soon or not at all. The browser doesn\'t know that mods do this, and has a default for both.'],['stop_waiting_for_next_tab()','From shortcuts, so that a fast second Cmd+W isn\'t lost']],
+    ins:[['open, close, show','From the core API and shortcuts, each with its cause (src/causes.rs). The browser never looks inside.'],['restore_tabs(tabs, shown)','From the tab saver, once, at the start'],['navigate, back, forward, reload','From the core API and shortcuts, each with its cause'],['Page events','Changed, Opened (with the tab that asked), Closed, LinkPressed, Reached, Loaded, LoadFailed'],['A decider','Answers where a link opens and which tab is next, soon or not at all. The browser doesn\'t know that mods do this, and has a default for both.'],['stop_waiting_for_next_tab()','From shortcuts, so that a fast second Cmd+W isn\'t lost']],
     outs:[['Updates to the tab store','After every request or event'],['BrowserEvent','A tab opened, was shown or closed, a link was clicked, or a page went somewhere, loaded or failed. And the cause: who asked, and which mods led to it. Sent after it happened. src/connect_boxes.rs passes it to the core API. Tabs that come back at the start send nothing.'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the layout to place. Or leaving_view(), for the short time that a closed tab stays on screen.'],['read_tab_store()','Tabs, for reading only']]},
   datamods: {x:670,y:20,name:'Data mods',short:'Keeps what they answer',file:'src/data_mods.rs',
     job:'Passes requests from views and events to data mods, and keeps the latest result of each query.',
@@ -196,18 +196,12 @@ const boxes = {
   engine: {x:670,y:750,name:'Web engine',short:'Runs web pages',file:'src/web.rs',
     job:'Creates live web pages and reports what they do.',
     hides:'everything about WebKit, including cookies and logins, which WebKit saves itself.', swap:'the fake engine our tests already use. One day, Chromium.',
-    ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload, find, set_zoom','On one page']],
+    ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page']],
     outs:[['Page events','Changed, Opened, Closed, Reached, Loaded, LoadFailed. LinkPressed comes with the link itself, which waits until it is followed or dropped.'],['Page state','Address, title, loading or ready'],['A native view','The layout shows it but never looks inside']]},
-  notifications: {x:340,y:1080,name:'Notifications',short:'Messages from macOS',file:'src/notifications.rs',
-    job:'Shows a message outside the window.',
-    hides:'the notification center of macOS, and its own question whether this app may.', swap:'a list that tests can read, as they already do.',
-    ins:[['show(title and text)','From the core API, for a mod that may']],
-    outs:[['Whether it was shown','Later, or why not, for people to read']]},
 };
 
 // id: [from, to, path, label x, label y, anchor, label]
 const edges = {
-  notify:['api','notifications','M860 446V470H980V1200H450V1176',972,1194,'end','notifications'],
   files:['finder','reload','M230 44H340',285,35,'middle','files'],
   saved:['reload','finder','M340 64H230',285,81,'middle','changed?'],
   load:['reload','runtime','M450 116V170',459,148,'start','load mods'],
@@ -224,7 +218,6 @@ const edges = {
   describe:['mod','runtime','M670 238H560',620,257,'middle','describes'],
   call:['mod','api','M740 266V350',732,313,'end','function calls'],
   data:['api','mod','M820 350V266',829,313,'start','plain data'],
-  panels:['api','layout','M740 434H600V650H-28V500H10',600,665,'start','panels'],
   request:['api','browser','M820 446V530',829,493,'start','requests'],
   tabs:['store','api','M520 530V488H740V446',640,480,'middle','tabs'],
   update:['browser','store','M670 578H560',615,569,'middle','updates'],

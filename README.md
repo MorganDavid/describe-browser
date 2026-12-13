@@ -38,14 +38,6 @@ To try a data mod, open the example with two bookmark panels that share one list
 ./run.sh --config examples/bookmarks-test
 ```
 
-The other example has mods that use everything a mod can ask for: a command palette over the page, page search, and more.
-
-```sh
-./run.sh --config examples/what-mods-can-ask-for
-```
-
-A mod that uses a website, your files, the clipboard or notifications lists that under `permissions` in its `mod.json`. You aren't asked, so look there before you use someone else's mod.
-
 If your mods break the browser, choose **Restart Without Your Mods** in the menu bar, or start it with `--without-your-mods`. Your files and data stay as they are.
 
 ### For agents

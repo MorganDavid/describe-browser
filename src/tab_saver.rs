@@ -71,7 +71,7 @@ impl TabSaver {
         let saver = this.clone();
         let save_soon = move |key, cx: &mut App| match key {
             Key::Tabs | Key::Tab(_) | Key::ShownTab => saver.save_soon(cx),
-            Key::Panels | Key::DataMod(_) | Key::DataModResult { .. } => {}
+            Key::DataMod(_) | Key::DataModResult { .. } => {}
         };
         when_something_changes(save_soon, cx);
         this
@@ -158,6 +158,5 @@ fn restore_tab(saved: &SavedTab) -> Tab {
         opened_at: time(saved.opened_at),
         last_viewed_at: saved.last_viewed_at.map(time),
         opener: None,
-        zoom: 1.,
     }
 }
