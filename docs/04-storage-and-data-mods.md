@@ -4,7 +4,9 @@ This document covers where data lives and how a mod offers it to others. How cha
 
 Evidence: [research/tabs-data.md](research/tabs-data.md).
 
-> **The names here are not final.** Rust can give mods only plain functions and elements, not objects such as `kv`, `db` or `datamod("bookmarks")`. Before building this, choose between plain functions, as in [`core/tabs`](03-tabs.md#functions), and a small JavaScript layer. Also review whether `use…` is still needed.
+> **The names here are not final.** Rust can give mods only plain functions and elements, not objects such as `kv`, `db` or `datamod("bookmarks")`. The [build plan](11-data-mods-plan.md#what-mods-look-like) suggests plain functions instead, as in [`core/tabs`](03-tabs.md#functions). The examples here will follow once that is built.
+>
+> **Changed on 13 December 2026:** there are no collections, versions or migrations for mods, and no `openDb`. Data mods use a [simple key/value store](11-data-mods-plan.md#step-4-save-data-mods-data-m).
 
 ## Two kinds of mod
 
@@ -225,14 +227,19 @@ kv.set("width", 300);                // in a click: change
 
 A view mod's settings are private to it. If another mod needs to see them, they belong in a data mod.
 
-### Collections, for data mods
+### Saved items, for data mods
 
 ```js
-await db.bookmarks.put(value);
-await db.bookmarks.query({ index: "folder", equals: "Work", limit: 100 });
-await db.bookmarks.search("gpui", { limit: 20 });
-await db.write([{ put: "bookmarks", value }, { delete: "bookmarks", key }]);   // all or nothing
+const saved = await saveItem({ url, title, folder: "Work" });
+const everything = await getAllItems();
+await deleteItem(saved.id);
 ```
+
+Only `id` is indexed. Mods have no schema and write no SQL. See the [build plan](11-data-mods-plan.md#step-4-save-data-mods-data-m).
+
+### IDs
+
+Every ID is a GUID of version 7: text in JavaScript, 16 bytes in SQLite. Mods get them from `newId()`. The rules, and why version 7, are in the [build plan](11-data-mods-plan.md#every-id-is-a-guid).
 
 ### Rules
 
@@ -240,8 +247,8 @@ await db.write([{ put: "bookmarks", value }, { delete: "bookmarks", key }]);   /
 |---|---|
 | Limits | Key-value 1 MiB per mod. Database warns at 100 MiB and stops at 500 MiB unless you allow more. |
 | Large results | At most 1,000 rows at a time |
-| Changing the format | Back up, then migrate all at once. On failure, keep the old mod and old data. |
-| Backups | Daily when changed, and before every migration or mod update; keep 7 |
+| Changing the format | Mods add fields and expect old items to lack them. Nothing is migrated. |
+| Backups | Daily when changed, and before every mod update; keep 7 |
 | Damage | Set the file aside, restore the last good backup and tell you |
 | Uninstalling | Data goes to a 30-day trash |
 | Secrets | Keychain only; never in logs, exports or backups |
@@ -287,7 +294,7 @@ Data loops are impossible, but a mod could open a tab every time a tab opens. Th
 | DAT-3 | Queries and actions always run as the data mod that owns them | Must |
 | DAT-4 | Data mods run with no view open | Must |
 | DAT-5 | A missing or broken data mod never crashes a view | Must |
-| DAT-6 | A failed migration leaves the old data and mod working | Must |
+| DAT-6 | Data mods need no schema, SQL or migrations | Must |
 | DAT-7 | Storage work never blocks drawing | Must |
 | DAT-8 | One mod's data can be restored without touching others | Must |
 | DAT-9 | Private tabs send no events to mods unless allowed | Must |

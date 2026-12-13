@@ -47,7 +47,7 @@ sequenceDiagram
 
     Core->>Core: Create core.db, a profile, a window and one empty pane
     Core->>Org: Start data mods
-    Org->>Org: Create the default list, "side"
+    Org->>Org: Create the default list, "main"
     Core->>Core: Read the shipped layout
     Core->>VT: Start it in its place
     Core->>AB: Start it in its place
@@ -110,13 +110,28 @@ interface TabOrganizer {
 Views use it like any data mod:
 
 ```js
-const { data } = useDatamod("tab-organizer").items({ list: "side" });   // while drawing
+const { data } = useDatamod("tab-organizer").items({ list: "main" });   // while drawing
 datamod("tab-organizer").setPinned({ tabId, on: true });                // in a click
 ```
 
 `items` returns one flat list in display order. Each item names its folder, so a view can indent or hide it.
 
-`attach` keeps tabs from disappearing. If `assign` sends a tab to `top` but no view shows `top`, the tab organizer returns it in the default list until one does. A collapsed sidebar still counts as showing its list.
+`attach` keeps tabs from disappearing. If `assign` sends a tab to the list `google` but no view shows it, the tab organizer returns it in the default list until one does. A collapsed sidebar still counts as showing its list.
+
+### It works for any direction
+
+`tab-organizer` **must never know whether tabs are shown vertically, horizontally or in some other way**. It is a core mod, and any view should be able to use it.
+
+| `tab-organizer` decides | The view decides |
+|---|---|
+| Which tabs exist in a list, and their order | Rows, columns or anything else |
+| Which folder a tab is in, and what is pinned | How a folder or a pinned tab looks, and whether the folder is open |
+| What "next" and "previous" mean: later or earlier in the order | Which keys or swipes do that |
+
+- Say `after`, `next` and `previous`. Never say above, below, left, right, row, column, width or height.
+- Name lists after what is in them, such as `main` or `google`, never after where they are, such as `side` or `top`.
+- Two views may show the same list, one vertical and one horizontal. A move in one shows in both.
+- Replacing `vertical-tabs` with `horizontal-tabs` keeps every order, folder and pin.
 
 ## The next mods
 
@@ -194,6 +209,7 @@ It opens with a fixed shortcut, from the macOS menu bar, or after repeated crash
 | CM-2 | Each can be replaced without editing the others | Must |
 | CM-3 | Removing a folder never closes the tabs inside it | Must |
 | CM-4 | Vertical and horizontal tabs can show different lists at once | Must |
+| CM-9 | `tab-organizer` has no notion of direction. The same list works in a vertical and a horizontal view, also at once | Must |
 | CM-5 | Turning off `bookmarks` doesn't break any other mod | Must |
 | CM-6 | A first launch with no data leads to a focused address field | Must |
 | CM-7 | Moving a tab to a list nobody shows never hides it | Must |

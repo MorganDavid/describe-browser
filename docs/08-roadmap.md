@@ -49,7 +49,6 @@ No browser. One data mod, `bookmarks`, and two view mods that read it with `useD
 | Switching to redraw-by-source needs no change to the mods | Must be fixed before writing more mods |
 | Reloading `bookmarks` keeps old data on screen | Reload its views too |
 | A broken save changes nothing | Must be fixed |
-| A migration fails partway and everything returns to the old version | Must be fixed |
 | 500 rows with changing titles stay smooth | Split busy parts into nested views |
 | An agent writes three small mods correctly from our guide | Improve the guide and examples; then reconsider TSX |
 
@@ -76,7 +75,7 @@ After A. Dragging rows between mods also needs B. The core places `vertical-tabs
 - Popups, JavaScript dialogs, file upload, basic downloads, permission prompts
 - Panes: create, split, drag, focus and close
 - Recovery screen and the other core-drawn prompts
-- `undo`, and `check` without a running browser. `errors`, `shot`, `fork` and a first `check` come with [the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m)
+- `undo`, and `check` without a running browser. `config-problems`, `shot`, `fork` and a first `check` come with [the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m)
 
 **Done when** you can browse for an hour, quit, reopen and find everything where you left it.
 

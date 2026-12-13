@@ -131,7 +131,7 @@ A data mod's is in [Storage and data mods](04-storage-and-data-mods.md#writing-a
 | `core/ui` | Dragging, overlays; later `Page` and `Mod`, for [placing other mods](05-ui.md#mods-inside-mods) | View mods |
 | `core/layout` | Show, hide, resize and move places in the [layout](05-ui.md#the-layout) | View mods |
 | `core/data` | `useDatamod`, `useDatamods`, `datamod` | View mods |
-| `core/data` | `dataMod`, `openDb` | Data mods |
+| `core/data` | `saveItem`, `getItem`, `getAllItems`, `deleteItem` | Data mods |
 | `core/tabs`, `core/pages`, `core/storage`, `core/system` | The core's abilities, listed below | Both |
 | `./file.js` | The mod's own files | Both |
 
@@ -205,22 +205,17 @@ stateDiagram-v2
 
 **View mods** load the new version off screen and swap once it has drawn. State on `this` is lost and `kv` is kept, so use `kv` for anything you'd miss, such as an open folder.
 
-**Data mods** can't run two versions at once, because both would write to the same database:
+**Data mods** can't run two versions at once, because both would change the same data:
 
 ```mermaid
 flowchart TB
-    a["Load and check the new code"] -->|"fails"| keep["Old version keeps running"]
-    a --> b["Stop the old version; views see stale data"]
-    b --> c["Back up the database, if its version changes"]
-    c --> d["Migrate"]
-    d --> e["Start the new version"]
-    e --> f["Rerun the queries views are using"]
-    d -->|"fails"| r["Restore old code and old database together"]
-    e -->|"fails"| r
-    r --> keep
+    a["Load the new code"] -->|"fails"| keep["Old version keeps running"]
+    a -->|"works"| b["Stop the old version; views see stale data"]
+    b --> c["Start the new version"]
+    c --> d["Rerun the queries views are using"]
 ```
 
-Actions are held while this happens, so restoring the backup can't lose a change made in between.
+Requests wait while this happens. Loading changes no saved data, and there is [nothing to migrate](11-data-mods-plan.md#no-migrations), so code that doesn't load does no harm. Code that loads but has a bug can still save wrong data, which is what backups are for.
 
 Reloading a data mod never reloads its views, because they hold only data, not its code. The last good version of every mod is also saved on disk, so a broken edit can't stop the browser from starting.
 
@@ -273,17 +268,17 @@ Mods are trusted code, so only add them from people you trust.
 
 | Command | Purpose |
 |---|---|
-| `browser check [mod]` | Loading, one draw or one run of each query with sample data, types, migrations on a copy of your data |
+| `browser check [mod]` | Loading, one draw or one run of each query with sample data, types |
 | `browser shot [file]` | Picture of the window |
 | `browser fork <mod>` | Make an editable copy |
 | `browser add <repository>` | Copy in someone else's mod |
 | `browser do <command>` | Run any command |
 | `browser data <mod>` | List a data mod's queries and actions, and who uses them |
 | `browser why <mod>` | What made a view redraw |
-| `browser errors` | What is wrong now in the layout and each mod, with file and line |
+| `browser config-problems` | What is wrong now in the layout and each mod, with file and line |
 | `browser undo <mod>` | Return to the previous version |
 
-`errors`, a first `check` and `shot` came with [stage 6 of the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m). That `check` covers types and the errors in the running browser; the rest follows later. Until there is an installed `browser` command, they are run as `change-browse errors` and so on.
+`config-problems`, a first `check` and `shot` came with [stage 6 of the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m). That `check` covers types and the errors in the running browser; the rest follows later. Until there is an installed `browser` command, they are run as `change-browse config-problems` and so on.
 
 `AGENTS.md` and the type files are rewritten at every start to match the installed version. Because the style is less familiar to agents, **the guide and example mods are part of the product**, not an extra.
 
@@ -313,7 +308,7 @@ This makes mistakes visible and gives you something to review. As explained in [
 | MOD-7 | Types and the agent guide always match the installed version | Must |
 | MOD-8 | Your edited copies are never overwritten | Must |
 | MOD-9 | A mod can be returned to an earlier version | Must |
-| MOD-10 | If a data mod's new version fails, code and data return to the old version together | Must |
+| MOD-10 | If a data mod's new version doesn't load, the old one keeps running and its data is untouched | Must |
 | MOD-11 | Mods can use every ability in the table above, with the stated permission | Must, by its phase |
 | MOD-12 | `check` gives a clear pass or fail in under 5 seconds | Should |
 | MOD-13 | Updates to a shipped mod can be merged into your copy | Should |

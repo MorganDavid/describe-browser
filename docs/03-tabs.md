@@ -25,7 +25,7 @@ A fact belongs here if a mod could not work it out later.
 
 ```ts
 interface Tab {
-  id: string;                // permanent, the same after restart and reopen
+  id: string;                // a GUID: permanent, the same after restart and reopen
   type: "web" | "mod";
   title: string;
   profile: ProfileId;        // cannot change
@@ -84,7 +84,7 @@ putTabToSleep(id);  setTabMuted(id, on)
 forgetClosedTabs(ids)      // permanently remove from the closed list
 ```
 
-**A change happens just after the click or event that asked for it finishes**, because it needs the window. Reading tabs later in the same click still shows the old state. An ID for a tab that has gone does nothing.
+**A change happens just after the click or event that asked for it finishes**, because it needs the window. Reading tabs later in the same click still shows the old state. An ID for a tab that has gone does nothing. Text that isn't an ID, or an address that isn't complete, is an error.
 
 There is one way to read tabs, so nothing here starts with `use`: the same function works in `render()` and in a click.
 
@@ -119,8 +119,8 @@ If a sidebar and a top bar each kept their own order, they could disagree or sho
 ```mermaid
 flowchart LR
     core["Core: unordered tabs"] --> org["tab-organizer mod: lists, folders, order, pins"]
-    org -->|"list: side"| vt["vertical-tabs"]
-    org -->|"list: top"| ht["horizontal-tabs"]
+    org -->|"list: main"| vt["vertical-tabs"]
+    org -->|"list: google"| ht["horizontal-tabs"]
     vt -->|"move this after that"| org
     ht -->|"move this after that"| org
 ```
@@ -139,11 +139,11 @@ An ordinary function in the tab organizer decides where a tab goes. The core kno
 ```js
 // mods/tab-organizer/assign.js
 export function assign(tab) {
-  if (isGoogleSearch(tab)) return { list: "top" };
+  if (isGoogleSearch(tab)) return { list: "google" };
   if (isSite(tab, "notion.so", "notion.com")) {
-    return { list: "side", folder: { key: "notion", name: "Notion" } };
+    return { list: "main", folder: { key: "notion", name: "Notion" } };
   }
-  return { list: "side" };
+  return { list: "main" };
 }
 ```
 
