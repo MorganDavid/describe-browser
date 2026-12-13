@@ -22,6 +22,8 @@ pub enum About {
     /// `settings.json` and the themes.
     Theme,
     Layout,
+    /// What `settings.json` says about site mods.
+    SiteModSettings,
     /// The data mod with this ID. It has no panel, so only the report has these.
     DataMod(String),
     /// The site mod with this ID. Only the report has these, because site mods show
@@ -274,7 +276,9 @@ impl ProblemList {
         add_part("Warnings:", warnings.collect());
         let running = entries().filter_map(|(about, entry)| {
             let name = match about {
-                About::Types | About::Storage | About::Theme => return None,
+                About::Types | About::Storage | About::Theme | About::SiteModSettings => {
+                    return None;
+                }
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
                 About::SiteMod(site_mod) => format!("{site_mod} (site mod)"),

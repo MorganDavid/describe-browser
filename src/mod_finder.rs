@@ -233,10 +233,15 @@ impl ModFinder {
         paths.map(read_text_file).collect()
     }
 
-    /// Your `settings.json`, and every theme, yours and the shipped ones.
-    pub fn read_theme_files(&self) -> ThemeFiles {
+    /// `None` if you don't have one.
+    pub fn read_settings_file(&self) -> Option<TextFile> {
         let settings = self.setup_folder.join("settings.json");
         let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&settings).is_ok();
+        you_have_one.then(|| read_text_file(settings))
+    }
+
+    /// Your `settings.json`, and every theme, yours and the shipped ones.
+    pub fn read_theme_files(&self) -> ThemeFiles {
         let mut themes: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for folder in self.folders_to_search() {
             let entries = fs::read_dir(folder.join("themes")).into_iter().flatten();
@@ -252,7 +257,7 @@ impl ModFinder {
             }
         }
         ThemeFiles {
-            settings: you_have_one.then(|| read_text_file(settings)),
+            settings: self.read_settings_file(),
             themes,
         }
     }

@@ -227,7 +227,7 @@ async fn answer_questions(
 ) -> Result<()> {
     while let Some(question) = questions.next().await {
         live_reload.bring_problems_up_to_date(cx)?;
-        SiteMods::wait_until_started(site_mods, cx).await;
+        SiteMods::wait_until_all_started(site_mods, cx).await;
         let answer = match question.request {
             Request::ConfigProblems => {
                 let report = problems.read_with(cx, |problems, _| problems.write_report());
@@ -407,6 +407,8 @@ mod tests {
     /// Opens a browser with whatever is in `setup` in this folder.
     /// A browser that opens in a folder with this file uses only the shipped mods.
     pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
+    /// In a folder with this file, site mods never say that they are ready.
+    pub(super) const NEVER_READY: &str = "never-ready";
 
     pub(super) fn open_in(
         folder: TemporaryFolder,
@@ -463,6 +465,8 @@ mod tests {
             mod_finder = mod_finder.ignoring_your_files();
         }
         let engine = Box::new(setup.web.clone());
+        let is_never_ready = setup.folder.path().join(NEVER_READY).exists();
+        setup.web.site_mods.are_never_ready.set(is_never_ready);
         let (site_mod_engine, site_mod_events) = setup.web.site_mod_engine();
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());

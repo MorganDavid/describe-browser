@@ -12,7 +12,7 @@ use block2::{DynBlock, RcBlock};
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{Modifiers, MouseButton};
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, ProtocolObject},
 };
@@ -25,8 +25,8 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
-    WKWindowFeatures,
+    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebpagePreferences,
+    WKWebsiteDataStore, WKWindowFeatures,
 };
 use site_mods_in_webkit::{EngineForSiteMods, SiteModsInWebKit, TabOfPage};
 use std::{
@@ -118,7 +118,7 @@ impl WebEngine for WebKit {
 
 struct WebKitPage {
     /// Closes before the page does.
-    _tab_for_site_mods: Option<TabOfPage>,
+    tab_for_site_mods: Option<TabOfPage>,
     web_view: Retained<WKWebView>,
     // The web view doesn't keep this alive.
     observer: Retained<PageObserver>,
@@ -155,7 +155,7 @@ impl WebKitPage {
             web_view
         };
         Self {
-            _tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
+            tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
             web_view,
             observer,
         }
@@ -188,6 +188,14 @@ impl WebPage for WebKitPage {
     }
 
     fn state(&self) -> PageState {
+        let waits = self.tab_for_site_mods.as_ref();
+        if let Some(url) = waits.and_then(TabOfPage::waits_with) {
+            return PageState {
+                url: address(&url),
+                title: String::new(),
+                live: Live::Loading,
+            };
+        }
         unsafe {
             PageState {
                 url: self.web_view.URL().and_then(|url| address(&url)),
@@ -208,10 +216,11 @@ impl WebPage for WebKitPage {
     fn load(&self, url: &str) -> Result<()> {
         let url = NSURL::URLWithString(&NSString::from_str(url))
             .with_context(|| format!("not a valid address: {url}"))?;
-        unsafe {
-            self.web_view
-                .loadRequest(&NSURLRequest::requestWithURL(&url))
-        };
+        let request = NSURLRequest::requestWithURL(&url);
+        let tab = self.tab_for_site_mods.as_ref();
+        if !tab.is_some_and(|tab| tab.must_wait_with(&request)) {
+            unsafe { self.web_view.loadRequest(&request) };
+        }
         Ok(())
     }
 
@@ -289,18 +298,19 @@ struct ObserverState {
     loading_since: Cell<Option<Instant>>,
 }
 
-type DecisionHandler = dyn Fn(WKNavigationActionPolicy);
+type DecisionHandler = dyn Fn(WKNavigationActionPolicy, NonNull<WKWebpagePreferences>);
 
 /// WebKit waits with a link until this is answered. It must be answered exactly once,
 /// or WebKit stops the whole browser.
 struct WaitingLink {
     answer: Option<RcBlock<DecisionHandler>>,
+    preferences: Retained<WKWebpagePreferences>,
 }
 
 impl WaitingLink {
     fn answer(&mut self, policy: WKNavigationActionPolicy) {
         if let Some(answer) = self.answer.take() {
-            answer.call((policy,));
+            answer.call((policy, NonNull::from(&*self.preferences)));
         }
     }
 }
@@ -352,15 +362,26 @@ define_class!(
     #[allow(non_snake_case)]
     unsafe impl WKNavigationDelegate for PageObserver {
         /// WebKit asks this before it loads anything, also in frames.
-        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
-        fn webView_decidePolicyForNavigationAction_decisionHandler(
+        #[unsafe(method(webView:decidePolicyForNavigationAction:preferences:decisionHandler:))]
+        fn webView_decidePolicyForNavigationAction_preferences_decisionHandler(
             &self,
             _web_view: &WKWebView,
             action: &WKNavigationAction,
+            preferences: &WKWebpagePreferences,
             decision_handler: &DynBlock<DecisionHandler>,
         ) {
-            let mut link = WaitingLink { answer: Some(decision_handler.copy()) };
+            let mut link = WaitingLink {
+                answer: Some(decision_handler.copy()),
+                preferences: preferences.retain(),
+            };
             let request = unsafe { action.request() };
+            let is_whole_page =
+                unsafe { action.targetFrame().is_some_and(|frame| frame.isMainFrame()) };
+            if let Some(site_mods) = &self.ivars().site_mods
+                && let Some(url) = request.URL().filter(|_| is_whole_page)
+            {
+                site_mods.choose_preferences(&url, preferences);
+            }
             let wants_new_tab = unsafe { action.targetFrame() }.is_none();
             let can_load = wants_new_tab
                 || NSURLConnection::canHandleRequest(&request)

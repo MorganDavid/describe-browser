@@ -12,7 +12,7 @@ Written on 13 December 2026. The prototype is done, and [its answers](#what-the-
 |---|---|---|
 | 1. [Prototype](#step-1-prototype-s) | S | Done, except trying uBlock Origin Lite |
 | 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Done |
-| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Not started |
+| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Works with our own test blocker. **uBlock Origin Lite and YouTube aren't tried yet** |
 | 4. [Site mods and view mods together](#step-4-site-mods-and-view-mods-together-l) | L | Not started |
 | 5. [Site mods from other people](#step-5-site-mods-from-other-people-m) | M | Not started |
 | Later: [a permission pop-up](#later-a-permission-pop-up) | M | Not started. Must be there before step 5 |
@@ -232,9 +232,9 @@ flowchart LR
 
 | Box | What changes at its edge |
 |---|---|
-| Mod finder | A third type, `Site`. `entry` and `core` are only for the other two. It notices changes to every file of a site mod, not only `.js` and `.json` |
-| Web engine | A second, separate set of functions: `run_site_mod`, `stop_site_mod`, `every_site_mod_was_started`. It sends events back. `WebEngine` and `WebPage` don't change |
-| Live reload | Tells the new box about saved and removed site mods |
+| Mod finder | Reads `settings.json` for two boxes. A third type, `Site`. `entry` and `core` are only for the other two. It notices changes to every file of a site mod, not only `.js` and `.json` |
+| Web engine | A second, separate set of functions: `run_site_mod`, `stop_site_mod`, `let_pages_load`, `leave_sites_alone`. It sends events back. `WebEngine` and `WebPage` don't change, but pages wait until they may load |
+| Live reload | Tells the new box about saved and removed site mods, and gives it the text of `settings.json` |
 | Storage | Saves and loads the random ID of each site mod |
 | Problem list | One more thing a problem can be about: a site mod |
 | Layout | An error for a site mod in `layout.json` |
@@ -312,6 +312,19 @@ You or an agent write a site mod in the mods folder, and it runs.
 - A checklist step in `test-config/`, with a test that does it, on a local page with a pretend ad.
 
 **Done when** ads are blocked on the first page after opening the browser, YouTube plays without ads as well as in Safari with the same blocker, a site on your "never" list is untouched.
+
+**What is there:**
+
+- Ads are blocked on the first page. **The wait costs about 1.1 seconds at each start** with 113,000 rules: that page came 1.8 seconds after opening the browser, instead of 0.7. Never later than the 2 seconds in 7 tries, but a slower Mac may be. Measured on one Mac, in the release build, with rules that we made up.
+- The list is `{ "siteMods": { "neverOn": ["mybank.com"] } }`, and means subdomains too. **With a mistake in `settings.json`, the list before it stays. If the browser starts with one, no site mod runs.**
+- Rule files with a mistake or a header change are refused, with the file and the number of the rule.
+- If WebKit never starts a mod's rules, `config-problems` says so after a minute.
+
+**What isn't:**
+
+- **uBlock Origin Lite was never run here.** You add it by hand, as the [skill](../.claude/skills/change-mod-writing/SKILL.md#blocking-ads) says. Whether YouTube then plays without ads is open.
+- The "never" list is about the page you are on. Inside that page, a frame from another website still gets scripts, but no blocking. The frame can't read the page around it.
+- The switch that stops block rules isn't in Apple's public headers. Without it, mods that block don't run while the list has sites.
 
 ### Step 4: site mods and view mods together (L)
 
@@ -406,6 +419,9 @@ Each uses real WebKit and two local test sites, unless it says otherwise.
 8. Removing a mod's folder stops it after a reload. So does **Restart Without Your Mods**.
 9. A mod that asks for every site without `site:access:all` doesn't run, also when it uses a broad pattern such as `*://*.com/*`. (No WebKit needed.)
 10. A mod with `site:access:all` that names one site runs only there.
+11. Ads are blocked on the first page after the browser opens.
+12. No script, style, block rule or redirect rule touches a site on the "never" list, also after a redirect to it.
+13. A mistake in `settings.json` never makes that list shorter. (No WebKit needed.)
 
 ## Other documents that changed
 

@@ -145,6 +145,18 @@ const STEPS = [
     todo: "On the test page, click “Ordinary link”. Press “Hide the heading” at the bottom right of example.com, twice.",
     expected: "The heading “Example Domain” goes away, and comes back. Other websites don't have the button.",
   },
+  {
+    id: "a_site_mod_blocks_an_ad",
+    title: "Block an ad",
+    todo: "Open the test page, and look at the frame below “Pretend ad”. Then move test-config/mods/pretend-ad-blocker/ somewhere else, and open the test page again.",
+    expected: "The frame is empty at first. Without the mod, it shows “Example Domain”. Move the folder back, and the next test page has an empty frame again.",
+  },
+  {
+    id: "site_mods_stay_away_from_a_site",
+    title: "Keep site mods away from a website",
+    todo: "Save { \"siteMods\": { \"neverOn\": [\"example.com\"] } } as test-config/settings.json. On the test page, click “Ordinary link”.",
+    expected: "example.com has no “Hide the heading” button. Delete the file and load example.com again, and the button is back.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */

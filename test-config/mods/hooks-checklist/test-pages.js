@@ -9,13 +9,18 @@ export const LINKS = {
   broken: "https://this-website-does-not-exist.invalid/",
 };
 
+/** The mod `pretend-ad-blocker` blocks it. */
+const PRETEND_AD = "https://example.com/?pretend-ad";
+
 export const TEST_PAGE = makePage("Test page", `
   <p>The list on the right says which link to click, and what should happen.</p>
   <p><a href="${LINKS.ordinary}">Ordinary link</a></p>
   <p><a href="${LINKS.broken}">Broken link</a></p>
   <p><a href="${LINKS.background}">Background link</a></p>
   <p><a href="${LINKS.blocked}">Blocked link</a></p>
-  <p><a href="${LINKS.redirected}">Redirected link</a></p>`);
+  <p><a href="${LINKS.redirected}">Redirected link</a></p>
+  <p>Pretend ad:</p>
+  <iframe src="${PRETEND_AD}" width="480" height="160"></iframe>`);
 
 export const BACKGROUND_PAGE = makePage("Opened in the background",
   "<p>A mod opened this behind the test page.</p>");
