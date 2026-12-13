@@ -1,33 +1,32 @@
 // Keeps the bookmarks. It never draws; `bookmarks-panel` shows them.
-// They are only in memory, so they go when the browser quits.
 
-import { newId } from "core/data";
+import { deleteItem, getAllItems, saveItem } from "core/data";
 
 /** @typedef {{ id: string, url: string, title: string }} Bookmark */
-
-/** @type {Bookmark[]} */
-const bookmarks = [];
 
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
   queries: {
-    list: () => bookmarks,
+    list: readBookmarks,
   },
 
   actions: {
     /** @param {{ url: string, title: string }} options */
-    add({ url, title }) {
-      const bookmark = { id: newId(), url, title };
-      bookmarks.push(bookmark);
-      return bookmark;
-    },
+    add: ({ url, title }) => saveItem({ url, title }),
 
     /** @param {{ id: string }} options */
-    remove({ id }) {
-      const index = bookmarks.findIndex((bookmark) => bookmark.id === id);
-      if (index !== -1) bookmarks.splice(index, 1);
-    },
+    remove: ({ id }) => deleteItem(id),
   },
 };
 
 export default dataMod;
+
+/**
+ * Every query uses this, so that only this has to know about old bookmarks.
+ * @returns {Promise<Bookmark[]>}
+ */
+async function readBookmarks() {
+  const bookmarks = await getAllItems();
+  // Those from before a field was added don't have it.
+  return bookmarks.map((bookmark) => ({ title: bookmark.url, ...bookmark }));
+}

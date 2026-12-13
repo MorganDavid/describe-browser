@@ -11,6 +11,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
+use uuid::Uuid;
 
 /// Tells editors and `check` how to check mods against the types beside it.
 /// Plain JavaScript can't say what type `cx` or a caught `error` is, so
@@ -35,6 +36,12 @@ const EDITOR_SETTINGS: &str = r#"{
 "#;
 const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
                           /types/\n/jsconfig.json\n";
+
+/// In your home folder.
+const USUAL_SETUP_FOLDER: &str = ".config/change-browse";
+/// The same as in macos/Info.plist. Your data is kept under this name, so changing it
+/// loses everything.
+const BUNDLE_ID: &str = "dev.changebrowse.browser";
 
 /// The files whose changes matter to a running mod.
 const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
@@ -146,6 +153,16 @@ impl ModFinder {
 
     pub fn setup_folder(&self) -> &Path {
         &self.setup_folder
+    }
+
+    /// Where this setup's data is saved. Each setup has its own, so that trying one
+    /// out can't change your real tabs and bookmarks.
+    pub fn data_folder(&self) -> Result<PathBuf> {
+        let home_folder = std::env::var_os("HOME").context("HOME is not set")?;
+        Ok(choose_data_folder(
+            Path::new(&home_folder),
+            &self.setup_folder,
+        ))
     }
 
     /// Where the checker for types is, if the app came with it.
@@ -357,13 +374,38 @@ fn write_file(path: &Path, contents: &str) -> Result<()> {
 fn choose_setup_folder(chosen: Option<PathBuf>, home_folder: Option<OsString>) -> Result<PathBuf> {
     let Some(folder) = chosen else {
         let home_folder = home_folder.context("HOME is not set; use --config <folder>")?;
-        return Ok(Path::new(&home_folder).join(".config/change-browse"));
+        return Ok(Path::new(&home_folder).join(USUAL_SETUP_FOLDER));
     };
     // Checked, because a misspelled name would otherwise look like an empty setup.
     if !folder.is_dir() {
         bail!("--config: there is no folder at {}", folder.display());
     }
     std::path::absolute(&folder).context("--config")
+}
+
+fn choose_data_folder(home_folder: &Path, setup_folder: &Path) -> PathBuf {
+    let app = home_folder
+        .join("Library/Application Support")
+        .join(BUNDLE_ID);
+    match identify_setup(home_folder, setup_folder) {
+        None => app,
+        Some(id) => {
+            // The name is only for people who look there.
+            let name = setup_folder.file_name().unwrap_or_default();
+            app.join("other-setups")
+                .join(format!("{}-{id}", name.to_string_lossy()))
+        }
+    }
+}
+
+/// `None` for the usual setup folder. Any other has an ID that stays the same for as
+/// long as it isn't moved, however its path is written.
+fn identify_setup(home_folder: &Path, setup_folder: &Path) -> Option<Uuid> {
+    let resolve = |folder: &Path| fs::canonicalize(folder).unwrap_or_else(|_| folder.into());
+    let setup_folder = resolve(setup_folder);
+    let is_usual = setup_folder == resolve(&home_folder.join(USUAL_SETUP_FOLDER));
+    let path = setup_folder.as_os_str().as_encoded_bytes();
+    (!is_usual).then(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, path))
 }
 
 fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
@@ -578,6 +620,27 @@ mod tests {
         );
         assert_eq!(choose(Some(folder.path().into())).unwrap(), folder.path());
         assert!(choose(Some("/no/such/folder".into())).is_err());
+    }
+
+    #[test]
+    fn every_setup_has_data_of_its_own() {
+        let folder = TemporaryFolder::new();
+        for path in [".config/change-browse/x", "other/x"] {
+            folder.write(path, "");
+        }
+        let home = folder.path();
+        let choose = |setup: &str| choose_data_folder(home, &home.join(setup));
+        let usual = home.join("Library/Application Support/dev.changebrowse.browser");
+        assert_eq!(choose(".config/change-browse"), usual);
+        assert_eq!(choose("other/../.config/change-browse/"), usual);
+        let other = choose("other");
+        assert!(other.starts_with(usual.join("other-setups")));
+        let name = other.file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("other-"), "{name}");
+        assert_eq!(choose(".config/../other"), other);
+
+        let plist = include_str!("../macos/Info.plist");
+        assert!(plist.contains(&format!("<string>{BUNDLE_ID}</string>")));
     }
 
     #[test]

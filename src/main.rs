@@ -11,6 +11,7 @@ mod mod_finder;
 mod mod_runtime;
 mod problem_list;
 mod reactivity;
+mod storage;
 mod tabs;
 #[cfg(test)]
 mod temporary_folder;
@@ -21,16 +22,19 @@ use anyhow::Result;
 use commands_for_agents::{
     COULD_NOT_TELL, Command, listen_for_questions, run_command, understand_arguments,
 };
-use connect_boxes::connect_boxes;
+use connect_boxes::{OutsideWorld, connect_boxes};
 use gpui::{
     App, KeyBinding, Menu, MenuItem, OsAction, QuitMode, TitlebarOptions, WindowOptions, actions,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use mod_finder::ModFinder;
-use std::process::ExitCode;
+use std::{process::ExitCode, time::Duration};
+use storage::{IsInUse, Storage};
 use web::WebKit;
 
 actions!(change_browse, [Quit]);
+
+const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let (command, mod_finder) = match understand_command_line() {
@@ -47,6 +51,23 @@ fn main() -> ExitCode {
             &mod_finder.typescript_folder(),
         ));
     }
+    let data_folder = match mod_finder.data_folder() {
+        Ok(folder) => folder,
+        Err(error) => {
+            eprintln!("{error:#}");
+            return ExitCode::from(COULD_NOT_TELL);
+        }
+    };
+    let (storage, storage_news) = match Storage::open(&data_folder) {
+        Ok(opened) => opened,
+        Err(IsInUse) => {
+            eprintln!(
+                "a browser with this setup is already open: {}",
+                mod_finder.setup_folder().display()
+            );
+            return ExitCode::from(COULD_NOT_TELL);
+        }
+    };
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
         eprintln!("commands such as `config-problems` can't reach this browser: {error:#}");
         // One that never has a question.
@@ -58,6 +79,7 @@ fn main() -> ExitCode {
             gpui_shell::init(cx);
             layout::init(cx);
             set_up_menus(cx);
+            save_everything_before_quitting(storage.clone(), cx);
 
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -67,18 +89,17 @@ fn main() -> ExitCode {
                 ..Default::default()
             };
             let window = cx.open_window(options, move |window, cx| {
-                let (sender, events) = futures::channel::mpsc::unbounded();
-                let engine = Box::new(WebKit::new(sender));
-                let report_problem = |problem: &str| eprintln!("{problem}");
-                connect_boxes(
-                    engine,
-                    events,
+                let (sender, page_events) = futures::channel::mpsc::unbounded();
+                let outside_world = OutsideWorld {
+                    engine: Box::new(WebKit::new(sender)),
+                    page_events,
                     questions,
                     mod_finder,
-                    report_problem,
-                    window,
-                    cx,
-                )
+                    storage,
+                    storage_news,
+                };
+                let report_problem = |problem: &str| eprintln!("{problem}");
+                connect_boxes(outside_world, report_problem, window, cx)
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
@@ -90,6 +111,17 @@ fn main() -> ExitCode {
             cx.activate(true);
         });
     ExitCode::SUCCESS
+}
+
+/// GPUI gives us very little time afterwards, so this waits here.
+fn save_everything_before_quitting(storage: Storage, cx: &mut App) {
+    cx.on_app_quit(move |_| {
+        if !storage.finish(LONGEST_WAIT_BEFORE_QUITTING) {
+            eprintln!("the disk is too slow, so the last changes may not have been saved");
+        }
+        async {}
+    })
+    .detach();
 }
 
 fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
