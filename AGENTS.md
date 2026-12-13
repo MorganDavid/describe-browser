@@ -14,3 +14,5 @@ The code is split into black boxes with clear inputs and outputs, mapped in [doc
 **Every feature needs a checklist step in `test-config/` and a test that does it**, besides unit tests. Try it with `./open-test-config.sh`.
 
 If any interface changed, end your reply with a section called **"Black box interface changes"**: which boxes, what now crosses between them, and why.
+
+When planning or implementing: think, did the user ask me to build this? did the user ask me to add this to the plan? if it seems off-topic the user shuold have a say in defining requirements and you should ask if the feature is really needed and then if it is, ask the user for reuqirements.
