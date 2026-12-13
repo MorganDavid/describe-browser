@@ -9,6 +9,7 @@ use crate::{
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, Freeze, LoadResult, ProblemList},
+    site_mods::SiteMods,
     theme::{Theme, choose_themes},
 };
 use anyhow::Result;
@@ -49,6 +50,7 @@ pub struct LiveReload {
     mod_runtime: Rc<ModRuntime>,
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
+    site_mods: Entity<SiteMods>,
     problems: Entity<ProblemList>,
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
@@ -74,6 +76,7 @@ impl LiveReload {
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
+        site_mods: Entity<SiteMods>,
         problems: Entity<ProblemList>,
         data_mods_run: impl FnOnce(&mut App),
         window: &mut Window,
@@ -85,6 +88,7 @@ impl LiveReload {
             mod_runtime,
             window_layout,
             data_mods,
+            site_mods,
             problems,
             window: window.window_handle(),
             loaded: RefCell::default(),
@@ -94,6 +98,10 @@ impl LiveReload {
             use_the_shipped_copy: RefCell::default(),
         });
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
+        // They start in the background, so the sooner the better.
+        for mod_id in this.mod_finder.list_mods() {
+            this.load_if_site_mod(&mod_id, cx);
+        }
         this.load_themes(true, cx);
         let layout = choose_layout(this.mod_finder.read_layout_files());
         let panels = this.window_layout.read(cx).panels_to_fill(&layout);
@@ -157,6 +165,8 @@ impl LiveReload {
         let is_data_mod = is_installed
             && match copies.iter().find_map(|copy| copy.as_ref().ok()) {
                 Some(found_mod) => found_mod.kind == ModKind::Data,
+                // Its box tells what is wrong.
+                None if self.mod_finder.looks_like_a_site_mod(mod_id) => false,
                 // A view mod's problem is told by its panel.
                 None => was_data_mod || !in_layout.contains(mod_id),
             };
@@ -178,6 +188,26 @@ impl LiveReload {
             }
             None if data_mods.is_running(mod_id) => {} // The old version stays.
             None => data_mods.set_broken(mod_id, cx),
+        });
+    }
+
+    /// Starts or reloads this mod if it is a site mod, and stops it if it was one. Yours is
+    /// never replaced by another copy, because that could change other sites.
+    fn load_if_site_mod(&self, mod_id: &str, cx: &mut App) {
+        let was_site_mod = self.site_mods.read(cx).installed().any(|id| id == mod_id);
+        let is_installed = self.mod_finder.list_mods().contains(mod_id);
+        let first_copy = self.mod_finder.find_mod_folders(mod_id).swap_remove(0);
+        let is_site_mod = is_installed
+            && match &first_copy {
+                Ok(found_mod) => found_mod.kind == ModKind::Site,
+                Err(_) => was_site_mod || self.mod_finder.looks_like_a_site_mod(mod_id),
+            };
+        self.site_mods.update(cx, |site_mods, cx| {
+            if is_site_mod {
+                site_mods.load(mod_id, first_copy, cx);
+            } else if was_site_mod {
+                site_mods.remove(mod_id, cx);
+            }
         });
     }
 
@@ -232,7 +262,7 @@ impl LiveReload {
         let mod_id = match &about {
             About::DataMod(mod_id) => Some(mod_id.clone()),
             About::Panel(panel_id) => self.find_mod_in(panel_id, cx),
-            About::Types | About::Storage | About::Theme | About::Layout => None,
+            _ => None,
         };
         if let About::DataMod(mod_id) = &about {
             let was_doing = self.data_mods.update(cx, |data_mods, cx| {
@@ -333,7 +363,7 @@ impl LiveReload {
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
                 Ok(self.mod_runtime.is_shown(panel_id, cx))
             }
-            About::Types | About::Storage | About::Theme | About::Layout => Ok(false),
+            _ => Ok(false),
         }
     }
 
@@ -374,6 +404,11 @@ impl LiveReload {
         if seen.themes != before.themes {
             cx.update(|cx| self.load_themes(false, cx));
         }
+        cx.update(|cx| {
+            for mod_id in &have_changed {
+                self.load_if_site_mod(mod_id, cx);
+            }
+        });
         let panels_before = self.panels(cx);
         self.load_changed_data_mods(&have_changed, cx)?;
         if seen.layout != before.layout {
@@ -427,7 +462,7 @@ impl LiveReload {
     }
 
     /// What mods can use, for editors and `check`. Once that is written, only the
-    /// list of data mods can change.
+    /// list of mods can change.
     fn write_types(&self, cx: &mut App) {
         let mod_finder = &self.mod_finder;
         let had_failed = !self.has_written_types.get();
@@ -436,7 +471,7 @@ impl LiveReload {
             let types = self.mod_runtime.type_declarations();
             written = types.and_then(|types| mod_finder.write_types_for_editors(&types));
         }
-        let written = written.and_then(|()| mod_finder.write_types_of_data_mods());
+        let written = written.and_then(|()| mod_finder.describe_installed_mods_for_editors());
         self.has_written_types.set(written.is_ok());
         if written.is_ok() && !had_failed {
             return;
@@ -455,7 +490,8 @@ impl LiveReload {
     }
 
     /// Loads what was saved and draws it, even if the window is covered. Then the
-    /// list of problems has everything. Fails only if the window has closed.
+    /// list of problems has everything, except about site mods, which are still starting.
+    /// Fails only if the window has closed.
     pub fn bring_problems_up_to_date(&self, cx: &mut AsyncApp) -> Result<()> {
         self.load_what_changed(cx)?;
         self.mod_runtime.draw_now(self.window, cx)?;
@@ -476,7 +512,8 @@ impl LiveReload {
         let panels = self.window_layout.read(cx).panels();
         let in_layout = panels.map(|panel| panel.mod_id.clone());
         let data_mods = self.data_mods.read(cx).installed().cloned();
-        in_layout.chain(data_mods).collect()
+        let site_mods = self.site_mods.read(cx).installed().cloned();
+        in_layout.chain(data_mods).chain(site_mods).collect()
     }
 
     /// For when your new layout was refused: says why, and changes nothing else.

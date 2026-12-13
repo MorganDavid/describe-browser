@@ -139,6 +139,12 @@ const STEPS = [
     todo: "Close a tab. Then press the arrow at the bottom of the list.",
     expected: "The tab comes back.",
   },
+  {
+    id: "a_site_mod_hides_and_shows_a_heading",
+    title: "Hide something on a website",
+    todo: "On the test page, click “Ordinary link”. Press “Hide the heading” at the bottom right of example.com, twice.",
+    expected: "The heading “Example Domain” goes away, and comes back. Other websites don't have the button.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */

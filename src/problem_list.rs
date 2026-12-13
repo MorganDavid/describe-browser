@@ -24,6 +24,9 @@ pub enum About {
     Layout,
     /// The data mod with this ID. It has no panel, so only the report has these.
     DataMod(String),
+    /// The site mod with this ID. Only the report has these, because site mods show
+    /// nothing in the window.
+    SiteMod(String),
     /// The mod in the panel with this ID.
     Panel(String),
 }
@@ -274,6 +277,7 @@ impl ProblemList {
                 About::Types | About::Storage | About::Theme => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
+                About::SiteMod(site_mod) => format!("{site_mod} (site mod)"),
                 About::Panel(panel) if *panel == entry.name => panel.clone(),
                 About::Panel(panel) => format!("{} (in the panel \"{panel}\")", entry.name),
             };
@@ -298,10 +302,8 @@ impl ProblemList {
     /// Drops everything about panels that have gone.
     pub fn keep_only_panels(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
-            About::Types | About::Storage | About::Theme | About::Layout | About::DataMod(_) => {
-                true
-            }
             About::Panel(panel) => keep(panel),
+            _ => true,
         });
         cx.notify();
     }

@@ -569,9 +569,11 @@ impl ModRuntime {
         let loaded = self.load_version(&found_mod, &mut version, window, cx);
         loaded.map_err(|error| {
             // Some of gpui-shell's errors don't say which file they are about.
+            let code = found_mod.code.as_ref();
+            let entry_file = code.map_or("mod.json", |code| &code.entry_file);
             let message = format!(
                 "could not load {}: {error:#}",
-                found_mod.folder.join(&found_mod.entry_file).display()
+                found_mod.folder.join(entry_file).display()
             );
             ModFailure {
                 mod_id: found_mod.id,
@@ -587,10 +589,16 @@ impl ModRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RunningMod> {
+        let Some(code) = &found_mod.code else {
+            bail!(
+                "it is a site mod, which only changes websites. It runs by itself, so it can't be \
+                 in the layout"
+            );
+        };
         ensure!(
-            found_mod.core_version == self.core_api.version,
+            code.core_version == self.core_api.version,
             "it needs version {} of the core API, but this is version {}",
-            found_mod.core_version,
+            code.core_version,
             self.core_api.version
         );
         // gpui-shell would download whatever this file asks for.
@@ -601,7 +609,7 @@ impl ModRuntime {
             (ModKind::View, Some(_)) => None,
             (ModKind::Data, None) => Some(CopyOfDataMod::make(
                 &found_mod.folder,
-                &found_mod.entry_file,
+                &code.entry_file,
                 self.core_api.code_that_starts_data_mods,
                 &self.folder_for_copies,
             )?),
@@ -610,13 +618,14 @@ impl ModRuntime {
                  layout"
             ),
             (ModKind::View, None) => bail!("it is a view mod, so it can't run as a data mod"),
+            (ModKind::Site, _) => bail!("a site mod has no code for this engine"),
         };
         let (folder, entry_file) = match &copy {
             Some(copy) => {
                 version.file_names = copy.names().clone();
                 (copy.folder(), copy.start_file())
             }
-            None => (found_mod.folder.as_path(), found_mod.entry_file.as_str()),
+            None => (found_mod.folder.as_path(), code.entry_file.as_str()),
         };
         let calling_mod = CallingMod::new(&found_mod.id, found_mod.kind, version);
         self.versions.borrow_mut().push(version.clone());
@@ -1089,6 +1098,7 @@ impl Element for MarkedAsDrawing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mod_finder::ModCode;
     use crate::temporary_folder::TemporaryFolder;
     use gpui::{HeadlessAppContext, Modifiers, TestAppContext, VisualTestContext, point, px, size};
     use gpui_shell::{HostError, HostValue};
@@ -1220,8 +1230,11 @@ export default class TestMod extends View {{
                 id: "test-mod".into(),
                 kind: ModKind::View,
                 folder: self.folder.path().join(folder),
-                entry_file: "main.js".into(),
-                core_version: "1".into(),
+                code: Some(ModCode {
+                    entry_file: "main.js".into(),
+                    core_version: "1".into(),
+                }),
+                permissions: Vec::new(),
             }
         }
 
@@ -1389,13 +1402,19 @@ export default class TestMod extends View {{
     fn a_copy_that_does_not_load_gives_way_to_the_next(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let wrong_version = FoundMod {
-            core_version: "99".into(),
+            code: Some(ModCode {
+                entry_file: "main.js".into(),
+                core_version: "99".into(),
+            }),
             ..setup.write_mod("version", "", "")
         };
         let downloads = setup.write_mod("downloads", "", "");
         setup.folder.write("downloads/gpui-shell.json", "{}");
         let no_entry = FoundMod {
-            entry_file: "missing.js".into(),
+            code: Some(ModCode {
+                entry_file: "missing.js".into(),
+                core_version: "1".into(),
+            }),
             ..setup.write_mod("entry", "", "")
         };
         let start_error = "import { View } from \"gpui-kit\";\n\

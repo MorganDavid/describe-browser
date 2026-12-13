@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black box architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Eighteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Nineteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
 --field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
@@ -56,7 +56,7 @@ li span{display:block;color:var(--muted);font-size:15px}
 <body>
 
 <section class="band field">
-  <h1>Eighteen black boxes, one loop</h1>
+  <h1>Nineteen black boxes, one loop</h1>
   <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
   <div class="bar" id="flows"></div>
   <div class="bar">
@@ -65,7 +65,7 @@ li span{display:block;color:var(--muted);font-size:15px}
     <p id="step" aria-live="polite"></p>
   </div>
   <div class="scroll">
-    <svg viewBox="-40 -170 1060 1280" role="group" aria-label="Eighteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads themes, mods and the layout from the mod finder. The theme gives colours to the layout, the core API and the styled components, which mods use. Errors go to the problem list, which the layout and the commands for agents read.">
+    <svg viewBox="-60 -170 1080 1370" role="group" aria-label="Nineteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads themes, mods and the layout from the mod finder. The theme gives colours to the layout, the core API and the styled components, which mods use. Errors go to the problem list, which the layout and the commands for agents read. Site mods are checked by a box of their own, which tells the web engine what to run in pages.">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
         <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
@@ -97,7 +97,7 @@ li span{display:block;color:var(--muted);font-size:15px}
         <li><b>One box owns each fact.</b><span>The tab store owns tabs, the data mods box owns the latest result of each query, the theme owns colours, and the problem list owns what is wrong. Everyone else gets a copy.</span></li>
         <li><b>Changes and requests take different routes.</b><span>Facts go up through the change notifier. Requests go down through the core API. No box updates the screen by itself.</span></li>
         <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. Everything is made and connected in one place, <code>src/connect_boxes.rs</code>.</span></li>
-        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, SQLite only in the storage box, gpui-shell only in the mod runtime, the core API and the styled components, gpui-component only in the theme and the styled components. The data mods and storage boxes see only JSON. GPUI is shared by the boxes that draw.</span></li>
+        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, SQLite only in the storage box, the rules for web extensions only in the site mods box, gpui-shell only in the mod runtime, the core API and the styled components, gpui-component only in the theme and the styled components. The data mods and storage boxes see only JSON. GPUI is shared by the boxes that draw.</span></li>
       </ul>
     </div>
     <div>
@@ -131,17 +131,17 @@ const boxes = {
   finder: {x:10,y:20,name:'Mod finder',short:'Finds your files',file:'src/mod_finder.rs',
     job:'Finds mods, themes, settings.json and layout.json, yours first, then the shipped ones.',
     hides:'where folders live, how mod.json is read, files for editors, where TypeScript is.', swap:'a finder that reads from memory, for tests.',
-    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name. Any other path is refused.'],['list_mods()','At every look at the files, so that new mods are noticed'],['read_layout_files(), read_theme_files()','At the start, and after a save'],['look_at_files(mod IDs)','Several times a second'],['is_in_your_folder(folder)','For live reload, because your decisions come before the shipped ones'],['find_shipped_copy_behind_yours(mod ID)','For live reload, when yours froze too often'],['ignoring_your_files()','Once, before anything else, for a browser started with --without-your-mods (src/restart.rs). Then it finds only what is shipped, but still writes the types of your mods.'],['Two folders','Your setup folder (from --config, or ~/.config/change-browse) and the shipped one, set once at the start. Both hold mods/, themes/ and layout.json. Only yours can have settings.json.'],['write_types_for_editors(declarations)','Text from the mod runtime, at each start'],['write_types_of_data_mods()','After data mods were loaded. It finds them itself.']],
-    outs:[['Every copy of the mod, in order','Each is a found mod (ID, view or data, folder, entry file and core version) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['The ID of every installed mod','Also of those that can\'t be used'],['The text of settings.json, and every copy of each theme','It doesn\'t know whether the text makes sense'],['Every copy of layout.json, in order','Each has a path, and its text or why it can\'t be read. It doesn\'t know whether the text makes sense.'],['What files look like','Their times and sizes, only to be compared with an earlier look'],['Two paths','The setup folder and the TypeScript folder, for the commands'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
+    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name. Any other path is refused.'],['list_mods(), looks_like_a_site_mod(mod ID)','At every look at the files, so that new mods are noticed'],['read_mod_description(mod ID, folder)','For the site mods box, which reads mod.json again from its own copy'],['read_layout_files(), read_theme_files()','At the start, and after a save'],['look_at_files(mod IDs)','Several times a second'],['is_in_your_folder(folder)','For live reload, because your decisions come before the shipped ones'],['find_shipped_copy_behind_yours(mod ID)','For live reload, when yours froze too often'],['ignoring_your_files()','Once, before anything else, for a browser started with --without-your-mods (src/restart.rs). Then it finds only what is shipped, but still writes the types of your mods.'],['Two folders','Your setup folder (from --config, or ~/.config/change-browse) and the shipped one, set once at the start. Both hold mods/, themes/ and layout.json. Only yours can have settings.json.'],['write_types_for_editors(declarations)','Text from the mod runtime, at each start'],['write_types_of_data_mods()','After data mods were loaded. It finds them itself.']],
+    outs:[['Every copy of the mod, in order','Each is a found mod (ID, type, folder, permissions and, if it isn\'t a site mod, its entry file and core version) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['The ID of every installed mod','Also of those that can\'t be used'],['The text of settings.json, and every copy of each theme','It doesn\'t know whether the text makes sense'],['Every copy of layout.json, in order','Each has a path, and its text or why it can\'t be read. It doesn\'t know whether the text makes sense.'],['What files look like','Their times and sizes, only to be compared with an earlier look'],['Two paths','The setup folder and the TypeScript folder, for the commands'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
   reload: {x:340,y:20,name:'Live reload',short:'Loads what you save',file:'src/live_reload.rs',
     job:'Loads the themes, every mod and the layout at the start, and again when their files change.',
     hides:'how often it looks, waiting until a file is fully written, which mods a change is about, and how often a mod may freeze.', swap:'one that macOS tells about changes, instead of looking every 150 ms.',
     ins:[['start(finder, theme, runtime, layout, data mods, problems)','Once. It uses these boxes for as long as the window is open.'],['What files look like now','From the mod finder, several times a second, for every installed mod'],['Panels','From the layout: which mod goes where'],['note_freeze(mod, version, problem)','A mod took too long. Told by the mod runtime or the data mods box, through src/connect_boxes.rs.'],['bring_problems_up_to_date()','Load anything saved, however recently, and draw it. Returns when the problem list has everything.']],
-    outs:[['Themes','To the theme box, before any mod. If a saved one has a mistake, nothing is sent and the old ones stay.'],['Mods to load','To the mod runtime, for new panels and for mods whose files changed'],['Every installed data mod, running, broken or removed','To the data mods box, at the start and after a save, before any view'],['stop_frozen, and another start','Once for each mod that froze. If it freezes again within 10 minutes, the shipped copy runs instead, until yours is saved. If there is no other copy, it stays stopped.'],['What froze, and what happened next','To the problem list'],['A new layout, with views for its new panels','To the layout. If a saved layout is refused, nothing is sent and the old one stays.'],['Errors and warnings about layout.json','To the problem list, with which layout is used instead'],['Types for editors and check','The mod runtime\'s declarations go to the mod finder, which writes them']]},
+    outs:[['Themes','To the theme box, before any mod. If a saved one has a mistake, nothing is sent and the old ones stay.'],['Mods to load','To the mod runtime, for new panels and for mods whose files changed'],['Saved and removed site mods','To the site mods box. At the start first of all, because they take a while.'],['Every installed data mod, running, broken or removed','To the data mods box, at the start and after a save, before any view'],['stop_frozen, and another start','Once for each mod that froze. If it freezes again within 10 minutes, the shipped copy runs instead, until yours is saved. If there is no other copy, it stays stopped.'],['What froze, and what happened next','To the problem list'],['A new layout, with views for its new panels','To the layout. If a saved layout is refused, nothing is sent and the old one stays.'],['Errors and warnings about layout.json','To the problem list, with which layout is used instead'],['Types for editors and check','The mod runtime\'s declarations go to the mod finder, which writes them']]},
   problems: {x:10,y:170,name:'Problem list',short:'What is wrong now',file:'src/problem_list.rs',
     job:'The only place that knows what is wrong now. The window, the terminal and agents all read it.',
     hides:'which new version clears which errors, repeats, and how many messages are kept.', swap:'a list that also keeps old errors.',
-    ins:[['set_load_result, set_current_problems, add_problem','About the types for mods, the themes, the layout, one data mod or one panel. The list knows nothing about mods.'],['add_message(text)','What a mod said. Never a problem.'],['set_freeze(about, freeze)','What took too long. The window gets a short text, or none; the report gets everything.'],['set_notice(text)','Once, if your mods are ignored in this run'],['keep_only_panels(ids), forget(about)','When something has gone']],
+    ins:[['set_load_result, set_current_problems, add_problem','About the types for mods, the themes, the layout, one data mod, one site mod or one panel. The list knows nothing about mods.'],['add_message(text)','What a mod said. Never a problem.'],['set_freeze(about, freeze)','What took too long. The window gets a short text, or none; the report gets everything.'],['set_notice(text)','Once, if your mods are ignored in this run'],['keep_only_panels(ids), forget(about)','When something has gone']],
     outs:[['text_about(panel)','For the layout to show above that panel'],['notice(), text_about_frozen_data_mods()','For the layout to show at the top of the window'],['write_report()','Everything, for a terminal: errors, warnings, what is running, recent messages'],['Each new problem and message, once','Printed by the app'],['A GPUI notification','So that the window redraws']]},
   commands: {x:340,y:750,name:'Commands for agents',short:'config-problems, check, shot',file:'src/commands_for_agents.rs and its folder',
     job:'Runs change-browse config-problems, check and shot in a terminal, and carries their questions to the open browser.',
@@ -196,18 +196,23 @@ const boxes = {
   storage: {x:670,y:880,name:'Storage',short:'Keeps data on disk',file:'src/storage.rs',
     job:'Saves items for data mods and tabs for the browser, in one database file each.',
     hides:'SQLite, its thread, files and folders, backups, damage and limits.', swap:'another database, or plain files.',
-    ins:[['open(folder)','Once. Refused if another browser uses the folder.'],['save_items, delete_items, get_item, get_all_items','With the ID of a data mod. Everything runs in the order it was asked for.'],['save_tabs(tabs), load_tabs()','All of them at once'],['finish(longest wait)','Before quitting. Returns when everything is on disk.']],
+    ins:[['open(folder)','Once. Refused if another browser uses the folder.'],['save_items, delete_items, get_item, get_all_items','With the ID of a data mod. Everything runs in the order it was asked for.'],['save_tabs(tabs), load_tabs()','All of them at once'],['id_of_mod(mod ID)','For the site mods box. The same random ID each time, also when the mod was away.'],['finish(longest wait)','Before quitting. Returns when everything is on disk.']],
     outs:[['An answer, later','The items, or an error for people to read. Several items are all saved, or none.'],['News','A file was damaged and replaced by its backup, or a backup failed. Goes to the problem list, and is shown at the top of the window.'],['Files','core.db, mods/(GUID)/data.db and daily backups, in Application Support']]},
   saver: {x:10,y:880,name:'Tab saver',short:'Brings tabs back',file:'src/tab_saver.rs',
     job:'Puts the saved tabs back when the browser starts, and saves them soon after each change.',
     hides:'which changes matter, and waiting a moment so that many changes cause one save.', swap:'one that saves each tab separately.',
     ins:[['start(browser, storage)','Once, before the layout'],['Something changed','From the change notifier'],['Tabs, for reading only','From the browser'],['save_before_quitting()','Doesn\'t wait a moment']],
     outs:[['restore_tabs','To the browser, at the start'],['save_tabs','To the storage box. Never, if the saved ones couldn\'t be read.'],['Why tabs aren\'t saved','To the problem list, until they are']]},
-  engine: {x:670,y:750,name:'Web engine',short:'Runs web pages',file:'src/web.rs',
+  sitemods: {x:340,y:1084,name:'Site mods',short:'What may change websites',file:'src/site_mods.rs and its folder',
+    job:'Decides which site mods run, on which sites and with which permissions. The web engine only does as it is told.',
+    hides:'how manifest.json is read, what is refused, the private copy that runs, and which version is starting.', swap:'one that asks you first.',
+    ins:[['load(mod, found mod or failure)','From live reload, at the start and after a save. It is copied and checked in the background.'],['remove(mod)','From live reload, when the folder has gone'],['Site mod events','From the web engine. Those about an older version are ignored.'],['The mod\'s random ID','From the storage box. WebKit keeps what the mod saves under it.'],['wait_until_started()','Before an agent\'s question is answered. At most 5 seconds.']],
+    outs:[['run_site_mod(mod)','To the web engine: the version, a folder that won\'t change, and the only sites and permissions it may have'],['stop_site_mod(mod ID)','To the web engine'],['What is wrong','To the problem list: the file, line and kind of error. Never the message, because a website can write it.'],['The whole message','Printed by the app, for people only']]},
+  engine: {x:670,y:750,name:'Web engine',short:'Runs web pages',file:'src/web.rs and its folder',
     job:'Creates live web pages and reports what they do.',
     hides:'everything about WebKit, including cookies and logins, which WebKit saves itself.', swap:'the fake engine our tests already use. One day, Chromium.',
-    ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page']],
-    outs:[['Page events','Changed, Opened, Closed, Reached, Loaded, LoadFailed. LinkPressed comes with the link itself, which waits until it is followed or dropped.'],['Page state','Address, title, loading or ready'],['A native view','The layout shows it but never looks inside']]},
+    ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page'],['can_run_site_mods(), run_site_mod(mod), stop_site_mod(mod ID)','A separate set, for the site mods box. It grants exactly the sites and permissions it is given, and refuses what a mod asks for later.']],
+    outs:[['Page events','Changed, Opened, Closed, Reached, Loaded, LoadFailed. LinkPressed comes with the link itself, which waits until it is followed or dropped.'],['Page state','Address, title, loading or ready'],['Site mod events','Runs, IsReady, Refused, HasMistake or Failed, each with the version it is about. The text of Failed may come from a website.'],['A native view','The layout shows it but never looks inside']]},
 };
 
 // id: [from, to, path, label x, label y, anchor, label]
@@ -258,6 +263,11 @@ const edges = {
   restore:['saver','browser','M150 880V722H700V626',216,738,'middle','saved tabs'],
   tabchange:['notifier','saver','M340 430H316V910H230',323,867,'start','tabs changed'],
   trouble:['storage','problems','M700 976V1040H-34V252H10',300,1032,'middle','damaged files'],
+  sitemod:['reload','sitemods','M500 20V-12H1000V1136H560',720,1152,'middle','site mods'],
+  runsite:['sitemods','engine','M560 1098H930V790H890',640,1093,'middle','run this copy'],
+  sitenews:['engine','sitemods','M890 820H914V1117H560',850,1112,'middle','runs, failed'],
+  siteid:['storage','sitemods','M850 976V1062H520V1084',700,1076,'middle','its ID'],
+  sitewrong:['sitemods','problems','M340 1150H-50V186H10',200,1166,'middle',"what is wrong"],
   event:['engine','browser','M862 750V626',871,733,'start','page events'],
 };
 
@@ -332,6 +342,15 @@ const flows = {
     ['news','The runtime says how it went. If it failed, the old version stays and the problem list has the error.'],
     ['show','The layout shows any error above that mod. A fixed version clears it.'],
     ['view','If it worked, the new version is drawn in the same panel. No page reloads.'],
+  ],
+  'You save a site mod': [
+    ['saved','Live reload sees that a file changed. For a site mod, every file counts, also pictures and styles.'],
+    ['files','The finder reads mod.json, and says that this is a site mod.'],
+    ['sitemod','The site mods box copies the folder. From the copy, it decides which sites and permissions the mod gets. With a mistake, the version before it stays.'],
+    ['siteid','The storage box gives the mod\'s random ID, under which WebKit keeps what it saves.'],
+    ['runsite','The web engine gets the copy and what it may do, and nothing else. The new version takes over, also in open pages.'],
+    ['sitenews','The web engine says that it runs, and later whether its code failed in a page.'],
+    ['sitewrong','The problem list hears where an error is and of which kind. What a website wrote stays out.'],
   ],
   'An agent runs check': [
     ['now','The command asks the open browser for errors. The browser first loads anything that was just saved.'],

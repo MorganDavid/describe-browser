@@ -11,7 +11,7 @@ Written on 13 December 2026. The prototype is done, and [its answers](#what-the-
 | Step | Size | Status |
 |---|---|---|
 | 1. [Prototype](#step-1-prototype-s) | S | Done, except trying uBlock Origin Lite |
-| 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Not started |
+| 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Done |
 | 3. [Ad blocking](#step-3-ad-blocking-m) | M | Not started |
 | 4. [Site mods and view mods together](#step-4-site-mods-and-view-mods-together-l) | L | Not started |
 | 5. [Site mods from other people](#step-5-site-mods-from-other-people-m) | M | Not started |
@@ -194,7 +194,7 @@ Running in the page's own world is allowed, and `check` mentions it. Plain `http
 | A new site mod | Runs it |
 | Its code, sites or permissions changed | Runs the new version. Live reload is the point of this browser |
 | The new version has a mistake | Keeps the old one running, and reports it in `config-problems` |
-| The mod is removed | It stops, and we forget it |
+| The mod is removed | It stops. What it saved is kept for when it comes back |
 
 ### We run a copy
 
@@ -279,6 +279,7 @@ Tried on 13 December 2026 with macOS 27.2.1, with two local sites. The program w
 | What do errors look like? | The message, and then the file and line: `Error: text from the page (content.js:4:45)`. Errors logged with `console.error()` look the same |
 | What if the background code is broken? | WebKit reports that it failed, and never says that it is ready |
 | What about private pages? | WebKit leaves them out, unless a setting is on that we never touch |
+| Do a mod's styles work on every page? | **No.** WebKit leaves them out in a page that has a doctype and no style of its own. Almost every real page has one |
 | Does uBlock Origin Lite work? | **Not tried yet.** We read its manifest, and all of its permissions are allowed |
 
 ### Step 2: the site mod system, and making your own (M)
@@ -294,6 +295,13 @@ You or an agent write a site mod in the mods folder, and it runs.
 - A checklist step in `test-config/` with an example site mod, and a test that does it.
 
 **Done when** you ask an agent to hide Shorts on YouTube, and see it work after a reload. A second site isn't changed, and all tests below pass.
+
+**What turned out differently:**
+
+- **Open pages do get the new version at once**, as the [prototype](#what-the-prototype-found) showed. Nothing is reloaded, so nothing you typed is lost.
+- `*://youtube.com/*` only means `https`, with a warning. Plain `http` needs to be named.
+- What a removed mod saved is kept, with its random ID, so that a mod that comes back still has it.
+- `check` doesn't look at the types in a site mod's code, because it runs in websites.
 
 ### Step 3: ad blocking (M)
 
@@ -399,13 +407,13 @@ Each uses real WebKit and two local test sites, unless it says otherwise.
 9. A mod that asks for every site without `site:access:all` doesn't run, also when it uses a broad pattern such as `*://*.com/*`. (No WebKit needed.)
 10. A mod with `site:access:all` that names one site runs only there.
 
-## Other documents to change, when this is built
+## Other documents that changed
 
-- [Browser view](02-browser-view.md#security-rules): rule 1, "Mods never run inside pages", becomes "View and data mods never run inside pages. Site mods do, only on the sites they name." WEB-12 and WEB-15 get new levels.
+- [Browser view](02-browser-view.md#security-rules): rule 1, "Mods never run inside pages", became "View and data mods never run inside pages. Site mods do, only on the sites they name." WEB-12 and WEB-15 have new levels.
 - [Architecture](01-architecture.md#trust): a third kind of mod, in the trust picture and in ARC-10.
-- [Interface](05-ui.md): its "page-style mod" is a site mod.
-- [Roadmap](08-roadmap.md): extensions move forward from Phase 4.
-- The [black box map](architecture.html): a seventeenth box.
+- [Interface](05-ui.md): its "page-style mod" is now a site mod.
+- [Roadmap](08-roadmap.md): extensions moved forward from Phase 4.
+- The [black box map](architecture.html): a nineteenth box.
 
 ## Decisions to make first
 

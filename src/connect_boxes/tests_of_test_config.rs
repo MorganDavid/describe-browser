@@ -459,6 +459,19 @@ fn reopen_a_closed_tab(cx: &mut TestAppContext) {
     assert_eq!(setup.web.open_tabs().len(), 2);
 }
 
+/// What the mod does in a page is tested in tests/site_mods_in_webkit.rs, with a real one.
+#[gpui::test]
+fn a_site_mod_hides_and_shows_a_heading(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(text.contains("hide-heading (site mod): "), "{text}");
+    let running = setup.web.site_mods.running.borrow();
+    let site_mod = &running["hide-heading"];
+    assert_eq!(site_mod.sites, ["https://example.com/*"]);
+    assert!(site_mod.permissions.is_empty());
+}
+
 #[gpui::test]
 fn the_log_lists_what_happened(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);

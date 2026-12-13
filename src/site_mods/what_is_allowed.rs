@@ -1,0 +1,441 @@
+//! Decides what a site mod may do, from what its two files ask for. A mod gets only what
+//! both allow, and only what is known here. See docs/13-site-mods-plan.md#the-rules.
+
+use super::sites::SitePattern;
+use serde_json::{Map, Value};
+
+/// In `mod.json`: lets a mod ask for every site in its manifest. It isn't your approval,
+/// because the mod writes it itself.
+const ACCESS_TO_EVERY_SITE: &str = "site:access:all";
+
+/// They add nothing beyond the sites that a mod may change.
+const ALLOWED: [&str; 4] = ["storage", "unlimitedStorage", "alarms", "scripting"];
+/// The mod runs without these.
+const NOT_YET: [&str; 6] = [
+    "activeTab",
+    "clipboardWrite",
+    "contextMenus",
+    "tabs",
+    "webNavigation",
+    "webRequest",
+];
+const REFUSED: [(&str, &str); 2] = [
+    ("cookies", "with it, a mod could use your logins elsewhere"),
+    (
+        "nativeMessaging",
+        "with it, a mod could talk to programs on this Mac",
+    ),
+];
+
+/// What the web engine may be told about a mod.
+#[derive(Debug, PartialEq)]
+pub(super) struct Allowed {
+    /// The only sites it may read and change, as WebKit writes them.
+    pub sites: Vec<String>,
+    pub permissions: Vec<String>,
+    /// The manifest to use instead of the mod's own. It asks for nothing else.
+    pub manifest: String,
+    /// The files that the manifest names.
+    pub files: Vec<String>,
+    /// About what was ignored, and what is unusual.
+    pub warnings: Vec<String>,
+}
+
+/// `permissions` is from `mod.json`. Each error is a reason why the mod can't run.
+pub(super) fn decide_what_is_allowed(
+    manifest: &str,
+    permissions: &[String],
+) -> Result<Allowed, Vec<String>> {
+    let manifest = match serde_json::from_str(manifest) {
+        Ok(Value::Object(manifest)) => manifest,
+        Ok(_) => return Err(vec!["it must be an object, in { }".into()]),
+        Err(error) => return Err(vec![error.to_string()]),
+    };
+    let mut checking = Checking {
+        manifest,
+        may_have_every_site: false,
+        errors: Vec::new(),
+        warnings: Vec::new(),
+        sites: Vec::new(),
+        has_every_site: false,
+    };
+    checking.check_mod_json(permissions);
+    checking.check_version();
+    let permissions = checking.check_permissions();
+    checking.check_sites();
+    checking.check_what_is_never_allowed();
+    let files = checking.list_files();
+    if checking.may_have_every_site && !checking.has_every_site && checking.errors.is_empty() {
+        checking.warnings.push(format!(
+            "mod.json asks for \"{ACCESS_TO_EVERY_SITE}\", which this mod doesn't need"
+        ));
+    }
+    if !checking.errors.is_empty() {
+        return Err(checking.errors);
+    }
+    Ok(Allowed {
+        sites: checking.sites,
+        permissions,
+        manifest: Value::Object(checking.manifest).to_string(),
+        files,
+        warnings: checking.warnings,
+    })
+}
+
+struct Checking {
+    /// Becomes the one that WebKit gets.
+    manifest: Map<String, Value>,
+    /// Whether `mod.json` allows it.
+    may_have_every_site: bool,
+    /// Whether the manifest asks for it.
+    has_every_site: bool,
+    sites: Vec<String>,
+    errors: Vec<String>,
+    warnings: Vec<String>,
+}
+
+impl Checking {
+    fn check_mod_json(&mut self, permissions: &[String]) {
+        for permission in permissions {
+            if permission == ACCESS_TO_EVERY_SITE {
+                self.may_have_every_site = true;
+            } else {
+                self.errors.push(format!(
+                    "mod.json asks for {permission:?}, and there is no such permission. The only \
+                     one is \"{ACCESS_TO_EVERY_SITE}\""
+                ));
+            }
+        }
+    }
+
+    fn check_version(&mut self) {
+        if self.manifest.get("manifest_version") != Some(&Value::from(3)) {
+            self.errors.push("\"manifest_version\" must be 3".into());
+        }
+        // WebKit calls this an error, and nobody sees it here.
+        self.manifest
+            .entry("description")
+            .or_insert_with(|| "A site mod".into());
+    }
+
+    fn check_permissions(&mut self) -> Vec<String> {
+        let mut allowed = Vec::new();
+        for permission in self.read_list("permissions") {
+            if ALLOWED.contains(&&*permission) {
+                allowed.push(permission);
+            } else if NOT_YET.contains(&&*permission) {
+                self.warnings.push(format!(
+                    "the permission {permission:?} isn't there yet, so the mod runs without it"
+                ));
+            } else if let Some((_, why)) = REFUSED.iter().find(|(name, _)| *name == permission) {
+                self.errors.push(format!(
+                    "the permission {permission:?} is never allowed: {why}"
+                ));
+            } else if permission == "<all_urls>" || permission.contains("://") {
+                self.errors.push(format!(
+                    "{permission:?} is a site, so it belongs in \"host_permissions\""
+                ));
+            } else {
+                self.errors
+                    .push(format!("the permission {permission:?} isn't known"));
+            }
+        }
+        self.manifest
+            .insert("permissions".into(), allowed.clone().into());
+        // A mod could ask for these while it runs. Nothing would answer.
+        for name in ["optional_permissions", "optional_host_permissions"] {
+            if self
+                .manifest
+                .remove(name)
+                .is_some_and(|list| list != Value::Array(Vec::new()))
+            {
+                self.warnings.push(format!(
+                    "{name:?} is ignored, because a mod can't ask for more while it runs"
+                ));
+            }
+        }
+        allowed
+    }
+
+    fn check_sites(&mut self) {
+        let mut hosts = Vec::new();
+        for site in self.read_list("host_permissions") {
+            hosts.extend(self.check_site("host_permissions", &site));
+        }
+        self.manifest
+            .insert("host_permissions".into(), hosts.into());
+
+        let scripts = self.manifest.remove("content_scripts");
+        let mut scripts = match scripts {
+            None => return,
+            Some(Value::Array(scripts)) => scripts,
+            Some(_) => {
+                self.errors
+                    .push("\"content_scripts\" must be a list".into());
+                return;
+            }
+        };
+        for script in &mut scripts {
+            let Some(matches) = script.get("matches").and_then(read_strings) else {
+                self.errors.push(
+                    "each entry in \"content_scripts\" needs \"matches\", a list of sites".into(),
+                );
+                continue;
+            };
+            let sites = matches
+                .iter()
+                .filter_map(|site| self.check_site("content_scripts", site));
+            script["matches"] = sites.collect::<Vec<_>>().into();
+            if script.get("world").is_some_and(|world| world == "MAIN") {
+                self.warnings.push(
+                    "a script runs in the page's own world (\"world\": \"MAIN\"), so the website \
+                     can read and change everything it does"
+                        .into(),
+                );
+            }
+        }
+        self.manifest
+            .insert("content_scripts".into(), scripts.into());
+    }
+
+    /// Returns what WebKit gets instead, unless it isn't allowed.
+    fn check_site(&mut self, place: &str, text: &str) -> Option<String> {
+        let site = match SitePattern::understand(text) {
+            Ok(site) => site,
+            Err(error) => {
+                self.errors
+                    .push(format!("{text:?} in {place:?} isn't allowed: {error}"));
+                return None;
+            }
+        };
+        if site.is_wide() {
+            self.has_every_site = true;
+            if !self.may_have_every_site {
+                self.add_error_once(format!(
+                    "{text:?} in {place:?} means every site. Name the sites that the mod is for. \
+                     If it really needs them all, add \"permissions\": [\"{ACCESS_TO_EVERY_SITE}\"] \
+                     to mod.json"
+                ));
+                return None;
+            }
+        }
+        let for_web_engine = site.describe_for_web_engine();
+        if site.leaves_out_http() {
+            let warning = format!(
+                "{text:?} only means https. For plain http too, add {:?}",
+                for_web_engine.replacen("https", "http", 1)
+            );
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
+        }
+        if !self.sites.contains(&for_web_engine) {
+            self.sites.push(for_web_engine.clone());
+        }
+        Some(for_web_engine)
+    }
+
+    fn check_what_is_never_allowed(&mut self) {
+        if self.manifest.contains_key("externally_connectable") {
+            self.errors.push(
+                "\"externally_connectable\" is never allowed: with it, websites could send \
+                 messages straight to the mod"
+                    .into(),
+            );
+        }
+        if self.manifest.contains_key("web_accessible_resources") {
+            self.warnings.push(
+                "websites can look for the files in \"web_accessible_resources\", and so find out \
+                 that you have this mod"
+                    .into(),
+            );
+        }
+    }
+
+    /// WebKit only says that one is missing after the mod has replaced the one before it.
+    fn list_files(&self) -> Vec<String> {
+        let scripts = self.manifest.get("content_scripts");
+        let scripts = scripts.and_then(Value::as_array).into_iter().flatten();
+        let in_scripts = scripts.flat_map(|script| [script.get("js"), script.get("css")]);
+        let in_background = self
+            .manifest
+            .get("background")
+            .into_iter()
+            .flat_map(|background| {
+                [
+                    background.get("service_worker"),
+                    background.get("scripts"),
+                    background.get("page"),
+                ]
+            });
+        let values = in_scripts.chain(in_background).flatten();
+        let files = values.flat_map(|value| match value {
+            Value::String(file) => vec![file.clone()],
+            value => read_strings(value).unwrap_or_default(),
+        });
+        files.collect()
+    }
+
+    fn read_list(&mut self, name: &str) -> Vec<String> {
+        let Some(list) = self.manifest.get(name) else {
+            return Vec::new();
+        };
+        read_strings(list).unwrap_or_else(|| {
+            self.errors
+                .push(format!("{name:?} must be a list of texts"));
+            Vec::new()
+        })
+    }
+
+    fn add_error_once(&mut self, error: String) {
+        if !self.errors.contains(&error) {
+            self.errors.push(error);
+        }
+    }
+}
+
+fn read_strings(list: &Value) -> Option<Vec<String>> {
+    let texts = list.as_array()?.iter();
+    texts.map(|text| text.as_str().map(Into::into)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn decide(permissions: &[&str], manifest: Value) -> Result<Allowed, Vec<String>> {
+        let mut whole = json!({ "manifest_version": 3, "name": "Test", "version": "1" });
+        for (name, value) in manifest.as_object().unwrap() {
+            whole[name] = value.clone();
+        }
+        let permissions: Vec<_> = permissions.iter().map(|name| name.to_string()).collect();
+        decide_what_is_allowed(&whole.to_string(), &permissions)
+    }
+
+    fn only_error(permissions: &[&str], manifest: Value) -> String {
+        let errors = decide(permissions, manifest).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        errors[0].clone()
+    }
+
+    const ALL: &[&str] = &["site:access:all"];
+
+    #[test]
+    fn a_mod_gets_exactly_the_sites_in_its_manifest() {
+        let manifest = json!({
+            "host_permissions": ["https://a.example/*"],
+            "content_scripts": [
+                { "matches": ["https://b.example/*", "*://c.example/*"], "js": ["x.js"] },
+                { "matches": ["https://a.example/*"], "css": ["x.css"] },
+            ],
+        });
+        let sites = [
+            "https://a.example/*",
+            "https://b.example/*",
+            "https://c.example/*",
+        ];
+        let allowed = decide(&[], manifest.clone()).unwrap();
+        assert_eq!(allowed.sites, sites);
+        assert_eq!(allowed.files, ["x.js", "x.css"]);
+        assert_eq!(allowed.warnings.len(), 1);
+        assert!(allowed.warnings[0].contains("add \"http://c.example/*\""));
+        let for_web_engine: Value = serde_json::from_str(&allowed.manifest).unwrap();
+        let matches = &for_web_engine["content_scripts"][0]["matches"];
+        assert_eq!(
+            *matches,
+            json!(["https://b.example/*", "https://c.example/*"])
+        );
+
+        // Every site is allowed, but it doesn't ask for that.
+        let allowed = decide(ALL, manifest).unwrap();
+        assert_eq!(allowed.sites, sites);
+        assert!(allowed.warnings[1].contains("doesn't need"));
+        assert!(decide(&[], json!({})).unwrap().sites.is_empty());
+    }
+
+    #[test]
+    fn every_site_needs_a_permission_of_its_own() {
+        for site in ["<all_urls>", "*://*/*", "*://*.com/*", "https://*.co.uk/*"] {
+            for manifest in [
+                json!({ "host_permissions": [site] }),
+                json!({ "content_scripts": [{ "matches": [site], "js": ["x.js"] }] }),
+            ] {
+                let error = only_error(&[], manifest.clone());
+                assert!(error.contains("site:access:all"), "{error}");
+                let allowed = decide(ALL, manifest).unwrap();
+                assert_eq!(allowed.sites.len(), 1);
+                assert!(allowed.warnings.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_never_allowed_is_refused_by_name() {
+        for (manifest, expected) in [
+            (json!({ "permissions": ["cookies"] }), "cookies"),
+            (
+                json!({ "permissions": ["nativeMessaging"] }),
+                "nativeMessaging",
+            ),
+            (json!({ "permissions": ["unheardOf"] }), "unheardOf"),
+            (
+                json!({ "permissions": ["https://a.example/*"] }),
+                "host_permissions",
+            ),
+            (json!({ "permissions": "storage" }), "must be a list"),
+            (
+                json!({ "externally_connectable": {} }),
+                "externally_connectable",
+            ),
+            (
+                json!({ "host_permissions": ["file:///*"] }),
+                "files on this Mac",
+            ),
+            (
+                json!({ "content_scripts": [{ "js": ["x.js"] }] }),
+                "matches",
+            ),
+            (json!({ "content_scripts": {} }), "must be a list"),
+            (json!({ "manifest_version": 2 }), "must be 3"),
+        ] {
+            let error = only_error(ALL, manifest);
+            assert!(error.contains(expected), "{error}");
+        }
+        assert!(only_error(&["site:read:all"], json!({})).contains("site:read:all"));
+        assert!(decide_what_is_allowed("{", &[]).unwrap_err()[0].contains("line 1"));
+        assert!(decide_what_is_allowed("[]", &[]).is_err());
+    }
+
+    #[test]
+    fn what_is_not_there_yet_is_left_out_and_said() {
+        let allowed = decide(
+            &[],
+            json!({
+                "permissions": ["storage", "tabs", "activeTab"],
+                "optional_permissions": ["cookies"],
+                "optional_host_permissions": ["<all_urls>"],
+            }),
+        );
+        let allowed = allowed.unwrap();
+        assert_eq!(allowed.permissions, ["storage"]);
+        assert!(allowed.sites.is_empty());
+        assert_eq!(allowed.warnings.len(), 4, "{:?}", allowed.warnings);
+        for gone in ["tabs", "activeTab", "cookies", "all_urls"] {
+            assert!(!allowed.manifest.contains(gone), "{}", allowed.manifest);
+        }
+    }
+
+    #[test]
+    fn unusual_choices_are_allowed_but_said() {
+        let manifest = json!({
+            "content_scripts": [
+                { "matches": ["https://a.example/*"], "js": ["x.js"], "world": "MAIN" },
+            ],
+            "web_accessible_resources": [],
+        });
+        let warnings = decide(&[], manifest).unwrap().warnings;
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("own world") && warnings[1].contains("find out"));
+    }
+}

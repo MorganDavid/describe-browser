@@ -201,8 +201,8 @@ Private API rules out the Mac App Store, so plan to distribute the app directly.
 
 ## Security rules
 
-1. Mods never run inside pages.
-2. A mod that needs a script in a page must ask for that permission. Each mod's scripts get their own isolated world.
+1. View and data mods never run inside pages. [Site mods](13-site-mods-plan.md) do, only on the sites they name.
+2. Each site mod's scripts get their own isolated world, unless its manifest asks for the page's own. A mod for every site must also say so in its `mod.json`.
 3. Page messages are checked in Rust for origin, frame and shape.
 4. The core draws permission prompts and the true page address where mods cannot cover them.
 5. Websites cannot open internal pages.
@@ -222,7 +222,8 @@ Private API rules out the Mac App Store, so plan to distribute the app directly.
 | WEB-9 | Fullscreen video works | Must |
 | WEB-10 | Idle pages can be parked or unloaded and come back | Should |
 | WEB-11 | Find, zoom, print, page snapshots | Should |
-| WEB-12 | Content blocking | Should |
+| WEB-12 | Content blocking, with [site mods](13-site-mods-plan.md#step-3-ad-blocking-m) | Must |
 | WEB-13 | VoiceOver can read pages | Must before public release |
 | WEB-14 | Multiple profiles and private tabs | Should |
-| WEB-15 | Extensions and passkeys | Later |
+| WEB-15 | [Site mods](13-site-mods-plan.md), which are web extensions, need macOS 15.4 | Must |
+| WEB-16 | Passkeys | Later |
