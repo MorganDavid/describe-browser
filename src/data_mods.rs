@@ -27,6 +27,8 @@ pub struct OfferedFunctions {
     pub actions: Vec<String>,
     /// What it wants to hear about.
     pub events: Vec<String>,
+    /// What it has an opinion about.
+    pub decisions: Vec<String>,
 }
 
 /// Something for a data mod to do. It must answer with the same ID.
@@ -34,7 +36,7 @@ pub struct OfferedFunctions {
 pub struct Request {
     pub id: Uuid,
     pub kind: RequestKind,
-    /// Of the query, action or event.
+    /// Of the query, action, event or decision.
     pub name: String,
     /// `Null` if there were none.
     pub arguments: Value,
@@ -46,6 +48,8 @@ pub enum RequestKind {
     Action,
     /// Something happened. The answer has no result.
     Event,
+    /// What should happen? `Null` means that it has no opinion.
+    Decision,
 }
 
 impl RequestKind {
@@ -53,7 +57,7 @@ impl RequestKind {
     fn may_change_things(self) -> bool {
         match self {
             Self::Action | Self::Event => true,
-            Self::Query => false,
+            Self::Query | Self::Decision => false,
         }
     }
 }
@@ -87,17 +91,24 @@ pub type ActionResult = Result<Value, String>;
 const LONGEST_ANSWER: Duration = Duration::from_secs(10);
 /// How many events may wait for one data mod that is busy or stopped.
 const MOST_WAITING_EVENTS: usize = 1000;
+/// How long a decision may take in total. Someone is waiting to see what happens.
+const LONGEST_DECISION: Duration = Duration::from_millis(150);
 
 /// Called once, with the data mod's next request.
 type GiveRequest = Box<dyn FnOnce(Request)>;
 type TellNews = Box<dyn Fn(&str, DataModNews, &mut App)>;
+/// Called if an answer to a decision is the best one.
+type UseAnswer = Box<dyn FnOnce()>;
+/// Understands an answer to a decision, or says what is wrong with it.
+type UnderstandAnswer = Box<dyn Fn(&Value, &App) -> Result<UseAnswer, String>>;
 
 /// What whoever made this box hears about a data mod.
 #[derive(Debug, PartialEq)]
 pub enum DataModNews {
     /// Why each of its queries that fails now does. Told each time that changes.
     FailingQueries(Vec<String>),
-    /// Something went wrong with an event. Nobody asked for it, so nobody else says so.
+    /// Something went wrong with an event or a decision. Whoever asked carries on
+    /// without it, so nobody else says so.
     EventProblem(String),
     /// This version never answered a request. It still runs: call
     /// [`DataMods::stop_frozen`].
@@ -107,7 +118,29 @@ pub enum DataModNews {
 pub struct DataMods {
     data_mods: BTreeMap<String, DataMod>,
     kept_results: HashMap<QueryName, KeptResult>,
+    open_decisions: HashMap<Uuid, OpenDecision>,
     tell: TellNews,
+}
+
+/// Something that data mods were asked, and that isn't decided yet.
+struct OpenDecision {
+    name: String,
+    /// The one that counts most comes first.
+    asked: Vec<AskedMod>,
+    understand: UnderstandAnswer,
+    /// Dropping this stops the clock.
+    _time_limit: Task<()>,
+}
+
+struct AskedMod {
+    data_mod: String,
+    opinion: Opinion,
+}
+
+enum Opinion {
+    NotKnownYet,
+    None,
+    Some(UseAnswer),
 }
 
 struct DataMod {
@@ -139,6 +172,8 @@ enum State {
 struct Version {
     id: Rc<str>,
     offered: OfferedFunctions,
+    /// Whether it is your copy. What those say about decisions counts first.
+    is_yours: bool,
     /// Set while it has nothing to do.
     give_request: Option<GiveRequest>,
     /// Whether its results may depend on facts of the browser, such as tabs.
@@ -162,6 +197,8 @@ enum Work {
     Query(QueryName),
     Action(Box<dyn FnOnce(ActionResult)>),
     Event,
+    /// The ID of an [`OpenDecision`].
+    Decision(Uuid),
 }
 
 /// One query with its arguments. Views that ask the same thing share a result.
@@ -215,6 +252,25 @@ impl KeptResult {
     }
 }
 
+impl OpenDecision {
+    /// Only its first answer counts.
+    fn note(&mut self, data_mod: &str, opinion: Opinion) {
+        let mut asked = self.asked.iter_mut();
+        if let Some(asked) = asked.find(|asked| asked.data_mod == data_mod)
+            && matches!(asked.opinion, Opinion::NotKnownYet)
+        {
+            asked.opinion = opinion;
+        }
+    }
+
+    /// Whether everyone who counts more than the best answer so far has spoken.
+    fn is_decided(&self) -> bool {
+        let mut opinions = self.asked.iter().map(|asked| &asked.opinion);
+        let first = opinions.find(|opinion| !matches!(opinion, Opinion::None));
+        !matches!(first, Some(Opinion::NotKnownYet))
+    }
+}
+
 impl QueryName {
     fn key(&self) -> Key {
         Key::DataModResult {
@@ -252,7 +308,7 @@ impl DataMod {
         for (request, work, chain) in std::mem::take(&mut self.waiting) {
             match work {
                 Work::Event => self.waiting.push_back((request, work, chain)),
-                Work::Query(_) | Work::Action(_) => failed.push(work),
+                Work::Query(_) | Work::Action(_) | Work::Decision(_) => failed.push(work),
             }
         }
         for work in failed {
@@ -269,6 +325,7 @@ impl DataMods {
         Self {
             data_mods: BTreeMap::new(),
             kept_results: HashMap::new(),
+            open_decisions: HashMap::new(),
             tell: Box::new(tell),
         }
     }
@@ -276,7 +333,8 @@ impl DataMods {
     // For whoever starts data mods.
 
     /// Call this once a version of a data mod works. It takes over from the one
-    /// before it, and runs until `keep_running` is dropped.
+    /// before it, and runs until `keep_running` is dropped. If it `is_yours`, its
+    /// decisions come before those of shipped ones.
     ///
     /// Results in use stay until the new version has answered. Actions that the old
     /// one hadn't finished fail, because some of their changes may have been made.
@@ -284,6 +342,7 @@ impl DataMods {
         &mut self,
         data_mod: &str,
         version: &str,
+        is_yours: bool,
         keep_running: Box<dyn Any>,
         cx: &mut Context<Self>,
     ) {
@@ -293,6 +352,7 @@ impl DataMods {
             return;
         };
         next._keep_running = Some(keep_running);
+        next.is_yours = is_yours;
         let offered = next.offered.clone();
         entry.listens_to.clone_from(&offered.events);
         entry.state = State::Running(next);
@@ -308,7 +368,8 @@ impl DataMods {
         // Actions that the old version never saw are for the new one.
         for (request, work, chain) in std::mem::take(&mut entry.waiting) {
             match work {
-                Work::Query(_) => {}
+                // Whoever asks for a decision can't wait for a new version.
+                Work::Query(_) | Work::Decision(_) => {}
                 Work::Event if !offered.events.contains(&request.name) => {}
                 Work::Action(when_done) if !offered.actions.contains(&request.name) => {
                     let actions = &offered.actions;
@@ -327,6 +388,7 @@ impl DataMods {
             }
             !is_of_this_one || offered.queries.iter().any(|query| **query == *name.query)
         });
+        self.expect_no_opinion_of(data_mod);
         self.run_queries_again(data_mod, cx);
         self.give_request_if_possible(data_mod, cx);
         self.tell_failing_queries_if_changed(data_mod, cx);
@@ -381,6 +443,7 @@ impl DataMods {
         entry.state = state;
         entry.next_version = None;
         entry.fail_all_requests(error);
+        self.expect_no_opinion_of(data_mod);
         for (name, kept) in &mut self.kept_results {
             if &*name.data_mod == data_mod {
                 kept.progress = Progress::Finished;
@@ -410,6 +473,7 @@ impl DataMods {
         self.data_mod_or_new(data_mod).next_version = Some(Version {
             id: version.into(),
             offered,
+            is_yours: false,
             give_request: None,
             has_read_facts: false,
             _keep_running: None,
@@ -460,6 +524,9 @@ impl DataMods {
                     (self.tell)(data_mod, DataModNews::EventProblem(problem), cx);
                 }
                 self.give_request_if_possible(data_mod, cx);
+            }
+            Work::Decision(decision) => {
+                self.note_opinion(data_mod, &given.name, decision, answer, cx);
             }
         }
         self.tell_failing_queries_if_changed(data_mod, cx);
@@ -557,6 +624,156 @@ impl DataMods {
                  for it. The oldest were dropped"
             );
             (self.tell)(&data_mod, DataModNews::EventProblem(problem), cx);
+        }
+    }
+
+    /// Asks every data mod that has an opinion about this, all at the same time.
+    /// Returns `false` if there is none, and then nothing happens.
+    ///
+    /// Otherwise the first answer that `understand` accepts is used within
+    /// [`LONGEST_DECISION`]: yours by name, and then the shipped ones by name. If nobody
+    /// says anything useful in time, `understand` is dropped without using one. It
+    /// mustn't use this box.
+    pub fn ask_for_decision(
+        &mut self,
+        name: &str,
+        arguments: &Value,
+        understand: impl Fn(&Value, &App) -> Result<UseAnswer, String> + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let running = self.data_mods.iter().filter_map(|(id, data_mod)| {
+            let State::Running(version) = &data_mod.state else {
+                return None;
+            };
+            let has_opinion = version.offered.decisions.iter().any(|known| known == name);
+            has_opinion.then(|| (!version.is_yours, id.clone()))
+        });
+        let mut in_order: Vec<_> = running.collect();
+        in_order.sort();
+        if in_order.is_empty() {
+            return false;
+        }
+        let decision = Uuid::now_v7();
+        let time_limit = cx.spawn(async move |data_mods, cx| {
+            cx.background_executor().timer(LONGEST_DECISION).await;
+            let decide = |data_mods: &mut Self, cx: &mut Context<Self>| {
+                data_mods.tell_who_took_too_long(decision, cx);
+                data_mods.decide(decision);
+            };
+            data_mods.update(cx, decide).ok();
+        });
+        for (_, id) in &in_order {
+            let request = Request {
+                id: Uuid::now_v7(),
+                kind: RequestKind::Decision,
+                name: name.into(),
+                arguments: arguments.clone(),
+            };
+            let waiting = (request, Work::Decision(decision), Chain::default());
+            self.data_mod_or_new(id).waiting.push_back(waiting);
+        }
+        let asked = in_order.iter().map(|(_, id)| AskedMod {
+            data_mod: id.clone(),
+            opinion: Opinion::NotKnownYet,
+        });
+        let open = OpenDecision {
+            name: name.into(),
+            asked: asked.collect(),
+            understand: Box::new(understand),
+            _time_limit: time_limit,
+        };
+        self.open_decisions.insert(decision, open);
+        for (_, id) in in_order {
+            self.give_request_if_possible(&id, cx);
+        }
+        true
+    }
+
+    /// Takes one answer, and decides if the others can't change the outcome any more.
+    fn note_opinion(
+        &mut self,
+        data_mod: &str,
+        name: &str,
+        decision: Uuid,
+        answer: ActionResult,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.open_decisions.get_mut(&decision) else {
+            // Too late for an opinion, but a mistake is still worth knowing.
+            if let Err(error) = answer {
+                let problem = format!("it failed to answer {name}, also too late: {error}");
+                (self.tell)(data_mod, DataModNews::EventProblem(problem), cx);
+            }
+            return;
+        };
+        let (opinion, problem) = match answer {
+            Ok(Value::Null) => (Opinion::None, None),
+            Ok(answer) => match (open.understand)(&answer, cx) {
+                Ok(use_answer) => (Opinion::Some(use_answer), None),
+                Err(error) => {
+                    let problem = format!("its answer to {} was ignored: {error}", open.name);
+                    (Opinion::None, Some(problem))
+                }
+            },
+            Err(error) => {
+                let problem = format!("it failed to answer {}: {error}", open.name);
+                (Opinion::None, Some(problem))
+            }
+        };
+        open.note(data_mod, opinion);
+        let is_decided = open.is_decided();
+        if let Some(problem) = problem {
+            (self.tell)(data_mod, DataModNews::EventProblem(problem), cx);
+        }
+        if is_decided {
+            self.decide(decision);
+        }
+    }
+
+    /// Says nothing about a data mod that never got the question, because another one
+    /// kept everything busy.
+    fn tell_who_took_too_long(&self, decision: Uuid, cx: &mut Context<Self>) {
+        for (id, data_mod) in &self.data_mods {
+            let mut given = data_mod.given.values();
+            let late =
+                given.find(|given| matches!(given.work, Work::Decision(id) if id == decision));
+            if let Some(late) = late {
+                let problem = format!(
+                    "it took longer than {} milliseconds to answer {}, so its answer was ignored",
+                    LONGEST_DECISION.as_millis(),
+                    late.name
+                );
+                (self.tell)(id, DataModNews::EventProblem(problem), cx);
+            }
+        }
+    }
+
+    /// Uses the best answer so far.
+    fn decide(&mut self, decision: Uuid) {
+        let Some(open) = self.open_decisions.remove(&decision) else {
+            return;
+        };
+        let mut opinions = open.asked.into_iter().map(|asked| asked.opinion);
+        let best = opinions.find_map(|opinion| match opinion {
+            Opinion::Some(use_answer) => Some(use_answer),
+            Opinion::None | Opinion::NotKnownYet => None,
+        });
+        if let Some(use_answer) = best {
+            use_answer();
+        }
+    }
+
+    /// Call this when a data mod has forgotten its requests.
+    fn expect_no_opinion_of(&mut self, data_mod: &str) {
+        let mut decided = Vec::new();
+        for (decision, open) in &mut self.open_decisions {
+            open.note(data_mod, Opinion::None);
+            if open.is_decided() {
+                decided.push(*decision);
+            }
+        }
+        for decision in decided {
+            self.decide(decision);
         }
     }
 
@@ -742,13 +959,19 @@ impl DataMods {
             // While an action or event runs, only a query that has no result yet may pass. The
             // others would run for nothing, and again once the action is done.
             let mut waiting = asked.waiting.iter();
+            let is_decision =
+                |(_, work, _): &(Request, Work, Chain)| matches!(work, Work::Decision(_));
+            let decision = waiting.clone().position(is_decision);
             let next = waiting.position(|(_, work, _)| match work {
+                Work::Decision(_) => true,
                 Work::Action(_) | Work::Event => !is_acting,
                 Work::Query(name) => {
                     let kept = self.kept_results.get(name);
                     !is_acting || kept.is_none_or(KeptResult::has_nothing_yet)
                 }
             });
+            // Someone waits for a decision, so it comes before everything.
+            let next = decision.or(next);
             let Some((request, work, chain)) = next.and_then(|next| asked.waiting.remove(next))
             else {
                 return;
@@ -762,6 +985,9 @@ impl DataMods {
                     request: request.id,
                     run_again: false,
                 };
+            }
+            if matches!(&work, Work::Decision(id) if !self.open_decisions.contains_key(id)) {
+                continue; // It was decided before this one began.
             }
             let given = GivenRequest {
                 kind: request.kind,
@@ -880,6 +1106,7 @@ fn describe_request(given: &GivenRequest) -> String {
         RequestKind::Query => "query",
         RequestKind::Action => "action",
         RequestKind::Event => "event",
+        RequestKind::Decision => "decision",
     };
     format!("the {kind} \"{}\"", given.name)
 }
@@ -1003,7 +1230,7 @@ mod tests {
             };
             self.data_mods.update(cx, |data_mods, cx| {
                 data_mods.set_offered_functions("notes", version, offered);
-                data_mods.set_running("notes", version, Box::new(()), cx);
+                data_mods.set_running("notes", version, true, Box::new(()), cx);
             });
         }
 
@@ -1287,7 +1514,7 @@ mod tests {
         assert_eq!(setup.next_request_of("2", cx), None);
         assert_eq!(given.take(), None);
         setup.data_mods.update(cx, |data_mods, cx| {
-            data_mods.set_running("notes", "2", Box::new(()), cx);
+            data_mods.set_running("notes", "2", true, Box::new(()), cx);
         });
         let error = given.take().unwrap().unwrap_err();
         assert!(error.contains("was reloaded"), "{error}");
@@ -1388,7 +1615,7 @@ mod tests {
         };
         setup.data_mods.update(cx, |data_mods, cx| {
             data_mods.set_offered_functions("notes", version, offered);
-            data_mods.set_running("notes", version, Box::new(()), cx);
+            data_mods.set_running("notes", version, true, Box::new(()), cx);
         });
     }
 

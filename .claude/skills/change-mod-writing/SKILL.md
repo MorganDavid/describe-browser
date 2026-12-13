@@ -11,7 +11,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 
 - The browser loads every mod named in `layout.json`. The shipped layout has two: `vertical-tabs`, the list of tabs on the left, and `address-bar`, above the page. Keep `address-bar` in a layout of your own, or there is nowhere to type an address.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
-- The shipped data mod `history` remembers the tabs you closed. Its action `reopenLastClosedTab` opens the last one again.
+- The shipped data mod `history` remembers the pages you visited and the tabs you closed. Its query `visits({ search, limit })` finds pages, and its actions are `reopenLastClosedTab()` and `forget({ url })`.
 - The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. Cmd+T doesn't use it yet.
 - Saving a mod or `layout.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
@@ -339,6 +339,10 @@ const dataMod = {
 | `tab.onOpen` | A tab opened | `{ tab, openedBy }` |
 | `tab.onShow` | Another tab came on screen | `{ tabId, previousTabId }` |
 | `tab.onClose` | A tab closed | `{ tab, closedBy, wasShown }` |
+| `link.onPress` | A link was clicked, and it is decided where it opens | `{ tabId, url, modifiers, mouseButton, where }` |
+| `page.onNavigate` | A tab has another address than before, also if the website changed it without loading | `{ tabId, url }` |
+| `page.onLoad` | A page has finished loading | `{ tabId, url, title, milliseconds }` |
+| `page.onLoadFail` | A page couldn't load | `{ tabId, url, problem }` |
 
 - `openedBy` and `closedBy` are the name of a mod, `"page"` or `"browser"`.
 - `tab` is a copy from that moment, so it still has the title of a tab that has closed.
@@ -350,7 +354,36 @@ const dataMod = {
 - If mods set each other off again and again, the browser refuses the 16th step. An event that opens a tab for every opened tab is a mistake.
 - A mod that is added or saved later doesn't get `browser.onStart`. To try it, restart the browser.
 - `await wait(milliseconds)` from `core/data` pauses, for at most 9 seconds. Other actions and events of the mod wait meanwhile, and after 10 seconds in total it is stopped.
-- There are no events for titles and loading. A query that reads tabs runs again when they change.
+- There is no event for a title that changes. A query that reads tabs runs again when it does.
+
+### Decide what happens
+
+Add `decisions` when the browser should do something else than usual. It asks, waits at most 150 milliseconds, and goes on:
+
+```js
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  decisions: {
+    "link.onPressDecision"({ url, modifiers, defaultWhere }) {
+      if (modifiers.includes("cmd")) return { where: "backgroundTab", url };
+      if (url.includes("//www.reddit.com/")) {
+        return { where: defaultWhere, url: url.replace("//www.", "//old.") };
+      }
+    },
+  },
+};
+```
+
+| Decision | Asks | Gets | Return |
+|---|---|---|---|
+| `link.onPressDecision` | Where does a clicked link open? | `{ tabId, url, modifiers, mouseButton, defaultWhere }` | `{ where, url }`, with `"here"`, `"newTab"` or `"backgroundTab"`, or `{ where: "nowhere" }` |
+| `tab.onCloseDecision` | The tab on screen closes. Which one is next? | `{ closingTab }` | The `id` of an open tab |
+
+- **Return nothing if your rule doesn't apply.** Then the next mod is asked: yours by name, then the shipped ones by name. `tab-organizer` has the rules for Cmd+click and for the next tab.
+- **Always return `url`**, the same or another full address. Another one isn't asked about again.
+- **A decision can't change anything.** To save something or open a tab, use the event that comes after it: `link.onPress` or `tab.onClose`.
+- It may run while one of your actions waits, so don't expect that action to be done.
+- A wrong, late or failed answer counts as no opinion, and `config-problems` lists it.
 
 ### Use one in a view
 

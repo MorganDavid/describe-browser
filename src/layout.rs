@@ -177,6 +177,7 @@ impl WindowLayout {
     /// Shows the tab `step` places after this one, in the order they opened.
     fn switch_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.update(cx, |browser, cx| {
+            browser.stop_waiting_for_next_tab(window, cx);
             let tabs = browser.read_tab_store().tabs();
             let shown = browser.read_tab_store().shown();
             let Some(index) = tabs.iter().position(|tab| Some(tab.id) == shown) else {
@@ -195,6 +196,7 @@ impl WindowLayout {
     ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
         cx.listener(move |this, _: &A, window, cx| {
             this.browser.update(cx, |browser, cx| {
+                browser.stop_waiting_for_next_tab(window, cx);
                 if let Some(tab) = browser.read_tab_store().shown() {
                     act(browser, tab, window, cx);
                 }
@@ -450,10 +452,21 @@ impl WindowLayout {
             .debug_selector(|| "pages".into())
             .map(|area| match browser.shown_view() {
                 Some(page) => area.child(page),
-                None => area
-                    .track_focus(browser.empty_focus())
-                    .p_4()
-                    .child("No tab open"),
+                None => match browser.leaving_view() {
+                    Some(page) => area.relative().child(page).child(
+                        div()
+                            .absolute()
+                            .size_full()
+                            .top_0()
+                            .left_0()
+                            .track_focus(browser.empty_focus())
+                            .occlude(),
+                    ),
+                    None => area
+                        .track_focus(browser.empty_focus())
+                        .p_4()
+                        .child("No tab open"),
+                },
             })
     }
 
@@ -535,15 +548,17 @@ impl Render for WindowLayout {
                 cx,
                 |browser, tab, window, cx| browser.close(tab, Cause::browser(), window, cx),
             ))
-            .on_action(Self::on_shown_tab::<Back>(cx, |browser, tab, _, _| {
-                browser.back(tab)
+            .on_action(Self::on_shown_tab::<Back>(cx, |browser, tab, _, cx| {
+                browser.back(tab, Cause::browser(), cx)
             }))
-            .on_action(Self::on_shown_tab::<Forward>(cx, |browser, tab, _, _| {
-                browser.forward(tab)
+            .on_action(Self::on_shown_tab::<Forward>(cx, |browser, tab, _, cx| {
+                browser.forward(tab, Cause::browser(), cx)
             }))
             .on_action(Self::on_shown_tab::<Reload>(
                 cx,
-                |browser, tab, window, cx| report(browser.reload(tab, window, cx)),
+                |browser, tab, window, cx| {
+                    report(browser.reload(tab, Cause::browser(), window, cx))
+                },
             ))
             .children(notice.map(|notice| {
                 render_problem_text(notice, "notice")

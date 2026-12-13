@@ -76,6 +76,21 @@ const dataMod = {
       await changeArrangement((arrangement) => placeBelowOpener(arrangement, tab.id, openers));
     },
   },
+
+  decisions: {
+    /** The browser doesn't know Cmd+click. These rules are all there is. */
+    "link.onPressDecision"({ url, modifiers, mouseButton }) {
+      if (modifiers.includes("cmd") && modifiers.includes("shift")) return { where: "newTab", url };
+      if (modifiers.includes("cmd") || mouseButton === "middle") return { where: "backgroundTab", url };
+    },
+
+    /** The most recently viewed one. Change this to go to the tab below, or to the opener. */
+    "tab.onCloseDecision"() {
+      const lastUsed = (/** @type {import("core/tabs").Tab} */ tab) => tab.lastViewedAt ?? 0;
+      const [next] = [...getOpenTabs()].sort((a, b) => lastUsed(b) - lastUsed(a) || b.openedAt - a.openedAt);
+      return next?.id;
+    },
+  },
 };
 
 export default dataMod;

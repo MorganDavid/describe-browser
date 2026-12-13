@@ -1,0 +1,232 @@
+//! What data mods can decide: the names of the questions, their types, the plain data
+//! that comes with each, and which answers are allowed. See
+//! docs/12-hooks-plan.md#all-decisions.
+
+use super::{SCHEMES_OF_PAGES, core_data::to_json, is_address_of_page, plain_tab};
+use crate::{
+    browser::{Browser, Decider, LaterDecision, LinkDecision, LinkPlace, LinkPress},
+    data_mods::DataMods,
+    tabs::{Tab, TabId},
+};
+use futures::channel::oneshot;
+use gpui::{App, Modifiers, MouseButton, WeakEntity};
+use gpui_shell::{HostObject, HostValue};
+use serde_json::Value;
+use std::{cell::Cell, rc::Rc};
+
+/// A data mod that lists any other name is refused. Keep this in step with
+/// [`TYPES_OF_DECISIONS`].
+pub(super) const NAMES_OF_DECISIONS: [&str; 2] = [LINK_PRESSED, TAB_CLOSING];
+const LINK_PRESSED: &str = "link.onPressDecision";
+const TAB_CLOSING: &str = "tab.onCloseDecision";
+
+/// Without a catch-all, so that `check` finds misspelled names and wrong answers.
+pub(super) const TYPES_OF_DECISIONS: &str = r#"
+  /** Returning nothing means "no opinion". */
+  type Answer<Allowed> = Allowed | undefined | Promise<Allowed | undefined>;
+  type ModifierKey = "cmd" | "shift" | "alt" | "ctrl";
+  type LinkPlace = "here" | "newTab" | "backgroundTab";
+
+  /**
+   * What the browser asks before it goes on. You get 150 milliseconds in total, also
+   * while one of your actions runs. The first mod with an opinion wins: yours by name,
+   * then the shipped ones by name. Decisions can't change anything: use the event for that.
+   */
+  export interface Decisions {
+    /**
+     * A link was clicked. Where does it open? Return the same `url`, or another full
+     * address to open instead, which isn't asked about again. `defaultWhere` is what
+     * happens if nobody has an opinion: `newTab` if the website made the link that way.
+     */
+    "link.onPressDecision"?(question: {
+      tabId: string,
+      url: string,
+      modifiers: ModifierKey[],
+      mouseButton: "left" | "middle",
+      defaultWhere: "here" | "newTab",
+    }): Answer<{ where: LinkPlace, url: string } | { where: "nowhere" }>;
+    /**
+     * The tab on screen is closing. Return the `id` of the open tab to show next.
+     * Default: the most recently viewed one. Not asked if it was the last tab.
+     */
+    "tab.onCloseDecision"?(question: { closingTab: Tab }): Answer<string>;
+  }
+"#;
+
+/// Asks data mods.
+pub(super) struct DataModsDecide {
+    pub browser: WeakEntity<Browser>,
+    pub data_mods: WeakEntity<DataMods>,
+}
+
+impl Decider for DataModsDecide {
+    fn decide_where_link_opens(
+        &self,
+        tab: TabId,
+        press: &LinkPress,
+        cx: &mut App,
+    ) -> Option<LaterDecision<LinkDecision>> {
+        if !is_address_of_page(&press.url) {
+            // Such as `mailto:`. No mod could send it anywhere else.
+            return None;
+        }
+        let question = describe_link_press(tab, press)
+            .field("defaultWhere", plain_place(press.default_place()))
+            .into();
+        let understand = |answer: &Value, _: &App| understand_link_decision(answer);
+        self.ask(LINK_PRESSED, &question, understand, cx)
+    }
+
+    fn decide_next_tab(&self, closing: &Tab, cx: &mut App) -> Option<LaterDecision<TabId>> {
+        let question = HostObject::new().field("closingTab", plain_tab(closing));
+        let browser = self.browser.clone();
+        let understand = move |answer: &Value, cx: &App| {
+            let tab = answer.as_str().and_then(TabId::from_text);
+            let browser = browser.upgrade();
+            tab.filter(|tab| {
+                let is_open = |browser: &Browser| browser.read_tab_store().tab(*tab).is_some();
+                browser.is_some_and(|browser| is_open(browser.read(cx)))
+            })
+            .ok_or_else(|| {
+                format!("it must return the `id` of another open tab, or nothing, but got {answer}")
+            })
+        };
+        self.ask(TAB_CLOSING, &question.into(), understand, cx)
+    }
+}
+
+impl DataModsDecide {
+    /// `understand` says what is wrong with an answer that isn't allowed.
+    fn ask<Decision: 'static>(
+        &self,
+        name: &str,
+        question: &HostValue,
+        understand: impl Fn(&Value, &App) -> Result<Decision, String> + 'static,
+        cx: &mut App,
+    ) -> Option<LaterDecision<Decision>> {
+        let (sender, decided) = oneshot::channel();
+        let sender = Rc::new(Cell::new(Some(sender)));
+        let understand_and_send = move |answer: &Value, cx: &App| {
+            let decision = understand(answer, cx)?;
+            let sender = sender.clone();
+            let send: Box<dyn FnOnce()> = Box::new(move || {
+                if let Some(sender) = sender.take() {
+                    sender.send(decision).ok();
+                }
+            });
+            Ok(send)
+        };
+        let asked = self.data_mods.update(cx, |data_mods, cx| {
+            data_mods.ask_for_decision(name, &to_json(question), understand_and_send, cx)
+        });
+        asked.is_ok_and(|asked| asked).then_some(decided)
+    }
+}
+
+/// The fields that the question and the event share, without where it opens.
+pub(super) fn describe_link_press(tab: TabId, press: &LinkPress) -> HostObject {
+    let Modifiers {
+        control,
+        alt,
+        shift,
+        platform,
+        function: _,
+    } = press.modifiers;
+    let keys = [
+        ("cmd", platform),
+        ("shift", shift),
+        ("alt", alt),
+        ("ctrl", control),
+    ];
+    let pressed = keys.into_iter().filter(|(_, is_pressed)| *is_pressed);
+    let pressed: Vec<HostValue> = pressed.map(|(name, _)| name.into()).collect();
+    HostObject::new()
+        .field("tabId", tab.to_string())
+        .field("url", press.url.as_str())
+        .field("modifiers", HostValue::Array(pressed))
+        .field(
+            "mouseButton",
+            match press.mouse_button {
+                Some(MouseButton::Middle) => "middle",
+                // Enter counts as a click with the left button, like for websites.
+                _ => "left",
+            },
+        )
+}
+
+pub(super) fn plain_place(place: LinkPlace) -> &'static str {
+    match place {
+        LinkPlace::Here => "here",
+        LinkPlace::NewTab => "newTab",
+        LinkPlace::BackgroundTab => "backgroundTab",
+    }
+}
+
+fn understand_link_decision(answer: &Value) -> Result<LinkDecision, String> {
+    let refuse = |problem: &str| {
+        Err(format!(
+            "it must return {{ where: \"here\" | \"newTab\" | \"backgroundTab\", url }}, or \
+             {{ where: \"nowhere\" }}, or nothing. {problem}, but got {answer}"
+        ))
+    };
+    let place = match answer.get("where").and_then(Value::as_str) {
+        Some("nowhere") => return Ok(LinkDecision::Nowhere),
+        Some("here") => LinkPlace::Here,
+        Some("newTab") => LinkPlace::NewTab,
+        Some("backgroundTab") => LinkPlace::BackgroundTab,
+        _ => return refuse("`where` must be one of those"),
+    };
+    match answer.get("url").and_then(Value::as_str) {
+        Some(url) if is_address_of_page(url) => Ok(LinkDecision::Open {
+            place,
+            url: url.into(),
+        }),
+        _ => refuse(&format!(
+            "`url` must be a full address that starts with one of {}",
+            SCHEMES_OF_PAGES
+                .map(|scheme| format!("{scheme}:"))
+                .join(", ")
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn every_decision_has_a_type() {
+        let declared = TYPES_OF_DECISIONS.lines().filter_map(|line| {
+            let name = line.trim().strip_prefix('"')?;
+            name.split_once("\"?(").map(|(name, _)| name)
+        });
+        assert_eq!(declared.collect::<Vec<_>>(), NAMES_OF_DECISIONS);
+    }
+
+    #[test]
+    fn only_allowed_answers_about_links_are_understood() {
+        let url = "https://example.com/";
+        assert_eq!(
+            understand_link_decision(&json!({ "where": "newTab", "url": url })),
+            Ok(LinkDecision::Open {
+                place: LinkPlace::NewTab,
+                url: url.into()
+            })
+        );
+        assert_eq!(
+            understand_link_decision(&json!({ "where": "nowhere" })),
+            Ok(LinkDecision::Nowhere)
+        );
+        for wrong in [
+            json!("newTab"),
+            json!({ "where": "newTab" }),
+            json!({ "url": url }),
+            json!({ "where": "elsewhere", "url": url }),
+            json!({ "where": "here", "url": "example.com" }),
+            json!({ "where": "here", "url": "javascript:alert(1)" }),
+        ] {
+            assert!(understand_link_decision(&wrong).is_err(), "{wrong}");
+        }
+    }
+}

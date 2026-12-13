@@ -9,6 +9,7 @@ publish = false
 # NativeView no longer blocks clicks on the page (zed#67686).
 [dependencies]
 anyhow = "1"
+block2 = "0.6"
 futures = "0.3"
 # test-support is for `change-browse shot`: it is the only way to have GPUI draw
 # into a picture. In the app it changes nothing else that matters, but check that
@@ -23,6 +24,7 @@ gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSWorkspace"] }
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"
 # With its own SQLite, so that every Mac has the same one.

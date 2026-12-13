@@ -25,7 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     panic::Location,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::{Rc, Weak},
 };
 use uuid::Uuid;
@@ -216,6 +216,11 @@ impl RunningDataMod {
     /// The same as [`CallingMod::version`].
     pub fn version(&self) -> &str {
         &self.running_mod.version
+    }
+
+    /// Where the copy that runs is.
+    pub fn folder(&self) -> &Path {
+        &self.running_mod.source.folder
     }
 }
 

@@ -2,8 +2,13 @@
 //! go all the way round, with only the web engine faked.
 
 use super::tests::*;
-use crate::{browser::PageEvent, tabs::TabId, temporary_folder::TemporaryFolder};
-use gpui::{TestAppContext, VisualTestContext};
+use crate::{
+    browser::{LinkPress, PageEvent},
+    tabs::TabId,
+    temporary_folder::TemporaryFolder,
+};
+use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use std::time::Duration;
 
 /// A data mod that says what it hears of these events, with `console.log`.
 fn listener(events: &[&str]) -> String {
@@ -670,5 +675,428 @@ export default {{ events: {{
         assert_eq!(heard.len(), count);
         let last = &heard[count - 1].2;
         println!("{count} tabs closed at once: {} to {last} ms", heard[0].2);
+    }
+}
+
+const LINK: &str = "https://example.com/link";
+
+fn press_of(url: &str) -> LinkPress {
+    LinkPress {
+        url: url.into(),
+        modifiers: Modifiers::default(),
+        mouse_button: Some(MouseButton::Left),
+        wants_new_tab: false,
+    }
+}
+
+fn press_with(modifiers: Modifiers) -> LinkPress {
+    LinkPress {
+        modifiers,
+        ..press_of(LINK)
+    }
+}
+
+/// What the page was asked to do since it loaded.
+fn calls_since_load(setup: &Setup, tab: TabId) -> Vec<String> {
+    setup.web.calls(tab).split_off(1)
+}
+
+/// A data mod that answers one decision with this code.
+fn decider(decision: &str, answer: &str) -> String {
+    format!(
+        r#"import {{ wait }} from "core/data";
+        import {{ getOpenTabs, openTab }} from "core/tabs";
+        export default {{ decisions: {{ "{decision}": async (question) => {{ {answer} }} }} }};"#
+    )
+}
+
+#[gpui::test]
+fn the_shipped_rules_decide_where_links_open(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.web.press_link(first, press_of(LINK), cx);
+    assert_eq!(calls_since_load(&setup, first), [format!("follow {LINK}")]);
+
+    setup
+        .web
+        .press_link(first, press_with(Modifiers::command()), cx);
+    let middle = LinkPress {
+        mouse_button: Some(MouseButton::Middle),
+        ..press_of(LINK)
+    };
+    setup.web.press_link(first, middle, cx);
+    assert_eq!(setup.web.open_tabs().len(), 3);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+
+    setup
+        .web
+        .press_link(first, press_with(Modifiers::command_shift()), cx);
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 4);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
+    let mut refused = calls_since_load(&setup, first);
+    refused.retain(|call| call.starts_with("refuse"));
+    assert_eq!(refused, vec![format!("refuse {LINK}"); 3]);
+    assert!(setup.take_problems().is_empty());
+}
+
+#[gpui::test]
+fn without_mods_links_do_what_the_website_meant(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[("tab-organizer", "export default {};")], cx);
+    let first = setup.web.open_tabs()[0];
+    setup
+        .web
+        .press_link(first, press_with(Modifiers::command()), cx);
+    let blank = LinkPress {
+        wants_new_tab: true,
+        ..press_of(LINK)
+    };
+    setup.web.press_link(first, blank, cx);
+    let followed = vec![format!("follow {LINK}"); 2];
+    assert_eq!(calls_since_load(&setup, first), followed);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+}
+
+#[gpui::test]
+fn your_decision_comes_before_a_shipped_one(cx: &mut TestAppContext) {
+    // By name alone, the shipped `tab-organizer` would be first.
+    let yours = decider(
+        "link.onPressDecision",
+        r#"return { where: "here", url: "https://example.com/other" };"#,
+    );
+    let ears = listener(&["link.onPress"]);
+    let (setup, cx) = open_with_data_mods(&[("zebra", &yours), ("ears", &ears)], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup
+        .web
+        .press_link(first, press_with(Modifiers::command()), cx);
+    let calls = calls_since_load(&setup, first);
+    assert_eq!(
+        calls,
+        [
+            format!("refuse {LINK}"),
+            "load https://example.com/other".into()
+        ]
+    );
+    let heard = take_heard(&setup);
+    assert_eq!(heard[0].2["where"], "here");
+    assert_eq!(heard[0].2["url"], "https://example.com/other");
+    assert_eq!(heard[0].2["modifiers"], serde_json::json!(["cmd"]));
+}
+
+#[gpui::test]
+fn a_link_can_open_nowhere(cx: &mut TestAppContext) {
+    let yours = decider("link.onPressDecision", r#"return { where: "nowhere" };"#);
+    let ears = listener(&["link.onPress"]);
+    let (setup, cx) = open_with_data_mods(&[("focus", &yours), ("ears", &ears)], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup.web.press_link(first, press_of(LINK), cx);
+    assert_eq!(calls_since_load(&setup, first), [format!("refuse {LINK}")]);
+    let heard = take_heard(&setup);
+    assert_eq!(heard[0].2["where"], "nowhere");
+    assert_eq!(heard[0].2["url"], LINK);
+}
+
+#[gpui::test]
+fn a_useless_decision_is_a_problem_and_counts_as_none(cx: &mut TestAppContext) {
+    let cases = [
+        (r#"throw new Error("oops");"#, "oops"),
+        (
+            r#"return { where: "somewhere", url: question.url };"#,
+            "`where` must be one of those",
+        ),
+        (
+            r#"return { where: "here" };"#,
+            "`url` must be a full address",
+        ),
+        (
+            r#"return { where: "here", url: "javascript:alert(1)" };"#,
+            "`url` must be a full address",
+        ),
+        (
+            r#"openTab("https://example.com");"#,
+            "can't be used in a decision",
+        ),
+    ];
+    for (code, expected) in cases {
+        let yours = decider("link.onPressDecision", code);
+        let mut cx = cx.new_app();
+        let (setup, cx) = open_with_data_mods(&[("wrong", &yours)], &mut cx);
+        let first = setup.web.open_tabs()[0];
+        setup.take_problems();
+        setup.web.press_link(first, press_of(LINK), cx);
+        assert_eq!(
+            calls_since_load(&setup, first),
+            [format!("follow {LINK}")],
+            "{code}"
+        );
+        let problems = setup.take_problems().join("\n");
+        assert!(problems.contains(expected), "{code}: {problems}");
+        assert!(
+            problems.contains("link.onPressDecision"),
+            "{code}: {problems}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_slow_decision_does_not_hold_a_link_for_long(cx: &mut TestAppContext) {
+    let slow = decider(
+        "link.onPressDecision",
+        r#"await wait(1000); return { where: "nowhere" };"#,
+    );
+    let (setup, cx) = open_with_data_mods(&[("slow", &slow)], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup
+        .web
+        .press_link(first, press_with(Modifiers::command()), cx);
+    assert!(calls_since_load(&setup, first).is_empty());
+    cx.executor().advance_clock(Duration::from_millis(160));
+    cx.run_until_parked();
+    // The next one with an opinion is the shipped one, which did answer.
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    let problems = setup.take_problems().join("\n");
+    assert!(
+        problems.contains("took longer than 150 milliseconds"),
+        "{problems}"
+    );
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(calls_since_load(&setup, first), [format!("refuse {LINK}")]);
+}
+
+#[gpui::test]
+fn a_decision_passes_an_event_that_still_runs(cx: &mut TestAppContext) {
+    let busy = r#"import { wait } from "core/data";
+        export default {
+          events: { "link.onPress": () => wait(5000) },
+          decisions: { "link.onPressDecision": ({ url }) => ({ where: "newTab", url }) },
+        };"#;
+    let (setup, cx) = open_with_data_mods(&[("busy", busy)], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.web.press_link(first, press_of(LINK), cx);
+    setup.web.press_link(first, press_of(LINK), cx);
+    assert_eq!(setup.web.open_tabs().len(), 3);
+}
+
+/// Opens three tabs, so that the first is neither the newest nor viewed last.
+fn open_three_tabs(setup: &Setup, cx: &mut VisualTestContext) -> Vec<TabId> {
+    cx.simulate_keystrokes("cmd-t");
+    cx.simulate_keystrokes("cmd-t");
+    cx.run_until_parked();
+    setup.web.open_tabs()
+}
+
+#[gpui::test]
+fn the_most_recently_viewed_tab_is_next(cx: &mut TestAppContext) {
+    for organizer in [None, Some(("tab-organizer", "export default {};"))] {
+        let mut cx = cx.new_app();
+        let (setup, cx) = open_with_data_mods(organizer.as_slice(), &mut cx);
+        let tabs = open_three_tabs(&setup, cx);
+        cx.simulate_keystrokes("cmd-w");
+        cx.run_until_parked();
+        assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]), "{organizer:?}");
+    }
+}
+
+#[gpui::test]
+fn a_mod_can_choose_the_next_tab(cx: &mut TestAppContext) {
+    let first = decider("tab.onCloseDecision", "return getOpenTabs()[0].id;");
+    let (setup, cx) = open_with_data_mods(&[("first", &first)], cx);
+    let tabs = open_three_tabs(&setup, cx);
+    cx.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    assert!(!setup.web.is_open(tabs[2]));
+}
+
+#[gpui::test]
+fn a_tab_that_closes_cannot_be_next(cx: &mut TestAppContext) {
+    let same = decider("tab.onCloseDecision", "return question.closingTab.id;");
+    let (setup, cx) = open_with_data_mods(&[("same", &same)], cx);
+    let tabs = open_three_tabs(&setup, cx);
+    setup.take_problems();
+    cx.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    let problems = setup.take_problems().join("\n");
+    assert!(
+        problems.contains("the `id` of another open tab"),
+        "{problems}"
+    );
+}
+
+#[gpui::test]
+fn a_closed_page_stays_until_the_next_tab_is_known(cx: &mut TestAppContext) {
+    let slow = decider(
+        "tab.onCloseDecision",
+        "await wait(1000); return getOpenTabs()[0].id;",
+    );
+    let (setup, cx) = open_with_data_mods(&[("slow", &slow)], cx);
+    let tabs = open_three_tabs(&setup, cx);
+    cx.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+    assert!(setup.web.is_open(tabs[2]), "its page is still on screen");
+    cx.executor().advance_clock(Duration::from_millis(160));
+    cx.run_until_parked();
+    assert!(!setup.web.is_open(tabs[2]));
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+
+    // A second press that comes too soon still closes the next one.
+    cx.simulate_keystrokes("cmd-t cmd-w cmd-w");
+    cx.executor().advance_clock(Duration::from_millis(160));
+    cx.run_until_parked();
+    assert!(!setup.web.is_open(tabs[1]));
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+
+    // What you do meanwhile comes first.
+    cx.simulate_keystrokes("cmd-t");
+    let closed = *setup.web.open_tabs().last().unwrap();
+    cx.simulate_keystrokes("cmd-w");
+    cx.simulate_keystrokes("cmd-t");
+    cx.run_until_parked();
+    let newest = *setup.web.open_tabs().last().unwrap();
+    assert!(!setup.web.is_open(closed));
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(setup.find_shown_tab(cx), Some(newest));
+}
+
+#[gpui::test]
+fn data_mods_hear_about_pages(cx: &mut TestAppContext) {
+    let events = ["page.onNavigate", "page.onLoad", "page.onLoadFail"];
+    let (setup, cx) = open_with_data_mods(&[("ears", &listener(&events))], cx);
+    let tab = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup.web.reach(tab, LINK, cx);
+    setup.web.reach(tab, LINK, cx);
+    let url = LINK.to_string();
+    let took = Duration::from_millis(1500);
+    setup.web.send(
+        PageEvent::Loaded {
+            tab,
+            url: url.clone(),
+            took,
+        },
+        cx,
+    );
+    let problem = "no connection".to_string();
+    setup
+        .web
+        .send(PageEvent::LoadFailed { tab, url, problem }, cx);
+    let heard = take_heard(&setup);
+    assert_eq!(names(&heard), events);
+    assert_eq!(
+        heard[0].2,
+        serde_json::json!({ "tabId": tab.to_string(), "url": LINK })
+    );
+    assert_eq!(heard[1].2["milliseconds"], 1500);
+    assert_eq!(heard[2].2["problem"], "no connection");
+}
+
+#[gpui::test]
+fn a_mod_that_sends_a_page_round_in_circles_is_stopped(cx: &mut TestAppContext) {
+    let restless = r#"import { navigateTab } from "core/tabs";
+        let count = 0;
+        export default { events: {
+          "page.onNavigate": ({ tabId }) => navigateTab(tabId, `https://example.com/${++count}`),
+        } };"#;
+    let (setup, cx) = open_with_data_mods(&[("restless", restless)], cx);
+    let tab = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup.web.reach(tab, LINK, cx);
+    for step in 1..40 {
+        // As WebKit would, for each address that was asked for.
+        let asked = setup.web.calls(tab).last().unwrap().clone();
+        let url = asked.strip_prefix("load ").unwrap().to_string();
+        setup.web.reach(tab, &url, cx);
+        if setup.web.calls(tab).last() == Some(&asked) {
+            assert!(step < 20);
+            let problems = setup.take_problems().join("\n");
+            assert!(problems.contains("set each other off"), "{problems}");
+            return;
+        }
+    }
+    panic!("nothing stopped it");
+}
+
+#[gpui::test]
+fn history_remembers_visits_also_while_it_reloads(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    let view = format!(
+        "import {{ readFromDataMod }} from \"core/data\";\n{}",
+        test_mod(
+            r#"const visits = readFromDataMod("history", "visits", { search: "EXAMPLE" }).data ?? [];
+               this.text = visits.map(({ title, url }) => `${title}=${url}`).join(" ");"#,
+            "report(this.text);",
+        )
+    );
+    write_mod_in(&folder, "vertical-tabs", &view);
+    let (setup, cx) = open_in(folder, cx);
+    let tab = setup.web.open_tabs()[0];
+    setup.web.reach(tab, "https://example.com/1", cx);
+    setup.web.set_title(tab, "One", cx);
+    let url = "https://example.com/1".to_string();
+    let took = Duration::ZERO;
+    setup.web.send(PageEvent::Loaded { tab, url, took }, cx);
+    setup.web.reach(tab, "about:blank", cx);
+
+    let code = std::fs::read_to_string("mods/history/main.js").unwrap();
+    write_mod_of_kind(&setup.folder, "data", "history", &code);
+    setup.web.reach(tab, "https://example.com/2", cx);
+    wait_a_second(cx);
+    setup.web.reach(tab, "https://example.com/3", cx);
+    assert_eq!(
+        setup.click_and_get_report(cx),
+        "=https://example.com/3 =https://example.com/2 One=https://example.com/1"
+    );
+}
+
+/// Only measures: `cargo test --release how_long_links -- --ignored --nocapture`.
+#[gpui::test]
+#[ignore]
+fn how_long_links_and_visits_take(cx: &mut TestAppContext) {
+    // With a full history, and the button that reads closed tabs on screen.
+    let full = std::fs::read_to_string("mods/history/main.js").unwrap();
+    let full = full.replace(
+        r#""browser.onStart": forgetOldVisits,"#,
+        r#"async "browser.onStart"() {
+          await saveItem(Array.from({ length: MOST_VISITS }, (_, index) => (
+            { type: "visit", url: `https://example.com/${index}`, title: "A title of a page", visitedAt: index })));
+        },"#,
+    );
+    for mods in [vec![], vec![("history", full.as_str())]] {
+        let mut cx = cx.new_app();
+        let (setup, cx) = open_with_data_mods(&mods, &mut cx);
+        let first = setup.web.open_tabs()[0];
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            let began = std::time::Instant::now();
+            setup.web.press_link(first, press_of(LINK), cx);
+            times.push(began.elapsed());
+        }
+        assert_eq!(calls_since_load(&setup, first).len(), 20);
+        times.sort();
+        println!(
+            "visits saved: {}, a link: {:?}, slowest {:?}",
+            !mods.is_empty(),
+            times[10],
+            times[19]
+        );
+        let mut times = Vec::new();
+        for index in 0..20 {
+            let began = std::time::Instant::now();
+            setup
+                .web
+                .reach(first, &format!("https://example.com/new/{index}"), cx);
+            times.push(began.elapsed());
+        }
+        times.sort();
+        println!("   a visit: {:?}, slowest {:?}", times[10], times[19]);
     }
 }
