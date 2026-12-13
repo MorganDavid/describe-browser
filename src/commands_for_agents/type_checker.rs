@@ -110,13 +110,18 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_shipped_mods_have_no_mistakes(cx: &mut TestAppContext) {
+    fn the_shipped_mods_and_the_examples_have_no_mistakes(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
-        let mut copy = Command::new("cp");
-        copy.arg("-R").arg(shipped).arg(folder.path());
-        assert!(copy.status().unwrap().success());
-        assert!(folder.path().join("mods/vertical-tabs/main.js").is_file());
+        for mods in ["mods", "examples/bookmarks-test/mods"] {
+            let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
+            let mut copy = Command::new("cp");
+            copy.arg("-R").arg(mods).arg(folder.path());
+            assert!(copy.status().unwrap().success());
+        }
+        for name in ["vertical-tabs", "bookmarks", "bookmarks-panel"] {
+            let code = folder.path().join("mods").join(name).join("main.js");
+            assert!(code.is_file(), "{name}");
+        }
         let result = check_types(folder.path(), &get_typescript());
         assert_eq!(result, TypeCheck::Mistakes(Vec::new()));
     }

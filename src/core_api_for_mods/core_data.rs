@@ -1,0 +1,340 @@
+//! `core/data`, which is different for view mods and data mods, and
+//! `core/run-data-mod`, which only `start_data_mod.js` uses. These turn calls into
+//! requests for the data mods box, and back.
+
+use super::{Caller, with_app};
+use crate::{
+    data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind},
+    mod_runtime::CallingMod,
+};
+use futures::channel::oneshot;
+use gpui::{Context, WeakEntity};
+use gpui_shell::{
+    HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
+};
+use serde_json::{Number, Value};
+use std::{cell::Cell, rc::Rc};
+use uuid::Uuid;
+
+pub(super) const CODE_THAT_STARTS_DATA_MODS: &str = include_str!("start_data_mod.js");
+
+const TYPES_FOR_VIEW_MODS: &str = r#"
+  // For view mods only. A data mod can't use another data mod.
+
+  /** What is known now about the result of a query. */
+  export interface DataModReading {
+    /**
+     * - `loading`: there is no result yet. Your view draws again when it comes.
+     * - `ready`: `data` is the result.
+     * - `missing`: no data mod with this name is installed.
+     * - `error`: it failed, and `error` says why.
+     */
+    readonly status: "loading" | "ready" | "missing" | "error";
+    /** The latest result that worked, or `null` if there never was one. */
+    readonly data: any;
+    /** Only there if the status is `error`. */
+    readonly error?: string;
+  }
+
+  /**
+   * Reads a query of a data mod, while drawing. It never waits, and your view
+   * draws again by itself when the result changes.
+   */
+  export function readFromDataMod(dataMod: string, query: string, queryArguments?: object): DataModReading;
+  /**
+   * Asks a data mod for a change, in clicks and other events. The promise has what
+   * the action returned, and fails if the action does.
+   */
+  export function runDataModAction(dataMod: string, action: string, actionArguments?: object): Promise<any>;
+"#;
+
+const TYPES_FOR_DATA_MODS: &str = r#"
+  // For data mods only.
+
+  /** A new GUID, for something that the data mod keeps. Don't sort by it. */
+  export function newId(): string;
+"#;
+
+/// For view mods.
+pub(super) fn make_core_data_for_view_mods(caller: &Caller) -> HostModule {
+    add_functions_for_view_mods(new_core_data(), caller).declarations(TYPES_FOR_VIEW_MODS)
+}
+
+/// For data mods.
+pub(super) fn make_core_data_for_data_mods() -> HostModule {
+    add_functions_for_data_mods(new_core_data()).declarations(TYPES_FOR_DATA_MODS)
+}
+
+/// Editors and `check` have one file of types for all mods, so it has both.
+pub(super) fn make_core_data_for_types(caller: &Caller) -> HostModule {
+    let module = add_functions_for_view_mods(new_core_data(), caller);
+    add_functions_for_data_mods(module)
+        .declarations(format!("{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}"))
+}
+
+fn new_core_data() -> HostModule {
+    HostModule::new("core/data")
+}
+
+fn add_functions_for_view_mods(module: HostModule, caller: &Caller) -> HostModule {
+    module
+        .function("readFromDataMod", {
+            let caller = caller.clone();
+            move |arguments| read_from_data_mod(&caller, arguments)
+        })
+        .async_function("runDataModAction", {
+            let caller = caller.clone();
+            move |arguments| {
+                let answer = run_data_mod_action(&caller, arguments)?;
+                Ok(async move {
+                    // It is dropped without an answer only if the browser is closing.
+                    let answer = answer.await;
+                    let answer = answer.map_err(|_| HostError::new("the browser is closing"))?;
+                    answer.map(to_host_value).map_err(HostError::new)
+                })
+            }
+        })
+}
+
+fn add_functions_for_data_mods(module: HostModule) -> HostModule {
+    module.function("newId", |_| Ok(Uuid::now_v7().to_string().into()))
+}
+
+fn read_from_data_mod(caller: &Caller, arguments: &HostArguments) -> HostResult {
+    let Some(drawing) = caller.calling_mod.current_drawing() else {
+        return Err(HostError::new(
+            "readFromDataMod() works only while drawing. Call it in render(), and keep what you \
+             need from it on `this`.",
+        ));
+    };
+    let (data_mod, query) = (arguments.string(0)?, arguments.string(1)?);
+    let given = read_optional_arguments("readFromDataMod", arguments)?;
+    let reading = with_data_mods(&caller.data_mods, |data_mods, _| {
+        data_mods.read_query(data_mod, query, given, drawing)
+    })??;
+    let status = match reading.status {
+        ReadingStatus::Loading => "loading",
+        ReadingStatus::Ready => "ready",
+        ReadingStatus::Missing => "missing",
+        ReadingStatus::Error => "error",
+    };
+    let plain = HostObject::new()
+        .field("status", status)
+        .field("data", to_host_value(&*reading.data));
+    Ok(match reading.error {
+        Some(error) => plain.field("error", error),
+        None => plain,
+    }
+    .into())
+}
+
+type Answer = oneshot::Receiver<Result<Value, String>>;
+
+fn run_data_mod_action(caller: &Caller, arguments: &HostArguments) -> Result<Answer, HostError> {
+    caller.refuse_while_only_reading("runDataModAction")?;
+    let (data_mod, action) = (arguments.string(0)?, arguments.string(1)?);
+    let given = read_optional_arguments("runDataModAction", arguments)?;
+    let (sender, answer) = oneshot::channel();
+    let calling_mod = caller.calling_mod.clone();
+    let when_done = move |result: Result<Value, String>| {
+        // Nothing else would say so if the view doesn't catch it.
+        if let Err(error) = &result {
+            calling_mod.report_failure(error.clone());
+        }
+        // Fails if the view has gone, and then nobody is waiting.
+        sender.send(result).ok();
+    };
+    with_data_mods(&caller.data_mods, |data_mods, _| {
+        data_mods.run_action(data_mod, action, given, when_done);
+    })?;
+    Ok(answer)
+}
+
+/// The functions that hand a data mod its requests. `is_in_query` belongs to this
+/// data mod, and is true while one of its queries runs.
+pub(super) fn make_run_data_mod(
+    calling_mod: &CallingMod,
+    data_mods: &WeakEntity<DataMods>,
+    is_in_query: &Rc<Cell<bool>>,
+) -> HostModule {
+    let id = calling_mod.id.clone();
+    HostModule::new("core/run-data-mod")
+        .function("offerFunctions", {
+            let (id, data_mods) = (id.clone(), data_mods.clone());
+            move |arguments| {
+                let offered = OfferedFunctions {
+                    queries: read_names(arguments.value(0)?),
+                    actions: read_names(arguments.value(1)?),
+                };
+                with_data_mods(&data_mods, |data_mods, _| {
+                    data_mods.set_offered_functions(&id, offered);
+                })?;
+                Ok(HostValue::Null)
+            }
+        })
+        .async_function("waitForRequest", {
+            let (id, data_mods) = (id.clone(), data_mods.clone());
+            let is_in_query = is_in_query.clone();
+            move |_| {
+                let (sender, request) = oneshot::channel();
+                let give = Box::new(move |request| {
+                    sender.send(request).ok();
+                });
+                let (id, data_mods) = (id.clone(), data_mods.clone());
+                let is_in_query = is_in_query.clone();
+                with_app(|cx| {
+                    // Once the code that runs now is done. It may be about to answer a
+                    // request, which decides what is next.
+                    cx.defer(move |cx| {
+                        // A query that was stopped didn't get to say that it ended.
+                        is_in_query.set(false);
+                        let Some(data_mods) = data_mods.upgrade() else {
+                            return;
+                        };
+                        data_mods.update(cx, |data_mods, _| data_mods.give_next_request(&id, give));
+                    });
+                    Ok(HostValue::Null)
+                })?;
+                Ok(async move {
+                    let request = request.await;
+                    let request = request.map_err(|_| HostError::new("the data mod has stopped"));
+                    request.map(plain_request)
+                })
+            }
+        })
+        .function("setIsInQuery", {
+            let is_in_query = is_in_query.clone();
+            move |arguments| {
+                is_in_query.set(arguments.boolean(0)?);
+                Ok(HostValue::Null)
+            }
+        })
+        .function("answerWithResult", {
+            let (id, data_mods) = (id.clone(), data_mods.clone());
+            move |arguments| {
+                let request = read_request_id(arguments)?;
+                let result = to_json(arguments.value(1)?);
+                with_data_mods(&data_mods, |data_mods, cx| {
+                    data_mods.answer_request(&id, request, Ok(result), cx);
+                })?;
+                Ok(HostValue::Null)
+            }
+        })
+        .function("answerWithError", {
+            let (calling_mod, data_mods) = (calling_mod.clone(), data_mods.clone());
+            move |arguments| {
+                let request = read_request_id(arguments)?;
+                let error = calling_mod.use_original_file_names(arguments.string(1)?);
+                with_data_mods(&data_mods, |data_mods, cx| {
+                    data_mods.answer_request(&id, request, Err(error), cx);
+                })?;
+                Ok(HostValue::Null)
+            }
+        })
+}
+
+fn with_data_mods<Output>(
+    data_mods: &WeakEntity<DataMods>,
+    act: impl FnOnce(&mut DataMods, &mut Context<DataMods>) -> Output,
+) -> Result<Output, HostError> {
+    let output = with_current_app(|cx| data_mods.update(cx, act));
+    let output = output.ok_or_else(|| HostError::new("the browser is busy"))?;
+    output.map_err(|_| HostError::new("the browser is closing"))
+}
+
+fn plain_request(request: Request) -> HostValue {
+    HostObject::new()
+        .field("id", request.id.to_string())
+        .field("isQuery", request.kind == RequestKind::Query)
+        .field("name", request.name)
+        .field("arguments", to_host_value(request.arguments))
+        .into()
+}
+
+fn read_request_id(arguments: &HostArguments) -> Result<Uuid, HostError> {
+    let id = Uuid::parse_str(arguments.string(0)?);
+    id.map_err(|_| HostError::new("not the ID of a request"))
+}
+
+fn read_names(names: &HostValue) -> Vec<String> {
+    let names = names.as_array().unwrap_or_default().iter();
+    names
+        .filter_map(|name| name.as_str().map(Into::into))
+        .collect()
+}
+
+/// The third argument, which is one object with a name for each value.
+fn read_optional_arguments(function: &str, arguments: &HostArguments) -> Result<Value, HostError> {
+    match arguments.get(2) {
+        None | Some(HostValue::Null) => Ok(Value::Null),
+        Some(given @ HostValue::Object(_)) => Ok(to_json(given)),
+        Some(other) => Err(HostError::new(format!(
+            "{function}() takes the arguments as one object, such as {{ id }}, but got {}",
+            other.describe()
+        ))),
+    }
+}
+
+/// The data mods box knows only JSON. Like `JSON.stringify`, this has no `NaN`.
+fn to_json(value: &HostValue) -> Value {
+    /// Above this, not every whole number is different in JavaScript.
+    const LARGEST_EXACT: f64 = 9_007_199_254_740_992.;
+    match value {
+        HostValue::Null => Value::Null,
+        HostValue::Bool(value) => Value::Bool(*value),
+        HostValue::Number(number) if number.fract() == 0. && number.abs() <= LARGEST_EXACT => {
+            Value::Number((*number as i64).into())
+        }
+        HostValue::Number(number) => Number::from_f64(*number).map_or(Value::Null, Value::Number),
+        HostValue::Str(text) => Value::String(text.clone()),
+        HostValue::Array(items) => items.iter().map(to_json).collect(),
+        HostValue::Object(fields) => {
+            let fields = fields.iter();
+            Value::Object(
+                fields
+                    .map(|(name, value)| (name.clone(), to_json(value)))
+                    .collect(),
+            )
+        }
+    }
+}
+
+fn to_host_value(value: impl std::borrow::Borrow<Value>) -> HostValue {
+    match value.borrow() {
+        Value::Null => HostValue::Null,
+        Value::Bool(value) => HostValue::Bool(*value),
+        // It came from JavaScript, so it fits.
+        Value::Number(number) => number.as_f64().map_or(HostValue::Null, HostValue::Number),
+        Value::String(text) => HostValue::Str(text.clone()),
+        Value::Array(items) => HostValue::Array(items.iter().map(to_host_value).collect()),
+        Value::Object(fields) => {
+            let fields = fields.iter();
+            HostValue::Object(
+                fields
+                    .map(|(name, value)| (name.clone(), to_host_value(value)))
+                    .collect(),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_data_survives_the_way_there_and_back() {
+        let value = HostValue::from(
+            HostObject::new()
+                .field("whole", 3.)
+                .field("part", -0.5)
+                .field("list", vec![HostValue::Null, true.into(), "text".into()])
+                .field("inner", HostObject::new().field("name", "value")),
+        );
+        let json = to_json(&value);
+        assert_eq!(json["whole"].to_string(), "3");
+        assert_eq!(to_host_value(json), value);
+        assert_eq!(to_json(&f64::NAN.into()), Value::Null);
+        assert_eq!(to_host_value(to_json(&1e300.into())), 1e300.into());
+    }
+}

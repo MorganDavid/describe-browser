@@ -8,12 +8,13 @@ use crate::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
     core_api_for_mods::core_api_for_mods,
+    data_mods::DataMods,
     layout::{WindowLayout, reserve_shortcuts},
     live_reload::LiveReload,
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     problem_list::{About, LoadResult, ProblemList},
-    reactivity::when_something_changes,
+    reactivity::{Key, when_something_changes},
     window_picture::take_picture_of_window,
 };
 use anyhow::Result;
@@ -35,7 +36,17 @@ pub fn connect_boxes(
     let problems = cx.new(|_| ProblemList::new(print_problem));
     let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
 
-    let core_api = core_api_for_mods(&browser, window.window_handle());
+    let listed = problems.clone();
+    let data_mods = cx.new(|_| {
+        DataMods::new(move |data_mod, failing_queries, cx| {
+            let about = About::DataMod(data_mod.into());
+            listed.update(cx, |problems, cx| {
+                problems.set_current_problems(about, failing_queries, cx);
+            });
+        })
+    });
+
+    let core_api = core_api_for_mods(&browser, &data_mods, window.window_handle());
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {
         listed.update(cx, |problems, cx| list_mod_problems(problems, news, cx));
@@ -56,12 +67,23 @@ pub fn connect_boxes(
     }
     let redrawn = mod_runtime.clone();
     when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
+    let told = data_mods.downgrade();
+    let tell_data_mods = move |key, cx: &mut App| match key {
+        // A new result never runs a query again, or that could go on forever.
+        Key::DataModResult { .. } => {}
+        Key::Tabs | Key::Tab(_) | Key::ShownTab => {
+            told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
+                .ok();
+        }
+    };
+    when_something_changes(tell_data_mods, cx);
 
     let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
     let live_reload = LiveReload::start(
         mod_finder,
         mod_runtime,
         window_layout.clone(),
+        data_mods,
         problems.clone(),
         window,
         cx,
@@ -119,7 +141,10 @@ async fn answer_questions(
 
 /// Puts what the mod runtime says in the list, which knows nothing about mods.
 fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context<ProblemList>) {
-    let about = About::Place(news.place_id.into());
+    let about = match news.place_id {
+        Some(place) => About::Place(place.into()),
+        None => About::DataMod(news.mod_id.into()),
+    };
     match news.event {
         ModEvent::Loaded {
             problems: reasons,
@@ -137,7 +162,9 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
             };
             problems.set_load_result(about, result, cx);
         }
-        ModEvent::Drawn { problems: reasons } => problems.set_draw_problems(about, reasons, cx),
+        ModEvent::Drawn { problems: reasons } => {
+            problems.set_current_problems(about, reasons, cx);
+        }
         ModEvent::Failed { problem } => problems.add_problem(about, problem, cx),
         ModEvent::Said { level, text } => {
             problems.add_message(format!("{} {level}: {text}", news.mod_id));
@@ -264,8 +291,12 @@ export default class TestMod extends View {{
     }
 
     fn write_mod_in(folder: &TemporaryFolder, name: &str, code: &str) {
-        let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
-        folder.write(&format!("setup/mods/{name}/mod.json"), description);
+        write_mod_of_kind(folder, "view", name, code);
+    }
+
+    fn write_mod_of_kind(folder: &TemporaryFolder, kind: &str, name: &str, code: &str) {
+        let description = format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1" }}"#);
+        folder.write(&format!("setup/mods/{name}/mod.json"), &description);
         folder.write(&format!("setup/mods/{name}/main.js"), code);
     }
 
@@ -306,7 +337,11 @@ export default class TestMod extends View {{
 
         /// Clicks a [`test_mod`], and returns what it reported.
         fn click_and_get_report(&self, cx: &mut VisualTestContext) -> serde_json::Value {
-            click_panel(100., cx);
+            self.click_at_and_get_report(100., cx)
+        }
+
+        fn click_at_and_get_report(&self, y: f32, cx: &mut VisualTestContext) -> serde_json::Value {
+            click_panel(y, cx);
             let calls = self.web.calls(self.web.open_tabs()[0]);
             let report = calls.last().unwrap().strip_prefix("load data:,").unwrap();
             serde_json::from_str(report).unwrap()
@@ -587,6 +622,10 @@ export default class TestMod extends View {{
         let types = setup.folder.read("setup/types/core.d.ts");
         assert!(types.contains(r#"declare module "core/tabs""#));
         assert!(types.contains("export function getOpenTabs(): readonly Tab[];"));
+        for function in ["readFromDataMod", "runDataModAction", "newId"] {
+            assert!(types.contains(&format!("export function {function}(")));
+        }
+        assert!(!types.contains("core/run-data-mod"));
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
     }
 
@@ -919,5 +958,356 @@ export default class Field extends View {
         cx.run_until_parked();
         assert_eq!(bounds_of("place vertical-tabs", cx).right(), end.x);
         assert_eq!(setup.click_and_get_report(cx), before);
+    }
+
+    /// Opens the setup that people try by hand, from a copy, because the browser
+    /// writes into it.
+    fn open_bookmarks_example(
+        change: impl FnOnce(&TemporaryFolder),
+        cx: &mut TestAppContext,
+    ) -> (Setup, &mut VisualTestContext) {
+        let folder = TemporaryFolder::new();
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/bookmarks-test");
+        for file in [
+            "layout.json",
+            "mods/bookmarks/mod.json",
+            "mods/bookmarks/main.js",
+            "mods/bookmarks-panel/mod.json",
+            "mods/bookmarks-panel/main.js",
+        ] {
+            let contents = std::fs::read_to_string(example.join(file)).unwrap();
+            folder.write(&format!("setup/{file}"), &contents);
+        }
+        change(&folder);
+        open_in(folder, cx)
+    }
+
+    const LEFT: &str = "place bookmarks-left";
+    const RIGHT: &str = "place bookmarks-right";
+
+    fn click_in(place: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) {
+        let place = bounds_of(place, cx);
+        click(place.origin + point(px(x), px(y)), cx);
+    }
+
+    /// Opens every bookmark that a panel of the example lists, from the top, and
+    /// returns their addresses.
+    fn open_each_bookmark(
+        place: &'static str,
+        setup: &Setup,
+        cx: &mut VisualTestContext,
+    ) -> Vec<String> {
+        let mut opened = Vec::new();
+        // The rows begin under the button. Each is taller than one step.
+        let mut y = 45.;
+        while y < 300. {
+            let before = setup.web.open_tabs().len();
+            click_in(place, 60., y, cx);
+            if setup.web.open_tabs().len() > before {
+                opened.push(address_of_newest_tab(setup));
+                // Into the next row.
+                y += 30.;
+            } else {
+                y += 2.;
+            }
+        }
+        opened
+    }
+
+    #[gpui::test]
+    fn both_panels_show_the_same_bookmarks(cx: &mut TestAppContext) {
+        let (setup, cx) = open_bookmarks_example(|_| {}, cx);
+        assert!(open_each_bookmark(LEFT, &setup, cx).is_empty());
+        let add_in = |place, cx: &mut VisualTestContext| click_in(place, 60., 20., cx);
+        add_in(LEFT, cx);
+        add_in(RIGHT, cx);
+        let page = "load https://example.com/";
+        assert_eq!(open_each_bookmark(LEFT, &setup, cx), [page, page]);
+        assert_eq!(open_each_bookmark(RIGHT, &setup, cx), [page, page]);
+
+        // The button at the end of the first row.
+        click_in(RIGHT, 240. - 8. - 12., 55., cx);
+        assert_eq!(open_each_bookmark(LEFT, &setup, cx), [page]);
+        assert_eq!(open_each_bookmark(RIGHT, &setup, cx), [page]);
+
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(text.contains("bookmarks (data mod): "), "{text}");
+    }
+
+    #[gpui::test]
+    fn panels_still_work_without_their_data_mod(cx: &mut TestAppContext) {
+        for (code, expected) in [
+            (None, "there is no data mod \"bookmarks\""),
+            (Some("export default {"), "no copy of it works"),
+        ] {
+            let mut cx = cx.new_app();
+            let change = |folder: &TemporaryFolder| match code {
+                Some(code) => folder.write("setup/mods/bookmarks/main.js", code),
+                None => {
+                    let data_mod = folder.path().join("setup/mods/bookmarks");
+                    std::fs::remove_dir_all(data_mod).unwrap();
+                }
+            };
+            let (setup, cx) = open_bookmarks_example(change, &mut cx);
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, u8::from(code.is_some()), "{text}");
+            if code.is_some() {
+                assert!(text.contains("setup/mods/bookmarks/main.js:1"), "{text}");
+                assert!(text.contains("bookmarks (data mod): nothing"), "{text}");
+            }
+            assert!(cx.debug_bounds("mod-problems").is_none());
+
+            click_in(LEFT, 60., 20., cx);
+            let (text, _) = setup.ask_for_problems(cx);
+            assert!(text.contains("bookmarks-panel: "), "{text}");
+            assert!(text.contains(expected), "{text}");
+        }
+    }
+
+    /// A browser with a data mod, `numbers`, and a [`test_mod`] that uses it in the
+    /// places `first` and `second`.
+    fn open_with_data_mod<'a>(
+        data_mod: &str,
+        render: &str,
+        on_click: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (Setup, &'a mut VisualTestContext) {
+        let folder = TemporaryFolder::new();
+        let layout = r#"{ "row": [
+            { "mod": "user", "id": "first", "size": 100 },
+            { "mod": "user", "id": "second", "size": 100 },
+            { "pages": true }
+        ] }"#;
+        folder.write("setup/layout.json", layout);
+        write_mod_of_kind(&folder, "data", "numbers", data_mod);
+        let user = test_mod(render, on_click);
+        let import = r#"import { readFromDataMod, runDataModAction } from "core/data";"#;
+        write_mod_in(&folder, "user", &format!("{import} {user}"));
+        open_in(folder, cx)
+    }
+
+    const COUNTER: &str = r#"let count = 0, runs = 0;
+export default {
+  queries: { read: () => ({ count, runs: ++runs }), count: () => count },
+  actions: { add: ({ amount }) => (count += amount) },
+};"#;
+
+    #[gpui::test]
+    fn a_hundred_actions_in_one_click_run_in_order_and_draw_once(cx: &mut TestAppContext) {
+        let on_click = r#"if (this.answers) return report([this.renders, this.number, this.answers]);
+            const asked = Array.from({ length: 100 }, () => runDataModAction("numbers", "add", { amount: 1 }));
+            Promise.all(asked).then((answers) => { this.answers = answers; });"#;
+        let render = r#"this.number = readFromDataMod("numbers", "count");"#;
+        let (setup, cx) = open_with_data_mod(COUNTER, render, on_click, cx);
+        click_in("place first", 50., 100., cx);
+        let report = setup.click_and_get_report(cx);
+        // Loading, the first result, and all the changes at once.
+        assert_eq!(report[0], 3);
+        assert_eq!(
+            report[1],
+            serde_json::json!({ "status": "ready", "data": 100 })
+        );
+        let expected: Vec<_> = (1..=100).collect();
+        assert_eq!(report[2], serde_json::json!(expected));
+    }
+
+    #[gpui::test]
+    fn views_share_a_result_and_reading_it_again_runs_nothing(cx: &mut TestAppContext) {
+        let render = r#"this.reading = readFromDataMod("numbers", "read");"#;
+        let (setup, cx) = open_with_data_mod(COUNTER, render, "report(this.reading.data);", cx);
+        cx.simulate_keystrokes("cmd-t");
+        // Opening a tab drew everything again, but this data mod never read tabs.
+        let report = setup.click_and_get_report(cx);
+        assert_eq!(report, serde_json::json!({ "count": 0, "runs": 1 }));
+    }
+
+    #[gpui::test]
+    fn a_query_that_reads_tabs_follows_them(cx: &mut TestAppContext) {
+        let data_mod = r#"import { getOpenTabs } from "core/tabs";
+export default { queries: { tabs: () => getOpenTabs().length } };"#;
+        let render = r#"this.tabs = readFromDataMod("numbers", "tabs").data;"#;
+        let (setup, cx) = open_with_data_mod(data_mod, render, "report(this.tabs);", cx);
+        assert_eq!(setup.click_and_get_report(cx), 1);
+        cx.simulate_keystrokes("cmd-t");
+        cx.run_until_parked();
+        assert_eq!(setup.click_and_get_report(cx), 2);
+        assert!(setup.problems.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn data_mods_can_change_tabs_in_actions_but_not_in_queries(cx: &mut TestAppContext) {
+        let data_mod = r#"import { openTab } from "core/tabs";
+const open = () => {
+  openTab("https://opened.example/");
+};
+export default { queries: { open }, actions: { open } };"#;
+        let render = r#"this.reading = readFromDataMod("numbers", "open");"#;
+        let on_click = r#"runDataModAction("numbers", "open");"#;
+        let (setup, cx) = open_with_data_mod(data_mod, render, on_click, cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        let expected = "openTab() can't be used in a query. Call it from an action.";
+        assert!(text.contains("numbers: numbers.open() failed: "), "{text}");
+        assert!(text.contains(expected), "{text}");
+        assert!(text.contains("setup/mods/numbers/main.js:3:"), "{text}");
+        assert_eq!(setup.web.open_tabs().len(), 1);
+
+        click_in("place first", 50., 100., cx);
+        assert_eq!(
+            address_of_newest_tab(&setup),
+            "load https://opened.example/"
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_action_reaches_the_view_and_the_problem_list(cx: &mut TestAppContext) {
+        let data_mod = r#"export default {
+  actions: {
+    async fail() {
+      await null;
+      throw new TypeError("oh no");
+    },
+    odd() { throw "text"; },
+    big: () => Array(10001).fill(0),
+  },
+};"#;
+        let on_click = r#"if (this.caught) return report(this.caught);
+            this.caught = [];
+            for (const action of ["fail", "odd", "big", "mispelled"]) {
+              runDataModAction("numbers", action).catch((error) => this.caught.push(error.message));
+            }
+            runDataModAction("numbers", "fail");"#;
+        let (setup, cx) = open_with_data_mod(data_mod, "", on_click, cx);
+        click_in("place first", 50., 100., cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        let message = bounds_of("mod-problems", cx);
+        let report = setup.click_at_and_get_report(f32::from(message.bottom()) + 20., cx);
+        let caught = report.as_array().unwrap();
+        assert_eq!(caught.len(), 4);
+        assert_eq!(exit_code, 1);
+        for expected in [
+            "numbers.fail() failed: TypeError: oh no\n    at fail (",
+            "setup/mods/numbers/main.js:5:",
+            "numbers.odd() failed: it threw text, which isn't an Error",
+            "numbers.big() failed: RangeError: array has 10001 items",
+            "has no action \"mispelled\". It has: fail, odd, big",
+        ] {
+            let in_view = |error: &serde_json::Value| error.as_str().unwrap().contains(expected);
+            assert!(caught.iter().any(in_view), "{expected}: {caught:?}");
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
+        for hidden in ["start-", "change-browse-data-mods"] {
+            assert!(!text.contains(hidden), "{text}");
+        }
+        // Above the one that asked.
+        assert_eq!(message.left(), bounds_of("place first", cx).left());
+    }
+
+    #[gpui::test]
+    fn data_mod_functions_in_the_wrong_place_are_errors_with_file_and_line(
+        cx: &mut TestAppContext,
+    ) {
+        for (render, on_click, expected) in [
+            (
+                r#"readFromDataMod("numbers", "cuont");"#,
+                "",
+                "has no query \"cuont\". It has: read, count",
+            ),
+            (
+                "",
+                r#"readFromDataMod("numbers", "count");"#,
+                "readFromDataMod() works only while drawing",
+            ),
+            (
+                r#"runDataModAction("numbers", "add");"#,
+                "",
+                "runDataModAction() can't be used while drawing",
+            ),
+            (
+                r#"readFromDataMod("numbers", "count", "text");"#,
+                "",
+                "takes the arguments as one object",
+            ),
+        ] {
+            let mut cx = cx.new_app();
+            let (setup, cx) = open_with_data_mod(COUNTER, render, on_click, &mut cx);
+            click_in("place first", 50., 300., cx);
+            let (text, _) = setup.ask_for_problems(cx);
+            assert!(text.contains(expected), "{text}");
+            assert!(text.contains("setup/mods/user/main.js:"), "{text}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_data_mod_that_makes_no_sense_says_why(cx: &mut TestAppContext) {
+        for (code, expected) in [
+            (
+                "export const queries = {};",
+                "must `export default` an object",
+            ),
+            ("export default { events: {} };", "not \"events\""),
+            (
+                "export default { queries: { list: [] } };",
+                "\"list\" in \"queries\" must be a function",
+            ),
+            (
+                r#"import { readFromDataMod } from "core/data";"#,
+                "readFromDataMod",
+            ),
+            (
+                r#"import { View } from "gpui-kit";"#,
+                "main.js:1: a data mod can't import \"gpui-kit\"",
+            ),
+            ("export default {};\nmissing();", "main.js:2"),
+        ] {
+            let mut cx = cx.new_app();
+            let (setup, cx) = open_with_data_mod(code, "", "", &mut cx);
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, 1);
+            assert!(text.contains(expected), "{text}");
+            assert!(text.contains("setup/mods/numbers/main.js"), "{text}");
+            assert!(!text.contains("change-browse-data-mods"), "{text}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_mod_json_that_can_not_be_read_is_told_once(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        // One is in the layout and one isn't, so that could be a data mod.
+        folder.write("setup/mods/vertical-tabs/mod.json", "{");
+        folder.write("setup/mods/unknown/mod.json", "{");
+        folder.write(
+            "setup/layout.json",
+            r#"{ "row": [{ "mod": "other" }, { "pages": true }] }"#,
+        );
+        folder.write("setup/mods/other/mod.json", "{");
+        let (setup, cx) = open_in(folder, cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        for name in ["unknown", "other"] {
+            let file = format!("setup/mods/{name}/mod.json");
+            assert_eq!(text.matches(&file).count(), 1, "{text}");
+        }
+        // The shipped copy says that it is a view mod, and no place uses it.
+        assert!(!text.contains("vertical-tabs"), "{text}");
+    }
+
+    #[gpui::test]
+    fn an_endless_query_does_not_stop_the_next_request(cx: &mut TestAppContext) {
+        let data_mod = r#"export default {
+  queries: { stuck() { while (true) {} } },
+  actions: { works: () => "it works" },
+};"#;
+        let render = r#"this.status = readFromDataMod("numbers", "stuck").status;"#;
+        let on_click = r#"if (this.answer) return report([this.status, this.answer]);
+            runDataModAction("numbers", "works").then((answer) => { this.answer = answer; });"#;
+        let (setup, cx) = open_with_data_mod(data_mod, render, on_click, cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("numbers: "), "{text}");
+        assert!(text.contains("was stopped"), "{text}");
+        assert!(text.contains("setup/mods/numbers/main.js:2"), "{text}");
+
+        click_in("place first", 50., 300., cx);
+        let expected = serde_json::json!(["loading", "it works"]);
+        assert_eq!(setup.click_and_get_report(cx), expected);
     }
 }

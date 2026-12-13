@@ -1,5 +1,7 @@
 # 9. Reactivity
 
+> **Stage 1 is built, also for data mods** (13 December 2026). The functions are called `readFromDataMod` and `runDataModAction`, not `useDatamod` and `datamod`. See the [build plan](11-data-mods-plan.md#what-mods-look-like).
+
 How a change anywhere reaches the screen. One model covers core facts, saved settings and data mods.
 
 ## The idea
@@ -203,8 +205,7 @@ Reading a data mod never waits. It returns what is known now:
 | Status | `data` | Meaning |
 |---|---|---|
 | `loading` | Empty | First read; a result is coming |
-| `ready` | Current | Normal |
-| `stale` | Last known | Being recalculated after a reload, or the mod is restarting |
+| `ready` | The latest result | Normal, also while a query runs again or the mod reloads |
 | `missing` | Empty | No such data mod is turned on, or its `api` doesn't match |
 | `error` | Last known, if any | The query failed; `error` says why |
 
@@ -251,10 +252,12 @@ Prototype B tests this with a small data mod and two views:
 
 1. Adding a bookmark updates both views that show bookmarks.
 2. 100 changes in one click cause one redraw.
-3. Reloading the data mod keeps the old data on screen, marked `stale`.
+3. Reloading the data mod keeps the old data on screen until the new version has answered. Then the views draw again.
 4. Turning it off gives `missing`, and both views keep working.
 5. A query that also reads tabs updates when a tab opens.
 6. 500 rows with titles changing every second: measure the time per redraw.
+
+All pass, except 3, which comes with reloading. Number 4 was tested with a data mod that isn't installed, because nothing can be turned off yet. For 6, see the [measurements](11-data-mods-plan.md#built).
 
 **Then switch on stage 2, without editing the mods:**
 

@@ -1,10 +1,15 @@
 //! Runs mods with gpui-shell, and turns what they describe into views. It knows
 //! nothing about tabs: the functions that mods can call are handed to it.
+//!
+//! A view mod runs once for each place. A data mod runs once, in no place, and
+//! never draws.
 
+mod copy_of_data_mod;
 mod messages_from_mods;
 
-use crate::mod_finder::{FoundMod, ModFailure};
+use crate::mod_finder::{FoundMod, ModFailure, ModKind};
 use anyhow::{Context as _, Result, bail, ensure};
+use copy_of_data_mod::{CopyOfDataMod, FileNames, FolderForCopies};
 use futures::StreamExt;
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, AsyncApp, AvailableSpace, Bounds, Context, Element,
@@ -21,7 +26,7 @@ use std::{
     collections::HashMap,
     panic::Location,
     path::PathBuf,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 use uuid::Uuid;
 
@@ -31,23 +36,38 @@ pub struct CoreApi {
     pub version: &'static str,
     /// Called for each mod, so that every mod has functions of its own.
     pub make_modules_for: Box<dyn Fn(CallingMod) -> Vec<HostModule>>,
+    /// What to write types for: everything that any kind of mod can import.
+    pub make_modules_for_types: Box<dyn Fn(CallingMod) -> Vec<HostModule>>,
+    /// Gives a data mod's functions their requests, with functions from
+    /// `make_modules_for`. It imports the mod from `"ENTRY_OF_THE_DATA_MOD"`, and
+    /// exports a class whose `init()` starts it.
+    pub code_that_starts_data_mods: &'static str,
 }
 
 /// The mod that a set of core functions belongs to.
 #[derive(Clone)]
 pub struct CallingMod {
-    #[cfg_attr(not(test), expect(dead_code, reason = "data mods will need it"))]
     pub id: Rc<str>,
+    pub kind: ModKind,
     is_drawing: Rc<Cell<bool>>,
+    /// Replaced when all of the mod is drawn again.
+    drawing: Rc<RefCell<Rc<()>>>,
+    /// Whether the next time it draws, it describes all of itself.
+    draws_everything_next: Rc<Cell<bool>>,
+    file_names: FileNames,
     /// Tells which version of the mod this is. See [`Version::capabilities`].
     capabilities: Capabilities,
 }
 
 impl CallingMod {
-    fn new(id: &str, version: &Version) -> Self {
+    fn new(id: &str, kind: ModKind, version: &Version) -> Self {
         Self {
             id: id.into(),
+            kind,
             is_drawing: Rc::default(),
+            drawing: Rc::default(),
+            draws_everything_next: Rc::default(),
+            file_names: version.file_names.clone(),
             capabilities: version.capabilities(),
         }
     }
@@ -64,8 +84,30 @@ impl CallingMod {
         self.is_drawing.get()
     }
 
+    /// Can be upgraded for as long as what the mod is drawing now may be on screen.
+    /// `None` if it isn't drawing.
+    pub fn current_drawing(&self) -> Option<Weak<()>> {
+        self.is_drawing()
+            .then(|| Rc::downgrade(&self.drawing.borrow()))
+    }
+
+    /// Changes an error from this mod's code so that it names your files. A data mod
+    /// runs from a copy.
+    pub fn use_original_file_names(&self, error: &str) -> String {
+        self.file_names.use_original_names(error)
+    }
+
+    /// Call this when a frame begins.
+    fn begin_drawing(&self) {
+        // Otherwise only some of it may run, or none. Then what the rest read before
+        // is still on screen.
+        if self.draws_everything_next.take() {
+            self.drawing.take();
+        }
+    }
+
     /// Runs `draw` with [`Self::is_drawing`] true.
-    pub fn while_drawing<Output>(&self, draw: impl FnOnce() -> Output) -> Output {
+    fn while_drawing<Output>(&self, draw: impl FnOnce() -> Output) -> Output {
         /// Puts the old answer back, even after a panic.
         struct PutBack<'a>(&'a Cell<bool>, bool);
         impl Drop for PutBack<'_> {
@@ -78,9 +120,10 @@ impl CallingMod {
     }
 }
 
-/// Something about the mod in one place.
+/// Something about the mod in one place, or about a data mod.
 pub struct ModNews<'a> {
-    pub place_id: &'a str,
+    /// `None` for a data mod.
+    pub place_id: Option<&'a str>,
     pub mod_id: &'a str,
     pub event: ModEvent,
 }
@@ -122,8 +165,17 @@ pub struct ModRuntime {
     /// Every place that has a mod, by its ID.
     places: RefCell<HashMap<String, WeakEntity<ModPlace>>>,
     script_views: ScriptViews,
+    /// The data mods that run, by the names of their versions.
+    data_mods: RefCell<HashMap<String, Weak<()>>>,
+    folder_for_copies: Rc<FolderForCopies>,
     /// Those that may have left messages to collect.
     versions: RefCell<Vec<Version>>,
+}
+
+/// A data mod that runs until this is dropped.
+pub struct RunningDataMod {
+    _running_mod: RunningMod,
+    _is_running: Rc<()>,
 }
 
 impl ModRuntime {
@@ -136,14 +188,22 @@ impl ModRuntime {
         let shell_runtime = ShellRuntime::new(cx)?;
         // Otherwise it would write types into every mod's own folder.
         shell_runtime.set_editor_files(false);
+        let folder_for_copies = Rc::new(FolderForCopies::new());
         let this = Rc::new(Self {
             shell_runtime,
             core_api,
             tell: Rc::new(tell),
             places: RefCell::default(),
             script_views: ScriptViews::collect_from_now_on(cx),
+            data_mods: RefCell::default(),
+            folder_for_copies: folder_for_copies.clone(),
             versions: RefCell::default(),
         });
+        cx.on_app_quit(move |_| {
+            folder_for_copies.delete();
+            async {}
+        })
+        .detach();
         let mut messages = messages_from_mods::listen();
         let runtime = Rc::downgrade(&this);
         cx.spawn(async move |cx| {
@@ -171,7 +231,7 @@ impl ModRuntime {
             Some(Err(failure)) => failure.mod_id.clone(),
             None => String::new(),
         };
-        let (shown, problems) = self.load_first_that_works(place_id, copies, window, cx);
+        let (shown, problems) = self.load_first_that_works(Some(place_id), copies, window, cx);
         let place = cx.new(|_| ModPlace {
             place_id: place_id.into(),
             mod_id,
@@ -187,6 +247,40 @@ impl ModRuntime {
         drop(places);
         place.update(cx, |place, cx| place.tell_loaded(problems, true, cx));
         place.into()
+    }
+
+    /// Runs the first copy of a data mod that loads, with no place. `None` if no copy
+    /// works. Drop what this returns to stop it.
+    pub fn start_data_mod(
+        &self,
+        mod_id: &str,
+        copies: Vec<Result<FoundMod, ModFailure>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<RunningDataMod> {
+        let (running_mod, problems) = self.load_first_that_works(None, copies, window, cx);
+        let event = describe_loading(running_mod.as_ref(), problems, true);
+        let news = ModNews {
+            place_id: None,
+            mod_id,
+            event,
+        };
+        (self.tell)(news, cx);
+        let running_mod = running_mod?;
+        let is_running = Rc::new(());
+        let mut data_mods = self.data_mods.borrow_mut();
+        data_mods.retain(|_, is_running| is_running.strong_count() > 0);
+        data_mods.insert(running_mod.version.clone(), Rc::downgrade(&is_running));
+        Some(RunningDataMod {
+            _running_mod: running_mod,
+            _is_running: is_running,
+        })
+    }
+
+    fn is_running_data_mod(&self, version: &Version) -> bool {
+        let data_mods = self.data_mods.borrow();
+        let is_running = data_mods.get(&version.name);
+        is_running.is_some_and(|is_running| is_running.strong_count() > 0)
     }
 
     /// Loads mods again: the place of each, and the copies of its mod.
@@ -211,7 +305,8 @@ impl ModRuntime {
                     // What is there can stay, so there is no need for a fallback.
                     copies.truncate(1);
                 }
-                let (trial, problems) = self.load_first_that_works(&place_id, copies, window, cx);
+                let (trial, problems) =
+                    self.load_first_that_works(Some(&place_id), copies, window, cx);
                 place.update(cx, |place, cx| {
                     place.trial = trial;
                     cx.notify();
@@ -246,33 +341,20 @@ impl ModRuntime {
             let mut versions = versions.iter();
             let version = versions.find(|version| version.owns(&message.capabilities));
             let version = version.cloned().unwrap_or_default();
-            let place = self.places.borrow().get(&version.place_id).cloned();
-            let place = place.and_then(|place| place.upgrade());
+            let text = version.file_names.use_original_names(&message.text);
             let event = if message.level == tracing::Level::ERROR && !message.is_from_console {
-                let Some(place) = place else {
-                    continue; // It has been stopped.
-                };
-                let is_on_trial = place.update(cx, |place, _| {
-                    let trial = place.trial.as_mut();
-                    let trial = trial.filter(|running_mod| running_mod.version == version.name);
-                    trial.map(|trial| trial.other_problems.push(message.text.clone()))
-                });
-                let shown = place.read(cx).shown.as_ref();
-                let is_shown = shown.is_some_and(|shown| shown.version == version.name);
-                if is_on_trial.is_some() || !is_shown {
+                if !self.may_tell_failure(&version, &text, cx) {
                     continue;
                 }
-                ModEvent::Failed {
-                    problem: message.text,
-                }
+                ModEvent::Failed { problem: text }
             } else {
                 ModEvent::Said {
                     level: message.level.as_str().to_lowercase(),
-                    text: message.text,
+                    text,
                 }
             };
             let news = ModNews {
-                place_id: &version.place_id,
+                place_id: version.place_id.as_deref(),
                 mod_id: &version.mod_id,
                 event,
             };
@@ -281,12 +363,37 @@ impl ModRuntime {
         let places: Vec<_> = self.places.borrow().values().cloned().collect();
         let places: Vec<_> = places.iter().filter_map(WeakEntity::upgrade).collect();
         self.versions.borrow_mut().retain(|version| {
+            if self.is_running_data_mod(version) {
+                return true;
+            }
             let mut running = places.iter().flat_map(|place| {
                 let place = place.read(cx);
                 place.shown.iter().chain(&place.trial)
             });
             running.any(|running_mod| running_mod.version == version.name)
         });
+    }
+
+    /// Whether a failure is about something that runs now. If it is about a version
+    /// on trial, this keeps it until the trial ends.
+    fn may_tell_failure(&self, version: &Version, problem: &str, cx: &mut App) -> bool {
+        let Some(place_id) = &version.place_id else {
+            return self.is_running_data_mod(version);
+        };
+        let place = self.places.borrow().get(place_id).cloned();
+        let Some(place) = place.and_then(|place| place.upgrade()) else {
+            return false; // It has been stopped.
+        };
+        place.update(cx, |place, _| {
+            if let Some(trial) = &mut place.trial
+                && trial.version == version.name
+            {
+                trial.other_problems.push(problem.into());
+                return false;
+            }
+            let shown = place.shown.as_ref();
+            shown.is_some_and(|shown| shown.version == version.name)
+        })
     }
 
     /// Makes every mod describe itself again in the next frame. Calling this
@@ -297,8 +404,10 @@ impl ModRuntime {
             let shown = place.read(cx).shown.as_ref();
             // One that takes too long would freeze the window at every change.
             let shown = shown.filter(|running_mod| !running_mod.takes_too_long);
-            if let Some(script_view) = shown.map(|running_mod| running_mod.script_view.clone()) {
-                script_view.update(cx, |script_view, cx| script_view.refresh(cx));
+            if let Some(running_mod) = shown {
+                running_mod.calling_mod.draws_everything_next.set(true);
+                let version = running_mod.version.clone();
+                self.script_views.refresh(&version, cx);
             }
         }
     }
@@ -306,16 +415,18 @@ impl ModRuntime {
     /// TypeScript declarations for everything a mod can import.
     pub fn type_declarations(&self) -> Result<String> {
         let version = Version::default();
-        let calling_mod = CallingMod::new("types", &version);
-        self.with_policy_for(&version, calling_mod, || {
+        let calling_mod = CallingMod::new("types", ModKind::View, &version);
+        let modules = (self.core_api.make_modules_for_types)(calling_mod);
+        self.with_policy_for(&version, modules, || {
             Ok(self.shell_runtime.type_declarations())
         })
     }
 
-    /// Also returns why the copies before it were refused.
+    /// Also returns why the copies before it were refused. Without a place, it must be
+    /// a data mod.
     fn load_first_that_works(
         &self,
-        place_id: &str,
+        place_id: Option<&str>,
         copies: Vec<Result<FoundMod, ModFailure>>,
         window: &mut Window,
         cx: &mut App,
@@ -335,48 +446,38 @@ impl ModRuntime {
 
     fn load_mod(
         &self,
-        place_id: &str,
+        place_id: Option<&str>,
         found_mod: FoundMod,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RunningMod, ModFailure> {
-        let version = Version {
+        let mut version = Version {
             name: format!("{}.invalid", Uuid::now_v7()),
-            place_id: place_id.into(),
+            place_id: place_id.map(Into::into),
             mod_id: found_mod.id.clone(),
+            file_names: FileNames::default(),
         };
-        let calling_mod = CallingMod::new(&found_mod.id, &version);
-        self.versions.borrow_mut().push(version.clone());
-        let loaded = self.load_script_view(&found_mod, &version, calling_mod.clone(), window, cx);
-        match loaded {
-            Ok(script_view) => Ok(RunningMod {
-                version: version.name,
-                calling_mod,
-                folder: found_mod.folder,
-                script_view,
-                other_problems: Vec::new(),
-                is_fallback: false,
-                takes_too_long: false,
-            }),
+        let loaded = self.load_version(&found_mod, &mut version, window, cx);
+        loaded.map_err(|error| {
             // Some of gpui-shell's errors don't say which file they are about.
-            Err(error) => Err(ModFailure {
+            let message = format!(
+                "could not load {}: {error:#}",
+                found_mod.folder.join(&found_mod.entry_file).display()
+            );
+            ModFailure {
                 mod_id: found_mod.id,
-                message: format!(
-                    "could not load {}: {error:#}",
-                    found_mod.folder.join(found_mod.entry_file).display()
-                ),
-            }),
-        }
+                message: version.file_names.use_original_names(&message),
+            }
+        })
     }
 
-    fn load_script_view(
+    fn load_version(
         &self,
         found_mod: &FoundMod,
-        version: &Version,
-        calling_mod: CallingMod,
+        version: &mut Version,
         window: &mut Window,
         cx: &mut App,
-    ) -> Result<Entity<ScriptView>> {
+    ) -> Result<RunningMod> {
         ensure!(
             found_mod.core_version == self.core_api.version,
             "it needs version {} of the core API, but this is version {}",
@@ -387,12 +488,44 @@ impl ModRuntime {
         if found_mod.folder.join(MANIFEST_FILE).exists() {
             bail!("{MANIFEST_FILE} is not supported; a mod can only use its own files");
         }
-        self.with_policy_for(version, calling_mod, || {
-            let application = self
-                .shell_runtime
-                .load_application(&found_mod.folder, &found_mod.entry_file)?;
+        let copy = match (found_mod.kind, &version.place_id) {
+            (ModKind::View, Some(_)) => None,
+            (ModKind::Data, None) => Some(CopyOfDataMod::make(
+                &found_mod.folder,
+                &found_mod.entry_file,
+                self.core_api.code_that_starts_data_mods,
+                &self.folder_for_copies,
+            )?),
+            (ModKind::Data, Some(_)) => bail!(
+                "it is a data mod, which never draws. It runs by itself, so it can't be in the \
+                 layout"
+            ),
+            (ModKind::View, None) => bail!("it is a view mod, so it can't run as a data mod"),
+        };
+        let (folder, entry_file) = match &copy {
+            Some(copy) => {
+                version.file_names = copy.names().clone();
+                (copy.folder(), copy.start_file())
+            }
+            None => (found_mod.folder.as_path(), found_mod.entry_file.as_str()),
+        };
+        let calling_mod = CallingMod::new(&found_mod.id, found_mod.kind, version);
+        self.versions.borrow_mut().push(version.clone());
+        let modules = (self.core_api.make_modules_for)(calling_mod.clone());
+        let script_view = self.with_policy_for(version, modules, || {
+            let application = self.shell_runtime.load_application(folder, entry_file)?;
             self.shell_runtime
                 .mount_application(&application, window, cx)
+        })?;
+        Ok(RunningMod {
+            version: version.name.clone(),
+            calling_mod,
+            folder: found_mod.folder.clone(),
+            script_view,
+            other_problems: Vec::new(),
+            is_fallback: false,
+            takes_too_long: false,
+            _copy: copy,
         })
     }
 
@@ -403,7 +536,7 @@ impl ModRuntime {
     fn with_policy_for<Output>(
         &self,
         version: &Version,
-        calling_mod: CallingMod,
+        modules: Vec<HostModule>,
         act: impl FnOnce() -> Result<Output>,
     ) -> Result<Output> {
         /// Goes back to a default that allows nothing, also after a failure.
@@ -416,7 +549,7 @@ impl ModRuntime {
         let mut mod_policy = Policy::new()
             .with_application(&version.name)
             .with_capabilities(version.capabilities());
-        for module in (self.core_api.make_modules_for)(calling_mod) {
+        for module in modules {
             mod_policy = mod_policy
                 .with_host_module(module)
                 .context("the core API is wrong")?;
@@ -427,13 +560,36 @@ impl ModRuntime {
     }
 }
 
-/// One loading of a mod, in one place.
+/// What to say after trying to load a mod. `running` is what runs now.
+fn describe_loading(
+    running: Option<&RunningMod>,
+    problems: Vec<String>,
+    is_new_version: bool,
+) -> ModEvent {
+    let because_of_problems = running.filter(|_| !problems.is_empty());
+    let used_instead = because_of_problems.map(|running_mod| match running_mod.is_fallback {
+        true => format!(
+            "Using the copy in {} instead.",
+            running_mod.folder.display()
+        ),
+        false => "Your change failed, so the previous version is still showing.".into(),
+    });
+    ModEvent::Loaded {
+        problems,
+        used_instead,
+        is_new_version,
+        running_from: running.map(|running_mod| running_mod.folder.clone()),
+    }
+}
+
+/// One loading of a mod, in one place or, for a data mod, in none.
 #[derive(Clone, Default)]
 struct Version {
     /// Different each time something is loaded.
     name: String,
-    place_id: String,
+    place_id: Option<String>,
     mod_id: String,
+    file_names: FileNames,
 }
 
 impl Version {
@@ -464,6 +620,22 @@ impl ScriptViews {
         })
         .detach();
         script_views
+    }
+
+    /// Makes all views of this version of a mod describe themselves again.
+    fn refresh(&self, version: &str, cx: &mut App) {
+        let script_views: Vec<_> = {
+            let script_views = self.0.borrow();
+            script_views
+                .iter()
+                .filter_map(WeakEntity::upgrade)
+                .collect()
+        };
+        for script_view in script_views {
+            if script_view.read(cx).policy().application() == version {
+                script_view.update(cx, |script_view, cx| script_view.refresh(cx));
+            }
+        }
     }
 
     /// Why views of this version of a mod can't be drawn.
@@ -500,6 +672,8 @@ struct RunningMod {
     is_fallback: bool,
     /// Whether drawing it had to be stopped.
     takes_too_long: bool,
+    /// What a data mod runs from. Last, so that it is deleted after the mod stops.
+    _copy: Option<CopyOfDataMod>,
 }
 
 /// The view given to the window: a mod, and perhaps a new version on trial.
@@ -551,28 +725,13 @@ impl ModPlace {
     }
 
     fn tell_loaded(&self, problems: Vec<String>, is_new_version: bool, cx: &mut Context<Self>) {
-        let shown = self.shown.as_ref().filter(|_| !problems.is_empty());
-        let used_instead = shown.map(|running_mod| match running_mod.is_fallback {
-            true => format!(
-                "Using the copy in {} instead.",
-                running_mod.folder.display()
-            ),
-            false => "Your change failed, so the previous version is still showing.".into(),
-        });
-        self.tell(
-            ModEvent::Loaded {
-                problems,
-                used_instead,
-                is_new_version,
-                running_from: self.shown.as_ref().map(|shown| shown.folder.clone()),
-            },
-            cx,
-        );
+        let event = describe_loading(self.shown.as_ref(), problems, is_new_version);
+        self.tell(event, cx);
     }
 
     fn tell(&self, event: ModEvent, cx: &mut Context<Self>) {
         let news = ModNews {
-            place_id: &self.place_id,
+            place_id: Some(&self.place_id),
             mod_id: &self.mod_id,
             event,
         };
@@ -723,6 +882,7 @@ impl Element for MarkedAsDrawing {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
+        self.calling_mod.begin_drawing();
         let script_view = &mut self.script_view;
         let layout = self
             .calling_mod
@@ -818,6 +978,14 @@ mod tests {
                         vec![module]
                     }
                 }),
+                make_modules_for_types: Box::new(|_| {
+                    let declarations = "export function note(text: string): void;";
+                    let module = HostModule::new("core/test").declarations(declarations);
+                    vec![module.function("note", |_| Ok(HostValue::Null))]
+                }),
+                // Enough to see a data mod start.
+                code_that_starts_data_mods: r#"import start from "ENTRY_OF_THE_DATA_MOD";
+export default class { init() { start(); } }"#,
             };
             let told = Rc::new(RefCell::new(Told::default()));
             let heard = told.clone();
@@ -877,6 +1045,7 @@ export default class TestMod extends View {{
             self.folder.write(&format!("{folder}/main.js"), code);
             FoundMod {
                 id: "test-mod".into(),
+                kind: ModKind::View,
                 folder: self.folder.path().join(folder),
                 entry_file: "main.js".into(),
                 core_version: "1".into(),
@@ -1286,6 +1455,125 @@ export default class Rows extends View {
         setup.take_notes();
         cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
         assert_eq!(setup.take_notes(), ["test-mod drew"]);
+    }
+
+    #[gpui::test]
+    fn views_inside_a_mod_are_drawn_again_too(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let found_mod = setup.write_mod_file(
+            "mod",
+            r#"import { View, div } from "gpui-kit";
+import { note } from "core/test";
+class Inner extends View { render() { note("inner"); return div(); } }
+export default class Outer extends View {
+  init(props, cx) { this.inner = cx.new(Inner, {}); }
+  render() { note("outer"); return div().child(this.inner); }
+}"#,
+        );
+        let cx = setup.start(vec![Ok(found_mod)], cx);
+        for _ in 0..2 {
+            let notes = setup.take_notes();
+            assert_eq!(notes, ["test-mod outer", "test-mod inner"]);
+            cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        }
+    }
+
+    #[gpui::test]
+    fn a_drawing_lasts_until_all_of_the_mod_is_drawn_again(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let found_mod = setup.write_mod("mod", "", "cx.notify();");
+        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let place = setup.runtime.places.borrow()["test-mod"].clone();
+        let calling_mod = cx.update(|_, cx| {
+            let place = place.upgrade().unwrap();
+            let shown = place.read(cx).shown.as_ref().unwrap();
+            shown.calling_mod.clone()
+        });
+        assert!(calling_mod.current_drawing().is_none());
+        let first = calling_mod.while_drawing(|| calling_mod.current_drawing().unwrap());
+
+        // Only the view that asked is drawn again, so others may still show it.
+        click(cx);
+        cx.run_until_parked();
+        assert!(first.upgrade().is_some());
+        cx.update(|_, cx| {
+            setup.runtime.redraw_every_mod(cx);
+            assert!(first.upgrade().is_some());
+        });
+        cx.run_until_parked();
+        assert!(first.upgrade().is_none());
+    }
+
+    #[gpui::test]
+    fn a_data_mod_runs_without_a_place_until_it_is_dropped(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let data_mod = |folder: &str, code: &str| FoundMod {
+            kind: ModKind::Data,
+            ..setup.write_mod_file(folder, code)
+        };
+        let throws = data_mod("throws", "export default () => {\n  missing();\n};");
+        let draws = data_mod("draws", r#"import { div } from "gpui-kit";"#);
+        let view = setup.write_mod("view", "", "");
+        let good = data_mod(
+            "good",
+            r#"import { note } from "core/test";
+import { text } from "./parts/text.js";
+export default () => { note(text); console.log(text); };"#,
+        );
+        setup
+            .folder
+            .write("good/parts/text.js", "export const text = 'started';");
+
+        let in_a_place = setup.start(vec![Ok(good.clone())], cx);
+        assert!(setup.only_problem().contains("can't be in the layout"));
+        let copies = [throws, draws, view, good.clone()].map(Ok).to_vec();
+        let start = |window: &mut Window, cx: &mut App| {
+            let runtime = &setup.runtime;
+            runtime.start_data_mod("test-mod", copies, window, cx)
+        };
+        let running = in_a_place.update(start);
+        in_a_place.run_until_parked();
+        assert_eq!(setup.take_notes(), ["test-mod started"]);
+        assert_eq!(
+            setup.told.borrow().said,
+            ["test-mod info: started".to_string()]
+        );
+        let problems = setup.told.borrow().loading.clone();
+        for (problem, expected) in problems.iter().zip([
+            "/throws/main.js:2",
+            "/draws/main.js:1: a data mod can't import \"gpui-kit\"",
+            "it is a view mod",
+        ]) {
+            assert!(problem.contains(expected), "{problem}");
+            assert!(!problem.contains("data-mods"), "{problem}");
+        }
+        assert_eq!(problems.len(), 3);
+
+        let copy = running.as_ref().unwrap()._running_mod._copy.as_ref();
+        let copied_to = copy.unwrap().folder().to_path_buf();
+        assert!(copied_to.exists());
+        let script_view = running
+            .as_ref()
+            .unwrap()
+            ._running_mod
+            .script_view
+            .downgrade();
+        in_a_place.update(|_, _| drop(running));
+        in_a_place.run_until_parked();
+        assert!(script_view.upgrade().is_none());
+        assert!(!copied_to.exists());
+
+        // When the app quits, nothing is dropped.
+        let running = in_a_place.update(|window, cx| {
+            let runtime = &setup.runtime;
+            runtime.start_data_mod("test-mod", vec![Ok(good)], window, cx)
+        });
+        let copies = setup.runtime.folder_for_copies.path().to_path_buf();
+        assert!(copies.exists());
+        // The window closes too, so this can't use it.
+        TestAppContext::update(in_a_place, |cx| cx.shutdown());
+        assert!(!copies.exists());
+        drop(running);
     }
 
     #[gpui::test]

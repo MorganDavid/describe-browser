@@ -1,6 +1,20 @@
 # 11. Data mods: build plan
 
-**Status: proposed.** Written on 12 December 2026. Nothing here is built, but the riskiest part was [tested](#what-we-tested).
+Written on 12 December 2026, after [testing](#what-we-tested) the riskiest part.
+
+## Progress
+
+| Step | Status |
+|---|---|
+| 1. [One data mod, one view, nothing saved](#step-1-one-data-mod-one-view-nothing-saved-m) | **Built** on 13 December 2026, and [tried by hand](#try-it-yourself) |
+| 2. [Reloading and failures](#step-2-reloading-and-failures-sm) | **Next.** Not started |
+| 3. [Tools for agents](#step-3-tools-for-agents-s) | Not started, except that `config-problems` and `check` already include data mods |
+| 4. [Save data mods' data](#step-4-save-data-mods-data-m) | Not started |
+| 5. [Save tabs](#step-5-save-tabs-m) | Not started |
+| 6. [`tab-organizer`](#step-6-tab-organizer-m) | Not started |
+| [Staying logged in](#staying-logged-in) | Not started. Needs none of the steps above |
+
+**Before starting step 2**, read [what step 1 built and what it leaves open](#built). Update this table when a step is finished.
 
 [Storage and data mods](04-storage-and-data-mods.md) and [Reactivity](09-reactivity.md) say what data mods should do. This document says how to build them, and in which order. Where they disagree, this one is newer.
 
@@ -44,7 +58,7 @@ A throwaway test on 12 December 2026, with unpatched gpui-shell 0.13.0, in a GPU
 
 ### A small wrapper
 
-Something must wait for requests and pass them to the mod's functions. Rust can't offer JavaScript to a mod, and gpui-shell refuses files or links that lead outside a mod's folder. So the browser copies the mod to a folder of its own, beside a small `start.js`, and runs that. Errors must be changed to name your file, not the copy.
+Something must wait for requests and pass them to the mod's functions. Rust can't offer JavaScript to a mod, and gpui-shell refuses files or links that lead outside a mod's folder. So the browser copies the mod's code to a temporary folder, adds [a small file that starts it](../src/core_api_for_mods/start_data_mod.js), and runs that. Errors are changed to name your file, not the copy. The copy is deleted when the browser quits, but not if it is stopped with Ctrl-C or crashes. Then macOS deletes it later.
 
 ## When a data mod runs
 
@@ -62,7 +76,7 @@ Starting only when a view needs it would save a little memory, but a mod such as
 | Remember what is open or being typed | Read a large text, such as JSON |
 | Ask for a change in a click | Save data, and anything that uses the database |
 
-This helps from step 1, because a query's result is kept. The work is done when [something it uses may have changed](#how-results-are-kept), not at every redraw. It does **not** stop a freeze until data mods [leave the UI thread](#later-off-the-ui-thread). Until then, a data mod should do long work in parts, with an `await` that really waits between them.
+This helps from step 1, because a query's result is kept. The work is done when [something it uses may have changed](#how-results-are-kept), not at every redraw. It does **not** stop a freeze until data mods [leave the UI thread](#later-off-the-ui-thread). Until then, a data mod should do long work in parts, with an `await` that really waits between them. **Nothing lets it wait yet:** timers come from `cx`, which a data mod doesn't get. `core/data` needs a function for this before a mod with heavy work is written.
 
 ## What mods look like
 
@@ -102,7 +116,9 @@ await runDataModAction("bookmarks", "add", { url, title });
 | Rule | Enforced by |
 |---|---|
 | A data mod can't read another data mod | It gets a different `core/data`, without these two functions |
-| A query can't change tabs | The same refusal as in `render()` |
+| A query can't change tabs | The same refusal as in `render()`. It can't see a change that an `async` query makes after an `await` |
+| A data mod can't draw | Importing `gpui-kit`, `gpui-base` or a similar module is an error with file and line |
+| Arguments are one object | An error with file and line. A field that is `undefined` arrives as `null` |
 | `readFromDataMod` works only while drawing | An error with file and line |
 | A misspelled query or action | An error that lists the valid names |
 
@@ -124,13 +140,42 @@ try {
 | The action threw an error | That error, with the data mod's file and line |
 | No such data mod or action | An error that lists the valid names |
 | The data mod is broken and has no working version | An error that says so |
-| No answer within 10 seconds | An error. The action may still finish later, so this doesn't prove that nothing changed |
+| The data mod froze (step 2, not built) | An error that says it [was stopped](#a-mod-that-freezes-is-stopped). Some changes may already have been made |
 
 - **Every failed action goes in the problem list**, whether or not the view catches it. It shows above the view that asked, and in `config-problems`. Rust must add it, because gpui-shell says nothing about a failed promise that nobody catches (tested on 13 December 2026).
 - **Throw only when something is broken.** For an expected outcome, such as "already bookmarked", return a value that says so. Then it isn't listed as a problem.
 - **Nothing is tried again by itself**, because an action that ran twice could add two bookmarks.
 - **Changes made before the error stay.** From step 4, an action can save several items in one call. Then either all of them are saved or none.
-- **The data mod keeps running**, and other views don't notice.
+- **The data mod keeps running**, unless it froze, and other views don't notice.
+
+### A mod that freezes is stopped
+
+**Decided on 13 December 2026, for step 2.** One rule for every kind of mod, and for everything the browser waits for: **a mod that takes too long is stopped. The first time, it is started again by itself. If it freezes again, it stays stopped until its code is saved or the browser starts again.**
+
+- **Code that runs for too long:** use gpui-shell's own time limits, unchanged. It already interrupts the code and says why. We only add stopping the mod.
+- **A query or action that never answers**, such as an `await` that never ends: gpui-shell doesn't notice this, so we add one timer. It starts when the data mod gets the request, and ends after 10 seconds.
+
+#### The first time, it is started again
+
+- **The limit is one number in one place**, such as `RESTARTS_AFTER_A_FREEZE = 1`. It can become a setting when the browser has settings.
+- **Only freezes within 10 minutes of each other count.** Otherwise a mod that froze once a day would be stopped for good on the second day. Saving its code also starts the count again.
+- **It is still listed as a problem**, with a note that the mod was started again. The window shows nothing.
+- **Queries run again** when a view next draws. **Actions don't**, because some of their changes may already have been made. They fail, so the view can say so.
+- **A freeze while loading isn't tried again.** The same code would most likely freeze again, for another 10 seconds.
+- An endless loop in a query freezes the window twice, for 5 seconds each, before the mod is stopped for good.
+
+#### What happens when a mod is stopped
+
+The first three are for a mod that stays stopped. The last three are true for any freeze.
+
+- **You see a short message**, above the view that froze or above each view that uses the data mod: "bookmarks froze, so it was stopped. Ask your agent to run `change-browse config-problems`."
+- **The problem list has the details:** which mod, what it was doing (such as "the query `list`"), and the file and line if known. An `await` that never ends has no line.
+- **Queries get the status `error`**, and keep their last result. None needs a rule of its own about when to run again, because a stopped mod runs nothing.
+- **Actions that were asked for fail at once**, with the same error.
+- **What a data mod had only in memory is lost.** From step 4, what it saved is still there.
+- **If a new version freezes while loading**, the old one keeps running, as with any broken save.
+
+No mod can wait for something slow yet, such as a download, so 10 seconds is plenty. Look at the limit again when one can.
 
 ## Every ID is a GUID
 
@@ -162,16 +207,16 @@ Finding a row by ID took the same time in all four.
 
 ## Black boxes
 
-| Box | Change |
-|---|---|
-| **Data mods** (new, `src/data_mods.rs`) | The only owner of requests that are waiting, kept results, and which data mods run. Knows nothing about tabs or SQLite |
-| **Storage** (new in step 4) | The only box that knows SQLite |
-| Mod runtime | Starts a mod that has no place, and stops it. Says which kind a mod is |
-| Mod finder | Accepts `"type": "data"`, and lists every installed data mod |
-| Core API | Offers `core/data`, different for each kind of mod |
-| Change notifier | A key for a query's result |
-| Live reload | Also watches data mods |
-| Problem list | Problems of a data mod, which has no place |
+| Box | Change | Built |
+|---|---|---|
+| **Data mods** (new, `src/data_mods.rs`) | The only owner of requests that are waiting, kept results, and which data mods run. Knows nothing about tabs or SQLite | Yes |
+| **Storage** (new in step 4) | The only box that knows SQLite | No, step 4 |
+| Mod runtime | Starts a mod that has no place, and stops it. Says which kind a mod is | Yes |
+| Mod finder | Accepts `"type": "data"`, and lists every installed data mod | Yes |
+| Core API | Offers `core/data`, different for each kind of mod | Yes |
+| Change notifier | A key for a query's result | Yes |
+| Live reload | Also watches data mods | Starts them. Watching is step 2 |
+| Problem list | Problems of a data mod, which has no place | Yes |
 
 ## How results are kept
 
@@ -182,8 +227,8 @@ Each is kept under **the data mod, the query and its arguments**. So `list({ fol
 1. **First read:** nothing is kept yet. The view gets `loading`, and the query runs. Then the view draws again with the result.
 2. **Later reads:** the view gets the kept result at once. No data mod code runs.
 3. **Something changes:** the queries it could affect run again. Views keep the old result meanwhile, so nothing flickers.
-4. **The new result is compared with the old one.** If it is the same, nothing is redrawn. If not, every view draws again, as in [stage 1](09-reactivity.md#build-it-in-three-stages).
-5. **No view read it when it last drew:** it is forgotten.
+4. **The new result is compared with the old one.** If it is the same, nothing is redrawn. If not, every view draws again, as in [stage 1](09-reactivity.md#build-it-in-three-stages). After a reload, views always draw again.
+5. **No view read it when it last drew:** it is forgotten, the next time something changes.
 
 | What changed | Queries that run again |
 |---|---|
@@ -199,24 +244,106 @@ Each is kept under **the data mod, the query and its arguments**. So `list({ fol
 
 Sizes: **S** is a day or two, **M** is several days to two weeks.
 
-### Step 1: one data mod, two views, nothing saved (M)
+### Step 1: one data mod, one view, nothing saved (M)
 
-Build `core/data`, the data mods box and the wrapper. Use `bookmarks` and two small views, as test mods only.
+**Built.** See [the result](#built).
 
-**Done when** the stage 1 list in [Reactivity](09-reactivity.md#what-must-be-proven) passes, except reloading, and 500 rows have been measured in the real app.
+Build `core/data`, the data mods box and the wrapper. Try them with two test mods, which don't ship with the browser:
+
+| Mod | Type | Does |
+|---|---|---|
+| `bookmarks` | Data | Keeps the bookmarks, in memory |
+| `bookmarks-panel` | View | "Bookmark this page" at the top, and below it every bookmark, with a button to remove it |
+
+**To test sharing, `bookmarks-panel` is in the layout twice, side by side.** Each place runs its own copy, and they know nothing about each other. So a bookmark added in one must appear in the other.
+
+#### Try it yourself
+
+Step 1 includes a setup folder, `examples/bookmarks-test/`, with both mods and this `layout.json`. It shows two panels next to each other, between the tabs and the page:
+
+```json
+{ "row": [
+  { "mod": "vertical-tabs", "size": 200 },
+  { "mod": "bookmarks-panel", "id": "bookmarks-left", "size": 240 },
+  { "mod": "bookmarks-panel", "id": "bookmarks-right", "size": 240 },
+  { "pages": true }
+] }
+```
+
+```sh
+./run.sh --config examples/bookmarks-test     # your own setup isn't touched
+```
+
+| Do this | You should see |
+|---|---|
+| Click "Bookmark this page" in the left panel | The bookmark appears in both panels |
+| Remove it in the right panel | It goes from both |
+| Open another page, and bookmark it in the right panel | Both panels list it, in the same order |
+| Quit and open the browser again | Both are empty, because nothing is saved until step 4 |
+
+The automated tests use the same folder, so what you try is what they check.
+
+**Done when** the stage 1 list in [Reactivity](09-reactivity.md#what-must-be-proven) passes, except reloading, and 500 rows have been measured in the real app, and you have tried the table above. Where that list says two views, use the two places.
+
+- [x] The stage 1 list passes in automated tests, except reloading
+- [x] 500 rows measured in the real app
+- [x] The user has tried the table above, and it works
+
+#### Built
+
+Everything above, on 13 December 2026, with unpatched gpui-shell. The code is in `src/data_mods.rs`, `src/mod_runtime/copy_of_data_mod.rs` and `src/core_api_for_mods/`. How the boxes fit together is in the [map](architecture.html), under "You add a bookmark".
+
+**500 rows, measured in the real app** (release build), with both panels on screen, so 1,000 rows. Every title changes each second:
+
+| List | Draw the whole window | Of that, `render()` of one panel | From asking for the change to the new list in `render()` |
+|---|---|---|---|
+| Every row described | 38 ms | 4.6 ms | 3 to 56 ms |
+| `uniform_list`, gpui-shell's virtual list | 5 ms | 0.6 ms | 5 to 12 ms |
+
+A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list must use the virtual list**. Most of the 38 ms is GPUI laying out rows that nobody sees.
+
+**What step 1 doesn't do yet:**
+
+- Saving a data mod changes nothing until you open the browser again. (Step 2)
+- A query or action that never finishes is never given up on. The problem list names an endless loop, and later requests still work, but a query stays `loading`. (Step 2)
+- Actions start in the order they were asked for. Their promises may finish in a slightly different order, because gpui-shell sends each answer through other threads.
+- A data mod has no way to wait, so it can't do long work in parts. No step covers this yet. See [heavy work](#heavy-work-goes-in-data-mods).
+- **Not looked into:** the `uniform_list` panel used for measuring logged two errors, because its row function got an index with no row. Find out why before a shipped mod uses `uniform_list`.
 
 ### Step 2: reloading and failures (S–M)
 
-- Load the new version first. Stop the old one only if that worked. Requests wait meanwhile, and views keep the old result, marked `stale`.
-- Give up on a request after 10 seconds. Don't run a query again by itself after an endless loop, until the mod is saved.
+**Next.** Today `src/live_reload.rs` starts data mods once, and `src/data_mods.rs` has no time limit. `takes_too_long` in `src/mod_runtime.rs` already does part of this for drawing.
 
-**Done when** a broken save changes nothing, and a missing, failing or stuck data mod never breaks a view.
+- Load the new version first. Switch to it only if that worked, and then stop the old one. The old one gets every request until the switch, and the new one every request after it.
+- **As soon as the new version takes over, its queries run and the views draw again with the new results.** Until those arrive, usually within milliseconds, the old results stay on screen, so nothing flashes "Loading".
+- An action that the old version hasn't finished at the switch fails, with an error that says the mod was reloaded. It isn't run again, because some of its changes may already have been made.
+- [Stop a mod that freezes](#a-mod-that-freezes-is-stopped), with one rule for loading, drawing, queries and actions.
+- Then start it again by itself the first time. Build this last, because it is a reload that nobody asked for.
+
+**Done when** a broken save changes nothing, a missing, failing or frozen data mod never breaks a view, a mod that freezes once is started again, and one that freezes twice is stopped, with a message in the window and the details in `config-problems`.
 
 ### Step 3: tools for agents (S)
 
-- `config-problems` and `check` include data mods, with your own file names.
-- Errors in a mod's own `async` code. Today, one that nobody catches is lost, except inside `cx.spawn`. Either report them all, which probably needs a patched gpui-shell, or have the guide and `check` insist on `cx.spawn`.
-- Types for `core/data`, and a section in the mod-writing skill.
+- ~~`config-problems` and `check` include data mods, with your own file names.~~ Done in step 1.
+- **A rule about `await` in the mod-writing skill**, which says nothing about it today. Add this text:
+
+  > Put every `await` in a view mod inside `cx.spawn(async (cx) => …)`, and use the `cx` it gives you. Anywhere else, an error after the `await` is lost, and the old `cx` no longer works.
+
+  - gpui-shell reports these errors only inside `cx.spawn`. Reporting the others needs a change in gpui-shell, so we don't do that now.
+  - Two examples break this rule, so fix them too: `examples/bookmarks-test/mods/bookmarks-panel/main.js`, and the one under [When an action fails](#when-an-action-fails). Test that the panel shows its message when an action fails.
+- **Type everything in `core/data`**, so `check` finds mistakes in names, arguments and results. Today they are plain text and `any`. Tried with TypeScript on 13 December 2026, and it works:
+  - At each start, list every installed data mod in `types/`:
+
+    ```ts
+    interface InstalledDataMods {
+      bookmarks: typeof import("../mods/bookmarks/main.js").default;
+    }
+    ```
+  - `readFromDataMod` and `runDataModAction` take their names, arguments and results from that list.
+  - A `DataMod` type checks a data mod's shape, such as `querys`.
+  - Mods describe their data and arguments in comments: `/** @type {{ id: string, title: string }[]} */`. Without one, those are `any`.
+  - **Not solved:** using a function meant for the other kind of mod, such as `newId` in a view. That is still an error only when the mod loads.
+- A section about data mods in the mod-writing skill, including those comments. Step 4 adds [how to handle old saved items](#no-migrations).
 - A firm rule in that skill: **never put heavy work in a view mod**, with the table [above](#heavy-work-goes-in-data-mods).
 
 **Done when** an agent writes a data mod and a view for it, without help.
@@ -263,10 +390,14 @@ The browser writes this, and it knows nothing about bookmarks or any other mod. 
 
 #### No migrations
 
-Mods have no schema, so there is none to migrate. But old items keep their old shape when a mod's code changes, so the guide for agents must say:
+Saved items have no fixed shape, so there is nothing to migrate. But when you ask an agent for something new, such as a colour for each bookmark, the old bookmarks won't have one. **You should never have to know or decide anything about that.** So add this to the mod-writing skill:
 
-- **Add fields, and don't rename them or change what they mean.**
-- **Expect old items to lack new fields**, such as `item.colour ?? null`.
+> Saved items have no fixed shape, and old ones lack any field you add later. Handle that yourself, and don't ask the user about migrations.
+>
+> - **Fill in missing fields in the data mod**, in one function that every query uses: `({ colour: null, ...item })`. Then no view has to know which items are old.
+> - **Views must look right when a field is empty.** Show a default or nothing, never "undefined".
+> - **Only add fields.** Never rename one, or change what it means. Add a new one instead, and fill it in from the old one.
+> - **Keep fields you don't know** when you save an item: `saveItem({ ...item, colour })`.
 
 #### Who owns what
 
@@ -280,7 +411,7 @@ This stops mistakes, not attacks. Any program that runs as you can open the file
 
 SQLite runs on a thread of its own. Back up each file daily if it changed.
 
-**Done when** bookmarks are still there after a forced quit, and one mod's backup can be restored without touching the others.
+**Done when** bookmarks are still there after a forced quit, an agent can add a field to bookmarks without breaking old ones or asking about them, and one mod's backup can be restored without touching the others.
 
 ### Step 5: save tabs (M)
 
@@ -339,6 +470,6 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 
 | Question | Suggestion |
 |---|---|
-| Is `readFromDataMod` a good name? | Yes. `runDataModAction` is decided |
+| ~~Is `readFromDataMod` a good name?~~ | Yes, and step 1 uses it. `runDataModAction` too |
 | Is `dev.changebrowse.browser` the final bundle ID? | Decide before logins are saved |
-| Is a 5 second freeze acceptable for an endless loop? | For now. A shorter limit needs a patched gpui-shell |
+| ~~Is a 5 second freeze acceptable for an endless loop?~~ | Yes. We keep gpui-shell's limits, because changing them needs a patch |

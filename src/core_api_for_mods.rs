@@ -1,17 +1,30 @@
 //! The only door between JavaScript and the browser: the functions that mods
-//! import from `core/tabs`. Only plain data goes through. See docs/03-tabs.md.
+//! import from `core/tabs` and `core/data`. Only plain data goes through. See
+//! docs/03-tabs.md and docs/11-data-mods-plan.md.
+
+mod core_data;
 
 use crate::{
     browser::Browser,
+    data_mods::DataMods,
+    mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
     tabs::{Live, Tab, TabId, TabStore},
 };
 use anyhow::Result;
+use core_data::{
+    CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
+    make_core_data_for_view_mods, make_run_data_mod,
+};
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
 };
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use url::Url;
 
 const CORE_API_VERSION: &str = "1";
@@ -59,18 +72,48 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   export function reloadTab(id: string): void;
 "#;
 
-/// The functions for mods in `window`. They all act on `browser`.
-pub fn core_api_for_mods(browser: &Entity<Browser>, window: AnyWindowHandle) -> CoreApi {
-    let browser = browser.downgrade();
+/// The functions for mods in `window`. They all act on `browser` and `data_mods`.
+pub fn core_api_for_mods(
+    browser: &Entity<Browser>,
+    data_mods: &Entity<DataMods>,
+    window: AnyWindowHandle,
+) -> CoreApi {
+    let make_caller = {
+        let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
+        Rc::new(move |calling_mod| Caller {
+            calling_mod,
+            browser: browser.clone(),
+            data_mods: data_mods.clone(),
+            window,
+            is_in_query: Rc::default(),
+        })
+    };
     CoreApi {
         version: CORE_API_VERSION,
-        make_modules_for: Box::new(move |calling_mod| {
-            vec![make_core_tabs(Caller {
-                calling_mod,
-                browser: browser.clone(),
-                window,
-            })]
+        make_modules_for: Box::new({
+            let make_caller = make_caller.clone();
+            move |calling_mod| {
+                let caller = make_caller(calling_mod);
+                let mut modules = vec![make_core_tabs(caller.clone())];
+                match caller.calling_mod.kind {
+                    ModKind::View => modules.push(make_core_data_for_view_mods(&caller)),
+                    ModKind::Data => modules.extend([
+                        make_core_data_for_data_mods(),
+                        make_run_data_mod(
+                            &caller.calling_mod,
+                            &caller.data_mods,
+                            &caller.is_in_query,
+                        ),
+                    ]),
+                }
+                modules
+            }
         }),
+        make_modules_for_types: Box::new(move |calling_mod| {
+            let caller = make_caller(calling_mod);
+            vec![make_core_data_for_types(&caller), make_core_tabs(caller)]
+        }),
+        code_that_starts_data_mods: CODE_THAT_STARTS_DATA_MODS,
     }
 }
 
@@ -153,7 +196,11 @@ fn make_core_tabs(caller: Caller) -> HostModule {
 struct Caller {
     calling_mod: CallingMod,
     browser: WeakEntity<Browser>,
+    data_mods: WeakEntity<DataMods>,
     window: AnyWindowHandle,
+    /// Whether one of a data mod's queries runs now. Like `render()`, it may only
+    /// read.
+    is_in_query: Rc<Cell<bool>>,
 }
 
 impl Caller {
@@ -163,8 +210,29 @@ impl Caller {
                 .browser
                 .upgrade()
                 .ok_or_else(|| HostError::new("the browser is closing"))?;
+            if self.calling_mod.kind == ModKind::Data {
+                let id = &self.calling_mod.id;
+                self.data_mods
+                    .update(cx, |data_mods, _| data_mods.note_that_facts_were_read(id))
+                    .ok();
+            }
             Ok(read(browser.read(cx).read_tab_store()))
         })
+    }
+
+    /// Refuses a change while the mod is only meant to read, because it could cause
+    /// the same reading again, forever.
+    fn refuse_while_only_reading(&self, function: &str) -> Result<(), HostError> {
+        let error = if self.calling_mod.is_drawing() {
+            "while drawing. Call it from a click or another event."
+        } else if self.is_in_query.get() {
+            "in a query. Call it from an action."
+        } else {
+            return Ok(());
+        };
+        Err(HostError::new(format!(
+            "{function}() can't be used {error}"
+        )))
     }
 
     /// Asks the browser for a change. It runs just after the click or event,
@@ -174,15 +242,12 @@ impl Caller {
         function: &'static str,
         act: impl FnOnce(&mut Browser, &mut Window, &mut Context<Browser>) -> Result<()> + 'static,
     ) -> HostResult {
-        if self.calling_mod.is_drawing() {
-            return Err(HostError::new(format!(
-                "{function}() can't be used while drawing. Call it from a click or another event."
-            )));
-        }
+        self.refuse_while_only_reading(function)?;
         let Self {
             calling_mod,
             browser,
             window,
+            ..
         } = self.clone();
         with_app(|cx| {
             cx.defer(move |cx| {

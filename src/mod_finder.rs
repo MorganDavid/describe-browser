@@ -5,7 +5,7 @@
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsString,
     fmt, fs,
     os::unix::fs::MetadataExt,
@@ -13,8 +13,9 @@ use std::{
 };
 
 /// Tells editors and `check` how to check mods against the types beside it.
-/// Plain JavaScript can't say what type `cx` is, so `noImplicitAny` would
-/// complain about every mod. `types` keeps out packages in folders above.
+/// Plain JavaScript can't say what type `cx` or a caught `error` is, so
+/// `noImplicitAny` and `useUnknownInCatchVariables` would complain about every mod.
+/// `types` keeps out packages in folders above.
 const EDITOR_SETTINGS: &str = r#"{
   "compilerOptions": {
     "target": "ES2022",
@@ -26,6 +27,7 @@ const EDITOR_SETTINGS: &str = r#"{
     "strict": true,
     "noImplicitAny": false,
     "strictNullChecks": false,
+    "useUnknownInCatchVariables": false,
     "noEmit": true
   },
   "include": ["types", "mods"]
@@ -80,11 +82,22 @@ struct FileStamp {
     inode: u64,
 }
 
+/// What `type` in a `mod.json` says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModKind {
+    /// Draws something, in a place in the layout.
+    View,
+    /// Owns data and never draws. It has no place.
+    Data,
+}
+
 /// A mod whose `mod.json` makes sense. Its code hasn't been looked at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoundMod {
     /// Also the name of its folder.
     pub id: String,
+    pub kind: ModKind,
     pub folder: PathBuf,
     /// Relative to `folder`.
     pub entry_file: String,
@@ -108,7 +121,7 @@ impl fmt::Display for ModFailure {
 
 #[derive(Deserialize)]
 struct ModDescriptionFile {
-    r#type: String,
+    r#type: ModKind,
     entry: String,
     core: String,
 }
@@ -153,6 +166,20 @@ impl ModFinder {
                     .map_err(|error| format!("could not be read: {error}")),
                 path,
             })
+            .collect()
+    }
+
+    /// The ID of every installed mod, yours and the shipped ones, whether or not it
+    /// can be used.
+    pub fn list_mods(&self) -> BTreeSet<String> {
+        let folders = self.folders_with_mods().into_iter();
+        // A folder that isn't there has no mods in it.
+        let entries = folders.filter_map(|folder| fs::read_dir(folder).ok());
+        entries
+            .flat_map(|entries| entries.flatten())
+            .filter(|entry| entry.path().join("mod.json").is_file())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| !name.starts_with('.'))
             .collect()
     }
 
@@ -301,13 +328,6 @@ fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
         fs::read_to_string(&path).with_context(|| format!("could not read {}", path.display()))?;
     let description: ModDescriptionFile =
         serde_json::from_str(&text).with_context(|| path.display().to_string())?;
-    if description.r#type != "view" {
-        bail!(
-            "{}: \"type\" is \"{}\", but only \"view\" works so far",
-            path.display(),
-            description.r#type
-        );
-    }
     let is_inside_folder = Path::new(&description.entry)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -319,6 +339,7 @@ fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     }
     Ok(FoundMod {
         id: mod_id.into(),
+        kind: description.r#type,
         folder: folder.into(),
         entry_file: description.entry,
         core_version: description.core,
@@ -343,6 +364,7 @@ mod tests {
         let finder = finder_in(&folder);
         let shipped = FoundMod {
             id: "tabs".into(),
+            kind: ModKind::View,
             folder: folder.path().join("shipped/mods/tabs"),
             entry_file: "main.js".into(),
             core_version: "1".into(),
@@ -355,6 +377,7 @@ mod tests {
         );
         let yours = FoundMod {
             id: "tabs".into(),
+            kind: ModKind::View,
             folder: folder.path().join("setup/mods/tabs"),
             entry_file: "src/mine.js".into(),
             core_version: "2".into(),
@@ -371,8 +394,8 @@ mod tests {
             ("{", "line 1"),
             (r#"{ "type": "view", "core": "1" }"#, "`entry`"),
             (
-                r#"{ "type": "data", "entry": "main.js", "core": "1" }"#,
-                "\"data\"",
+                r#"{ "type": "theme", "entry": "main.js", "core": "1" }"#,
+                "unknown variant `theme`, expected `view` or `data`",
             ),
             (
                 r#"{ "type": "view", "entry": "../other/main.js", "core": "1" }"#,
@@ -387,6 +410,28 @@ mod tests {
             assert!(failure.message.contains("setup/mods/tabs/mod.json"));
             assert!(copies[1].is_ok());
         }
+    }
+
+    #[test]
+    fn every_installed_mod_is_listed_once_and_says_its_kind() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        assert!(finder.list_mods().is_empty());
+
+        folder.write("shipped/mods/tabs/mod.json", GOOD);
+        folder.write("setup/mods/tabs/mod.json", GOOD);
+        let data = GOOD.replace("view", "data");
+        folder.write("setup/mods/bookmarks/mod.json", &data);
+        // It may be a data mod, so whoever asks must be able to say what is wrong.
+        folder.write("setup/mods/broken/mod.json", "{");
+        for not_a_mod in ["notes/main.js", ".hidden/mod.json", "file"] {
+            folder.write(&format!("setup/mods/{not_a_mod}"), GOOD);
+        }
+        let listed: Vec<_> = finder.list_mods().into_iter().collect();
+        assert_eq!(listed, ["bookmarks", "broken", "tabs"]);
+        let kind = |mod_id| finder.find_mod_folders(mod_id)[0].as_ref().unwrap().kind;
+        assert_eq!(kind("bookmarks"), ModKind::Data);
+        assert_eq!(kind("tabs"), ModKind::View);
     }
 
     #[test]

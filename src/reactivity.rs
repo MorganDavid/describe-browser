@@ -10,7 +10,7 @@ use crate::tabs::TabId;
 use gpui::{App, Global};
 use std::rc::Rc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     /// Changes when a tab opens, closes or changes in any way.
     Tabs,
@@ -18,6 +18,14 @@ pub enum Key {
     Tab(TabId),
     /// Changes when a different tab is showing.
     ShownTab,
+    /// Changes when one query of a data mod, with these arguments, gives a
+    /// different answer.
+    DataModResult {
+        data_mod: Rc<str>,
+        query: Rc<str>,
+        /// As JSON, with the names in order.
+        arguments: Rc<str>,
+    },
 }
 
 type ChangeListener = Rc<dyn Fn(Key, &mut App)>;
@@ -44,7 +52,7 @@ pub fn read(_key: Key) {}
 pub fn publish(key: Key, cx: &mut App) {
     let listeners = cx.default_global::<ChangeListeners>().0.clone();
     for listener in listeners {
-        listener(key, cx);
+        listener(key.clone(), cx);
     }
 }
 
