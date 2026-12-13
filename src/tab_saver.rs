@@ -71,7 +71,7 @@ impl TabSaver {
         let saver = this.clone();
         let save_soon = move |key, cx: &mut App| match key {
             Key::Tabs | Key::Tab(_) | Key::ShownTab => saver.save_soon(cx),
-            Key::DataMod(_) | Key::DataModResult { .. } => {}
+            Key::DataMod(_) | Key::DataModResult { .. } | Key::Theme => {}
         };
         when_something_changes(save_soon, cx);
         this

@@ -136,6 +136,7 @@ mod tests {
             "hook-log-panel",
             "hooks-checklist",
             "checklist-panel",
+            "theme-toggle-panel",
         ] {
             let code = folder.path().join("mods").join(name).join("main.js");
             assert!(code.is_file(), "{name}");

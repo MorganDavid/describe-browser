@@ -625,7 +625,7 @@ fn the_shipped_tabs_have_a_menu(cx: &mut TestAppContext) {
     // The choices, from the top, are below the row.
     let choose = |number: usize, cx: &mut VisualTestContext| {
         right_click_at(60., first_row, cx);
-        click_panel(50. + 24. * number as f32, cx);
+        click_panel(50. + 22. * number as f32, cx);
     };
     choose(0, cx);
     assert_eq!(setup.web.calls(tab)[1..], ["reload"]);
@@ -638,7 +638,7 @@ fn the_shipped_tabs_have_a_menu(cx: &mut TestAppContext) {
             None => cx.simulate_keystrokes("escape"),
             Some(y) => click_panel(y, cx),
         }
-        click_panel(50. + 24. * 3., cx);
+        click_panel(50. + 22. * 3., cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
     }
     choose(4, cx);

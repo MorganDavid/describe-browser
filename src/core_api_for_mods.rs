@@ -1,8 +1,9 @@
 //! The only door between JavaScript and the browser: the functions that mods
-//! import from `core/tabs` and `core/data`. Only plain data goes through. See
+//! import from `core/tabs`, `core/data` and `core/theme`. Only plain data goes through. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
 mod core_data;
+mod core_theme;
 mod decisions;
 mod events;
 
@@ -14,12 +15,14 @@ use crate::{
     mod_runtime::{CallingMod, CoreApi},
     storage::Storage,
     tabs::{Live, Tab, TabId, TabStore},
+    theme::Theme,
 };
 use anyhow::Result;
 use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
+use core_theme::make_core_theme;
 use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
@@ -100,20 +103,23 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   export function reloadTab(id: string): void;
 "#;
 
-/// The functions for mods in `window`. They all act on these three.
+/// The functions for mods in `window`. They all act on these four.
 pub fn core_api_for_mods(
     browser: &Entity<Browser>,
     data_mods: &Entity<DataMods>,
     storage: Storage,
+    theme: &Entity<Theme>,
     window: AnyWindowHandle,
 ) -> CoreApi {
     let make_caller = {
         let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
+        let theme = theme.downgrade();
         Rc::new(move |calling_mod| Caller {
             calling_mod,
             browser: browser.clone(),
             data_mods: data_mods.clone(),
             storage: storage.clone(),
+            theme: theme.clone(),
             window,
             only_reads_in: Rc::default(),
         })
@@ -126,7 +132,10 @@ pub fn core_api_for_mods(
                 let caller = make_caller(calling_mod);
                 let mut modules = vec![make_core_tabs(caller.clone())];
                 match caller.calling_mod.kind {
-                    ModKind::View => modules.push(make_core_data_for_view_mods(&caller)),
+                    ModKind::View => modules.extend([
+                        make_core_data_for_view_mods(&caller),
+                        make_core_theme(caller),
+                    ]),
                     ModKind::Data => modules.extend([
                         make_core_data_for_data_mods(&caller),
                         make_run_data_mod(
@@ -141,7 +150,11 @@ pub fn core_api_for_mods(
         }),
         make_modules_for_types: Box::new(move |calling_mod| {
             let caller = make_caller(calling_mod);
-            vec![make_core_data_for_types(&caller), make_core_tabs(caller)]
+            vec![
+                make_core_data_for_types(&caller),
+                make_core_theme(caller.clone()),
+                make_core_tabs(caller),
+            ]
         }),
         code_that_starts_data_mods: CODE_THAT_STARTS_DATA_MODS,
     }
@@ -284,6 +297,7 @@ struct Caller {
     browser: WeakEntity<Browser>,
     data_mods: WeakEntity<DataMods>,
     storage: Storage,
+    theme: WeakEntity<Theme>,
     window: AnyWindowHandle,
     /// What a data mod does now if it may only read, like `render()`: a query or a
     /// decision.

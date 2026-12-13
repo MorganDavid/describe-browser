@@ -22,6 +22,8 @@ cp macos/Info.plist "$app/Contents/Info.plist"
 cp "target/$profile/change-browse" "$app/Contents/MacOS/change-browse"
 cp -R mods "$app/Contents/Resources/mods"
 cp layout.json "$app/Contents/Resources/layout.json"
+# Of the icons and the font, which are inside the program.
+cp -R licenses "$app/Contents/Resources/licenses"
 # For `change-browse check`. Everything else works without it.
 if typescript=$(./get-typescript.sh); then
     cp -R "$typescript" "$app/Contents/Resources/typescript"

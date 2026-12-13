@@ -1,4 +1,5 @@
-// One step for every hook: what to do, what should happen, and what did. `checklist-panel`
+// One step for every hook, and some for how things look, which have a `title` and are
+// ticked by hand: what to do, what should happen, and what did. `checklist-panel`
 // shows them. Each step has a Rust test with the same name as its `id`, in
 // src/connect_boxes/tests_of_test_config.rs.
 
@@ -90,6 +91,12 @@ const STEPS = [
     todo: "Press “Open two tabs”, above. Then press Cmd+W.",
     expected: "“Chosen by a mod” comes on screen, not the tab you were on before.",
   },
+  {
+    id: "switch_between_dark_and_light",
+    title: "Switch between dark and light",
+    todo: "Press “Switch to dark”, at the top right. Then press it again.",
+    expected: "The whole window turns dark, and then light again. Only the page stays as it is.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */
@@ -117,6 +124,10 @@ const dataMod = {
       // Never shown, so the browser by itself would not choose it.
       state.chosenId = openTab(CHOSEN_PAGE, { show: false });
       state.closingId = openTab(CLOSING_PAGE);
+    }),
+
+    tickStep: ({ id }) => changeState(({ results }) => {
+      results[id] = { worked: true, happened: "You said that it works." };
     }),
 
     startAgain: () => changeState(({ results }) => {

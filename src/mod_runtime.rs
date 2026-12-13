@@ -21,7 +21,7 @@ use gpui_base::{
     input::{InputBaseState, InputEditorStyle, InputMode, InputModeKind, TextareaMode},
 };
 use gpui_shell::{
-    Capabilities, HostModule, ScriptView, ShellRuntime,
+    Capabilities, FrozenComponentRegistry, HostModule, ScriptView, ShellRuntime,
     plugin::MANIFEST_FILE,
     policy::{self, Policy},
 };
@@ -243,13 +243,15 @@ struct RunningFrom {
 }
 
 impl ModRuntime {
-    /// `tell` hears everything that happens to mods. It mustn't call the runtime.
+    /// `components` are the finished ones that mods can import. `tell` hears everything
+    /// that happens to mods. It mustn't call the runtime.
     pub fn new(
         core_api: CoreApi,
+        components: FrozenComponentRegistry,
         tell: impl Fn(ModNews, &mut App) + 'static,
         cx: &mut App,
     ) -> Result<Rc<Self>> {
-        let shell_runtime = ShellRuntime::new(cx)?;
+        let shell_runtime = ShellRuntime::new_with_components(cx, components)?;
         // Otherwise it would write types into every mod's own folder.
         shell_runtime.set_editor_files(false);
         show_selected_text_in_text_fields_of::<InputMode>(cx);
@@ -1185,7 +1187,8 @@ export default class { init() { start(); } }"#,
                 }
             };
             gpui_shell::init(cx);
-            let runtime = ModRuntime::new(core_api, tell, cx).unwrap();
+            let runtime =
+                ModRuntime::new(core_api, FrozenComponentRegistry::default(), tell, cx).unwrap();
             Self {
                 folder: TemporaryFolder::new(),
                 runtime,

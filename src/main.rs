@@ -14,10 +14,12 @@ mod problem_list;
 mod reactivity;
 mod restart;
 mod storage;
+mod styled_components_for_mods;
 mod tab_saver;
 mod tabs;
 #[cfg(test)]
 mod temporary_folder;
+mod theme;
 mod web;
 mod window_picture;
 
@@ -34,6 +36,7 @@ use mod_finder::ModFinder;
 use restart::open_again_after_quitting;
 use std::process::ExitCode;
 use storage::{IsInUse, Storage};
+use styled_components_for_mods::Icons;
 use web::WebKit;
 
 actions!(
@@ -79,9 +82,10 @@ fn main() -> ExitCode {
         futures::channel::mpsc::unbounded().1
     });
     gpui_platform::application()
+        .with_assets(Icons)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            gpui_shell::init(cx);
+            styled_components_for_mods::init(cx);
             layout::init(cx);
             set_up_menus(&mod_finder, cx);
 
