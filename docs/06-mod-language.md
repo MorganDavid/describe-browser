@@ -129,7 +129,7 @@ A data mod's is in [Storage and data mods](04-storage-and-data-mods.md#writing-a
 |---|---|---|
 | `gpui-kit`, `gpui-base` | Elements, styles, inputs, animation | View mods |
 | `core/ui` | Dragging, overlays; later `Page` and `Mod`, for [placing other mods](05-ui.md#mods-inside-mods) | View mods |
-| `core/layout` | Show, hide, resize and move places in the [layout](05-ui.md#the-layout) | View mods |
+| `core/layout` | Show, hide, resize and move panels in the [layout](05-ui.md#the-layout) | View mods |
 | `core/data` | `useDatamod`, `useDatamods`, `datamod` | View mods |
 | `core/data` | `saveItem`, `getItem`, `getAllItems`, `deleteItem` | Data mods |
 | `core/tabs`, `core/pages`, `core/storage`, `core/system` | The core's abilities, listed below | Both |
@@ -154,7 +154,7 @@ If a mod can't do something with this list, that is a gap in the core. Phases re
 | `core/tabs` | Read tabs, panes and windows | `tabs.read` | 1 |
 | | Open, close, show, navigate, sleep; create and focus panes | `tabs.control` | 1 |
 | | See private tabs | `tabs.private` | 3 |
-| `core/layout` | Read places; show, hide, resize and move them | `layout` | 1 |
+| `core/layout` | Read panels; show, hide, resize and move them | `layout` | 1 |
 | `core/pages` | Find, zoom, print | `tabs.control` | 2 |
 | | Snapshots | `pages.snapshot` | 2 |
 | | Add items to the page's right-click menu | `pages.menu` | 2 |
@@ -317,4 +317,4 @@ This makes mistakes visible and gives you something to review. As explained in [
 | MOD-15 | Running mods from people you don't trust safely | Later |
 | MOD-16 | A setup or a single mod can be shared through Git | Should, just after the MVP |
 | MOD-17 | Every mod works without files from outside its own folder | Must |
-| MOD-18 | An added mod that suggests a place appears without an agent or hand editing, in any layout | Must for `browser add` |
+| MOD-18 | An added mod that suggests where it goes appears without an agent or hand editing, in any layout | Must for `browser add` |

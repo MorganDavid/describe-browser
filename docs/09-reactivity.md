@@ -143,7 +143,7 @@ Everything readable has a **key** and a **version number**. The key is made of w
 | `tabs` | A tab opens, closes or has any visible change |
 | `tab:<id>` | That tab changes |
 | `panes:w1` | A pane in window 1 changes |
-| `layout` | A place moves, or is resized, shown or hidden |
+| `layout` | A panel moves, or is resized, shown or hidden |
 | `kv:vertical-tabs/openFolders` | That setting changes |
 | `db:bookmarks/bookmarks` | That collection changes: first the mod, then the collection |
 | `query:bookmarks.list({"folder":"Work"})` | That query's result changes |

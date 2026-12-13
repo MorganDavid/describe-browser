@@ -14,7 +14,7 @@ Evidence: [research/tabs-data.md](research/tabs-data.md).
 |---|---|---|
 | Examples | `tab-organizer`, `bookmarks`, `history` | `vertical-tabs`, `address-bar`, `bookmarks-panel` |
 | Draws something | Never | Always |
-| Runs | Once, all the time | Once for each place it is shown |
+| Runs | Once, all the time | Once for each panel it is shown |
 | Database | Yes | No, only small saved settings |
 | Offers data and actions | Yes | No |
 | Can read | The core and its own data | The core, its own settings and **any data mod** |

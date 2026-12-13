@@ -150,7 +150,7 @@ flowchart LR
 3. **`core/tabs`**, with its types. The functions are the ones marked MVP in [Tabs](03-tabs.md#functions).
 4. **Redrawing.** When something changes, refresh every mod, at most once per frame.
 5. **The `vertical-tabs` mod**, replacing the Rust tab list. Click a title to switch. Shortcuts and the test menu stay in Rust until stage 7.
-6. **Failures.** Show the error in the mod's place. If your copy of a mod can't load, use the shipped one and say so.
+6. **Failures.** Show the error in the mod's panel. If your copy of a mod can't load, use the shipped one and say so.
 7. **Types.** Turn off gpui-shell's editor files. At each start, write `types/` and `jsconfig.json` to the setup folder, and a `.gitignore` for them if there isn't one.
 
 ```js
@@ -205,8 +205,8 @@ Built. See [how it works](stage-5-how-it-works.md).
 - `row`, `column`, `mod` and `pages`, with `id`, `size`, `min`, `max`, `resizable` and `hidden`. `pages` shows the current tab's page. `props`, `reveal` and the `header` mod come later.
 - A shipped `layout.json`, as below, which `run.sh` copies into the app's `Resources`.
 - Read `layout.json` from the setup folder, or else the shipped one. The mod finder reads the text, and the Layout box understands it.
-- Start one mod for each place. Any mod named in the file is used, not only `vertical-tabs`.
-- Drag the line between places to resize them, using what part 1 taught us. In the MVP the new size lasts until you quit.
+- Start one mod for each panel. Any mod named in the file is used, not only `vertical-tabs`.
+- Drag the line between panels to resize them, using what part 1 taught us. In the MVP the new size lasts until you quit.
 
 ```json
 { "row": [
@@ -219,7 +219,7 @@ Built. See [how it works](stage-5-how-it-works.md).
 - The whole window comes from the layout file.
 - Swapping the two entries moves the sidebar to the right.
 - A second mod appears after adding its folder and one line to the layout.
-- An error in one mod shows an error box in its place, and the other mods and the page keep working.
+- An error in one mod shows an error box in its panel, and the other mods and the page keep working.
 - A broken layout file shows an error and the shipped layout is used.
 - Dragging the sidebar's edge is smooth beside a heavy page.
 
@@ -345,7 +345,7 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 ## Rules while building
 
 - **No saving.** No SQLite, settings file, `kv` or tab list on disk. If a mod needs to remember something, it keeps it on `this` and loses it on reload.
-- **No features in Rust.** If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. The layout knows that a mod has a place, not what the mod is for. Stage 2's temporary menu is the one exception, and stage 7 removes it.
+- **No features in Rust.** If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. The layout knows that a mod has a panel, not what the mod is for. Stage 2's temporary menu is the one exception, and stage 7 removes it.
 - **Finish each stage's checks before starting the next.**
 - **Commit at the end of each stage**, so there is always a working version to return to.
 - **Take shortcuts in mods, not in the core API.** Mods are easy to rewrite later; names that mods depend on are not.
@@ -353,7 +353,7 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 ## After the MVP
 
 1. **More for agents:** `check` without a running browser, which loads and draws each mod once. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
-2. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
+2. **Basic sharing:** `browser add`, which gives a new mod a panel [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
 3. **Data mods (built):** one data mod with no view, read by a view that is on screen twice (prototype B). Its data can stay in memory at first. See the [build plan](11-data-mods-plan.md), which also covers saving and `tab-organizer`.
 4. **Saving (built, except sizes):** switch WebKit to its normal data store, which [saves logins by itself](11-data-mods-plan.md#staying-logged-in). Then SQLite, for data mods and the tab store. Logins never go in SQLite. Resizing with the pointer also saves to `layout.json`.
 5. **`tab-organizer` (built, with one list)**, so order and folders are kept, and `props`, so one mod can show different lists.

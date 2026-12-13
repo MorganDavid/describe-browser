@@ -25,7 +25,7 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 ] }
 ```
 
-Drag the line between two places to resize them. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
+Drag the line between two panels to resize them. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 
 To try a data mod, open the example with two bookmark panels that share one list. Your own setup isn't touched:
 
@@ -145,7 +145,7 @@ The evidence, with file and line references, is in [docs/research](docs/research
 | **Page** | One live `WKWebView` |
 | **Tab** | The core's lasting record of something you opened. It may or may not have a live page. |
 | **Layout** | The core's record of where everything sits, read from `layout.json` |
-| **Place** | A spot in the layout that holds one mod |
+| **Panel** | A spot in the layout that holds one mod |
 | **Pane** | One part of the `pages` area, showing one tab. You can split, drag and close panes |
 
 Requirements are numbered by document, such as `TAB-3`. **Must** means the first usable version needs it ([Phase 1](docs/08-roadmap.md#phase-1-smallest-real-browser), which is after the MVP), **Should** means soon after, and **Later** means the design leaves room for it.

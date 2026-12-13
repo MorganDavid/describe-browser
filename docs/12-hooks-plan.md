@@ -9,7 +9,7 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | 1. [Mods hear about tabs](#step-1-mods-hear-about-tabs-m) | **Built** on 13 December 2026. [What differs](#step-1) |
 | 2. [New tabs and the start page](#step-2-new-tabs-and-the-start-page-m) | **Built** on 13 December 2026. [What differs](#step-2) |
 | 3. [A way out when your mods are broken](#step-3-a-way-out-when-your-mods-are-broken-s) | **Built** on 13 December 2026. [What differs](#step-3) |
-| 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | Not started |
+| 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | **Built** on 13 December 2026. [What differs](#step-4) |
 | 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | Not started |
 | 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | Not started |
 | 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | Not started |
@@ -579,6 +579,10 @@ Written while building. Each entry is something that isn't in the plan, or isn't
 **Tried in the real app:** with `while (true) {}` in your copies of all three shipped data mods, the shipped ones took over, and the window said which. The restart was tried with a temporary timer instead of a click on the menu item, because the click needs a permission on the laptop.
 
 **A limit that stays:** data mods run on the window's thread. Each endless loop blocks the window for 5 seconds, twice for each mod, so three broken mods cost about 30 seconds before everything works. Moving them to a thread of their own would fix that.
+
+### Step 4
+
+Nothing in `layout.json` ever said "place", so old files need no change. The reports now say `in the panel "first"`. One word stays: the `place` that a `mod.json` may suggest, such as `left`, which isn't built. It is a side of the window, not a panel.
 
 ## Decisions
 

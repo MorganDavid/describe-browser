@@ -19,8 +19,8 @@ pub struct ChosenLayout {
 
 /// A spot in the layout for one mod.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Place {
-    /// Different for every place.
+pub struct Panel {
+    /// Different for every panel.
     pub id: String,
     pub mod_id: String,
 }
@@ -78,15 +78,15 @@ pub(super) enum Shows {
         axis: Axis,
         children: Vec<EntryIndex>,
     },
-    Mod(Place),
+    Mod(Panel),
     Pages,
 }
 
 impl LayoutTree {
-    /// Every place, including hidden ones.
-    pub fn places(&self) -> impl Iterator<Item = &Place> {
+    /// Every panel, including hidden ones.
+    pub fn panels(&self) -> impl Iterator<Item = &Panel> {
         self.entries.iter().filter_map(|entry| match &entry.shows {
-            Shows::Mod(place) => Some(place),
+            Shows::Mod(panel) => Some(panel),
             _ => None,
         })
     }
@@ -198,7 +198,7 @@ impl LayoutReader {
             (None, Some(column), None, None) => {
                 self.add_split(Axis::Vertical, column, "column", location)?
             }
-            (None, None, Some(mod_id), None) => Shows::Mod(Place {
+            (None, None, Some(mod_id), None) => Shows::Mod(Panel {
                 id: id.unwrap_or_else(|| mod_id.clone()),
                 mod_id,
             }),
@@ -290,24 +290,24 @@ mod tests {
 
     const SHIPPED: &str = r#"{ "row": [{ "mod": "shipped" }, { "pages": true }] }"#;
 
-    /// The places' IDs and mods, from your file or else the shipped one.
+    /// The panels' IDs and mods, from your file or else the shipped one.
     fn choose(yours: &str) -> (Vec<(String, String)>, ChosenLayout) {
         let layout = choose_layout(vec![file("yours", yours), file("shipped", SHIPPED)]);
-        let places = layout.tree.places().cloned();
-        let places = places.map(|place| (place.id, place.mod_id)).collect();
-        (places, layout)
+        let panels = layout.tree.panels().cloned();
+        let panels = panels.map(|panel| (panel.id, panel.mod_id)).collect();
+        (panels, layout)
     }
 
     #[test]
-    fn a_place_is_named_after_its_mod_unless_it_has_an_id() {
-        let (places, layout) = choose(
+    fn a_panel_is_named_after_its_mod_unless_it_has_an_id() {
+        let (panels, layout) = choose(
             r#"{ "column": [
                 { "mod": "tabs" },
                 { "row": [{ "mod": "tabs", "id": "more-tabs", "hidden": true }, { "pages": true }] }
             ] }"#,
         );
         let expected = [("tabs", "tabs"), ("more-tabs", "tabs")];
-        assert_eq!(places, expected.map(|(id, name)| (id.into(), name.into())));
+        assert_eq!(panels, expected.map(|(id, name)| (id.into(), name.into())));
         assert!(layout.errors.is_empty());
         assert!(layout.warnings.is_empty());
     }
@@ -350,8 +350,8 @@ mod tests {
             (r#"{ "mod": "a", "max": 1e300 }"#, "\"max\""),
             (r#"{ "mod": "a", "min": 20, "max": 10 }"#, "larger than"),
         ] {
-            let (places, layout) = choose(yours);
-            assert_eq!(places, [("shipped".into(), "shipped".into())], "{yours}");
+            let (panels, layout) = choose(yours);
+            assert_eq!(panels, [("shipped".into(), "shipped".into())], "{yours}");
             assert_eq!(layout.errors.len(), 1, "{yours}");
             assert!(layout.errors[0].starts_with("yours: "));
             assert!(layout.errors[0].contains(expected), "{}", layout.errors[0]);
@@ -361,13 +361,13 @@ mod tests {
 
     #[test]
     fn unknown_settings_are_ignored_with_a_warning() {
-        let (places, layout) = choose(
+        let (panels, layout) = choose(
             r#"{ "row": [
                 { "mod": "a", "colour": "red" },
                 { "pages": { "header": "pane-header" } }
             ] }"#,
         );
-        assert_eq!(places, [("a".into(), "a".into())]);
+        assert_eq!(panels, [("a".into(), "a".into())]);
         assert!(layout.errors.is_empty());
         assert_eq!(layout.warnings.len(), 2);
         assert!(layout.warnings[0].contains("\"colour\""));
@@ -376,8 +376,8 @@ mod tests {
 
     #[test]
     fn pages_can_be_left_out() {
-        let (places, layout) = choose(r#"{ "mod": "a" }"#);
-        assert_eq!(places.len(), 1);
+        let (panels, layout) = choose(r#"{ "mod": "a" }"#);
+        assert_eq!(panels.len(), 1);
         assert!(layout.errors.is_empty());
         assert!(!layout.tree.shows_pages());
     }

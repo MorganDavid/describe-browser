@@ -179,7 +179,7 @@ async function later() {
 
 /// Clicks the button at the bottom right of the shipped tabs.
 fn click_reopen(cx: &mut VisualTestContext) {
-    let panel = bounds_of("place vertical-tabs", cx);
+    let panel = bounds_of("panel vertical-tabs", cx);
     let (x, y) = (f32::from(panel.right()), f32::from(panel.bottom()));
     click(gpui::point(gpui::px(x - 20.), gpui::px(y - 20.)), cx);
 }

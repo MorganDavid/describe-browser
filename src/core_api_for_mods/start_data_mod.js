@@ -12,7 +12,7 @@ import {
   waitForRequest,
 } from "core/run-data-mod";
 
-// gpui-shell wants a view. This one is in no place, so it never draws.
+// gpui-shell wants a view. This one is in no panel, so it never draws.
 export default class DataModStarter {
   init() {
     const functions = readDefaultExport();

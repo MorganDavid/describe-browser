@@ -34,7 +34,7 @@ flowchart TB
 | **`address-bar`** | View | Shows and edits the address; decides whether text is an address or a search | `address-bar.focus`, `address-bar.new-tab` |
 | **`pane-header`** | View, once per pane | Shows a pane's title, with split and close buttons, when there is more than one pane | `pane-header.split`, `pane-header.close` |
 
-Hiding the sidebar is the core command `layout.toggle`, which takes the place's ID. The pages themselves are drawn by the core.
+Hiding the sidebar is the core command `layout.toggle`, which takes the panel's ID. The pages themselves are drawn by the core.
 
 ### First launch
 
@@ -49,8 +49,8 @@ sequenceDiagram
     Core->>Org: Start data mods
     Org->>Org: Create the default list, "main"
     Core->>Core: Read the shipped layout
-    Core->>VT: Start it in its place
-    Core->>AB: Start it in its place
+    Core->>VT: Start it in its panel
+    Core->>AB: Start it in its panel
     Core->>AB: No tabs yet, so focus the address field
     Note over AB: You type an address or a search
     AB->>Core: openTab(...) in the active pane

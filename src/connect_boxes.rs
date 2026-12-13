@@ -131,7 +131,7 @@ pub fn connect_boxes(
         } = news.event
         {
             let frozen_mod = FrozenMod {
-                about: who_it_is_about(news.place_id, news.mod_id),
+                about: who_it_is_about(news.panel_id, news.mod_id),
                 version,
                 problem,
                 while_loading,
@@ -260,16 +260,16 @@ fn list_storage_news(
     .detach();
 }
 
-fn who_it_is_about(place_id: Option<&str>, mod_id: &str) -> About {
-    match place_id {
-        Some(place) => About::Place(place.into()),
+fn who_it_is_about(panel_id: Option<&str>, mod_id: &str) -> About {
+    match panel_id {
+        Some(panel) => About::Panel(panel.into()),
         None => About::DataMod(mod_id.into()),
     }
 }
 
 /// Puts what the mod runtime says in the list, which knows nothing about mods.
 fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context<ProblemList>) {
-    let about = who_it_is_about(news.place_id, news.mod_id);
+    let about = who_it_is_about(news.panel_id, news.mod_id);
     match news.event {
         ModEvent::Loaded {
             problems: reasons,
@@ -905,7 +905,7 @@ export default class TestMod extends View {{
             "this.clicks = (this.clicks ?? 0) + 1; core.openTab(`https://${this.clicks}/`);",
         );
         let (setup, cx) = open_with(None, &[("vertical-tabs", &counter)], cx);
-        click(bounds_of("place vertical-tabs", cx).center(), cx);
+        click(bounds_of("panel vertical-tabs", cx).center(), cx);
 
         // It moves, and a mod that is written just after the layout appears.
         let layout = r#"{ "row": [
@@ -919,10 +919,10 @@ export default class TestMod extends View {{
         setup.write_mod("notes", &opens("https://notes.example/"));
         wait_a_second(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
-        click(bounds_of("place notes", cx).center(), cx);
+        click(bounds_of("panel notes", cx).center(), cx);
         assert_eq!(address_of_newest_tab(&setup), "load https://notes.example/");
         assert_eq!(bounds_of("pages", cx).left(), px(0.));
-        click(bounds_of("place vertical-tabs", cx).center(), cx);
+        click(bounds_of("panel vertical-tabs", cx).center(), cx);
         assert_eq!(address_of_newest_tab(&setup), "load https://2/");
 
         // A broken one changes nothing but says why.
@@ -934,14 +934,14 @@ export default class TestMod extends View {{
         assert!(problems[0].contains("line 2"), "{problems:?}");
         assert!(problems[1].contains("previous layout"));
         assert!(cx.debug_bounds("layout-problems").is_some());
-        assert_eq!(bounds_of("place notes", cx).size.width, px(100.));
+        assert_eq!(bounds_of("panel notes", cx).size.width, px(100.));
 
         setup
             .folder
             .write("setup/layout.json", r#"{ "pages": true }"#);
         wait_a_second(cx);
         assert!(cx.debug_bounds("layout-problems").is_none());
-        assert!(cx.debug_bounds("place notes").is_none());
+        assert!(cx.debug_bounds("panel notes").is_none());
         assert_eq!(count_loads(&setup), 1);
     }
 
@@ -1036,7 +1036,7 @@ export default class Field extends View {
     #[gpui::test]
     fn the_shipped_layout_has_the_tabs_beside_the_page(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
-        let tabs = bounds_of("place vertical-tabs", cx);
+        let tabs = bounds_of("panel vertical-tabs", cx);
         let pages = bounds_of("pages", cx);
         assert_eq!((tabs.left(), tabs.right()), (px(0.), px(240.)));
         assert_eq!(pages.left(), tabs.right());
@@ -1048,7 +1048,7 @@ export default class Field extends View {
     fn swapping_the_entries_moves_the_tabs_to_the_right(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [{ "pages": true }, { "mod": "vertical-tabs", "size": 240 }] }"#;
         let (setup, cx) = open_with(Some(layout), &[], cx);
-        let tabs = bounds_of("place vertical-tabs", cx);
+        let tabs = bounds_of("panel vertical-tabs", cx);
         let pages = bounds_of("pages", cx);
         assert_eq!(pages.left(), px(0.));
         assert_eq!(tabs.left(), pages.right());
@@ -1072,7 +1072,7 @@ export default class Field extends View {
         ] }"#;
         let notes = opens("https://notes.example/");
         let (setup, cx) = open_with(Some(layout), &[("notes", &notes)], cx);
-        click(bounds_of("place notes", cx).center(), cx);
+        click(bounds_of("panel notes", cx).center(), cx);
         assert_eq!(address_of_newest_tab(&setup), "load https://notes.example/");
         // The first mod heard about it. Start from the first tab, so that each
         // click has something to change.
@@ -1082,7 +1082,7 @@ export default class Field extends View {
     }
 
     #[gpui::test]
-    fn one_mod_in_two_places_keeps_two_states(cx: &mut TestAppContext) {
+    fn one_mod_in_two_panels_keeps_two_states(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [
             { "mod": "counter", "size": 100 },
             { "mod": "counter", "id": "another", "size": 100 },
@@ -1093,18 +1093,18 @@ export default class Field extends View {
             "this.clicks = (this.clicks ?? 0) + 1; core.openTab(`https://${this.clicks}/`);",
         );
         let (setup, cx) = open_with(Some(layout), &[("counter", &counter)], cx);
-        for (place, expected) in [
-            ("place counter", "load https://1/"),
-            ("place counter", "load https://2/"),
-            ("place another", "load https://1/"),
+        for (panel, expected) in [
+            ("panel counter", "load https://1/"),
+            ("panel counter", "load https://2/"),
+            ("panel another", "load https://1/"),
         ] {
-            click(bounds_of(place, cx).center(), cx);
+            click(bounds_of(panel, cx).center(), cx);
             assert_eq!(address_of_newest_tab(&setup), expected);
         }
     }
 
     #[gpui::test]
-    fn a_broken_mod_shows_why_in_its_place_and_the_rest_works(cx: &mut TestAppContext) {
+    fn a_broken_mod_shows_why_in_its_panel_and_the_rest_works(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [
             { "mod": "broken", "size": 200 },
             { "mod": "good", "size": 100 },
@@ -1125,11 +1125,11 @@ export default class Field extends View {
             assert!(problem.starts_with("broken: "), "{problem}");
             assert!(problem.contains(expected), "{problem}");
             let message = bounds_of("mod-problems", cx);
-            let place = bounds_of("place broken", cx);
-            assert_eq!(message.left(), place.left());
-            assert!(message.right() <= place.right());
+            let panel = bounds_of("panel broken", cx);
+            assert_eq!(message.left(), panel.left());
+            assert!(message.right() <= panel.right());
 
-            click(bounds_of("place good", cx).center(), cx);
+            click(bounds_of("panel good", cx).center(), cx);
             assert_eq!(address_of_newest_tab(&setup), "load https://good.example/");
             assert!(bounds_of("pages", cx).size.width > px(0.));
             let newest = setup.web.open_tabs().last().copied();
@@ -1148,7 +1148,7 @@ export default class Field extends View {
             assert!(problems[1].starts_with("Using the layout in "));
         }
         let errors = bounds_of("layout-problems", cx);
-        let tabs = bounds_of("place vertical-tabs", cx);
+        let tabs = bounds_of("panel vertical-tabs", cx);
         assert_eq!(tabs.top(), errors.bottom());
         assert_eq!(tabs.size.width, px(240.));
         assert_eq!(bounds_of("pages", cx).left(), tabs.right());
@@ -1168,7 +1168,7 @@ export default class Field extends View {
         let end = edge + point(px(49.), px(0.));
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
         cx.run_until_parked();
-        assert_eq!(bounds_of("place vertical-tabs", cx).right(), end.x);
+        assert_eq!(bounds_of("panel vertical-tabs", cx).right(), end.x);
         assert_eq!(setup.click_and_get_report(cx), before);
     }
 
@@ -1194,18 +1194,18 @@ export default class Field extends View {
         open_in(folder, cx)
     }
 
-    const LEFT: &str = "place bookmarks-left";
-    const RIGHT: &str = "place bookmarks-right";
+    const LEFT: &str = "panel bookmarks-left";
+    const RIGHT: &str = "panel bookmarks-right";
 
-    pub(super) fn click_in(place: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) {
-        let place = bounds_of(place, cx);
-        click(place.origin + point(px(x), px(y)), cx);
+    pub(super) fn click_in(panel: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) {
+        let panel = bounds_of(panel, cx);
+        click(panel.origin + point(px(x), px(y)), cx);
     }
 
     /// Opens every bookmark that a panel of the example lists, from the top, and
     /// returns their addresses.
     fn open_each_bookmark(
-        place: &'static str,
+        panel: &'static str,
         setup: &Setup,
         cx: &mut VisualTestContext,
     ) -> Vec<String> {
@@ -1214,7 +1214,7 @@ export default class Field extends View {
         let mut y = 45.;
         while y < 300. {
             let before = setup.web.open_tabs().len();
-            click_in(place, 60., y, cx);
+            click_in(panel, 60., y, cx);
             if setup.web.open_tabs().len() > before {
                 opened.push(address_of_newest_tab(setup));
                 // Into the next row.
@@ -1230,7 +1230,7 @@ export default class Field extends View {
     fn both_panels_show_the_same_bookmarks(cx: &mut TestAppContext) {
         let (setup, cx) = open_bookmarks_example(|_| {}, cx);
         assert!(open_each_bookmark(LEFT, &setup, cx).is_empty());
-        let add_in = |place, cx: &mut VisualTestContext| click_in(place, 60., 20., cx);
+        let add_in = |panel, cx: &mut VisualTestContext| click_in(panel, 60., 20., cx);
         add_in(LEFT, cx);
         add_in(RIGHT, cx);
         let page = "load https://example.com/";
@@ -1303,7 +1303,7 @@ export default class Field extends View {
     }
 
     /// A browser with a data mod, `numbers`, and a [`test_mod`] that uses it in the
-    /// places `first` and `second`.
+    /// panels `first` and `second`.
     pub(super) fn open_with_data_mod<'a>(
         data_mod: &str,
         render: &str,
@@ -1337,7 +1337,7 @@ export default {
             Promise.all(asked).then((answers) => { this.answers = answers; });"#;
         let render = r#"this.number = readFromDataMod("numbers", "count");"#;
         let (setup, cx) = open_with_data_mod(COUNTER, render, on_click, cx);
-        click_in("place first", 50., 100., cx);
+        click_in("panel first", 50., 100., cx);
         let report = setup.click_and_get_report(cx);
         // Loading, the first result, the start page, and all the changes at once.
         assert_eq!(report[0], 4);
@@ -1389,7 +1389,7 @@ export default { queries: { open }, actions: { open } };"#;
         assert!(text.contains("setup/mods/numbers/main.js:3:"), "{text}");
         assert_eq!(setup.web.open_tabs().len(), 1);
 
-        click_in("place first", 50., 100., cx);
+        click_in("panel first", 50., 100., cx);
         assert_eq!(
             address_of_newest_tab(&setup),
             "load https://opened.example/"
@@ -1415,7 +1415,7 @@ export default { queries: { open }, actions: { open } };"#;
             }
             runDataModAction("numbers", "fail");"#;
         let (setup, cx) = open_with_data_mod(data_mod, "", on_click, cx);
-        click_in("place first", 50., 100., cx);
+        click_in("panel first", 50., 100., cx);
         let (text, exit_code) = setup.ask_for_problems(cx);
         let message = bounds_of("mod-problems", cx);
         let report = setup.click_at_and_get_report(f32::from(message.bottom()) + 20., cx);
@@ -1437,7 +1437,7 @@ export default { queries: { open }, actions: { open } };"#;
             assert!(!text.contains(hidden), "{text}");
         }
         // Above the one that asked.
-        assert_eq!(message.left(), bounds_of("place first", cx).left());
+        assert_eq!(message.left(), bounds_of("panel first", cx).left());
     }
 
     #[gpui::test]
@@ -1468,7 +1468,7 @@ export default { queries: { open }, actions: { open } };"#;
         ] {
             let mut cx = cx.new_app();
             let (setup, cx) = open_with_data_mod(COUNTER, render, on_click, &mut cx);
-            click_in("place first", 50., 300., cx);
+            click_in("panel first", 50., 300., cx);
             let (text, _) = setup.ask_for_problems(cx);
             assert!(text.contains(expected), "{text}");
             assert!(text.contains("setup/mods/user/main.js:"), "{text}");
@@ -1528,7 +1528,7 @@ export default { queries: { open }, actions: { open } };"#;
             let file = format!("setup/mods/{name}/mod.json");
             assert_eq!(text.matches(&file).count(), 1, "{text}");
         }
-        // The shipped copy says that it is a view mod, and no place uses it.
+        // The shipped copy says that it is a view mod, and no panel uses it.
         assert!(!text.contains("vertical-tabs"), "{text}");
     }
 
@@ -2240,8 +2240,8 @@ export default class HorizontalTabs extends View {{
 
     /// What the horizontal view shows.
     fn arrangement(setup: &Setup, cx: &mut VisualTestContext) -> String {
-        let place = bounds_of("place horizontal", cx);
-        click(place.center() + point(px(50.), px(0.)), cx);
+        let panel = bounds_of("panel horizontal", cx);
+        click(panel.center() + point(px(50.), px(0.)), cx);
         let shown = setup.find_shown_tab(cx).unwrap();
         let calls = setup.web.calls(shown);
         let mut reports = calls.iter().rev();
@@ -2254,8 +2254,8 @@ export default class HorizontalTabs extends View {{
     fn rearrange(work: &str, setup: &Setup, cx: &mut VisualTestContext) -> String {
         setup.write_mod("horizontal", &horizontal_tabs(work));
         wait_a_second(cx);
-        let place = bounds_of("place horizontal", cx);
-        click(place.center() - point(px(50.), px(0.)), cx);
+        let panel = bounds_of("panel horizontal", cx);
+        click(panel.center() - point(px(50.), px(0.)), cx);
         arrangement(setup, cx)
     }
 
