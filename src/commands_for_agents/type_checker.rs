@@ -109,6 +109,11 @@ mod tests {
         folder
     }
 
+    fn list_data_mods(folder: &TemporaryFolder) {
+        let finder = ModFinder::new(folder.path().into(), folder.path().join("shipped"));
+        finder.write_types_of_data_mods().unwrap();
+    }
+
     #[gpui::test]
     fn the_shipped_mods_and_the_examples_have_no_mistakes(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
@@ -118,6 +123,7 @@ mod tests {
             copy.arg("-R").arg(mods).arg(folder.path());
             assert!(copy.status().unwrap().success());
         }
+        list_data_mods(&folder);
         for name in ["vertical-tabs", "bookmarks", "bookmarks-panel"] {
             let code = folder.path().join("mods").join(name).join("main.js");
             assert!(code.is_file(), "{name}");
@@ -153,6 +159,68 @@ export default class Tabs extends View {
             );
         }
         assert_eq!(mistakes.len(), 3, "{mistakes:?}");
+    }
+
+    #[gpui::test]
+    fn mistakes_between_a_view_and_a_data_mod_are_found(cx: &mut TestAppContext) {
+        let folder = write_setup(cx);
+        let describe = r#"{"type": "data", "entry": "main.js", "core": "1"}"#;
+        for (name, code) in [
+            (
+                "notes",
+                r#"/** @typedef {{ id: string, text: string }} Note */
+/** @type {Note[]} */
+const notes = [];
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  queries: {
+    list: () => notes,
+    /** @param {{ text: string }} options */
+    find: async ({ text }) => notes.filter((note) => note.text === text),
+  },
+  actions: { add({ text }) { return { id: "", text }; }, clear() {} },
+};
+export default dataMod;"#,
+            ),
+            (
+                "misspelled",
+                r#"/** @satisfies {import("core/data").DataMod} */
+const dataMod = { querys: {} };
+export default dataMod;"#,
+            ),
+        ] {
+            folder.write(&format!("mods/{name}/mod.json"), describe);
+            folder.write(&format!("mods/{name}/main.js"), code);
+        }
+        let view = r#"import { readFromDataMod, runDataModAction } from "core/data";
+export async function fine() {
+  readFromDataMod("notes", "list").data.map((note) => note.text);
+  readFromDataMod("notes", "find", { text: "a" }).data[0].id;
+  (await runDataModAction("notes", "add", { text: "a" })).id;
+  runDataModAction("notes", "clear");
+}
+export function wrong() {
+  readFromDataMod("note", "list");
+  readFromDataMod("notes", "lists");
+  readFromDataMod("notes", "list").data[0].txt;
+  readFromDataMod("notes", "find", { text: 1 });
+  readFromDataMod("notes", "find");
+  runDataModAction("notes", "find", { text: "a" });
+}"#;
+        folder.write("mods/panel/main.js", view);
+        list_data_mods(&folder);
+        let TypeCheck::Mistakes(mistakes) = check_types(folder.path(), &get_typescript()) else {
+            panic!("it was skipped");
+        };
+        let mut expected: Vec<_> = (9..=14)
+            .map(|line| format!("panel/main.js({line},"))
+            .collect();
+        expected.push("misspelled/main.js(2,".into());
+        for expected in &expected {
+            let found = mistakes.iter().any(|mistake| mistake.contains(expected));
+            assert!(found, "{expected} {mistakes:?}");
+        }
+        assert_eq!(mistakes.len(), expected.len(), "{mistakes:?}");
     }
 
     #[gpui::test]

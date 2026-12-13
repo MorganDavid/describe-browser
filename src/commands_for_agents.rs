@@ -92,8 +92,10 @@ pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Pa
             }
         },
         Command::Check => {
+            // First, because the browser then writes the types of new data mods.
+            let in_browser = ask_for_problems();
             let types = check_types(setup_folder, typescript_folder);
-            let (text, exit_code) = combine_checks(types, ask_for_problems());
+            let (text, exit_code) = combine_checks(types, in_browser);
             println!("{text}");
             exit_code
         }

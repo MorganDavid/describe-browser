@@ -5,7 +5,7 @@ description: How to write or change a mod for the change-browse browser, and whe
 
 # Writing a change-browse mod
 
-A mod is a folder of plain JavaScript that draws part of the browser. There is no build step, npm, JSX or Node, and no HTML or CSS.
+A mod is a folder of plain JavaScript. A **view mod** draws part of the browser. A [**data mod**](#data-mods) keeps data for view mods, and draws nothing. There is no build step, npm, JSX or Node, and no HTML or CSS.
 
 ## What works so far
 
@@ -14,6 +14,7 @@ A mod is a folder of plain JavaScript that draws part of the browser. There is n
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.
 - Nothing is saved when the browser quits: tabs, logins and mod state all go.
+- Data mods work, but only keep data in memory so far.
 
 Not built yet: `props`, splitting the page area, and replacing the shortcuts or the right-click menu. If a request needs one of these, say so. Don't work around it in Rust.
 
@@ -112,7 +113,7 @@ Write the mod first. Otherwise the window says that it isn't installed until you
 
 ## Files
 
-`mod.json` is required. The folder's name is the mod's ID.
+`mod.json` is required. The folder's name is the mod's ID. This is for a view mod:
 
 ```json
 { "type": "view", "entry": "main.js", "core": "1" }
@@ -220,14 +221,97 @@ A tab is `{ id, title, url, live, openedAt, lastViewedAt }`.
 - Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
 - An `id` that has gone does nothing. Text that was never an ID, such as a position in the list, is an error.
 
+## Data mods
+
+Put data in a data mod when it belongs to the browser rather than to one panel, such as bookmarks. Several views can then show the same list. **A view's own small state stays on `this`**, such as whether a menu is open.
+
+A data mod goes in `mods/<name>/` like any other, but not in `layout.json`. It starts with the browser, or as soon as you add it.
+
+```json
+{ "type": "data", "entry": "main.js", "core": "1" }
+```
+
+```js
+import { newId } from "core/data";
+
+/** @typedef {{ id: string, url: string, title: string }} Bookmark */
+
+/** @type {Bookmark[]} */
+const bookmarks = [];
+
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  queries: {
+    list: () => bookmarks,
+  },
+  actions: {
+    /** @param {{ url: string, title: string }} options */
+    add({ url, title }) {
+      const bookmark = { id: newId(), url, title };
+      bookmarks.push(bookmark);
+      return bookmark;
+    },
+  },
+};
+
+export default dataMod;
+```
+
+- **Queries read, and actions change.** A query that changes something is a mistake. After each action, every query in use runs again by itself.
+- Each takes one object with its arguments, or nothing. Arguments and results are plain data: no functions or classes.
+- Both can be `async`. Actions run one at a time, so nothing else changes while one waits.
+- **Write the comments above.** `check` uses them to find misspelled names and wrong arguments, also in the views. Without them, data is `any`.
+- A data mod can import `core/data` and `core/tabs`, but not `gpui-kit`, `gpui-base` or another data mod.
+- Throw an error only when something is broken. For an expected outcome, such as "already bookmarked", return a value that says so.
+- A query or action that takes more than 10 seconds counts as frozen. So does code that runs for 5 seconds without an `await`.
+
+### Use one in a view
+
+```js
+import { readFromDataMod, runDataModAction } from "core/data";
+
+// In render():
+const { status, data, error } = readFromDataMod("bookmarks", "list");
+
+// In a method that a click calls:
+add(cx, tab) {
+  cx.spawn(async (cx) => {
+    try {
+      await runDataModAction("bookmarks", "add", { url: tab.url, title: tab.title });
+      this.message = "";
+    } catch (error) {
+      this.message = `Could not save: ${error.message}`;
+    }
+    cx.notify();
+  });
+}
+```
+
+- `readFromDataMod()` works only in `render()`, and never waits. The view draws again when the result changes.
+- **Handle every `status`:** `loading` (no result yet), `ready`, `missing` (not installed) and `error`. `data` is the last result that worked, also after an error, or `null`.
+- Say which fields you need once, in the query. Don't keep a copy of `data` on `this`.
+
+### Never put heavy work in a view mod
+
+Views draw on the thread that keeps the window moving, and always will. Data mods will get their own.
+
+| Work | Where |
+|---|---|
+| Searching, sorting or grouping many things | A query |
+| Reading or changing data that should stay | A query or an action |
+| Choosing colours, sizes and text for what is on screen | The view |
+
+Pass what was typed as an argument, such as `readFromDataMod("bookmarks", "search", { text })`, and let the query return only what is shown.
+
 ## Rules
 
 1. **`render()` never changes tabs.** That is an error. Changing the mod's own state there, such as a field's text, is fine.
 2. **Don't subscribe to tabs.** The mod draws again by itself when any tab changes. Call `cx.notify()` only after changing your own state on `this`.
 3. **A change happens just after the click.** Reading tabs later in the same click still shows the old state.
 4. **Returned tabs are copies.** Changing one does nothing.
-5. **Keep `render()` fast.** It runs on every change, and a slow one freezes the whole window. One that takes 2 seconds is stopped, and no longer hears about tabs until you fix it.
-6. **No files, network or programs.** Mods can't use them.
+5. **Keep `render()` fast.** It runs on every change, and a slow one freezes the whole window. One that takes 2 seconds is stopped, and so is a click that takes 5. The mod is started again once. If it freezes again, its place stays empty until you fix it.
+6. **Put every `await` in a view mod inside `cx.spawn(async (cx) => …)`**, and use the `cx` it gives you. Anywhere else, an error after the `await` is lost, and the old `cx` no longer works.
+7. **No files, network or programs.** Mods can't use them.
 
 ## When something goes wrong
 
