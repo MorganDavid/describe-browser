@@ -623,6 +623,42 @@ Nothing in `layout.json` ever said "place", so old files need no change. The rep
 
 **Not done: data mods on their own thread.** gpui-shell runs its JavaScript only on the window's thread, so this needs a second JavaScript engine with its own copy of `core/tabs`, time limits and reloading. The [rule for when to do it](11-data-mods-plan.md#later-off-the-ui-thread) is that normal work makes the window stutter, and the measurements above say it doesn't. Until then, an endless loop still blocks the window for 5 seconds, and a link that waits then opens the default way.
 
+### Step 7
+
+All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can-ask-for).
+
+#### Page
+
+- `core/page` has `findInPage(tabId, text, { backwards, caseSensitive })` and `setPageZoom(tabId, zoom)`. A zoom lasts for that tab until the browser quits.
+- **Finding tells a mod something about a page:** whether a text is in it. A mod could ask many times and learn more. We accept that, because page search can't work without it.
+
+#### Permissions: network, files, clipboard, notifications
+
+| Plan | Built | Why |
+|---|---|---|
+| You approve it once | The window asks at the top, above everything that mods draw: **Allow** or **Not now**. "Not now" lasts until the browser quits | A mod can't draw over the question or click it |
+| Not mentioned | Shipped mods may do what they need without asking. Your own copy of one may not | They are part of the browser |
+| Not mentioned | You are asked again if a mod needs more, and not if it needs less | |
+| Not mentioned | A mod never gets a folder that holds your setup, or is inside it | It could give itself anything, or change other mods |
+| Not mentioned | "Ask Again What Mods May Do" in the menu bar takes everything back | There was no way to change your mind |
+
+- `needs` can be `network:<host>`, `files:<folder>`, `clipboard:read`, `clipboard:write` and `notifications`. A name with no meaning is an error.
+- `fetch` and `fs/promises` are gpui-shell's own. Only its messages are changed, because they told people to edit a file that our mods don't have.
+- What you allowed is in `permissions.json` beside the saved data, not in your setup folder, so it isn't shared with your mods.
+- **It is remembered by the mod's name, not its code.** A mod that you allowed keeps that when its code changes, also if someone else changes it. Asking at every save would make writing mods impossible.
+- **A mod with a website can send it what it knows,** such as your open tabs. The question says so.
+
+#### Panels
+
+| Plan | Built | Why |
+|---|---|---|
+| Show, hide, resize | `core/panels`. Showing can also put the cursor in the first text field | A command palette is useless without it. This was the missing "a mod can't focus a text field", solved without a patch, as planned |
+| Draw above the page | `"floating": { "width", "height" }` in `layout.json` | The layout decides where things are, not the mod |
+| Not mentioned | A row or column in which everything is hidden takes no space | Otherwise an empty strip stayed |
+| Not mentioned | Letting go of a dragged line draws every mod once | They can read the sizes now |
+
+**Seen in the real app:** the command palette over a live website.
+
 ## Decisions
 
 Nothing is open for steps 1 to 8.

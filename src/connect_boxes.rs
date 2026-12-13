@@ -129,9 +129,19 @@ pub fn connect_boxes(
         })
     });
 
+    let window_layout = cx.new(|cx| {
+        WindowLayout::new(
+            browser.clone(),
+            problems.clone(),
+            permissions.clone(),
+            window,
+            cx,
+        )
+    });
     let_data_mods_decide(&browser, &data_mods, cx);
     let core_api = core_api_for_mods(
         &browser,
+        &window_layout,
         &data_mods,
         storage,
         notification_center,
@@ -163,7 +173,7 @@ pub fn connect_boxes(
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
         Key::DataMod(_) | Key::DataModResult { .. } => {}
-        Key::Tabs | Key::Tab(_) | Key::ShownTab => {
+        Key::Tabs | Key::Tab(_) | Key::ShownTab | Key::Panels => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
         }
@@ -177,8 +187,6 @@ pub fn connect_boxes(
     };
     cx.subscribe(&browser, pass_on_event).detach();
 
-    let window_layout =
-        cx.new(|cx| WindowLayout::new(browser, problems.clone(), permissions.clone(), window, cx));
     let told = data_mods.clone();
     let started = LiveReload::start(
         mod_finder,
@@ -1205,7 +1213,7 @@ export default class Field extends View {
     }
 
     #[gpui::test]
-    fn dragging_a_line_runs_no_mod_code(cx: &mut TestAppContext) {
+    fn dragging_a_line_runs_no_mod_code_until_you_let_go(cx: &mut TestAppContext) {
         let code = test_mod("", "report(this.renders);");
         let (setup, cx) = open(Some(&code), cx);
         let before = setup.click_and_get_report(cx);
@@ -1219,7 +1227,9 @@ export default class Field extends View {
         cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::default());
         cx.run_until_parked();
         assert_eq!(bounds_of("panel vertical-tabs", cx).right(), end.x);
-        assert_eq!(setup.click_and_get_report(cx), before);
+        // Once, because mods can read how large a panel is.
+        let after = setup.click_and_get_report(cx).as_u64();
+        assert_eq!(after, before.as_u64().map(|count| count + 1));
     }
 
     /// Opens the setup that people try by hand, from a copy, because the browser
