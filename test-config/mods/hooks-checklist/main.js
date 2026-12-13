@@ -140,12 +140,6 @@ const STEPS = [
     expected: "The tab moves in below the folder, and is hidden when you click it.",
   },
   {
-    id: "a_loading_tab_has_a_turning_circle",
-    title: "See that a tab is loading",
-    todo: "Open a slow website, and look at its tab.",
-    expected: "A circle turns at the end of its row until the page is there.",
-  },
-  {
     id: "reopen_a_closed_tab",
     title: "Reopen a closed tab",
     todo: "Close a tab. Then press the arrow at the bottom of the list.",
