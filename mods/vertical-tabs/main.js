@@ -1,11 +1,11 @@
-// The list of open tabs. Click one to show it, or drag it to move it. The data mod
-// `tab-organizer` remembers the order, folders and pins. Without it, this is a plain
-// list. `history` remembers the tabs you closed.
+// The list of open tabs. Click one to show it, drag it to move it, or right-click it for
+// a menu. The data mod `tab-organizer` remembers the order, folders and pins. Without it,
+// this is a plain list. `history` remembers the tabs you closed.
 
 import { View, div } from "gpui-kit";
-import { Button, h_flex, Input, InputState, v_flex } from "gpui-base";
+import { Button, h_flex, Input, InputState, Popover, v_flex } from "gpui-base";
 import { readFromDataMod, runDataModAction } from "core/data";
-import { getOpenTabs, getShownTab, showTab } from "core/tabs";
+import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 
 const HOVER_COLOR = "#e4e4e7";
 const LINE_COLOR = "#2563eb";
@@ -19,6 +19,8 @@ export default class VerticalTabs extends View {
     this.held = null;
     /** Where it would go: `{ row, part }`, with a part of that row. */
     this.target = null;
+    /** The ID of the row whose menu is open, or `null`. */
+    this.menuIsFor = null;
     this.renamed = null; // The ID of a folder.
     this.nameField = InputState.new({ placeholder: "Name of the folder" });
     this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
@@ -99,8 +101,67 @@ export default class VerticalTabs extends View {
         })
         .on_mouse_move((event, cx) => this.aimAt(item, event, cx)))
       .child(line(part === "before"))
-      .child(row.when(part === "inside", (row) => row.bg(HOVER_COLOR)))
+      .child(this.renderWithMenu(item, canArrange,
+        row.when(part === "inside", (row) => row.bg(HOVER_COLOR))))
       .child(line(part === "after"));
+  }
+
+  /** A row that opens a menu when you right-click it. */
+  renderWithMenu(item, canArrange, row) {
+    if (this.renamed === item.id) return row;
+    const isOpen = this.menuIsFor === item.id;
+    return Popover.new(`menu-${item.id}`).mouse_button("right").anchor("top_left")
+      .trigger(row)
+      .open(isOpen)
+      .on_open_change((isOpen, cx) => {
+        this.letGo(cx);
+        this.menuIsFor = isOpen ? item.id : null;
+        cx.notify();
+      })
+      .when(isOpen, (menu) => menu.content(this.renderMenu(item, canArrange)));
+  }
+
+  renderMenu(item, canArrange) {
+    const choices = item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange);
+    return v_flex().id("menu").min_w(180).p(4).rounded(8).bg("#ffffff")
+      .border_1().border_color("#d4d4d8").shadow_lg()
+      .children(choices.map(([label, act]) =>
+        Button.new(label).justify_start().px(8).py(4).rounded(4)
+          .hover((button) => button.bg(HOVER_COLOR))
+          .child(label)
+          .on_click((event, cx) => {
+            this.menuIsFor = null;
+            act(cx);
+            cx.notify();
+          })));
+  }
+
+  /** @returns {[string, (cx: any) => void][]} */
+  listTabChoices({ id, tab, pinned }, canArrange) {
+    const others = this.items.filter((item) => item.type === "tab" && item.id !== id && !item.pinned);
+    /** @type {[string, (cx: any) => void][]} */
+    const choices = [
+      ["Reload", () => reloadTab(id)],
+      ["Duplicate", () => openTab(tab.url, { openerId: id })],
+    ];
+    if (canArrange) {
+      choices.push([pinned ? "Unpin" : "Pin", (cx) =>
+        this.arrange(cx, "setPinned", { tabId: id, on: !pinned })]);
+    }
+    choices.push(["Close", () => closeTab(id)]);
+    if (others.length > 0) {
+      choices.push(["Close the others, except pinned ones", () =>
+        others.forEach((other) => closeTab(other.id))]);
+    }
+    return choices;
+  }
+
+  /** @returns {[string, (cx: any) => void][]} */
+  listFolderChoices({ id, name }) {
+    return [
+      ["Rename", () => this.startRenaming(id, name)],
+      ["Remove, but keep its tabs", (cx) => this.arrange(cx, "removeFolder", { id })],
+    ];
   }
 
   renderTab({ id, tab, folder, pinned }, isShown, canArrange, cx) {
@@ -119,6 +180,13 @@ export default class VerticalTabs extends View {
             this.ignoreRow(cx);
             this.arrange(cx, "setPinned", { tabId: id, on: !pinned });
           })))
+      .child(Button.new(`close-${id}`).flex_none().size(20).rounded(4).tooltip("Close")
+        .opacity(0).group_hover(id, (button) => button.opacity(0.6))
+        .child("×")
+        .on_click((event, cx) => {
+          this.ignoreRow(cx);
+          closeTab(id);
+        }))
       .on_click(() => showTab(id));
   }
 

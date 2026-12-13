@@ -510,6 +510,139 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     assert!(std::fs::read_to_string(types).unwrap().contains("mine"));
 }
 
+fn type_address(text: &str, cx: &mut VisualTestContext) {
+    click(bounds_of("panel address-bar", cx).center(), cx);
+    cx.simulate_input(text);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn typed_text_is_an_address_or_a_search(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[], cx);
+    let tab = setup.web.open_tabs()[0];
+    for (typed, expected) in [
+        ("example.com", "https://example.com"),
+        (" example.com/a?b=c#d ", "https://example.com/a?b=c#d"),
+        ("example.com:8080/a", "https://example.com:8080/a"),
+        ("http://example.com/", "http://example.com/"),
+        ("bücher.example", "https://bücher.example"),
+        ("localhost:3000/a", "http://localhost:3000/a"),
+        ("192.168.0.1", "http://192.168.0.1"),
+        ("[::1]:80", "http://[::1]:80"),
+        ("about:blank", "about:blank"),
+        ("cats", "https://duckduckgo.com/?q=cats"),
+        (
+            "$& & c++",
+            "https://duckduckgo.com/?q=%24%26%20%26%20c%2B%2B",
+        ),
+        (
+            "what is example.com",
+            "https://duckduckgo.com/?q=what%20is%20example.com",
+        ),
+        ("3.14", "https://duckduckgo.com/?q=3.14"),
+        (
+            "me@example.com",
+            "https://duckduckgo.com/?q=me%40example.com",
+        ),
+        (
+            "javascript:alert(1)",
+            "https://duckduckgo.com/?q=javascript%3Aalert(1)",
+        ),
+    ] {
+        type_address(typed, cx);
+        let last = setup.web.calls(tab).last().unwrap().clone();
+        assert_eq!(last, format!("load {expected}"), "{typed}");
+    }
+    let calls = setup.web.calls(tab).len();
+    type_address("  ", cx);
+    assert_eq!(setup.web.calls(tab).len(), calls);
+
+    // Without a tab, it opens one.
+    cx.simulate_keystrokes("cmd-w");
+    type_address("example.com", cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://example.com");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn the_address_bar_gives_the_keyboard_back_to_the_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[], cx);
+    let tab = setup.web.open_tabs()[0];
+    let calls = setup.web.calls(tab).len();
+    click(bounds_of("panel address-bar", cx).center(), cx);
+    cx.simulate_input("never opened");
+    cx.simulate_keystrokes("escape");
+    // This would go into the field, and open something.
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("enter");
+    assert_eq!(setup.web.calls(tab).len(), calls);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn the_address_bar_has_buttons(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[], cx);
+    let tab = setup.web.open_tabs()[0];
+    let bar = "panel address-bar";
+    for x in [22., 54., 86.] {
+        click_in(bar, x, 22., cx);
+    }
+    assert_eq!(setup.web.calls(tab)[1..], ["back", "forward", "reload"]);
+    let right = f32::from(bounds_of(bar, cx).size.width);
+    click_in(bar, right - 22., 22., cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(
+        address_of_newest_tab(&setup),
+        "load https://duckduckgo.com/"
+    );
+    cx.simulate_keystrokes("cmd-w cmd-w");
+    // They do nothing now.
+    for x in [22., 54., 86.] {
+        click_in(bar, x, 22., cx);
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+fn right_click_at(x: f32, y: f32, cx: &mut VisualTestContext) {
+    let at = gpui::point(gpui::px(x), gpui::px(y));
+    let (none, right) = (gpui::Modifiers::default(), gpui::MouseButton::Right);
+    cx.simulate_mouse_down(at, right, none);
+    cx.simulate_mouse_up(at, right, none);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_shipped_tabs_have_a_menu(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[], cx);
+    let tab = setup.web.open_tabs()[0];
+    let first_row = 20.;
+    // The choices, from the top, are below the row.
+    let choose = |number: usize, cx: &mut VisualTestContext| {
+        right_click_at(60., first_row, cx);
+        click_panel(50. + 24. * number as f32, cx);
+    };
+    choose(0, cx);
+    assert_eq!(setup.web.calls(tab)[1..], ["reload"]);
+    choose(1, cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // Escape and a click outside close it.
+    for outside in [None, Some(500.)] {
+        right_click_at(60., first_row, cx);
+        match outside {
+            None => cx.simulate_keystrokes("escape"),
+            Some(y) => click_panel(y, cx),
+        }
+        click_panel(50. + 24. * 3., cx);
+        assert_eq!(setup.web.open_tabs().len(), 2);
+    }
+    choose(4, cx);
+    assert_eq!(setup.web.open_tabs(), [tab]);
+    choose(3, cx);
+    assert!(setup.web.open_tabs().is_empty());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// Prints how long events take. Run it with
 /// `cargo test --release how_long_events_take -- --ignored --nocapture`.
 #[gpui::test]

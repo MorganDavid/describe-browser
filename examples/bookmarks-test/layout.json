@@ -2,5 +2,8 @@
   { "mod": "vertical-tabs", "size": 200 },
   { "mod": "bookmarks-panel", "id": "bookmarks-left", "size": 240 },
   { "mod": "bookmarks-panel", "id": "bookmarks-right", "size": 240 },
-  { "pages": true }
+  { "column": [
+    { "mod": "address-bar", "size": 44 },
+    { "pages": true }
+  ] }
 ] }

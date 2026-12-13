@@ -125,6 +125,7 @@ mod tests {
         }
         list_data_mods(&folder);
         for name in [
+            "address-bar",
             "vertical-tabs",
             "tab-organizer",
             "history",
