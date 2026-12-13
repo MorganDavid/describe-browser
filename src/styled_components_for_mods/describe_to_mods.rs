@@ -203,7 +203,7 @@ pub fn finish_without_children(
 ) -> anyhow::Result<AnyElement> {
     anyhow::ensure!(
         request.children_len() == 0,
-        "nothing can be put in this component"
+        "nothing can be put in this component, so `child` doesn't work"
     );
     drawn.style().refine(&request.take_style());
     Ok(drawn.into_any_element())

@@ -54,6 +54,23 @@ pub(super) fn add_failure(text: String, capabilities: Capabilities) {
     });
 }
 
+/// Runs `draw`, and makes everything it says belong to the mod that may do this.
+/// gpui-shell turns what a mod described into elements after the mod's code has run, so
+/// it doesn't know whose they are.
+pub(super) fn keep_as_messages_of<Output>(
+    capabilities: &Capabilities,
+    draw: impl FnOnce() -> Output,
+) -> Output {
+    let already_there = MESSAGES.with_borrow(Vec::len);
+    let output = draw();
+    MESSAGES.with_borrow_mut(|messages| {
+        for message in messages.iter_mut().skip(already_there) {
+            message.capabilities = capabilities.clone();
+        }
+    });
+    output
+}
+
 fn keep(message: Message) {
     MESSAGES.with_borrow_mut(|messages| messages.push(message));
     WAKE.with_borrow(|wake| {

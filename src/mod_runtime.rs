@@ -140,7 +140,7 @@ impl CallingMod {
             }
         }
         let _put_back = PutBack(&self.is_drawing, self.is_drawing.replace(true));
-        draw()
+        messages_from_mods::keep_as_messages_of(&self.capabilities, draw)
     }
 }
 

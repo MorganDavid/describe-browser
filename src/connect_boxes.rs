@@ -820,6 +820,22 @@ export default class TestMod extends View {{
         assert!(setup.find_shown_tab(cx).is_some());
     }
 
+    /// gpui-shell finds out after the mod's own code has run.
+    #[gpui::test]
+    fn putting_something_in_a_row_is_an_error_of_that_mod(cx: &mut TestAppContext) {
+        let code = r#"import { View, div } from "gpui-kit";
+            import { ListRow } from "core/ui";
+            export default class extends View {
+                render() { return ListRow.new("row").child(div()); }
+            }"#;
+        let (setup, cx) = open(Some(code), cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1, "{text}");
+        let expected =
+            "vertical-tabs: failed to materialize `ListRow`: nothing can be put in this component";
+        assert!(text.contains(expected), "{text}");
+    }
+
     #[gpui::test]
     fn the_shipped_mod_takes_over_from_a_copy_that_does_not_load(cx: &mut TestAppContext) {
         for code in [
