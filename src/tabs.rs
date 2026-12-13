@@ -3,24 +3,29 @@
 
 use crate::reactivity::{Key, publish, read};
 use gpui::App;
-use std::{
-    sync::atomic::{AtomicU64, Ordering},
-    time::SystemTime,
-};
+use std::{fmt, time::SystemTime};
+use uuid::Uuid;
 
-/// Permanent, and never used for another tab.
+/// Permanent, and never used for another tab, also after a restart. It is a GUID of
+/// version 7, which SQLite stores well. See docs/04-storage-and-data-mods.md#ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct TabId(u64);
+pub struct TabId(Uuid);
 
 impl TabId {
     pub fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+        Self(Uuid::now_v7())
     }
 
-    /// Different for every tab. For telling tabs apart outside Rust.
-    pub fn as_number(self) -> u64 {
-        self.0
+    /// Understands what [`Self::to_string`] writes. `None` if it can't be an ID.
+    pub fn from_text(text: &str) -> Option<Self> {
+        Uuid::parse_str(text).ok().map(Self)
+    }
+}
+
+/// For use outside Rust.
+impl fmt::Display for TabId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
     }
 }
 

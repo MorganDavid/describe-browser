@@ -4,20 +4,24 @@ use crate::{
     browser::{PageEvent, PageState, WebEngine, WebPage},
     tabs::{Live, TabId},
 };
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::VisualTestContext;
-use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::NonNull, rc::Rc};
+use std::{cell::RefCell, ffi::c_void, ptr::NonNull, rc::Rc};
+
+/// Loading this fails at once.
+pub const REFUSED_ADDRESS: &str = "https://refused.example/";
 
 #[derive(Clone)]
 pub struct FakeWeb {
     events: UnboundedSender<PageEvent>,
-    /// The open pages, with what each was asked to do.
-    pages: Rc<RefCell<HashMap<TabId, FakeState>>>,
+    /// The open pages, in the order they were opened.
+    pages: Rc<RefCell<Vec<FakeState>>>,
 }
 
-#[derive(Default)]
+/// One page, with what it was asked to do.
 struct FakeState {
+    tab: TabId,
     title: String,
     calls: Vec<String>,
 }
@@ -35,18 +39,20 @@ impl FakeWeb {
     }
 
     pub fn is_open(&self, tab: TabId) -> bool {
-        self.pages.borrow().contains_key(&tab)
+        self.pages.borrow().iter().any(|page| page.tab == tab)
     }
 
     /// In the order they were opened.
     pub fn open_tabs(&self) -> Vec<TabId> {
-        let mut tabs: Vec<_> = self.pages.borrow().keys().copied().collect();
-        tabs.sort_by_key(|tab| tab.as_number());
-        tabs
+        self.pages.borrow().iter().map(|page| page.tab).collect()
     }
 
     pub fn page(&self, tab: TabId) -> Box<dyn WebPage> {
-        self.pages.borrow_mut().insert(tab, FakeState::default());
+        self.pages.borrow_mut().push(FakeState {
+            tab,
+            title: String::new(),
+            calls: Vec::new(),
+        });
         Box::new(FakePage {
             tab,
             web: self.clone(),
@@ -59,12 +65,17 @@ impl FakeWeb {
     }
 
     pub fn set_title(&self, tab: TabId, title: &str, cx: &mut VisualTestContext) {
-        self.pages.borrow_mut().get_mut(&tab).unwrap().title = title.into();
+        self.with_page(tab, |page| page.title = title.into());
         self.send(PageEvent::Changed(tab), cx);
     }
 
     pub fn calls(&self, tab: TabId) -> Vec<String> {
-        self.pages.borrow()[&tab].calls.clone()
+        self.with_page(tab, |page| page.calls.clone())
+    }
+
+    fn with_page<Output>(&self, tab: TabId, act: impl FnOnce(&mut FakeState) -> Output) -> Output {
+        let mut pages = self.pages.borrow_mut();
+        act(pages.iter_mut().find(|page| page.tab == tab).unwrap())
     }
 }
 
@@ -78,8 +89,7 @@ impl WebEngine for FakeWeb {
 
 impl FakePage {
     fn call(&self, call: String) {
-        let mut pages = self.web.pages.borrow_mut();
-        pages.get_mut(&self.tab).unwrap().calls.push(call);
+        self.web.with_page(self.tab, |page| page.calls.push(call));
     }
 }
 
@@ -91,11 +101,12 @@ impl WebPage for FakePage {
     fn state(&self) -> PageState {
         PageState {
             url: Some("https://example.com/".into()),
-            title: self.web.pages.borrow()[&self.tab].title.clone(),
+            title: self.web.with_page(self.tab, |page| page.title.clone()),
             live: Live::Ready,
         }
     }
     fn load(&self, url: &str) -> Result<()> {
+        ensure!(url != REFUSED_ADDRESS, "refused");
         self.call(format!("load {url}"));
         Ok(())
     }
@@ -112,6 +123,7 @@ impl WebPage for FakePage {
 
 impl Drop for FakePage {
     fn drop(&mut self) {
-        self.web.pages.borrow_mut().remove(&self.tab);
+        let mut pages = self.web.pages.borrow_mut();
+        pages.retain(|page| page.tab != self.tab);
     }
 }

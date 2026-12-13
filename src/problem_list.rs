@@ -1,4 +1,5 @@
-//! Everything that is wrong now, in one list. The window draws from it, so
+//! Everything that is wrong now, in one list: errors, which mean that something
+//! doesn't work, and warnings, which mean that something was ignored. The window draws from it, so
 //! whoever asks for the list gets at least what you see. It doesn't know what a
 //! mod or a layout is, only which of them a problem is about.
 
@@ -9,9 +10,12 @@ const MOST_MESSAGES: usize = 30;
 /// For each mod. The first ones usually explain the rest.
 const MOST_OTHER_PROBLEMS: usize = 10;
 
-/// What a problem is about. The layout comes first in the list.
+/// What a problem is about, in the order of the list.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum About {
+    /// The types that `check` and editors use. Only the report has these, because
+    /// the browser works without them.
+    Types,
     Layout,
     /// The mod in the place with this ID.
     Place(String),
@@ -38,7 +42,8 @@ pub struct LoadResult {
 /// The whole list, written for a terminal.
 pub struct Report {
     pub text: String,
-    pub has_problems: bool,
+    /// Warnings don't count.
+    pub has_errors: bool,
 }
 
 type PrintLine = Box<dyn Fn(&str)>;
@@ -167,11 +172,16 @@ impl ProblemList {
     /// Everything there is to know, for someone who can't see the window.
     pub fn write_report(&self) -> Report {
         let abouts = self.entries.keys();
-        let problems: Vec<_> = abouts.filter_map(|about| self.text_about(about)).collect();
-        let has_problems = !problems.is_empty();
-        let mut parts = match has_problems {
-            true => problems,
-            false => vec!["No errors.".into()],
+        let errors: Vec<_> = abouts.filter_map(|about| self.text_about(about)).collect();
+        let has_errors = !errors.is_empty();
+        let has_warnings = self
+            .entries
+            .values()
+            .any(|entry| !entry.warnings.is_empty());
+        let mut parts = match (has_errors, has_warnings) {
+            (true, _) => errors,
+            (false, true) => vec!["No errors.".into()],
+            (false, false) => vec!["No problems.".into()],
         };
         let mut add_part = |title: &str, lines: Vec<String>| {
             if !lines.is_empty() {
@@ -184,14 +194,15 @@ impl ProblemList {
             warnings.map(|warning| entry.with_name(warning))
         });
         add_part("Warnings:", warnings.collect());
-        let running = entries().map(|(about, entry)| {
+        let running = entries().filter_map(|(about, entry)| {
             let name = match about {
+                About::Types => return None,
                 About::Layout => "layout".into(),
                 About::Place(place) if *place == entry.name => place.clone(),
                 About::Place(place) => format!("{} (in the place \"{place}\")", entry.name),
             };
             let running_from = entry.running_from.as_deref().unwrap_or("nothing");
-            format!("{name}: {running_from}")
+            Some(format!("{name}: {running_from}"))
         });
         add_part("Running now:", running.collect());
         let messages = self.messages.iter().map(|message| match message.times {
@@ -204,14 +215,14 @@ impl ProblemList {
         );
         Report {
             text: parts.join("\n\n"),
-            has_problems,
+            has_errors,
         }
     }
 
     /// Drops everything about places that have gone.
     pub fn keep_only_places(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
-            About::Layout => true,
+            About::Types | About::Layout => true,
             About::Place(place) => keep(place),
         });
         cx.notify();
@@ -317,7 +328,7 @@ mod tests {
                 list.add_message("tabs info: hello".into());
             }
             let report = list.write_report();
-            assert!(!report.has_problems);
+            assert!(!report.has_errors);
             assert_eq!(
                 report.text,
                 "No errors.\n\nWarnings:\n  odd\n\nRunning now:\n  layout: /layout.json\n\n\
@@ -330,7 +341,7 @@ mod tests {
                 list.add_problem(tabs(), "bad click".into(), cx);
             }
             let report = list.write_report();
-            assert!(report.has_problems);
+            assert!(report.has_errors);
             assert!(report.text.starts_with("bad click\n\nWarnings:"));
             for number in 0..100 {
                 list.add_problem(tabs(), format!("{number}"), cx);
@@ -345,7 +356,7 @@ mod tests {
                 ..Default::default()
             };
             list.set_load_result(tabs(), new_version, cx);
-            assert!(!list.write_report().has_problems);
+            assert!(!list.write_report().has_errors);
         });
         let printed = printed.take();
         let clicks = printed.iter().filter(|line| line.contains("bad click"));

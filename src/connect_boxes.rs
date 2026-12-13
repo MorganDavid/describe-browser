@@ -44,7 +44,15 @@ pub fn connect_boxes(
         ModRuntime::new(core_api, tell, cx).expect("the JavaScript engine should always start");
     let types = mod_runtime.type_declarations();
     if let Err(error) = types.and_then(|types| mod_finder.write_types_for_editors(&types)) {
-        eprintln!("could not write types for mods: {error:#}");
+        let result = LoadResult {
+            problems: vec![format!(
+                "could not write types for mods, so `check` may use old ones: {error:#}"
+            )],
+            ..Default::default()
+        };
+        problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::Types, result, cx);
+        });
     }
     let redrawn = mod_runtime.clone();
     when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
@@ -77,9 +85,9 @@ async fn answer_questions(
     while let Some(question) = questions.next().await {
         live_reload.bring_problems_up_to_date(cx)?;
         let answer = match question.request {
-            Request::Errors => {
+            Request::ConfigProblems => {
                 let report = problems.read_with(cx, |problems, _| problems.write_report());
-                let exit_code = match report.has_problems {
+                let exit_code = match report.has_errors {
                     true => SOMETHING_IS_WRONG,
                     false => ALL_IS_WELL,
                 };
@@ -148,7 +156,12 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{fake_web_engine::FakeWeb, layout, tabs::TabId, temporary_folder::TemporaryFolder};
+    use crate::{
+        fake_web_engine::{FakeWeb, REFUSED_ADDRESS},
+        layout,
+        tabs::TabId,
+        temporary_folder::TemporaryFolder,
+    };
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use gpui::{
         Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
@@ -182,6 +195,21 @@ mod tests {
         your_mods: &[(&str, &str)],
         cx: &'a mut TestAppContext,
     ) -> (Setup, &'a mut VisualTestContext) {
+        let folder = TemporaryFolder::new();
+        if let Some(layout) = your_layout {
+            folder.write("setup/layout.json", layout);
+        }
+        for (name, code) in your_mods {
+            write_mod_in(&folder, name, code);
+        }
+        open_in(folder, cx)
+    }
+
+    /// Opens a browser with whatever is in `setup` in this folder.
+    fn open_in(
+        folder: TemporaryFolder,
+        cx: &mut TestAppContext,
+    ) -> (Setup, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_shell::init(cx);
             layout::init(cx);
@@ -191,15 +219,9 @@ mod tests {
         let setup = Setup {
             web,
             questions: sender,
-            folder: TemporaryFolder::new(),
+            folder,
             problems: Rc::default(),
         };
-        if let Some(layout) = your_layout {
-            setup.folder.write("setup/layout.json", layout);
-        }
-        for (name, code) in your_mods {
-            setup.write_mod(name, code);
-        }
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
         let mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
@@ -230,7 +252,7 @@ mod tests {
         format!(
             r#"import {{ View, div }} from "gpui-kit";
 import * as core from "core/tabs";
-const report = (value) => core.navigateTab(core.getOpenTabs()[0].id, JSON.stringify(value));
+const report = (value) => core.navigateTab(core.getOpenTabs()[0].id, "data:," + JSON.stringify(value));
 export default class TestMod extends View {{
   render(cx) {{
     this.renders = (this.renders ?? 0) + 1;
@@ -241,20 +263,20 @@ export default class TestMod extends View {{
         )
     }
 
+    fn write_mod_in(folder: &TemporaryFolder, name: &str, code: &str) {
+        let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
+        folder.write(&format!("setup/mods/{name}/mod.json"), description);
+        folder.write(&format!("setup/mods/{name}/main.js"), code);
+    }
+
     impl Setup {
         fn write_mod(&self, name: &str, code: &str) {
-            let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
-            let write = |file, text| {
-                let path = format!("setup/mods/{name}/{file}");
-                self.folder.write(&path, text);
-            };
-            write("mod.json", description);
-            write("main.js", code);
+            write_mod_in(&self.folder, name, code);
         }
 
-        /// What `change-browse errors` would print, and its exit code.
-        fn ask_for_errors(&self, cx: &mut VisualTestContext) -> (String, u8) {
-            let (question, answer) = Question::new(Request::Errors);
+        /// What `change-browse config-problems` would print, and its exit code.
+        fn ask_for_problems(&self, cx: &mut VisualTestContext) -> (String, u8) {
+            let (question, answer) = Question::new(Request::ConfigProblems);
             self.questions.unbounded_send(question).unwrap();
             // No time passes, so live reload can't have noticed anything by itself.
             cx.run_until_parked();
@@ -286,7 +308,7 @@ export default class TestMod extends View {{
         fn click_and_get_report(&self, cx: &mut VisualTestContext) -> serde_json::Value {
             click_panel(100., cx);
             let calls = self.web.calls(self.web.open_tabs()[0]);
-            let report = calls.last().unwrap().strip_prefix("load ").unwrap();
+            let report = calls.last().unwrap().strip_prefix("load data:,").unwrap();
             serde_json::from_str(report).unwrap()
         }
 
@@ -415,10 +437,9 @@ export default class TestMod extends View {{
                core.reloadTab(first.id);
                core.navigateTab(first.id, "https://apple.com/");
                core.closeTab(second.id);
-               // These have gone by the time this runs, or never existed.
+               // It has gone by the time these run.
                core.showTab(second.id);
-               core.closeTab("no such tab");
-               core.navigateTab("", "https://example.com/");"#,
+               core.navigateTab(second.id, "https://example.com/");"#,
         );
         let (setup, cx) = open(Some(&code), cx);
         cx.simulate_keystrokes("cmd-t");
@@ -432,6 +453,65 @@ export default class TestMod extends View {{
             ["back", "forward", "reload", "load https://apple.com/"]
         );
         assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+        assert!(setup.problems.borrow().is_empty());
+    }
+
+    #[gpui::test]
+    fn a_request_that_makes_no_sense_is_an_error_with_file_and_line(cx: &mut TestAppContext) {
+        for (request, expected) in [
+            (
+                "core.openTab('example.com');",
+                "openTab() needs a full address",
+            ),
+            (
+                "core.openTab('localhost:3000');",
+                "openTab() needs a full address",
+            ),
+            (
+                "core.navigateTab(core.getShownTab().id, '');",
+                "navigateTab() needs a full address",
+            ),
+            ("core.closeTab('1');", "closeTab() needs the `id` of a tab"),
+        ] {
+            let mut cx = cx.new_app();
+            let (setup, cx) = open(Some(&test_mod("", request)), &mut cx);
+            let tabs = setup.web.open_tabs();
+            assert_eq!(setup.ask_for_problems(cx).1, 0);
+            click_panel(100., cx);
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, 1, "{text}");
+            assert!(text.contains(expected), "{text}");
+            assert!(text.contains("main.js:8:"), "{text}");
+            assert_eq!(setup.web.open_tabs(), tabs);
+        }
+    }
+
+    #[gpui::test]
+    fn a_request_that_fails_after_the_click_is_an_error_until_the_mod_is_saved(
+        cx: &mut TestAppContext,
+    ) {
+        let fails = format!("core.openTab('{REFUSED_ADDRESS}');");
+        let (setup, cx) = open(Some(&test_mod("", &fails)), cx);
+        click_panel(100., cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1, "{text}");
+        assert!(text.contains("vertical-tabs: openTab() failed: "), "{text}");
+        assert!(cx.debug_bounds("mod-problems").is_some());
+
+        setup.write_mod("vertical-tabs", &test_mod("", ""));
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+    }
+
+    #[gpui::test]
+    fn types_that_can_not_be_written_are_an_error(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        // A file is where the folder should be.
+        folder.write("setup/types", "");
+        let (setup, cx) = open_in(folder, cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1, "{text}");
+        assert!(text.contains("could not write types"), "{text}");
+        assert!(!text.contains(": nothing"), "{text}");
     }
 
     #[gpui::test]
@@ -617,9 +697,9 @@ export default class TestMod extends View {{
     #[gpui::test]
     fn errors_are_about_the_files_as_they_are_now(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
-        let (text, exit_code) = setup.ask_for_errors(cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0, "{text}");
-        assert!(text.starts_with("No errors.\n"), "{text}");
+        assert!(text.starts_with("No problems.\n"), "{text}");
         assert!(text.contains("/mods/vertical-tabs"), "{text}");
 
         for (broken, expected) in [
@@ -627,23 +707,23 @@ export default class TestMod extends View {{
             (test_mod("missing();", ""), "main.js:7:"),
         ] {
             setup.write_mod("vertical-tabs", &broken);
-            let (text, exit_code) = setup.ask_for_errors(cx);
+            let (text, exit_code) = setup.ask_for_problems(cx);
             assert_eq!(exit_code, 1);
             assert!(text.contains(expected), "{text}");
             assert!(text.contains("previous version"), "{text}");
         }
         // It works until it is clicked.
         setup.write_mod("vertical-tabs", &test_mod("", "missing();"));
-        assert_eq!(setup.ask_for_errors(cx).1, 0);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
         click_panel(100., cx);
-        let (text, exit_code) = setup.ask_for_errors(cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
         assert!(text.contains("main.js:8:"), "{text}");
         // The window shows it too.
         assert!(cx.debug_bounds("mod-problems").is_some());
 
         setup.write_mod("vertical-tabs", &test_mod("", ""));
-        assert_eq!(setup.ask_for_errors(cx).1, 0);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
         assert!(cx.debug_bounds("mod-problems").is_none());
     }
 
@@ -652,13 +732,13 @@ export default class TestMod extends View {{
         let (setup, cx) = open(None, cx);
         let twice = r#"{ "row": [{ "mod": "vertical-tabs" }, { "mod": "vertical-tabs" }] }"#;
         setup.folder.write("setup/layout.json", twice);
-        let (text, exit_code) = setup.ask_for_errors(cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
         assert!(text.contains("the id \"vertical-tabs\""), "{text}");
 
         let odd = r#"{ "row": [{ "mod": "vertical-tabs", "colour": 1 }, { "pages": true }] }"#;
         setup.folder.write("setup/layout.json", odd);
-        let (text, exit_code) = setup.ask_for_errors(cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0);
         assert!(
             text.contains("Warnings:") && text.contains("\"colour\""),

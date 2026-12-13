@@ -1176,6 +1176,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]

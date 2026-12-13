@@ -43,7 +43,7 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 
 | Exit code | Means |
 |---|---|
-| 0 | No errors were found |
+| 0 | No errors were found. There may be warnings, such as an unknown setting in `layout.json` |
 | 1 | There are errors. Each names the file, and usually the line |
 | 2 | Part of it was **not checked**, and it says which part and why. Don't report this as success |
 
@@ -51,7 +51,7 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 - "Running now" lists the mods in the layout. If yours isn't there, add it to `layout.json`.
 - Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then.
 - Misspelled theme colours aren't found, because `cx` has no type.
-- `"$browser" errors` is the same without the types.
+- `"$browser" config-problems` is the same without the types.
 - If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps` isn't allowed, ask them for the path to the app.
 
 ## Look at the window
@@ -165,8 +165,16 @@ export default class AddressField extends View {
     this.field = InputState.new({ placeholder: "Address" });
     this.field.on("submit", () => {
       const tab = getShownTab();
-      if (tab) navigateTab(tab.id, this.field.value());
+      const text = this.field.value().trim();
+      if (tab && text) navigateTab(tab.id, this.addressFor(text));
     });
+  }
+
+  // People leave out "https://", or type something to search for.
+  addressFor(text) {
+    if (/^https?:\/\/[^\s/]/.test(text) && !/\s/.test(text)) return text;
+    if (/^[^\s/:]+\.[^\s/:]+(\/\S*)?$/.test(text)) return `https://${text}`;
+    return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
   }
 
   render(cx) {
@@ -205,11 +213,12 @@ export default class AddressField extends View {
 
 A tab is `{ id, title, url, live, openedAt, lastViewedAt }`.
 
-- `id` is text. `title` can be empty, so fall back to `url`.
+- `id` is a GUID, and says nothing about the order. `title` can be empty, so fall back to `url`.
 - `live` is `"loading"` or `"ready"`.
 - Times are milliseconds, like `Date.now()`. `lastViewedAt` is missing if the tab was never shown.
 - Tabs come in the order they were opened.
-- Addresses must be complete: `https://example.com`, not `example.com`.
+- Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
+- An `id` that has gone does nothing. Text that was never an ID, such as a position in the list, is an error.
 
 ## Rules
 
