@@ -12,7 +12,7 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | **Built** on 13 December 2026. [What differs](#step-4) |
 | 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | **Built** on 13 December 2026. [What differs](#step-5) |
 | 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | **Built** on 13 December 2026, without the move to another thread. [What differs](#step-6) |
-| 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | Not started |
+| 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | **In progress.** Page, network, files, clipboard, notifications and panels are built. [Downloads are put off](#later-downloads). [What differs](#step-7) |
 | 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | Not started |
 | Later: [shortcuts](#later-shortcuts), and [events from mods](#later-events-from-mods) | Not planned in detail |
 
@@ -539,6 +539,49 @@ What building it needs:
 
 Add it when a mod has to react to what another mod did. It would reverse a rule in [Storage and data mods](04-storage-and-data-mods.md#commands-events-and-decisions).
 
+## Later: downloads
+
+**Put off on 13 December 2026, because it is a large piece of work.** No code for it exists. Until then, the `download` row of step 7, its two events, the `downloads` mod, and "Show my downloads beside the page" in step 8 wait too.
+
+**What happens today:** the browser never tells WebKit to download anything. A link with the `download` attribute loads as a page (tried on real WebKit). From the code, a file that WebKit can't show shouldn't be saved either, but that wasn't tried.
+
+### What WebKit offers
+
+From the types in `objc2-web-kit` 0.3, which we already use. **None of this has been tried.**
+
+| Need | WebKit |
+|---|---|
+| A link says that it is a download | `WKNavigationAction.shouldPerformDownload`. Answer `WKNavigationActionPolicy::Download` in the delegate that [`src/web.rs`](../src/web.rs) already has. It answers `Allow` now |
+| The website sends a file instead of a page | A new delegate method, `decidePolicyForNavigationResponse`. Answer `Download` if `canShowMIMEType` is false, or if the header `Content-Disposition` begins with `attachment` |
+| Getting hold of it | `navigationAction:didBecomeDownload:` and `navigationResponse:didBecomeDownload:` hand over a `WKDownload`. Give it a delegate at once |
+| A mod starts one | `WKWebView.startDownloadUsingRequest`. It needs a web view, so keep a hidden one with the same cookies |
+| Where to save it | The delegate answers `decideDestinationUsingResponse` with a path |
+| Pause and resume | `WKDownload.cancel` gives resume data, or nothing if it can't go on later. Then `resumeDownloadFromResumeData` |
+| Progress | `WKDownload` has an `NSProgress`. Read it about twice a second while something downloads |
+
+### Suggested design
+
+- **A new box, Downloads** (`src/downloads.rs`), owns the list. WebKit stays behind a trait, with a channel of events, like pages. Tests then need only a fake.
+- **`core/downloads`:** `getDownloads`, `startDownload`, `pauseDownload`, `resumeDownload`, `cancelDownload`, and `showDownloadInFinder`. Mods never open a file, because that could run it.
+- **Events:** `download.onFinish` and `download.onFail`, as in [the table](#all-events). Progress isn't an event. Publish a change instead, so that views draw again.
+- **The shipped `downloads` data mod** remembers finished ones. The box itself knows only those since the start.
+- **Save unfinished files in the data folder,** and move them to Downloads when they are complete. Then a file that looks complete always is. Delete the rest when quitting.
+- **Which folder:** the plan says one setting, but there is no settings file yet. Start with `~/Downloads`. macOS may ask you once whether the app may use it.
+
+### Easy to get wrong
+
+- **Mark files as downloaded** (`com.apple.quarantine`), or macOS may not check programs before they run. First see whether WebKit already does it.
+- **Never replace a file.** Choose another name, and move in a way that fails if the name was taken meanwhile. Clean the name that the website suggests: no `/`, no dot at the start, not too long.
+- **A folder on another disk** can't be moved to. Copy, and not on the window's thread.
+- **A new tab that only led to a download** stays empty. Close it.
+- **A website can start many at once.** Set a limit.
+- **Loops:** a mod that starts a download in `download.onFinish` needs the same protection as pages. A chain that ends after 10 seconds would let a slow queue go on.
+- **"Download Linked File" in WebKit's right-click menu** seems to need a private interface.
+
+### Try first
+
+A small program with a local web server: does pausing also report a failure, does resuming ask for the path again, does the half-finished file stay where it was, and does WebKit mark the file as downloaded?
+
 ## What we built, and what differs
 
 Written while building. Each entry is something that isn't in the plan, or isn't as it says.
@@ -624,6 +667,8 @@ Nothing in `layout.json` ever said "place", so old files need no change. The rep
 **Not done: data mods on their own thread.** gpui-shell runs its JavaScript only on the window's thread, so this needs a second JavaScript engine with its own copy of `core/tabs`, time limits and reloading. The [rule for when to do it](11-data-mods-plan.md#later-off-the-ui-thread) is that normal work makes the window stutter, and the measurements above say it doesn't. Until then, an endless loop still blocks the window for 5 seconds, and a link that waits then opens the default way.
 
 ### Step 7
+
+**Downloads aren't built.** See [Later: downloads](#later-downloads).
 
 All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can-ask-for).
 
