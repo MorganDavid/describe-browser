@@ -1,8 +1,8 @@
 //! Reads `themes/<name>.json`. See docs/14-themes-plan.md#a-theme-file.
 
-use super::colors::{Color, Colors, GivenColors};
+use super::colors::{Colors, GivenColors};
 use serde::Deserialize;
-use std::{collections::BTreeMap, ops::RangeInclusive};
+use std::ops::RangeInclusive;
 
 /// Ships with the app.
 pub const USUAL_FONT: &str = "Inter";
@@ -16,8 +16,6 @@ pub struct LoadedTheme {
     /// The name of its file, without `.json`.
     pub name: String,
     pub colors: Colors,
-    /// Colours that only this theme may have.
-    pub extra_colors: BTreeMap<String, Color>,
     pub font: Font,
 }
 
@@ -32,8 +30,6 @@ pub struct Font {
 #[serde(deny_unknown_fields)]
 struct ThemeFile {
     colors: GivenColors,
-    #[serde(default)]
-    extra_colors: BTreeMap<String, Color>,
     #[serde(default)]
     font: GivenFont,
 }
@@ -62,7 +58,6 @@ impl LoadedTheme {
         Ok(Self {
             name: name.into(),
             colors,
-            extra_colors: file.extra_colors,
             font: Font {
                 family: file.font.family.unwrap_or_else(|| USUAL_FONT.into()),
                 size,
@@ -74,7 +69,6 @@ impl LoadedTheme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::colors::LEAST_CONTRAST_OF_TEXT;
 
     const SMALLEST: &str = r##"{ "colors": {
         "background": "#17191d", "foreground": "#eeeeef", "primary": "#96b2d7"
@@ -88,7 +82,6 @@ mod tests {
         assert_eq!(theme.colors.ring, theme.colors.primary);
         assert_eq!(theme.font.family, "Inter");
         assert_eq!(theme.font.size, 13.);
-        assert!(theme.extra_colors.is_empty());
     }
 
     #[test]
@@ -119,29 +112,48 @@ mod tests {
         assert!(error.contains("line 2"), "{error}");
     }
 
-    #[test]
-    fn text_that_is_hard_to_read_is_found() {
-        let text = SMALLEST.replace("#eeeeef", "#444444");
-        let theme = LoadedTheme::understand("grey", &text).unwrap();
-        let warnings = theme.colors.describe_text_that_is_hard_to_read();
-        let expected = "`foreground` is hard to read on `background`";
-        assert!(warnings[0].starts_with(expected), "{warnings:?}");
-    }
+    /// Less is hard to read. It is what WCAG asks for normal text.
+    const LEAST_CONTRAST_OF_TEXT: f64 = 4.5;
+
+    /// Each text colour, and what it is meant to be on.
+    const TEXT_AND_WHAT_IS_BEHIND: [(&str, &[&str]); 8] = [
+        (
+            "foreground",
+            &["background", "surface", "muted", "selection"],
+        ),
+        (
+            "muted_foreground",
+            &["background", "surface", "muted", "accent", "secondary"],
+        ),
+        ("destructive", &["background", "surface"]),
+        ("surface_foreground", &["surface"]),
+        ("primary_foreground", &["primary"]),
+        ("secondary_foreground", &["secondary"]),
+        ("accent_foreground", &["accent"]),
+        ("destructive_foreground", &["destructive"]),
+    ];
 
     #[test]
-    fn text_in_the_standard_themes_is_easy_to_read() {
+    fn text_in_the_themes_we_ship_is_easy_to_read() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("themes");
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             let text = std::fs::read_to_string(&path).unwrap();
-            let name = path.file_stem().unwrap().to_string_lossy();
-            let theme = LoadedTheme::understand(&name, &text).unwrap();
-            let warnings = theme.colors.describe_text_that_is_hard_to_read();
-            assert!(warnings.is_empty(), "{name}: {warnings:?}");
-            // `muted_foreground` is also used on ordinary buttons.
-            let colors = &theme.colors;
-            let contrast = colors.muted_foreground.contrast_with(colors.secondary);
-            assert!(contrast >= LEAST_CONTRAST_OF_TEXT, "{name}: {contrast}");
+            let theme = LoadedTheme::understand("shipped", &text).unwrap();
+            let find = |wanted: &str| {
+                let mut colors = theme.colors.list_with_names();
+                colors.find(|(name, _)| *name == wanted).unwrap().1
+            };
+            for (text, all_behind) in TEXT_AND_WHAT_IS_BEHIND {
+                for behind in all_behind {
+                    let contrast = find(text).contrast_with(find(behind));
+                    assert!(
+                        contrast >= LEAST_CONTRAST_OF_TEXT,
+                        "{}: `{text}` on `{behind}`: {contrast:.1}",
+                        path.display()
+                    );
+                }
+            }
         }
     }
 }

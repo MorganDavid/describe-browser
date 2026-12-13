@@ -1,5 +1,5 @@
 //! Finds what is in your setup folder and what the app ships with: the folders
-//! of a mod, and the text of `layout.json`. Yours come first. Nothing else knows
+//! of a mod, and the text of `layout.json`, `settings.json` and themes. Yours come first. Nothing else knows
 //! where they live, or how `mod.json` is read.
 
 use anyhow::{Context as _, Result, bail};
@@ -50,7 +50,8 @@ const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
 const MOST_WATCHED_FILES: usize = 2000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
-/// Both folders are arranged the same way: `mods/` and `layout.json`.
+/// Both folders are arranged the same way: `mods/`, `themes/` and `layout.json`. Only
+/// yours can have a `settings.json`.
 #[derive(Clone)]
 pub struct ModFinder {
     setup_folder: PathBuf,
@@ -58,12 +59,21 @@ pub struct ModFinder {
     ignores_your_files: bool,
 }
 
-/// One copy of `layout.json`. Whether it makes sense hasn't been looked at.
+/// Such as one copy of `layout.json`. Whether it makes sense hasn't been looked at.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LayoutFile {
+pub struct TextFile {
     pub path: PathBuf,
     /// Or why it can't be read.
     pub text: Result<String, String>,
+}
+
+/// What says how the window is coloured.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThemeFiles {
+    /// Your `settings.json`, if you have one.
+    pub settings: Option<TextFile>,
+    /// Every copy of each theme, by its name, in the order to try them.
+    pub themes: BTreeMap<String, Vec<TextFile>>,
 }
 
 /// What files looked like at one moment, without what is in them. If two of
@@ -72,6 +82,8 @@ pub struct LayoutFile {
 pub struct FilesSeen {
     /// Every copy of `layout.json`.
     pub layout: FileStamps,
+    /// `settings.json`, and every copy of every theme.
+    pub themes: FileStamps,
     /// Every copy of each mod that was asked about, by its ID.
     pub mods: BTreeMap<String, FileStamps>,
 }
@@ -186,19 +198,37 @@ impl ModFinder {
     }
 
     /// Every copy of `layout.json`, in the order to try them. You may have none.
-    pub fn read_layout_files(&self) -> Vec<LayoutFile> {
+    pub fn read_layout_files(&self) -> Vec<TextFile> {
         let yours = self.setup_folder.join("layout.json");
         let shipped = self.shipped_folder.join("layout.json");
         // Checked without following links, so that a broken link is reported.
         let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&yours).is_ok();
         let paths = you_have_one.then_some(yours).into_iter().chain([shipped]);
-        paths
-            .map(|path| LayoutFile {
-                text: fs::read_to_string(&path)
-                    .map_err(|error| format!("could not be read: {error}")),
-                path,
-            })
-            .collect()
+        paths.map(read_text_file).collect()
+    }
+
+    /// Your `settings.json`, and every theme, yours and the shipped ones.
+    pub fn read_theme_files(&self) -> ThemeFiles {
+        let settings = self.setup_folder.join("settings.json");
+        let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&settings).is_ok();
+        let mut themes: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for folder in self.folders_to_search() {
+            let entries = fs::read_dir(folder.join("themes")).into_iter().flatten();
+            for path in entries.flatten().map(|entry| entry.path()) {
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+                    && let Some(name) = path.file_stem().and_then(|name| name.to_str())
+                {
+                    let copies = themes.entry(name.to_string()).or_default();
+                    copies.push(read_text_file(path));
+                }
+            }
+        }
+        ThemeFiles {
+            settings: you_have_one.then(|| read_text_file(settings)),
+            themes,
+        }
     }
 
     /// The ID of every installed mod, yours and the shipped ones, whether or not it
@@ -266,12 +296,17 @@ impl ModFinder {
             .flatten()
     }
 
-    /// Notes what the layout and these mods look like now, yours and the shipped
+    /// Notes what the layout, the themes and these mods look like now, yours and the shipped
     /// ones. Look before reading them, so that a save in between isn't missed.
     pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
         let mut seen = FilesSeen::default();
         for folder in self.folders_to_search() {
             seen.layout.add_file(folder.join("layout.json"));
+            seen.themes.add_folder(&folder.join("themes"), 0);
+        }
+        if !self.ignores_your_files {
+            seen.themes
+                .add_file(self.setup_folder.join("settings.json"));
         }
         for mod_id in mod_ids {
             let mut stamps = FileStamps::default();
@@ -406,6 +441,13 @@ impl FileStamps {
                 self.add_file(path);
             }
         }
+    }
+}
+
+fn read_text_file(path: PathBuf) -> TextFile {
+    TextFile {
+        text: fs::read_to_string(&path).map_err(|error| format!("could not be read: {error}")),
+        path,
     }
 }
 
@@ -591,14 +633,14 @@ mod tests {
         let folder = TemporaryFolder::new();
         folder.write("shipped/layout.json", "shipped");
         let finder = finder_in(&folder);
-        let shipped = LayoutFile {
+        let shipped = TextFile {
             path: folder.path().join("shipped/layout.json"),
             text: Ok("shipped".into()),
         };
         assert_eq!(finder.read_layout_files(), std::slice::from_ref(&shipped));
 
         folder.write("setup/layout.json", "not even JSON");
-        let yours = LayoutFile {
+        let yours = TextFile {
             path: folder.path().join("setup/layout.json"),
             text: Ok("not even JSON".into()),
         };
@@ -615,6 +657,37 @@ mod tests {
         for file in files {
             assert!(file.text.unwrap_err().contains("could not be read"));
         }
+    }
+
+    #[test]
+    fn your_copy_of_a_theme_comes_before_the_shipped_one() {
+        let folder = TemporaryFolder::new();
+        folder.write("shipped/themes/dark.json", "shipped");
+        let finder = finder_in(&folder);
+        let file = |path: &str, text: &str| TextFile {
+            path: folder.path().join(path),
+            text: Ok(text.into()),
+        };
+        let shipped = file("shipped/themes/dark.json", "shipped");
+        let found = finder.read_theme_files();
+        assert_eq!(found.settings, None);
+        assert_eq!(found.themes["dark"], std::slice::from_ref(&shipped));
+
+        let before = finder.look_at_files([]);
+        folder.write("setup/settings.json", "{}");
+        let with_settings = finder.look_at_files([]);
+        assert_ne!(with_settings.themes, before.themes);
+        folder.write("setup/themes/dark.json", "yours");
+        assert_ne!(finder.look_at_files([]).themes, with_settings.themes);
+
+        let found = finder.read_theme_files();
+        assert_eq!(found.settings, Some(file("setup/settings.json", "{}")));
+        let yours = file("setup/themes/dark.json", "yours");
+        assert_eq!(found.themes["dark"], [yours, shipped.clone()]);
+
+        let found = finder.ignoring_your_files().read_theme_files();
+        assert_eq!(found.settings, None);
+        assert_eq!(found.themes["dark"], [shipped]);
     }
 
     #[test]

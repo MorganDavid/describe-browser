@@ -19,9 +19,6 @@ const WHITE: Color = Color::from_hex_number(0xffffff);
 const RED_ON_LIGHT: Color = Color::from_hex_number(0xb3261e);
 const RED_ON_DARK: Color = Color::from_hex_number(0xf28b82);
 
-/// Less than this is hard to read. It is what WCAG asks for normal text.
-pub const LEAST_CONTRAST_OF_TEXT: f64 = 4.5;
-
 impl Color {
     const fn from_hex_number(hex: u32) -> Self {
         Self {
@@ -203,44 +200,5 @@ impl Colors {
 
     pub fn is_dark(&self) -> bool {
         self.background.is_dark()
-    }
-
-    /// Text that is hard to read on what it is meant to be on, in words for people.
-    pub fn describe_text_that_is_hard_to_read(&self) -> Vec<String> {
-        let on = |text, behind: &[&'static str]| -> Vec<(&'static str, &'static str)> {
-            behind.iter().map(|behind| (text, *behind)).collect()
-        };
-        let pairs = [
-            on(
-                "foreground",
-                &["background", "surface", "muted", "selection"],
-            ),
-            on(
-                "muted_foreground",
-                &["background", "surface", "muted", "accent"],
-            ),
-            on("destructive", &["background", "surface"]),
-            on("surface_foreground", &["surface"]),
-            on("primary_foreground", &["primary"]),
-            on("secondary_foreground", &["secondary"]),
-            on("accent_foreground", &["accent"]),
-            on("destructive_foreground", &["destructive"]),
-        ];
-        let find = |wanted: &str| {
-            let mut colors = self.list_with_names();
-            colors.find(|(name, _)| *name == wanted).expect("a name").1
-        };
-        let pairs = pairs.into_iter().flatten();
-        pairs
-            .filter_map(|(text, behind)| {
-                let contrast = find(text).contrast_with(find(behind));
-                (contrast < LEAST_CONTRAST_OF_TEXT).then(|| {
-                    format!(
-                        "`{text}` is hard to read on `{behind}`: the contrast is {contrast:.1}, \
-                         and should be at least {LEAST_CONTRAST_OF_TEXT}"
-                    )
-                })
-            })
-            .collect()
     }
 }

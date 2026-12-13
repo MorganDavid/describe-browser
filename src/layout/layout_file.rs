@@ -1,6 +1,6 @@
 //! Understands the text of `layout.json`. The format is in docs/05-ui.md.
 
-use crate::mod_finder::LayoutFile;
+use crate::mod_finder::TextFile;
 use gpui::{Axis, Pixels, px};
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -27,9 +27,9 @@ pub struct Panel {
 
 /// Uses the first file that makes sense. If none does, the page gets the whole
 /// window, so there is always something to show.
-pub fn choose_layout(files: Vec<LayoutFile>) -> ChosenLayout {
+pub fn choose_layout(files: Vec<TextFile>) -> ChosenLayout {
     let mut errors = Vec::new();
-    for LayoutFile { path: file, text } in files {
+    for TextFile { path: file, text } in files {
         let path = file.display();
         match text.and_then(|text| understand_layout(&text)) {
             Ok((tree, warnings)) => {
@@ -281,8 +281,8 @@ fn read_length(name: &str, length: Option<f32>, location: &str) -> Result<Option
 mod tests {
     use super::*;
 
-    fn file(path: &str, text: &str) -> LayoutFile {
-        LayoutFile {
+    fn file(path: &str, text: &str) -> TextFile {
+        TextFile {
             path: path.into(),
             text: Ok(text.into()),
         }
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn with_no_usable_layout_the_page_is_still_shown() {
-        let unreadable = LayoutFile {
+        let unreadable = TextFile {
             path: "shipped".into(),
             text: Err("permission denied".into()),
         };

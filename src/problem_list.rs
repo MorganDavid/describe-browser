@@ -19,6 +19,8 @@ pub enum About {
     /// What is saved on disk. Whoever lists a problem with it must have set a load
     /// result first, like for everything else.
     Storage,
+    /// `settings.json` and the themes.
+    Theme,
     Layout,
     /// The data mod with this ID. It has no panel, so only the report has these.
     DataMod(String),
@@ -269,7 +271,7 @@ impl ProblemList {
         add_part("Warnings:", warnings.collect());
         let running = entries().filter_map(|(about, entry)| {
             let name = match about {
-                About::Types | About::Storage => return None,
+                About::Types | About::Storage | About::Theme => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
                 About::Panel(panel) if *panel == entry.name => panel.clone(),
@@ -296,7 +298,9 @@ impl ProblemList {
     /// Drops everything about panels that have gone.
     pub fn keep_only_panels(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
-            About::Types | About::Storage | About::Layout | About::DataMod(_) => true,
+            About::Types | About::Storage | About::Theme | About::Layout | About::DataMod(_) => {
+                true
+            }
             About::Panel(panel) => keep(panel),
         });
         cx.notify();

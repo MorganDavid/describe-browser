@@ -46,7 +46,7 @@ pub struct OutsideWorld {
     pub storage_news: UnboundedReceiver<String>,
 }
 
-const YOUR_MODS_ARE_OFF: &str = "Your mods and layout.json are ignored. They are still in your \
+const YOUR_MODS_ARE_OFF: &str = "Your mods, themes, settings.json and layout.json are ignored. They are still in your \
      setup folder. To use them, choose \"Restart With Your Mods\" in the menu bar.";
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
@@ -175,10 +175,11 @@ pub fn connect_boxes(
     cx.subscribe(&browser, pass_on_event).detach();
 
     let window_layout =
-        cx.new(|cx| WindowLayout::new(browser, problems.clone(), theme, window, cx));
+        cx.new(|cx| WindowLayout::new(browser, problems.clone(), theme.clone(), window, cx));
     let told = data_mods.clone();
     let started = LiveReload::start(
         mod_finder,
+        theme,
         mod_runtime,
         window_layout.clone(),
         data_mods,
