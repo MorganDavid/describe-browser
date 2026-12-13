@@ -7,7 +7,7 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | Step | Status |
 |---|---|
 | 1. [Mods hear about tabs](#step-1-mods-hear-about-tabs-m) | **Built** on 13 December 2026. [What differs](#step-1) |
-| 2. [New tabs and the start page](#step-2-new-tabs-and-the-start-page-m) | Not started |
+| 2. [New tabs and the start page](#step-2-new-tabs-and-the-start-page-m) | **Built** on 13 December 2026. [What differs](#step-2) |
 | 3. [A way out when your mods are broken](#step-3-a-way-out-when-your-mods-are-broken-s) | Not started |
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | Not started |
 | 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | Not started |
@@ -554,6 +554,18 @@ Written while building. Each entry is something that isn't in the plan, or isn't
 | Events for a stopped mod wait | Also for a busy one, with the same limit of 1,000 | Otherwise the queue of a slow mod could grow without end |
 
 **Measured** in a release build, in a test window, with the shipped mods and all drawing: the first event reaches a mod 24 ms after the request. With 100 tabs closed at once, the first takes 0.3 s and the last 0.6 s. Most of that is closing the tabs and drawing, so this is an upper limit. A query alone took 1 to 2 ms.
+
+### Step 2
+
+| Plan | Built | Why |
+|---|---|---|
+| `wait(milliseconds)` | At most 9,000 | An action or event is stopped after 10 seconds, so a longer wait can never finish. A timer of minutes needs something else. See step 7 |
+| Not mentioned | Options that don't exist, such as `{ shown: false }`, are an error | Nobody would notice a misspelled one |
+| Not mentioned | `openTab` returns the ID before the tab exists | Requests run after the click. `getOpenTabs()` has the tab a moment later |
+| Not mentioned | A background page gets the size of the pages that are open | It had no size, so websites could choose their layout for a phone. Checked in the real app: 1,272 points wide, and `document.visibilityState` is `hidden` |
+| The first frame has a tab | It can have none | `tab-opener` answers just after the window opens. Views must handle `getShownTab()` being `null`, which was already the rule |
+
+**Found while testing:** in a window that starts without tabs, nothing had the keyboard, so even Cmd+T did nothing. Until now Rust always opened a tab first, which hid this. The window now takes the keyboard when it opens.
 
 ## Decisions
 

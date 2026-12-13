@@ -7,7 +7,7 @@ mod events;
 
 use crate::{
     browser::{Browser, BrowserEvent, NewTab},
-    causes::Cause,
+    causes::{Cause, Chain},
     data_mods::DataMods,
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
@@ -23,6 +23,7 @@ use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
 };
+use serde_json::Value;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -72,9 +73,22 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   // state. An ID of a tab that has gone does nothing. Text that isn't an ID, or
   // isn't a full address, is an error.
 
-  /** Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com". */
-  export function openTab(url: string): void;
-  export function showTab(id: string): void;
+  /**
+   * Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com".
+   * Returns the tab's `id`, though `getOpenTabs()` doesn't have it until later.
+   */
+  export function openTab(url: string, options?: {
+    /** `false` loads it in the background. Default: `true`. */
+    show?: boolean,
+    /** The `id` of the tab it is opened from. */
+    openerId?: string | null,
+  }): string;
+  export function showTab(id: string, options?: {
+    /** `false` leaves the keyboard where it is. Default: `true`, so the page gets it. */
+    focusPage?: boolean,
+  }): void;
+  /** Loads the page of a tab that is `none`, without showing it. */
+  export function loadTab(id: string): void;
   /** If the tab is on screen, the most recently viewed one is shown next. */
   export function closeTab(id: string): void;
   /** Loads a full address in a tab. */
@@ -139,6 +153,14 @@ pub fn tell_data_mods(event: &BrowserEvent, data_mods: &Entity<DataMods>, cx: &m
     });
 }
 
+/// Call this once, when the tabs are back and data mods run.
+pub fn tell_data_mods_that_the_browser_started(data_mods: &Entity<DataMods>, cx: &mut App) {
+    data_mods.update(cx, |data_mods, cx| {
+        let chain = Chain::default();
+        data_mods.tell_event(events::BROWSER_STARTED, &Value::Null, &chain, cx);
+    });
+}
+
 fn make_core_tabs(caller: Caller) -> HostModule {
     HostModule::new("core/tabs")
         .declarations(TYPES_FOR_CORE_TABS)
@@ -164,16 +186,38 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             let caller = caller.clone();
             move |arguments| {
                 let url = read_address("openTab", arguments, 0)?;
+                let [show, opener] = read_options("openTab", arguments, 1, ["show", "openerId"])?;
+                let new_tab = NewTab {
+                    show: read_switch("openTab", "show", show)?.unwrap_or(true),
+                    opener: match opener {
+                        None | Some(HostValue::Null) => None,
+                        Some(opener) => Some(understand_tab_id("openTab", opener)?),
+                    },
+                    ..NewTab::with_url(&url)
+                };
+                let id = new_tab.id.to_string();
                 caller.request("openTab", move |browser, cause, window, cx| {
-                    browser.open(NewTab::with_url(&url), cause, window, cx)
+                    browser.open(new_tab, cause, window, cx)
+                })?;
+                Ok(id.into())
+            }
+        })
+        .function("showTab", {
+            let caller = caller.clone();
+            move |arguments| {
+                let tab = read_tab_id("showTab", arguments, 0)?;
+                let [focus_page] = read_options("showTab", arguments, 1, ["focusPage"])?;
+                let focus_page = read_switch("showTab", "focusPage", focus_page)?.unwrap_or(true);
+                caller.request("showTab", move |browser, cause, window, cx| {
+                    browser.show(tab, focus_page, cause, window, cx);
+                    Ok(())
                 })
             }
         })
         .function(
-            "showTab",
-            caller.request_for_tab("showTab", |browser, tab, cause, window, cx| {
-                browser.show(tab, cause, window, cx);
-                Ok(())
+            "loadTab",
+            caller.request_for_tab("loadTab", |browser, tab, _, window, cx| {
+                browser.load(tab, window, cx)
             }),
         )
         .function(
@@ -344,12 +388,64 @@ fn read_tab_id(
     arguments: &HostArguments,
     index: usize,
 ) -> Result<TabId, HostError> {
-    let text = arguments.string(index)?;
-    TabId::from_text(text).ok_or_else(|| {
+    understand_tab_id(function, arguments.value(index)?)
+}
+
+fn understand_tab_id(function: &str, id: &HostValue) -> Result<TabId, HostError> {
+    let text = id.as_str();
+    text.and_then(TabId::from_text).ok_or_else(|| {
+        let got = text.map_or(id.describe().to_string(), |text| format!("{text:?}"));
         HostError::new(format!(
-            "{function}() needs the `id` of a tab, but got {text:?}"
+            "{function}() needs the `id` of a tab, but got {got}"
         ))
     })
+}
+
+/// The optional object with options, in the order of `names`. Refuses other names,
+/// because nobody would notice a misspelled one.
+fn read_options<'a, const COUNT: usize>(
+    function: &str,
+    arguments: &'a HostArguments,
+    index: usize,
+    names: [&str; COUNT],
+) -> Result<[Option<&'a HostValue>; COUNT], HostError> {
+    let options = match arguments.get(index) {
+        None | Some(HostValue::Null) => return Ok([None; COUNT]),
+        Some(HostValue::Object(options)) => options,
+        Some(other) => {
+            return Err(HostError::new(format!(
+                "{function}() takes its options as one object, but got {}",
+                other.describe()
+            )));
+        }
+    };
+    let mut given = options.iter().map(|(name, _)| name);
+    if let Some(unknown) = given.find(|name| !names.contains(&name.as_str())) {
+        return Err(HostError::new(format!(
+            "{function}() has no option \"{unknown}\". It has: {}",
+            names.join(", ")
+        )));
+    }
+    Ok(names.map(|name| {
+        let option = options.iter().find(|(known, _)| known == name);
+        option.map(|(_, value)| value)
+    }))
+}
+
+/// An option that is `true` or `false`. `None` if it was left out.
+fn read_switch(
+    function: &str,
+    name: &str,
+    option: Option<&HostValue>,
+) -> Result<Option<bool>, HostError> {
+    match option {
+        None | Some(HostValue::Null) => Ok(None),
+        Some(HostValue::Bool(is_on)) => Ok(Some(*is_on)),
+        Some(other) => Err(HostError::new(format!(
+            "`{name}` of {function}() is true or false, but got {}",
+            other.describe()
+        ))),
+    }
 }
 
 fn read_address(

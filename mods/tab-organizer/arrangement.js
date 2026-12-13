@@ -97,6 +97,26 @@ export function moveItem(arrangement, { id, after, folder }) {
 }
 
 /**
+ * Puts a tab in the folder of the tab it was opened from, below that one and below
+ * others that came from it. So they stay in the order they were opened.
+ * @param {Arrangement} arrangement
+ * @param {string} id
+ * @param {Map<string, string | undefined>} openers For each open tab, the one it was opened from.
+ */
+export function placeBelowOpener(arrangement, id, openers) {
+  const opener = openers.get(id);
+  const list = findListWith(arrangement, opener);
+  if (!list) return;
+  const isPinned = list === arrangement.pinned;
+  // One that was opened from a pinned tab comes first behind those.
+  const siblings = (isPinned ? arrangement.others : list).filter((item) => item.id !== id);
+  let index = isPinned ? 0 : siblings.findIndex((item) => item.id === opener) + 1;
+  while (index < siblings.length && openers.get(siblings[index].id) === opener) index += 1;
+  const folder = arrangement.others.find((item) => item.type === "folder" && item.tabs === list);
+  moveItem(arrangement, { id, after: siblings[index - 1]?.id ?? null, folder: folder?.id ?? null });
+}
+
+/**
  * @param {Arrangement} arrangement
  * @param {{ tabId: string, on: boolean }} options
  */

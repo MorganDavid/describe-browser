@@ -4,7 +4,9 @@
 
 import { deleteItem, getAllItems, saveItem } from "core/data";
 import { getOpenTabs } from "core/tabs";
-import { arrange, dissolveFolder, findChanges, listItems, moveItem, pinTab } from "./arrangement.js";
+import {
+  arrange, dissolveFolder, findChanges, listItems, moveItem, pinTab, placeBelowOpener,
+} from "./arrangement.js";
 
 /**
  * Closed tabs are remembered for a while. If the browser can't read its tabs one day,
@@ -64,6 +66,15 @@ const dataMod = {
      */
     setPinned: ({ tabId, on }) =>
       changeArrangement((arrangement) => pinTab(arrangement, { tabId, on })),
+  },
+
+  events: {
+    /** A tab that was opened from another goes below it. Any other goes at the end. */
+    async "tab.onOpen"({ tab }) {
+      if (!tab.openerId) return;
+      const openers = new Map(getOpenTabs().map((tab) => [tab.id, tab.openerId]));
+      await changeArrangement((arrangement) => placeBelowOpener(arrangement, tab.id, openers));
+    },
   },
 };
 

@@ -4,7 +4,6 @@
 use super::tests::*;
 use crate::{browser::PageEvent, tabs::TabId, temporary_folder::TemporaryFolder};
 use gpui::{TestAppContext, VisualTestContext};
-use std::time::Instant;
 
 /// A data mod that says what it hears of these events, with `console.log`.
 fn listener(events: &[&str]) -> String {
@@ -219,6 +218,194 @@ fn without_history_there_is_no_button_to_reopen(cx: &mut TestAppContext) {
     // The shipped view asks for a query that this one doesn't have.
     let (text, _) = setup.ask_for_problems(cx);
     assert!(text.contains("has no query \"closedTabs\""), "{text}");
+}
+
+#[gpui::test]
+fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
+    let shipped = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/mods/tab-opener/main.js"
+    ));
+    let yours = shipped
+        .unwrap()
+        .replace("https://duckduckgo.com/", "https://mine.example/");
+    let mut first = cx.new_app();
+    let (setup, window) = open_with_data_mods(&[("tab-opener", &yours)], &mut first);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    assert_eq!(address_of_newest_tab(&setup), "load https://mine.example/");
+    wait_a_second(window);
+
+    // Not when your tabs come back.
+    let (setup, cx) = open_again(setup, cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    assert_eq!(address_of_newest_tab(&setup), "load https://example.com/");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    // Without the mod there is no start page, but the browser works.
+    let mut third = cx.new_app();
+    let (setup, cx) = open_with_data_mods(&[("tab-opener", "export default {};")], &mut third);
+    assert!(setup.web.open_tabs().is_empty());
+    cx.simulate_keystrokes("cmd-t");
+    assert_eq!(setup.web.open_tabs().len(), 1);
+}
+
+#[gpui::test]
+fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
+    let code = test_mod(
+        "",
+        r#"const [first] = core.getOpenTabs();
+           if (this.opened) return report([this.opened, core.getOpenTabs().at(-1)]);
+           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id });"#,
+    );
+    let mut first_app = cx.new_app();
+    let (setup, window) = open_with(None, &[("vertical-tabs", &code)], &mut first_app);
+    let first = setup.web.open_tabs()[0];
+    click_panel(100., window);
+    let opened = setup.web.open_tabs()[1];
+    assert_eq!(setup.web.calls(opened), ["load https://behind.example/"]);
+    assert_eq!(setup.find_shown_tab(window), Some(first));
+    let report = setup.click_and_get_report(window);
+    assert_eq!(report[0], opened.to_string());
+    assert_eq!(report[1]["id"], opened.to_string());
+    assert_eq!(report[1]["openerId"], first.to_string());
+    assert!(report[1].get("lastViewedAt").is_none());
+    assert_eq!(setup.ask_for_problems(window).1, 0);
+    wait_a_second(window);
+
+    // After a restart, only the page on screen is loaded.
+    let code = test_mod("", "core.loadTab(core.getOpenTabs()[1].id);");
+    write_mod_in(&setup.folder, "vertical-tabs", &code);
+    let (setup, cx) = open_again(setup, cx);
+    assert_eq!(setup.web.open_tabs(), [first]);
+    for _ in 0..2 {
+        click_panel(100., cx);
+        assert_eq!(setup.web.open_tabs(), [first, opened]);
+        assert_eq!(setup.web.calls(opened).len(), 1);
+    }
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+}
+
+#[gpui::test]
+fn showing_a_tab_can_leave_the_keyboard_where_it_is(cx: &mut TestAppContext) {
+    let code = r#"import { View } from "gpui-kit";
+import { Input, InputState } from "gpui-base";
+import * as core from "core/tabs";
+export default class Field extends View {
+  init() {
+    this.field = InputState.new({});
+    this.field.on("change", () => {
+      const text = this.field.value();
+      const [first, second] = core.getOpenTabs();
+      if (text === "a") core.showTab(first.id, { focusPage: false });
+      if (text === "ab") core.navigateTab(second.id, "data:,still-typing");
+      if (text === "abc") core.showTab(second.id);
+      if (text === "abcd") core.navigateTab(second.id, "data:,wrong");
+    });
+  }
+  render() { return Input.new(this.field).size_full(); }
+}"#;
+    let (setup, cx) = open_with(None, &[("vertical-tabs", code)], cx);
+    cx.simulate_keystrokes("cmd-t");
+    let tabs = setup.web.open_tabs();
+    click_panel(100., cx);
+    cx.simulate_input("ab");
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    let last_call = |tab| setup.web.calls(tab).last().unwrap().clone();
+    assert_eq!(last_call(tabs[1]), "load data:,still-typing");
+    cx.simulate_input("cd");
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    assert_ne!(last_call(tabs[1]), "load data:,wrong");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
+    for (request, expected) in [
+        (
+            "openTab(url, { shown: false })",
+            "openTab() has no option \"shown\". It has: show, openerId",
+        ),
+        (
+            "openTab(url, { show: 0 })",
+            "`show` of openTab() is true or false, but got a number",
+        ),
+        (
+            "openTab(url, { openerId: \"first\" })",
+            "needs the `id` of a tab, but got \"first\"",
+        ),
+        (
+            "openTab(url, false)",
+            "takes its options as one object, but got a boolean",
+        ),
+    ] {
+        let mut cx = cx.new_app();
+        let on_click = format!("const url = \"https://example.com/\"; core.{request};");
+        let mods = [("vertical-tabs", &*test_mod("", &on_click))];
+        let (setup, cx) = open_with(None, &mods, &mut cx);
+        click_panel(100., cx);
+        assert_eq!(setup.web.open_tabs().len(), 1);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+}
+
+/// The order that `tab-organizer` gives to tabs, as numbers in the order they opened.
+fn read_order(setup: &Setup, cx: &mut VisualTestContext) -> String {
+    let code = format!(
+        "import {{ readFromDataMod }} from \"core/data\";\n{}",
+        test_mod(
+            r#"const ids = core.getOpenTabs().map((tab) => tab.id);
+               const items = readFromDataMod("tab-organizer", "items").data ?? [];
+               this.order = items.map((item) => ids.indexOf(item.id)).join(" ");"#,
+            "report(this.order);",
+        )
+    );
+    setup.write_mod("vertical-tabs", &code);
+    wait_a_second(cx);
+    let report = setup.click_and_get_report(cx);
+    report.as_str().unwrap().into()
+}
+
+#[gpui::test]
+fn a_tab_opened_from_another_goes_below_it(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_data_mods(&[], cx);
+    cx.simulate_keystrokes("cmd-t cmd-t");
+    let tabs = setup.web.open_tabs();
+    // Two from the first, then one from the first of those.
+    let mut opened = Vec::new();
+    for opener in [0, 0, 3] {
+        let all: Vec<_> = tabs.iter().chain(&opened).copied().collect();
+        let tab = TabId::new();
+        let event = PageEvent::Opened {
+            tab,
+            opener: all[opener],
+            url: "https://example.com/".into(),
+            page: setup.web.page(tab),
+        };
+        setup.web.send(event, cx);
+        opened.push(tab);
+    }
+    assert_eq!(read_order(&setup, cx), "0 3 5 4 1 2");
+}
+
+#[gpui::test]
+fn data_mods_can_wait(cx: &mut TestAppContext) {
+    let code = r#"import { wait } from "core/data";
+export default { events: { async "tab.onShow"() {
+  console.log("before");
+  await wait(2000);
+  console.log("after");
+  await wait(20000).catch((error) => console.log(error.message));
+} } };"#;
+    let (setup, cx) = open_with_data_mods(&[("sleeper", code)], cx);
+    wait_a_second(cx);
+    let said = setup.take_problems().join("\n");
+    assert!(said.contains("before") && !said.contains("after"), "{said}");
+    wait_a_second(cx);
+    wait_a_second(cx);
+    let said = setup.take_problems().join("\n");
+    assert!(said.contains("after"), "{said}");
+    assert!(said.contains("from 0 to 9000, but got 20000"), "{said}");
 }
 
 /// Prints how long events take. Run it with

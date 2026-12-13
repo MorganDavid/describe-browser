@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result};
 use futures::channel::mpsc::UnboundedSender;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
-    rc::Retained,
+    rc::{Retained, Weak},
     runtime::{AnyObject, ProtocolObject},
 };
 use objc2_foundation::{
@@ -21,6 +21,7 @@ use objc2_web_kit::{
     WKWindowFeatures,
 };
 use std::{
+    cell::RefCell,
     ffi::c_void,
     ptr::{self, NonNull},
 };
@@ -31,6 +32,8 @@ pub struct WebKit {
     data_store: Retained<WKWebsiteDataStore>,
     events: UnboundedSender<PageEvent>,
     main_thread: MainThreadMarker,
+    /// The pages it made. They may have closed.
+    pages: RefCell<Vec<Weak<WKWebView>>>,
 }
 
 impl WebKit {
@@ -42,7 +45,19 @@ impl WebKit {
             data_store,
             events,
             main_thread,
+            pages: RefCell::default(),
         }
+    }
+
+    /// A page that loads in the background should be as large as it will be on screen,
+    /// because websites choose how they look when they load. Zero if there is no other
+    /// page.
+    fn frame_for_new_page(&self) -> NSRect {
+        let mut pages = self.pages.borrow_mut();
+        pages.retain(|page| page.load().is_some());
+        let frames = pages.iter().filter_map(Weak::load).map(|page| page.frame());
+        let mut seen = frames.filter(|frame| frame.size.width > 0. && frame.size.height > 0.);
+        seen.next_back().unwrap_or(NSRect::ZERO)
     }
 }
 
@@ -60,11 +75,13 @@ impl WebEngine for WebKit {
         };
         let page = WebKitPage::new(
             tab,
-            NSRect::ZERO,
+            self.frame_for_new_page(),
             &configuration,
             self.events.clone(),
             self.main_thread,
         );
+        let made = Weak::from_retained(&page.web_view);
+        self.pages.borrow_mut().push(made);
         page.load(url)?;
         Ok(Box::new(page))
     }

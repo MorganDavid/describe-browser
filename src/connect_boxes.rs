@@ -7,7 +7,9 @@ use crate::{
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
-    core_api_for_mods::{core_api_for_mods, tell_data_mods},
+    core_api_for_mods::{
+        core_api_for_mods, tell_data_mods, tell_data_mods_that_the_browser_started,
+    },
     data_mods::{DataModNews, DataMods},
     layout::{WindowLayout, reserve_shortcuts},
     live_reload::{FrozenMod, LiveReload},
@@ -68,7 +70,7 @@ pub fn connect_boxes(
             problems.set_current_problems(About::Storage, problems_now, cx);
         });
     };
-    // Before the layout, which opens a page if there are no tabs.
+    // Before data mods, which may open a page if there are no tabs.
     let tab_saver = TabSaver::start(
         browser.clone(),
         storage.clone(),
@@ -153,12 +155,14 @@ pub fn connect_boxes(
     cx.subscribe(&browser, pass_on_event).detach();
 
     let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
+    let told = data_mods.clone();
     let started = LiveReload::start(
         mod_finder,
         mod_runtime,
         window_layout.clone(),
         data_mods,
         problems.clone(),
+        move |cx| tell_data_mods_that_the_browser_started(&told, cx),
         window,
         cx,
     );
@@ -756,7 +760,10 @@ export default class TestMod extends View {{
 
     #[gpui::test]
     fn changing_a_tab_while_drawing_is_an_error_with_file_and_line(cx: &mut TestAppContext) {
-        let code = test_mod("core.closeTab(core.getShownTab()?.id ?? '');", "");
+        let code = test_mod(
+            "if (core.getShownTab()) core.closeTab(core.getShownTab().id);",
+            "",
+        );
         let (setup, cx) = open(Some(&code), cx);
         let failure = setup.only_problem();
         for expected in [
@@ -1318,8 +1325,8 @@ export default {
         let (setup, cx) = open_with_data_mod(COUNTER, render, on_click, cx);
         click_in("place first", 50., 100., cx);
         let report = setup.click_and_get_report(cx);
-        // Loading, the first result, and all the changes at once.
-        assert_eq!(report[0], 3);
+        // Loading, the first result, the start page, and all the changes at once.
+        assert_eq!(report[0], 4);
         assert_eq!(
             report[1],
             serde_json::json!({ "status": "ready", "data": 100 })
@@ -1463,7 +1470,7 @@ export default { queries: { open }, actions: { open } };"#;
             ),
             (
                 "export default { events: { \"tab.onOpne\"() {} } };",
-                "no event \"tab.onOpne\". The events are: tab.onOpen, tab.onShow, tab.onClose",
+                "no event \"tab.onOpne\". The events are: browser.onStart, tab.onOpen, tab.onShow, tab.onClose",
             ),
             ("export default { querys: {} };", "not \"querys\""),
             (

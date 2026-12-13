@@ -12,6 +12,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - The browser loads every mod named in `layout.json`. The shipped layout has one, `vertical-tabs`, the list of tabs on the left.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
 - The shipped data mod `history` remembers the tabs you closed. Its action `reopenLastClosedTab` opens the last one again.
+- The shipped data mod `tab-opener` opens the start page when there are no tabs at the start. Its address is at the top of its `main.js`. Cmd+T doesn't use it yet.
 - Saving a mod or `layout.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.
@@ -232,14 +233,16 @@ export default class AddressField extends View {
 | Function | Use it |
 |---|---|
 | `getOpenTabs()`, `getShownTab()` | Anywhere. `getShownTab()` is `null` if no tab is open. |
-| `openTab(url)`, `showTab(id)`, `closeTab(id)` | In clicks and other events |
+| `openTab(url, options)` | In clicks and other events. Returns the `id` of the new tab. `{ show: false }` loads it in the background, and `{ openerId: id }` says which tab it came from. |
+| `showTab(id, options)` | In clicks and other events. `{ focusPage: false }` leaves the keyboard where it is, such as in your text field. |
+| `closeTab(id)`, `loadTab(id)` | In clicks and other events. `loadTab` loads a tab that is `none`, without showing it. |
 | `navigateTab(id, url)`, `reloadTab(id)` | In clicks and other events |
 | `goBackInTab(id)`, `goForwardInTab(id)` | In clicks and other events |
 
 A tab is `{ id, title, url, live, openedAt, lastViewedAt, openerId }`.
 
 - `id` is a GUID, and says nothing about the order. `title` can be empty, so fall back to `url`.
-- `live` is `"none"`, `"loading"` or `"ready"`. `none` is a tab from before the browser was closed. Its page loads when it is shown.
+- `live` is `"none"`, `"loading"` or `"ready"`. `none` is a tab from before the browser was closed. Its page loads when it is shown, or with `loadTab`.
 - Times are milliseconds, like `Date.now()`. `lastViewedAt` is missing if the tab was never shown.
 - `openerId` is the tab it was opened from. It is missing if there is none, and after a restart.
 - Tabs come in the order they were opened.
@@ -331,6 +334,7 @@ const dataMod = {
 
 | Event | When | Gets |
 |---|---|---|
+| `browser.onStart` | Once, when your tabs are back and all data mods run | nothing |
 | `tab.onOpen` | A tab opened | `{ tab, openedBy }` |
 | `tab.onShow` | Another tab came on screen | `{ tabId, previousTabId }` |
 | `tab.onClose` | A tab closed | `{ tab, closedBy, wasShown }` |
@@ -343,6 +347,8 @@ const dataMod = {
 - Tabs that come back when the browser starts send no `tab.onOpen`. Read `getOpenTabs()` for those.
 - Other things may have happened by the time it runs. Check `getShownTab()` or `getOpenTabs()` before you change something.
 - If mods set each other off again and again, the browser refuses the 16th step. An event that opens a tab for every opened tab is a mistake.
+- A mod that is added or saved later doesn't get `browser.onStart`. To try it, restart the browser.
+- `await wait(milliseconds)` from `core/data` pauses, for at most 9 seconds. Other actions and events of the mod wait meanwhile, and after 10 seconds in total it is stopped.
 - There are no events for titles and loading. A query that reads tabs runs again when they change.
 
 ### Use one in a view
