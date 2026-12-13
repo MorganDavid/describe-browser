@@ -12,6 +12,7 @@ mod mod_runtime;
 mod problem_list;
 mod reactivity;
 mod storage;
+mod tab_saver;
 mod tabs;
 #[cfg(test)]
 mod temporary_folder;
@@ -28,13 +29,11 @@ use gpui::{
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use mod_finder::ModFinder;
-use std::{process::ExitCode, time::Duration};
+use std::process::ExitCode;
 use storage::{IsInUse, Storage};
 use web::WebKit;
 
 actions!(change_browse, [Quit]);
-
-const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
     let (command, mod_finder) = match understand_command_line() {
@@ -79,7 +78,6 @@ fn main() -> ExitCode {
             gpui_shell::init(cx);
             layout::init(cx);
             set_up_menus(cx);
-            save_everything_before_quitting(storage.clone(), cx);
 
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -91,7 +89,7 @@ fn main() -> ExitCode {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let outside_world = OutsideWorld {
-                    engine: Box::new(WebKit::new(sender)),
+                    engine: Box::new(WebKit::new(sender, mod_finder.name_of_site_data())),
                     page_events,
                     questions,
                     mod_finder,
@@ -111,17 +109,6 @@ fn main() -> ExitCode {
             cx.activate(true);
         });
     ExitCode::SUCCESS
-}
-
-/// GPUI gives us very little time afterwards, so this waits here.
-fn save_everything_before_quitting(storage: Storage, cx: &mut App) {
-    cx.on_app_quit(move |_| {
-        if !storage.finish(LONGEST_WAIT_BEFORE_QUITTING) {
-            eprintln!("the disk is too slow, so the last changes may not have been saved");
-        }
-        async {}
-    })
-    .detach();
 }
 
 fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {

@@ -9,10 +9,10 @@ Written on 12 December 2026, after [testing](#what-we-tested) the riskiest part.
 | 1. [One data mod, one view, nothing saved](#step-1-one-data-mod-one-view-nothing-saved-m) | **Built** on 13 December 2026, and [tried by hand](#try-it-yourself) |
 | 2. [Reloading and failures](#step-2-reloading-and-failures-sm) | **Built** on 13 December 2026 |
 | 3. [Tools for agents](#step-3-tools-for-agents-s) | **Built** on 13 December 2026 |
-| 4. [Save data mods' data](#step-4-save-data-mods-data-m) | Not started |
-| 5. [Save tabs](#step-5-save-tabs-m) | Not started |
-| 6. [`tab-organizer`](#step-6-tab-organizer-m) | Not started |
-| [Staying logged in](#staying-logged-in) | Not started. Needs none of the steps above |
+| 4. [Save data mods' data](#step-4-save-data-mods-data-m) | **Built** on 13 December 2026 |
+| 5. [Save tabs](#step-5-save-tabs-m) | **Built** on 13 December 2026 |
+| 6. [`tab-organizer`](#step-6-tab-organizer-m) | **Next.** Not started |
+| [Staying logged in](#staying-logged-in) | **Built** on 13 December 2026 |
 
 Update this table when a step is finished.
 
@@ -84,20 +84,17 @@ These are plain functions, as in `core/tabs`. They replace `useDatamod(...)` and
 
 ```js
 // mods/bookmarks/main.js: a data mod
-import { newId } from "core/data";
-
-const bookmarks = [];           // until step 4
+import { getAllItems, saveItem } from "core/data";
 
 export default {
   queries: {
-    list: ({ folder } = {}) => bookmarks.filter((b) => !folder || b.folder === folder),
+    async list({ folder } = {}) {
+      const bookmarks = await getAllItems();
+      return bookmarks.filter((b) => !folder || b.folder === folder);
+    },
   },
   actions: {
-    add({ url, title, folder = null }) {
-      const bookmark = { id: newId(), url, title, folder };
-      bookmarks.push(bookmark);
-      return bookmark;
-    },
+    add: ({ url, title, folder = null }) => saveItem({ url, title, folder }),
   },
 };
 ```
@@ -147,7 +144,7 @@ cx.spawn(async (cx) => {
 - **Every failed action goes in the problem list**, whether or not the view catches it. It shows above the view that asked, and in `config-problems`. Rust must add it, because gpui-shell says nothing about a failed promise that nobody catches (tested on 13 December 2026).
 - **Throw only when something is broken.** For an expected outcome, such as "already bookmarked", return a value that says so. Then it isn't listed as a problem.
 - **Nothing is tried again by itself**, because an action that ran twice could add two bookmarks.
-- **Changes made before the error stay.** From step 4, an action can save several items in one call. Then either all of them are saved or none.
+- **Changes made before the error stay.** An action can save several items in one call. Then either all of them are saved or none.
 - **The data mod keeps running**, unless it froze, and other views don't notice.
 
 ### A mod that freezes is stopped
@@ -174,7 +171,7 @@ The first three are for a mod that stays stopped. The last three are true for an
 - **The problem list has the details:** which mod, what it was doing (such as "the query `list`"), and the file and line if known. An `await` that never ends has no line.
 - **Queries get the status `error`**, and keep their last result. None needs a rule of its own about when to run again, because a stopped mod runs nothing.
 - **Actions that were asked for fail at once**, with the same error.
-- **What a data mod had only in memory is lost.** From step 4, what it saved is still there.
+- **What a data mod had only in memory is lost.** What it saved is still there.
 - **If a new version freezes while loading**, the old one keeps running, as with any broken save.
 
 No mod can wait for something slow yet, such as a download, so 10 seconds is plenty. Look at the limit again when one can.
@@ -199,7 +196,7 @@ Finding a row by ID took the same time in all four.
 | In JavaScript | Lowercase text, such as `0198c5f2-…` |
 | In SQLite | 16 bytes (`BLOB`), converted only by the storage box. An ID inside a mod's JSON stays text |
 | Tables | Also have a `row` number, which SQLite uses itself. It never leaves the storage box |
-| Who makes them | The browser. Saving an item without an `id` gives it one. Until step 4, mods call `newId()` |
+| Who makes them | The browser. Saving an item without an `id` gives it one. `newId()` is for things inside an item |
 | What isn't a GUID | Refused as an `id`, with an error. Other versions are accepted, so data can be imported |
 | Order | **Never sort by ID.** Clocks change, and imported IDs are older or random. Save a time, such as `openedAt` |
 | Privacy | The ID shows when something was made. Remember this when sharing or exporting data |
@@ -212,7 +209,10 @@ Finding a row by ID took the same time in all four.
 | Box | Change | Built |
 |---|---|---|
 | **Data mods** (new, `src/data_mods.rs`) | The only owner of requests that are waiting, kept results, and which data mods run. Knows nothing about tabs or SQLite | Yes |
-| **Storage** (new in step 4) | The only box that knows SQLite | No, step 4 |
+| **Storage** (new, `src/storage.rs`) | The only box that knows SQLite | Yes |
+| **Tab saver** (new, `src/tab_saver.rs`) | Puts the tabs back at the start, and saves them after each change | Yes |
+| Browser | Tabs can exist without a page, which loads when the tab is shown | Yes |
+| Web engine | Keeps cookies and site data on disk, through WebKit | Yes |
 | Mod runtime | Starts a mod that has no place, and stops it. Says which kind a mod is | Yes |
 | Mod finder | Accepts `"type": "data"`, and lists every installed data mod | Yes |
 | Core API | Offers `core/data`, different for each kind of mod | Yes |
@@ -234,13 +234,13 @@ Each is kept under **the data mod, the query and its arguments**. So `list({ fol
 
 | What changed | Queries that run again |
 |---|---|
-| An action of this data mod finished, also if it failed | All of this data mod's. Until step 4, the core can't see what an action changed |
+| An action of this data mod finished, also if it failed | All of this data mod's, because the core doesn't know what an action changed |
 | A tab | Only those of data mods that have read tabs since they started |
 | The data mod's code was saved | All of this data mod's |
 
 - **A new result never makes a query run again**, or it would loop forever.
 - **Many changes at once cause one run.** If something changes while a query runs, it runs once more afterwards.
-- From step 4, storage knows whether an action saved anything. If it didn't, no query needs to run.
+- An action that saves nothing also makes the queries run again. Skipping that would save little, and a data mod can also keep things in memory.
 
 ## Order of work
 
@@ -254,7 +254,7 @@ Build `core/data`, the data mods box and the wrapper. Try them with two test mod
 
 | Mod | Type | Does |
 |---|---|---|
-| `bookmarks` | Data | Keeps the bookmarks, in memory |
+| `bookmarks` | Data | Keeps the bookmarks. In step 1 only in memory |
 | `bookmarks-panel` | View | "Bookmark this page" at the top, and below it every bookmark, with a button to remove it |
 
 **To test sharing, `bookmarks-panel` is in the layout twice, side by side.** Each place runs its own copy, and they know nothing about each other. So a bookmark added in one must appear in the other.
@@ -281,7 +281,7 @@ Step 1 includes a setup folder, `examples/bookmarks-test/`, with both mods and t
 | Click "Bookmark this page" in the left panel | The bookmark appears in both panels |
 | Remove it in the right panel | It goes from both |
 | Open another page, and bookmark it in the right panel | Both panels list it, in the same order |
-| Quit and open the browser again | Both are empty, because nothing is saved until step 4 |
+| Quit and open the browser again | Every bookmark is still there. Until step 4, both were empty |
 
 The automated tests use the same folder, so what you try is what they check.
 
@@ -314,7 +314,7 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
 
 **Built** on 13 December 2026. Also decided while building it:
 
-- **A data mod gets one action at a time**, in the order they were asked for. From step 4, an action reads an item, waits, and saves it. Two actions at once could overwrite each other's changes. A query that has no result yet may pass a slow action.
+- **A data mod gets one action at a time**, in the order they were asked for. An action reads an item, waits, and saves it. Two actions at once could overwrite each other's changes. A query that has no result yet may pass a slow action.
 - A data mod that is added or removed while the browser is open starts or stops at once.
 - **A view that freezes the first time it is drawn after a save isn't tried again**, because that is part of loading it.
 - A file can't `await` anything outside a function, because nothing can arrive while it loads. The error says so.
@@ -349,7 +349,7 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
   - `check` asks the browser first, and checks the types afterwards. So the types of a mod you just added are there.
   - Mods describe their data and arguments in comments: `/** @type {{ id: string, title: string }[]} */`. Without one, those are `any`.
   - **Not solved:** using a function meant for the other kind of mod, such as `newId` in a view. That is still an error only when the mod loads.
-- A section about data mods in the mod-writing skill, including those comments. Step 4 adds [how to handle old saved items](#no-migrations).
+- A section about data mods in the mod-writing skill, including those comments. It also says [how to handle old saved items](#no-migrations).
 - A firm rule in that skill: **never put heavy work in a view mod**, with the table [above](#heavy-work-goes-in-data-mods).
 
 **Done when** an agent writes a data mod and a view for it, without help.
@@ -390,13 +390,13 @@ CREATE TABLE item (
 
 The browser writes this, and it knows nothing about bookmarks or any other mod. Only `id` is indexed.
 
-**This is meant for up to a few thousand items in each mod**, which covers tabs, folders and most bookmarks. Passing 1,000 small items to JavaScript takes 1 to 2 ms, and views use the [kept result](#how-results-are-kept), so it doesn't happen at every redraw. gpui-shell refuses more than 10,000 at once, so `getAllItems` must give a clear error then.
+**This is meant for up to a few thousand items in each mod**, which covers tabs, folders and most bookmarks. Passing 1,000 small items to JavaScript takes 1 to 2 ms, and views use the [kept result](#how-results-are-kept), so it doesn't happen at every redraw. gpui-shell refuses more than 10,000 at once, so `getAllItems` gives a clear error then.
 
 **History will need more**, such as finding items without reading them all. We decide how when we build it. A new column or index can be added without changing saved items or other mods.
 
 #### No migrations
 
-Saved items have no fixed shape, so there is nothing to migrate. But when you ask an agent for something new, such as a colour for each bookmark, the old bookmarks won't have one. **You should never have to know or decide anything about that.** So add this to the mod-writing skill:
+Saved items have no fixed shape, so there is nothing to migrate. But when you ask an agent for something new, such as a colour for each bookmark, the old bookmarks won't have one. **You should never have to know or decide anything about that.** So the mod-writing skill says this:
 
 > Saved items have no fixed shape, and old ones lack any field you add later. Handle that yourself, and don't ask the user about migrations.
 >
@@ -415,13 +415,47 @@ This stops mistakes, not attacks. Any program that runs as you can open the file
 
 `core.db` is different: Rust writes its tables, with real columns, because only Rust uses it. It also records which folder belongs to which mod.
 
-SQLite runs on a thread of its own. Back up each file daily if it changed.
+SQLite runs on a thread of its own.
+
+#### Where it is, and what can go wrong
+
+```text
+~/Library/Application Support/dev.changebrowse.browser/
+    core.db                        tabs, and which folder belongs to which mod
+    mods/<GUID>/data.db            the items of one data mod
+    mods/<GUID>/name.txt           that mod's name
+    backups/core/2026-12-13.db     one for each day with changes; the newest 7 stay
+    backups/mods/<GUID>/…
+    other-setups/<name>-<GUID>/    the same again, for each other `--config` folder
+```
+
+| What happens | Result |
+|---|---|
+| A forced quit | Everything that an action had waited for is there. Tabs may miss the last 0.3 seconds |
+| A damaged file | It is set aside, and the newest good backup is used. The window says so |
+| A mistake you want to undo | Quit, and replace `data.db` with a backup from that day. It has everything from before that day's first change |
+| The disk is full, or a mod saves more than 500 MB | The action fails with a clear error |
+| The folder can't be used | The browser works, and the window says that nothing is saved |
+| A second browser with the same setup | It doesn't open, because both would overwrite each other's data |
+| Data from a newer version of the browser | It is left alone, with an error |
+
+Also decided while building it:
+
+- **Only an action can save**, until it has finished. Otherwise a query that saves would run again because of it, forever. Code that saves without `await` after its action has ended gets an error.
+- **Other `--config` folders never use your real data.** Each has its own database and logins. Moving such a folder gives it new, empty data.
+- Backups don't help against losing the whole disk, because they are on it. Time Machine includes all of these files.
 
 **Done when** bookmarks are still there after a forced quit, an agent can add a field to bookmarks without breaking old ones or asking about them, and one mod's backup can be restored without touching the others.
 
 ### Step 5: save tabs (M)
 
-The same storage box, with `core.db` for tabs. Logins are [separate](#staying-logged-in), and never go in SQLite.
+**Built.** The same storage box, with `core.db` for tabs. Logins are [separate](#staying-logged-in), and never go in SQLite.
+
+- **Only the tab on screen loads at the start.** The others have `live: "none"`, and load when you first show them. Their saved title and address are there at once.
+- A tab keeps its saved title until its page has loaded, also without a connection.
+- The start page opens only if there are no tabs.
+- **If the saved tabs can't be read, they are never replaced.** The window says that tabs opened now aren't saved.
+- **Not saved:** a tab's back and forward history, how far it was scrolled, and text typed in a page. WebKit can save the first two (`interactionState`). That is a good next step.
 
 **Done when** you quit, open the browser again, and find every tab with the same ID.
 
@@ -457,16 +491,15 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 
 ## Staying logged in
 
-**WebKit saves logins, not us.** A site keeps you logged in with a cookie. WebKit can save cookies and other site data in its own files, but for now we use its in-memory store (`nonPersistentDataStore` in `src/web.rs`). The work is mostly switching to its normal store (S).
+**WebKit saves logins, not us.** A site keeps you logged in with a cookie. WebKit can save cookies and other site data in its own files, and since 13 December 2026 we let it. Each other `--config` folder has a store of its own.
 
 | What | Who saves it | Where |
 |---|---|---|
-| Tabs | Us, in step 5 | SQLite, in `core.db` |
+| Tabs | Us | SQLite, in `core.db` |
 | Cookies and site data | WebKit | Its own files, in your macOS Library folder |
 | Passwords | Nobody yet | Filling them in would be a separate feature |
 
-- **This needs no SQLite and no data mods**, so it can be done before any step above.
-- **Choose the final bundle ID first.** WebKit names its storage after it, so changing it later logs you out everywhere.
+- **The bundle ID is now fixed:** `dev.changebrowse.browser`. WebKit names its storage after it, and so do we. Changing it later logs you out everywhere and loses your tabs and bookmarks, unless we move the files.
 - **Cookies stay inside the web engine box.** We never copy them to SQLite, and mods can't read them.
 - **Some sites will still log you out when you quit.** Their cookies last only until the browser closes, and WebKit doesn't save those. We accept this, because keeping them would mean storing them ourselves.
 

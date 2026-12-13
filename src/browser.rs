@@ -1,7 +1,7 @@
 //! Everything you can do with tabs. It keeps the tab store and the live pages
 //! in step, and is the only code that changes either.
 
-use crate::tabs::{Live, TabId, TabStore};
+use crate::tabs::{Live, Tab, TabId, TabStore};
 use anyhow::Result;
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{Context, FocusHandle, Focusable, NativeView, Window};
@@ -57,6 +57,9 @@ struct LivePage {
     // Before `page`, so the view leaves the window before the page closes.
     view: NativeView,
     page: Box<dyn WebPage>,
+    /// Whether the tab is from before the browser was closed. Then its saved title
+    /// stays until the page has one.
+    is_restored: bool,
 }
 
 impl Browser {
@@ -112,6 +115,22 @@ impl Browser {
         &self.empty_focus
     }
 
+    /// Puts back the tabs from before the browser was closed. Only the page of the one
+    /// that is shown loads now, because loading all of them could take minutes.
+    pub fn restore_tabs(
+        &mut self,
+        tabs: Vec<Tab>,
+        shown: Option<TabId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs.restore(tabs, cx);
+        let shown = shown.filter(|shown| self.tabs.tab(*shown).is_some());
+        if let Some(shown) = shown.or_else(|| self.tabs.most_recently_viewed()) {
+            self.show(shown, window, cx);
+        }
+    }
+
     /// Opens a tab and shows it.
     pub fn open(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         let tab = TabId::new();
@@ -125,22 +144,38 @@ impl Browser {
         self.tabs.remove(tab, cx);
         self.pages.remove(&tab);
         if was_shown {
-            self.tabs.show(self.tabs.most_recently_viewed(), cx);
-            window.focus(&self.focus_handle(cx), cx);
+            match self.tabs.most_recently_viewed() {
+                Some(next) => self.show(next, window, cx),
+                None => window.focus(&self.empty_focus, cx),
+            }
         }
     }
 
     pub fn show(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.tab(tab).is_none() {
+        let Some(known) = self.tabs.tab(tab) else {
             return;
+        };
+        if !self.pages.contains_key(&tab) {
+            let url = known.url.clone();
+            if let Err(error) = self.load_restored_page(tab, &url, window, cx) {
+                // The tab stays, so that another address can be tried.
+                eprintln!("could not open {url}: {error:#}");
+            }
         }
         self.tabs.show(Some(tab), cx);
         window.focus(&self.focus_handle(cx), cx);
     }
 
-    pub fn navigate(&self, tab: TabId, url: &str) -> Result<()> {
+    pub fn navigate(
+        &mut self,
+        tab: TabId,
+        url: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         match self.pages.get(&tab) {
             Some(live) => live.page.load(url),
+            None if self.tabs.tab(tab).is_some() => self.load_restored_page(tab, url, window, cx),
             None => Ok(()),
         }
     }
@@ -157,13 +192,22 @@ impl Browser {
         }
     }
 
-    pub fn reload(&self, tab: TabId) -> Result<()> {
-        let (Some(live), Some(tab)) = (self.pages.get(&tab), self.tabs.tab(tab)) else {
+    pub fn reload(
+        &mut self,
+        tab: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let Some(known) = self.tabs.tab(tab) else {
             return Ok(());
+        };
+        let Some(live) = self.pages.get(&tab) else {
+            let url = known.url.clone();
+            return self.load_restored_page(tab, &url, window, cx);
         };
         if live.page.state().url.is_none() {
             // It never loaded, so there is nothing to reload.
-            return live.page.load(&tab.url);
+            return live.page.load(&known.url);
         }
         live.page.reload();
         Ok(())
@@ -177,14 +221,48 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.put_in_window(tab, page, false, window, cx)?;
+        self.tabs.add(tab, url, cx);
+        self.refresh_tab(tab, cx);
+        self.show(tab, window, cx);
+        Ok(())
+    }
+
+    /// For a tab that has had no page since the browser was opened.
+    fn load_restored_page(
+        &mut self,
+        tab: TabId,
+        url: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        // A page can open a window without an address, and write in it.
+        let url = if url.is_empty() { "about:blank" } else { url };
+        let page = self.engine.open_page(tab, url)?;
+        self.put_in_window(tab, page, true, window, cx)?;
+        self.tabs.update(tab, cx, |tab| tab.url = url.into());
+        self.refresh_tab(tab, cx);
+        Ok(())
+    }
+
+    fn put_in_window(
+        &mut self,
+        tab: TabId,
+        page: Box<dyn WebPage>,
+        is_restored: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         // SAFETY: The page is new, so its view is live and in no other view
         // hierarchy. GPUI retains it and manages its frame.
         let view = unsafe { NativeView::new(page.native_view(), window, cx) }?;
         (self.prepare_view)(&view);
-        self.pages.insert(tab, LivePage { view, page });
-        self.tabs.add(tab, url, cx);
-        self.refresh_tab(tab, cx);
-        self.show(tab, window, cx);
+        let page = LivePage {
+            view,
+            page,
+            is_restored,
+        };
+        self.pages.insert(tab, page);
         Ok(())
     }
 
@@ -202,15 +280,21 @@ impl Browser {
 
     /// Copies what the page says about itself into the tab store.
     fn refresh_tab(&mut self, tab: TabId, cx: &mut Context<Self>) {
-        let Some(live) = self.pages.get(&tab) else {
+        let Some(live) = self.pages.get_mut(&tab) else {
             return;
         };
         let state = live.page.state();
+        // Without a connection it never loads, and then the title is still useful.
+        let has_loaded = state.url.is_some() && state.live == Live::Ready;
+        live.is_restored &= !has_loaded && state.title.is_empty();
+        let keeps_title = live.is_restored;
         self.tabs.update(tab, cx, |tab| {
             if let Some(url) = state.url {
                 tab.url = url;
             }
-            tab.title = state.title;
+            if !keeps_title {
+                tab.title = state.title;
+            }
             tab.live = state.live;
         });
     }

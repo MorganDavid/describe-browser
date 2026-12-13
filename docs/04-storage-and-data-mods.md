@@ -4,7 +4,7 @@ This document covers where data lives and how a mod offers it to others. How cha
 
 Evidence: [research/tabs-data.md](research/tabs-data.md).
 
-> **The names here are not final.** Rust can give mods only plain functions and elements, not objects such as `kv`, `db` or `datamod("bookmarks")`. Reading and changing a data mod is built, with plain functions: [`readFromDataMod` and `runDataModAction`](11-data-mods-plan.md#what-mods-look-like). The examples here still show the old names. Storage isn't built yet.
+> **The names here are not final.** Rust can give mods only plain functions and elements, not objects such as `kv`, `db` or `datamod("bookmarks")`. Reading and changing a data mod is built, with plain functions: [`readFromDataMod` and `runDataModAction`](11-data-mods-plan.md#what-mods-look-like). The examples here still show the old names. Storage is built too: see [where it is, and what can go wrong](11-data-mods-plan.md#where-it-is-and-what-can-go-wrong).
 >
 > **Changed on 13 December 2026:** there are no collections, versions or migrations for mods, and no `openDb`. Data mods use a [simple key/value store](11-data-mods-plan.md#step-4-save-data-mods-data-m).
 
@@ -245,12 +245,12 @@ Every ID is a GUID of version 7: text in JavaScript, 16 bytes in SQLite. Mods ge
 
 | Topic | Rule (starting values) |
 |---|---|
-| Limits | Key-value 1 MiB per mod. Database warns at 100 MiB and stops at 500 MiB unless you allow more. |
-| Large results | At most 1,000 rows at a time |
+| Limits | Key-value 1 MiB per mod. A database stops at 500 MiB. |
+| Large results | At most 10,000 items at a time |
 | Changing the format | Mods add fields and expect old items to lack them. Nothing is migrated. |
-| Backups | Daily when changed, and before every mod update; keep 7 |
+| Backups | Daily when changed; keep 7. Before every mod update isn't built, because there are no updates yet |
 | Damage | Set the file aside, restore the last good backup and tell you |
-| Uninstalling | Data goes to a 30-day trash |
+| Uninstalling | Data stays where it is for now. Later, a 30-day trash |
 | Secrets | Keychain only; never in logs, exports or backups |
 
 ## Commands, events and decisions

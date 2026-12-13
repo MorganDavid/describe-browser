@@ -2,7 +2,7 @@
 //! `core/run-data-mod`, which only `start_data_mod.js` uses. These turn calls into
 //! requests for the data mods box, and back.
 
-use super::{Caller, with_app};
+use super::{BUSY, Caller, with_app};
 use crate::{
     data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind, say_it_froze},
     mod_runtime::CallingMod,
@@ -429,7 +429,7 @@ fn with_data_mods<Output>(
     act: impl FnOnce(&mut DataMods, &mut Context<DataMods>) -> Output,
 ) -> Result<Output, HostError> {
     let output = with_current_app(|cx| data_mods.update(cx, act));
-    let output = output.ok_or_else(|| HostError::new("the browser is busy"))?;
+    let output = output.ok_or_else(|| HostError::new(BUSY))?;
     output.map_err(|_| HostError::new("the browser is closing"))
 }
 

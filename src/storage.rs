@@ -106,6 +106,13 @@ impl Storage {
         (Self { worker }, heard)
     }
 
+    #[cfg(test)]
+    pub fn fail_every_change(&self, fails: bool) {
+        self.run(Box::new(move |databases| {
+            databases.fails_every_change = fails
+        }));
+    }
+
     /// Saves all of them or none. One without an ID is new, and gets one. One with an
     /// ID replaces what was saved, and it is an error if nothing was.
     pub fn save_items(
@@ -228,6 +235,8 @@ impl Storage {
         change: impl FnOnce(&Transaction<'_>) -> Result<Output> + Send + 'static,
     ) -> Later<Output> {
         self.ask(owner, move |databases, owner| {
+            #[cfg(test)]
+            anyhow::ensure!(!databases.fails_every_change, "a test says so");
             databases.back_up_if_due(owner)?;
             let transaction = databases.open_database(owner)?.transaction()?;
             let output = change(&transaction)?;
@@ -340,6 +349,8 @@ struct Databases {
     /// The day of the last backup of each that is open.
     backed_up: HashMap<Owner, String>,
     news: UnboundedSender<String>,
+    #[cfg(test)]
+    fails_every_change: bool,
     /// Others can't lock it until this is closed.
     _lock: Option<File>,
 }
@@ -357,6 +368,8 @@ impl Databases {
             open: HashMap::new(),
             backed_up: HashMap::new(),
             news,
+            #[cfg(test)]
+            fails_every_change: false,
             _lock: lock,
         })
     }
