@@ -519,5 +519,5 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 | Question | Suggestion |
 |---|---|
 | ~~Is `readFromDataMod` a good name?~~ | Yes, and step 1 uses it. `runDataModAction` too |
-| Is `dev.changebrowse.browser` the final bundle ID? | **Still open.** It is in use now. Changing it is cheapest before anyone has data to lose |
+| ~~Is `dev.changebrowse.browser` the final bundle ID?~~ | It stays. It doesn't matter for an MVP |
 | ~~Is a 5 second freeze acceptable for an endless loop?~~ | Yes. We keep gpui-shell's limits, because changing them needs a patch |
