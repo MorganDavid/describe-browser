@@ -10,6 +10,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 ## What works so far
 
 - The browser loads every mod named in `layout.json`. The shipped layout has one, `vertical-tabs`, the list of tabs on the left.
+- The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
 - Saving a mod or `layout.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.

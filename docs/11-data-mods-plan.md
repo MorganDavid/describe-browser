@@ -11,7 +11,7 @@ Written on 12 December 2026, after [testing](#what-we-tested) the riskiest part.
 | 3. [Tools for agents](#step-3-tools-for-agents-s) | **Built** on 13 December 2026 |
 | 4. [Save data mods' data](#step-4-save-data-mods-data-m) | **Built** on 13 December 2026 |
 | 5. [Save tabs](#step-5-save-tabs-m) | **Built** on 13 December 2026 |
-| 6. [`tab-organizer`](#step-6-tab-organizer-m) | **Next.** Not started |
+| 6. [`tab-organizer`](#step-6-tab-organizer-m) | **Built** on 13 December 2026 |
 | [Staying logged in](#staying-logged-in) | **Built** on 13 December 2026 |
 
 Update this table when a step is finished.
@@ -442,7 +442,7 @@ SQLite runs on a thread of its own.
 Also decided while building it:
 
 - **Only an action can save**, until it has finished. Otherwise a query that saves would run again because of it, forever. Code that saves without `await` after its action has ended gets an error.
-- **Other `--config` folders never use your real data.** Each has its own database and logins. Moving such a folder gives it new, empty data.
+- **Other `--config` folders never use your real tabs and bookmarks.** Each has databases of its own, so trying out an example can't change yours. Logins are shared. Moving such a folder gives it new, empty data.
 - Backups don't help against losing the whole disk, because they are on it. Time Machine includes all of these files.
 
 **Done when** bookmarks are still there after a forced quit, an agent can add a field to bookmarks without breaking old ones or asking about them, and one mod's backup can be restored without touching the others.
@@ -464,6 +464,13 @@ Also decided while building it:
 Order, folders and pins, used by `vertical-tabs`. This is the real test, because it joins saved data with tabs that come and go. It needs no [hooks](#later-hooks): its query reads the open tabs, so it runs again when they change. A tab it has no saved place for goes at the end.
 
 **It must work equally well for vertical and horizontal tabs**, although `horizontal-tabs` doesn't exist yet. It keeps an order, and never knows how that is drawn. See [the rules](07-core-mods.md#it-works-for-any-direction).
+
+**Built**, in `mods/tab-organizer/`. What it offers is in [Core mods](07-core-mods.md#what-tab-organizer-offers).
+
+- **Without it, `vertical-tabs` is a plain list**, and clicking still works. The same goes for when it fails or is slow.
+- **Dragging has no picture of the tab under the mouse.** gpui-shell has no drag and drop for mods, so `vertical-tabs` builds it from mouse events, with a line that shows where the tab would go. Dragging from one mod to another isn't possible.
+- **Places of closed tabs are kept**, for the newest 500. If the tabs can't be read one day, their arrangement isn't lost.
+- **Not built:** lists, names for tabs, folders in folders, and next and previous in this order. The shortcuts still follow the order in which tabs were opened.
 
 **Done when** order, folders and pins are still there after a restart, and a small horizontal test view shows the same list beside `vertical-tabs`, with no change to `tab-organizer`. A move in either shows in both.
 
@@ -491,7 +498,7 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 
 ## Staying logged in
 
-**WebKit saves logins, not us.** A site keeps you logged in with a cookie. WebKit can save cookies and other site data in its own files, and since 13 December 2026 we let it. Each other `--config` folder has a store of its own.
+**WebKit saves logins, not us.** A site keeps you logged in with a cookie. WebKit can save cookies and other site data in its own files, and since 13 December 2026 we let it. Every `--config` folder uses the same logins. Separate ones would be profiles, which are a feature of their own.
 
 | What | Who saves it | Where |
 |---|---|---|
@@ -510,5 +517,5 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 | Question | Suggestion |
 |---|---|
 | ~~Is `readFromDataMod` a good name?~~ | Yes, and step 1 uses it. `runDataModAction` too |
-| Is `dev.changebrowse.browser` the final bundle ID? | Decide before logins are saved |
+| Is `dev.changebrowse.browser` the final bundle ID? | **Still open.** It is in use now. Changing it is cheapest before anyone has data to lose |
 | ~~Is a 5 second freeze acceptable for an endless loop?~~ | Yes. We keep gpui-shell's limits, because changing them needs a patch |

@@ -2,7 +2,7 @@
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, such as bookmarks, and never draw. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
