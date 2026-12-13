@@ -16,6 +16,10 @@ use gpui::{
     ElementId, Entity, GlobalElementId, InspectorElementId, LayoutId, Pixels, Render, Style,
     WeakEntity, Window, div, prelude::*, relative,
 };
+use gpui_base::{
+    Theme,
+    input::{InputBaseState, InputEditorStyle, InputMode, InputModeKind, TextareaMode},
+};
 use gpui_shell::{
     Capabilities, HostModule, ScriptView, ShellRuntime,
     plugin::MANIFEST_FILE,
@@ -248,6 +252,8 @@ impl ModRuntime {
         let shell_runtime = ShellRuntime::new(cx)?;
         // Otherwise it would write types into every mod's own folder.
         shell_runtime.set_editor_files(false);
+        show_selected_text_in_text_fields_of::<InputMode>(cx);
+        show_selected_text_in_text_fields_of::<TextareaMode>(cx);
         let folder_for_copies = Rc::new(FolderForCopies::new());
         let this = Rc::new(Self {
             shell_runtime,
@@ -714,6 +720,29 @@ impl Version {
     }
 }
 
+/// Text fields of gpui-base 0.13.0 ignore the theme's colour for selected text. They use
+/// its `accent` at 40% instead, which can't be seen on white. And gpui-shell has no way
+/// for a mod to choose another, so every field gets the right one when it is made.
+fn show_selected_text_in_text_fields_of<Mode: InputModeKind>(cx: &mut App) {
+    fn use_selection_color_of_theme<Mode: InputModeKind>(
+        text_field: &mut InputBaseState<Mode>,
+        cx: &mut Context<InputBaseState<Mode>>,
+    ) {
+        // The colours that aren't set still come from the theme.
+        text_field.set_editor_style(InputEditorStyle {
+            selection: Theme::global(cx).tokens.colors.selection,
+            ..Default::default()
+        });
+        cx.notify();
+    }
+    cx.observe_new::<InputBaseState<Mode>>(|text_field, _, cx| {
+        use_selection_color_of_theme(text_field, cx);
+        cx.observe_global::<Theme>(use_selection_color_of_theme)
+            .detach();
+    })
+    .detach();
+}
+
 /// Every view that mods have made. A mod can put views inside its own, and each
 /// keeps its error to itself.
 #[derive(Clone, Default)]
@@ -1059,8 +1088,9 @@ impl Element for MarkedAsDrawing {
 mod tests {
     use super::*;
     use crate::temporary_folder::TemporaryFolder;
-    use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
+    use gpui::{HeadlessAppContext, Modifiers, TestAppContext, VisualTestContext, point, px, size};
     use gpui_shell::{HostError, HostValue};
+    use std::sync::Arc;
 
     /// Runs mods that can import `note` and `change` from `core/test`.
     struct Setup {
@@ -1086,6 +1116,10 @@ mod tests {
 
     impl Setup {
         fn new(cx: &mut TestAppContext) -> Self {
+            cx.update(Self::new_in_app)
+        }
+
+        fn new_in_app(cx: &mut App) -> Self {
             let notes = Rc::new(RefCell::new(Vec::new()));
             let core_api = CoreApi {
                 version: "1",
@@ -1150,10 +1184,8 @@ export default class { init() { start(); } }"#,
                     }
                 }
             };
-            let runtime = cx.update(|cx| {
-                gpui_shell::init(cx);
-                ModRuntime::new(core_api, tell, cx).unwrap()
-            });
+            gpui_shell::init(cx);
+            let runtime = ModRuntime::new(core_api, tell, cx).unwrap();
             Self {
                 folder: TemporaryFolder::new(),
                 runtime,
@@ -1740,6 +1772,64 @@ export default () => { note(text); console.log(text); };"#,
         TestAppContext::update(in_a_panel, |cx| cx.shutdown());
         assert!(!copies.exists());
         drop(running);
+    }
+
+    /// Looks at real pixels, because a test can't ask GPUI for the shapes that it drew.
+    #[test]
+    fn selected_text_in_text_fields_can_be_seen() {
+        for (field, state) in [("Input", "InputState"), ("Textarea", "TextareaState")] {
+            let text_system = Arc::new(gpui::NoopTextSystem::new());
+            let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
+                gpui_platform::current_headless_renderer()
+            });
+            let setup = cx.update(Setup::new_in_app);
+            let found_mod = setup.write_mod_file(
+                "mod",
+                &format!(
+                    r##"import {{ View, div }} from "gpui-kit";
+import {{ {field}, {state} }} from "gpui-base";
+export default class TestMod extends View {{
+  init() {{
+    this.field = {state}.new({{}});
+    this.field.set_value("some text to select");
+  }}
+  render() {{ return div().size_full().bg("#ffffff").child({field}.new(this.field).h(40)); }}
+}}"##
+                ),
+            );
+            let runtime = setup.runtime.clone();
+            let window = cx
+                .open_window(size(px(400.), px(200.)), |window, cx| {
+                    let mod_view = runtime.start_mod("test-mod", vec![Ok(found_mod)], window, cx);
+                    cx.new(|_| TestWindow { mod_view })
+                })
+                .unwrap()
+                .into();
+            cx.run_until_parked();
+            cx.update_window(window, |_, window, cx| {
+                window.activate_window();
+                window.draw(cx).clear(cx);
+                window.focus_next(cx);
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+
+            // Blue is the theme's colour for selected text, and nothing else here has one.
+            let count_blue_pixels = |cx: &mut HeadlessAppContext| {
+                let picture = cx.capture_screenshot(window).unwrap();
+                let is_blue = |pixel: &&image::Rgba<u8>| pixel[2] > pixel[0].saturating_add(30);
+                picture.pixels().filter(is_blue).count()
+            };
+            assert_eq!(count_blue_pixels(&mut cx), 0, "{field}");
+            cx.update_window(window, |_, window, cx| {
+                window.dispatch_action(Box::new(gpui_base::input::SelectAll), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert!(count_blue_pixels(&mut cx) > 1000, "{field}");
+            assert!(setup.problems().is_empty(), "{:?}", setup.problems());
+        }
     }
 
     #[gpui::test]
