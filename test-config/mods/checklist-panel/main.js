@@ -2,7 +2,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { Button, Switch } from "core/ui";
+import { Button } from "core/ui";
 import { getTheme } from "core/theme";
 import { readFromDataMod, runDataModAction } from "core/data";
 
@@ -13,31 +13,20 @@ const LOOKS = /** @type {const} */ ({
 });
 
 export default class ChecklistPanel extends View {
-  init() {
-    this.hidesWhatWorks = false;
-  }
-
   render() {
     const { data, error } = readFromDataMod("hooks-checklist", "steps");
     const steps = data ?? [];
     const worked = steps.filter(({ result }) => result?.worked).length;
     return v_flex().size_full()
       .child(v_flex().flex_none().p(12).gap(8)
-        .child(h_flex().justify_between()
-          .child(div().font_bold().child(`${worked} of ${steps.length} work`))
-          .child(Switch.new("hide").label("Hide what works").checked(this.hidesWhatWorks)
-            .on_change((isOn, cx) => {
-              this.hidesWhatWorks = isOn;
-              cx.notify();
-            })))
+        .child(div().font_bold().child(`${worked} of ${steps.length} work`))
         .child(h_flex().gap(8)
           .child(this.renderButton("Open test page", () => runDataModAction("hooks-checklist", "openTestPage")))
           .child(this.renderButton("Open two tabs", () => runDataModAction("hooks-checklist", "openTwoTabs")))
           .child(this.renderButton("Start again", () => runDataModAction("hooks-checklist", "startAgain")))))
       .when(Boolean(error), (panel) => panel.child(div().px(12).whitespace_normal().child(error ?? "")))
       .child(v_flex().id("steps").flex_1().min_h_0().overflow_y_scroll().px(12).pb(12).gap(8)
-        .children(steps.flatMap((step, index) =>
-          this.hidesWhatWorks && step.result?.worked ? [] : [this.renderStep(step, index + 1)])));
+        .children(steps.map((step, index) => this.renderStep(step, index + 1))));
   }
 
   renderButton(label, onClick) {

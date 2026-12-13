@@ -94,7 +94,7 @@ const STEPS = [
   {
     id: "switch_between_dark_and_light",
     title: "Switch between dark and light",
-    todo: "Press “Switch to dark”, at the top right. Then press it again.",
+    todo: "Turn on “Dark”, at the top right. Then turn it off again.",
     expected: "The whole window turns dark, and then light again. Only the page stays as it is.",
   },
   {
@@ -108,12 +108,6 @@ const STEPS = [
     title: "Choose themes in settings.json",
     todo: "Save { \"theme\": { \"light\": \"default-dark\" } } as test-config/settings.json.",
     expected: "The window has the dark theme now. With a misspelled name, the window says so and stays as it was.",
-  },
-  {
-    id: "hide_the_steps_that_work",
-    title: "Hide the steps that work",
-    todo: "Turn on “Hide what works”, above.",
-    expected: "The first step is gone, until you turn it off.",
   },
   {
     id: "open_a_tab_from_the_list",

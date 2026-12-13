@@ -820,6 +820,90 @@ export default class TestMod extends View {{
         assert!(setup.find_shown_tab(cx).is_some());
     }
 
+    #[gpui::test]
+    fn a_row_works_with_the_keyboard(cx: &mut TestAppContext) {
+        let code = r#"import { View } from "gpui-kit";
+            import { openTab } from "core/tabs";
+            import { ListRow } from "core/ui";
+            export default class extends View {
+                render() {
+                    return ListRow.new("row").label("Open").on_click(() => openTab("https://row.test/"));
+                }
+            }"#;
+        let (setup, cx) = open(Some(code), cx);
+        let tabs_before = setup.web.open_tabs().len();
+        // A click leaves the keyboard where it is.
+        click(point(px(60.), px(18.)), cx);
+        assert_eq!(setup.web.open_tabs().len(), tabs_before + 1);
+        cx.update(|window, cx| {
+            window.blur(cx);
+            window.focus_next(cx);
+        });
+        for (key, opened) in [("enter", 2), ("space", 3)] {
+            let keystroke = gpui::Keystroke::parse(key).unwrap();
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            cx.simulate_event(gpui::KeyUpEvent { keystroke });
+            cx.run_until_parked();
+            assert_eq!(setup.web.open_tabs().len(), tabs_before + opened, "{key}");
+            // The new page took the keyboard.
+            cx.update(|window, cx| {
+                window.blur(cx);
+                window.focus_next(cx);
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn a_mod_can_restyle_a_button(cx: &mut TestAppContext) {
+        let code = r##"import { View } from "gpui-kit";
+            import { v_flex } from "gpui-base";
+            import { Button } from "core/ui";
+            export default class extends View {
+                render() {
+                    return v_flex()
+                        .child(Button.new("main").primary().w(100).h(40))
+                        .child(Button.new("red").w(100).h(40).bg("#ff0000"));
+                }
+            }"##;
+        let (setup, cx) = open(Some(code), cx);
+        let colors = |cx: &mut VisualTestContext| {
+            [20., 60.].map(|y| {
+                super::tests_of_test_config::color_at("panel vertical-tabs", 50., y, cx).to_rgb()
+            })
+        };
+        // It starts in the corner, on the first button, and colours that. It has to move
+        // there before it can leave.
+        for to in [20., 400.] {
+            cx.simulate_mouse_move(point(px(to), px(to)), None, Modifiers::default());
+            cx.run_until_parked();
+        }
+        // Colours are rounded on their way through gpui-component.
+        let are_close = |seen: [gpui::Rgba; 2], expected: [gpui::Rgba; 2]| {
+            seen.iter().zip(expected).all(|(seen, expected)| {
+                let channels = [
+                    (seen.r, expected.r),
+                    (seen.g, expected.g),
+                    (seen.b, expected.b),
+                ];
+                channels
+                    .iter()
+                    .all(|(seen, expected)| (seen - expected).abs() < 0.01)
+            })
+        };
+        let red = gpui::rgb(0xff0000);
+        assert!(are_close(colors(cx), [gpui::rgb(0x2f5bea), red]));
+        let theme = r##"{ "colors": {
+            "background": "#ffffff", "foreground": "#000000", "primary": "#00ff00"
+        } }"##;
+        setup.folder.write("setup/themes/default-light.json", theme);
+        wait_a_second(cx);
+        assert!(are_close(colors(cx), [gpui::rgb(0x00ff00), red]));
+    }
+
     /// gpui-shell finds out after the mod's own code has run.
     #[gpui::test]
     fn putting_something_in_a_row_is_an_error_of_that_mod(cx: &mut TestAppContext) {

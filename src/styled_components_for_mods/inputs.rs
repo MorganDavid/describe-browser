@@ -1,8 +1,9 @@
 //! `TextField`, with the `TextFieldState` that keeps its text, and `Switch`.
 
 use super::describe_to_mods::{
-    component, component_of_state, disabled_method, finish_without_children, method_with_listener,
-    method_with_switch, method_with_text, read_changes, read_made,
+    describe_component, describe_component_of_state, describe_disabled_method,
+    describe_method_with_listener, describe_method_with_switch, describe_method_with_text,
+    finish_without_children, read_changes, read_made,
 };
 use gpui::{AnyElement, AppContext as _, Entity, ParentElement as _, Styled, div, px};
 use gpui_component::{
@@ -23,30 +24,22 @@ const TEXT_FIELD_CORNERS: f32 = 8.;
 const STATE_OF_TEXT_FIELD: &str = "TextFieldState";
 
 pub(super) fn describe_state_of_text_field() -> StateDescriptor {
-    let optional_text = |name| {
-        ArgumentDescriptor::new(
-            name,
-            ArgumentSchema::Optional(Box::new(ArgumentSchema::String)),
-        )
-    };
-    let arguments = vec![optional_text("placeholder"), optional_text("text")];
+    let placeholder = ArgumentSchema::Optional(Box::new(ArgumentSchema::String));
+    let arguments = vec![ArgumentDescriptor::new("placeholder", placeholder)];
     StateDescriptor::new(
         STATE_OF_TEXT_FIELD,
         STATE_OF_TEXT_FIELD,
         arguments,
         |given, window, cx| {
-            let text = |index: usize| match given.get(index) {
+            let placeholder = match given.first() {
                 Some(ComponentArgument::Optional(Some(text))) => match text.as_ref() {
                     ComponentArgument::String(text) => text.clone(),
                     _ => String::new(),
                 },
                 _ => String::new(),
             };
-            let (placeholder, text) = (text(0), text(1));
             Ok(Box::new(cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(placeholder)
-                    .default_value(text)
+                InputState::new(window, cx).placeholder(placeholder)
             })))
         },
     )
@@ -105,18 +98,18 @@ fn describe_state_method(
 }
 
 pub(super) fn describe_text_field() -> ComponentDescriptor {
-    component_of_state(
+    describe_component_of_state(
         "TextField",
         "A field for one line of text: `TextField.new(this.name)`, with a `TextFieldState` that \
          `init()` made.",
         STATE_OF_TEXT_FIELD,
         vec![
-            method_with_text(
+            describe_method_with_text(
                 "accessibility_label",
                 "What VoiceOver says. Give one if nothing beside the field does.",
                 |text| Ok(TextFieldChange::AccessibilityLabel(text)),
             ),
-            disabled_method(),
+            describe_disabled_method(),
         ],
         draw_text_field,
     )
@@ -153,7 +146,7 @@ enum SwitchChange {
 }
 
 pub(super) fn describe_switch() -> ComponentDescriptor {
-    component(
+    describe_component(
         "Switch",
         "Turns something on or off at once: \
          `Switch.new(\"sound\").label(\"Sound\").checked(this.hasSound).on_change((isOn, cx) => …)`.",
@@ -164,24 +157,24 @@ pub(super) fn describe_switch() -> ComponentDescriptor {
             })
         },
         vec![
-            method_with_text("label", "The text after it.", |text| {
+            describe_method_with_text("label", "The text after it.", |text| {
                 Ok(SwitchChange::Label(text))
             }),
-            method_with_switch("checked", "Whether it is on.", SwitchChange::Checked),
-            method_with_listener(
+            describe_method_with_switch("checked", "Whether it is on.", SwitchChange::Checked),
+            describe_method_with_listener(
                 "on_change",
                 "Called with what it should become. It changes only when `checked()` does, so \
                  keep that on `this` and call `cx.notify()`.",
                 "(isOn: boolean, cx: Context) => void",
                 SwitchChange::OnChange,
             ),
-            disabled_method(),
+            describe_disabled_method(),
         ],
         draw_switch,
     )
 }
 
-fn draw_switch(request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
+fn draw_switch(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
     let MadeSwitch { id } = read_made(&request)?;
     let mut drawn = switch::Switch::new(id).disabled(request.disabled());
     for change in read_changes(&request) {
@@ -197,5 +190,5 @@ fn draw_switch(request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
             }
         };
     }
-    request.finish(div().flex_none().child(drawn))
+    finish_without_children(&mut request, div().flex_none().child(drawn))
 }

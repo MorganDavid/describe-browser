@@ -132,19 +132,7 @@ Write the mod first. Otherwise the window says that it isn't installed until you
 
 ## How it looks
 
-Make it look polished. Build the UI with the finished components in `core/ui`, and with [Lucide icons](https://lucide.dev/icons): `svg("icons/<name>.svg")`.
-
-| Component | For |
-|---|---|
-| `Button` | A button with text, and perhaps an icon |
-| `IconButton` | A button with only an icon. Give it a `tooltip` |
-| `ListRow` | One line of a list or a menu. For two lines, build your own with `h_flex()` |
-| `TextField` | Typing one line of text. Its `TextFieldState` is made in `init()` |
-| `Switch` | Something that is on or off |
-
-They take sizes and margins, such as `.flex_1()`, but nothing can be put in them.
-
-Make a panel look like the ones that are there: 12 of room at its sides, rows of 36, 2 between rows, 8 between other things, corners of 8 to 12. Text is 14, and less important text 12 in `muted_foreground`. Text and icons are the only things with strong colours, except one `primary` button.
+Make it look polished. Build the UI with the components in `core/ui`: `Button`, `IconButton`, `ListRow`, `TextField` and `Switch`. They take sizes and colours, but `.child()` and `.hover()` don't work on them. For icons, use Lucide: `svg("icons/<name>.svg")`.
 
 You must always use theme colours, with `getTheme()` from `core/theme`, called inside `render()`. Its types say what each colour is for.
 

@@ -95,7 +95,7 @@ fn assert_ticked(expected: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
 }
 
 /// The colour on top of everything else there, as it was last drawn.
-fn color_at(panel: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) -> Hsla {
+pub(super) fn color_at(panel: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) -> Hsla {
     let at = bounds_of(panel, cx).origin + point(px(x), px(y));
     cx.update(|window, _| {
         let at = at.scale(window.scale_factor());
@@ -251,19 +251,19 @@ fn switch_between_dark_and_light(cx: &mut TestAppContext) {
     let mut drawn_before = times_drawn(cx);
 
     let seen = |cx: &mut VisualTestContext| {
-        // Away from the button, so that the mouse doesn't colour it.
+        // Away from the switch, so that the mouse doesn't colour it.
         cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::default());
         cx.run_until_parked();
         [
             color_at("panel address-bar", 2., 2., cx),
-            color_at("panel theme-toggle-panel", 12., 24., cx),
+            color_at("panel theme-toggle-panel", 24., 24., cx),
             color_at("panel theme-toggle-panel", 300., 24., cx),
             color_at("panel vertical-tabs", 100., 300., cx),
         ]
     };
     let light = seen(cx);
     assert_eq!(light[0].to_rgb(), gpui::rgb(0xece9e4));
-    assert_ne!(light[0], light[1], "the button can't be seen");
+    assert_ne!(light[0], light[1], "the switch can't be seen");
     let mut looks = Vec::new();
     for _ in 0..2 {
         let button = bounds_of("panel theme-toggle-panel", cx).origin + point(px(40.), px(24.));
@@ -358,22 +358,6 @@ fn a_broken_theme_at_the_start_is_replaced(cx: &mut TestAppContext) {
         text.contains("Using default-light and default-dark."),
         "{text}"
     );
-}
-
-#[gpui::test]
-fn hide_the_steps_that_work(cx: &mut TestAppContext) {
-    let (setup, cx) = open_test_config(cx);
-    // Then it is blue. Everything else up there is nearly grey.
-    let is_on = |cx: &mut VisualTestContext| {
-        (200..410).any(|x| color_at(CHECKLIST, x as f32, 22., cx).s > 0.5)
-    };
-    for expected in [true, false] {
-        assert_ne!(is_on(cx), expected);
-        click_in(CHECKLIST, 400., 22., cx);
-        wait_a_second(cx);
-        assert_eq!(is_on(cx), expected);
-    }
-    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 const TABS: &str = "panel vertical-tabs";
