@@ -1183,3 +1183,35 @@ export default {
     setup.web.send(loaded, cx);
     assert_eq!(setup.click_and_get_report(cx), serde_json::json!([250]));
 }
+
+/// What README.md tells people to try.
+#[gpui::test]
+fn the_example_shows_hooks_and_decides(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    for (name, kind) in [("hook-log", "data"), ("hook-log-panel", "view")] {
+        let file = format!("examples/hooks-test/mods/{name}/main.js");
+        write_mod_of_kind(&folder, kind, name, &std::fs::read_to_string(file).unwrap());
+    }
+    let layout = std::fs::read_to_string("examples/hooks-test/layout.json").unwrap();
+    folder.write("setup/layout.json", &layout);
+    let (setup, cx) = open_in(folder, cx);
+    let first = setup.web.open_tabs()[0];
+    let press = press_with(Modifiers::command());
+    setup.web.press_link(first, press, cx);
+    wait_a_second(cx);
+    let second = setup.web.open_tabs()[1];
+    assert_eq!(setup.find_shown_tab(cx), Some(second));
+    setup
+        .web
+        .press_link(second, press_with(Modifiers::command()), cx);
+    wait_a_second(cx);
+    let third = setup.web.open_tabs()[2];
+    assert_eq!(setup.find_shown_tab(cx), Some(third));
+
+    // The shipped rule would go to the second.
+    cx.simulate_keystrokes("cmd-w");
+    wait_a_second(cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
