@@ -14,10 +14,9 @@ use crate::{
     causes::{Cause, Chain},
     data_mods::DataMods,
     layout::WindowLayout,
-    mod_finder::ModKind,
+    mod_finder::{ModKind, Permission},
     mod_runtime::{CallingMod, CoreApi},
     notifications::NotificationCenter,
-    permissions::Permission,
     storage::Storage,
     tabs::{Live, Tab, TabId, TabStore},
 };
@@ -344,14 +343,14 @@ impl Caller {
         })
     }
 
-    /// Refuses what you haven't allowed, and says how to ask for it.
+    /// Refuses what the mod's `mod.json` doesn't list, and says how to add it.
     fn refuse_without(&self, function: &str, permission: &Permission) -> Result<(), HostError> {
         if self.calling_mod.may(permission) {
             return Ok(());
         }
         Err(HostError::new(format!(
-            "{function}() works only if the mod may {permission}. Add {:?} to \"needs\" in its \
-             mod.json, and allow it in the window",
+            "{function}() works only if the mod may {permission}. Add {:?} to \"permissions\" in \
+             its mod.json",
             permission.as_written()
         )))
     }

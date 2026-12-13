@@ -301,22 +301,21 @@ function cleanUp() {
 
 ## More than the browser itself
 
-Websites, files, the clipboard and notifications need the user's permission. Say what the mod needs in its `mod.json`, and nothing more:
+Websites, files, the clipboard and notifications work only if the mod's `mod.json` lists them under `permissions`. List only what the mod uses:
 
 ```json
 { "type": "data", "entry": "main.js", "core": "1",
-  "needs": ["network:api.github.com", "files:~/Documents/Notes", "notifications"] }
+  "permissions": ["network:api.github.com", "files:~/Documents/Notes", "notifications"] }
 ```
 
-| `needs` | Then this works |
+| `permissions` | Then this works |
 |---|---|
 | `network:<host>` | `await fetch("https://<host>/…", { method, headers, body })`, as in a browser, without its cookies. Only exactly this host. It may take 30 seconds, and a data mod 10 |
 | `files:<folder>` | `import { readFile, writeFile, readdir, mkdir, unlink } from "fs/promises"`, inside this folder. Use full paths: `process.env.HOME` is the home folder. Never the setup folder |
 | `clipboard:read`, `clipboard:write` | `readClipboard()` and `writeClipboard(text)` from `core/clipboard` |
 | `notifications` | `await showNotification({ title, text })` from `core/notifications` |
 
-- **The window asks the user, and only they can allow it.** Until then the mod runs, and these fail with an error. Show that error, and tell the user to click **Allow**. `config-problems` lists what is waiting.
-- The user is asked again if the mod needs more than before.
+- Nobody is asked. Anything that isn't listed fails with an error that says what to add.
 - A token or password never goes in a mod's code, because people share those. Ask the user to put it in a file in a folder that the mod may read.
 
 ## Data mods

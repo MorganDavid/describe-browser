@@ -12,7 +12,6 @@ pub use requests_for_panels::PanelFacts;
 use crate::{
     browser::{self, Browser},
     causes::Cause,
-    permissions::Permissions,
     problem_list::{About, ProblemList},
     reactivity::when_something_changes,
     tabs::TabId,
@@ -42,8 +41,7 @@ actions!(
         PreviousTab,
         Back,
         Forward,
-        Reload,
-        AskAgainWhatModsMayDo
+        Reload
     ]
 );
 
@@ -76,7 +74,6 @@ pub struct WindowLayout {
     browser: Entity<Browser>,
     /// Shown above whatever they are about.
     problems: Entity<ProblemList>,
-    permissions: Entity<Permissions>,
     tree: LayoutTree,
     /// Where `tree` came from. `None` if no file could be used.
     file_in_use: Option<PathBuf>,
@@ -111,12 +108,10 @@ impl WindowLayout {
     pub fn new(
         browser: Entity<Browser>,
         problems: Entity<ProblemList>,
-        permissions: Entity<Permissions>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&problems, |_, _, cx| cx.notify()).detach();
-        cx.observe(&permissions, |_, _, cx| cx.notify()).detach();
         // A mod that had the keyboard may have gone. Without this, shortcuts
         // would stop working until the next click.
         cx.on_focus_lost(window, |this, window, cx| this.focus_page(window, cx))
@@ -124,7 +119,6 @@ impl WindowLayout {
         let mut this = Self {
             browser,
             problems,
-            permissions,
             tree: LayoutTree::with_only_pages(),
             file_in_use: None,
             mod_views: HashMap::new(),
@@ -525,58 +519,6 @@ impl WindowLayout {
             })
     }
 
-    /// One at a time, above everything else in the window. No mod draws this or can
-    /// click it, so whatever is allowed here was allowed by you.
-    fn render_permission_question(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let question = self.permissions.read(cx).questions().into_iter().next()?;
-        let needs: Vec<_> = question.needs.iter().map(ToString::to_string).collect();
-        let text = format!(
-            "The mod \"{}\" wants to {}. It can see your open tabs. Allow this only if you \
-             know where the mod comes from.",
-            question.mod_id,
-            needs.join(", and ")
-        );
-        let answer = |name: &'static str, label: &'static str, allow: bool| {
-            let question = question.clone();
-            div()
-                .id(name)
-                .debug_selector(|| name.into())
-                .flex_none()
-                .px_2()
-                .py_0p5()
-                .rounded_md()
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgb(0x92400e))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.permissions.update(cx, |permissions, cx| match allow {
-                        true => permissions.allow(&question, cx),
-                        false => permissions.put_off(&question, cx),
-                    });
-                }))
-        };
-        Some(
-            div()
-                .debug_selector(|| "permission-question".into())
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .text_sm()
-                .text_color(rgb(0x78350f))
-                .bg(rgb(0xfef3c7))
-                .child(div().flex_1().min_w_0().child(SharedString::from(text)))
-                .child(answer("put-off-permission", "Not now", false))
-                .child(answer("allow-permission", "Allow", true)),
-        )
-    }
-
     /// At most half as high as what it is in, so that a mod which still works can
     /// be used. But there is always room for one line, also in a thin bar.
     fn render_problems(
@@ -668,11 +610,6 @@ impl Render for WindowLayout {
                     report(browser.reload(tab, Cause::browser(), window, cx))
                 },
             ))
-            .on_action(cx.listener(|this, _: &AskAgainWhatModsMayDo, _, cx| {
-                this.permissions
-                    .update(cx, |permissions, cx| permissions.take_everything_back(cx));
-            }))
-            .children(self.render_permission_question(cx))
             .children(notice.map(|notice| {
                 render_problem_text(notice, "notice")
                     .text_color(rgb(0x1e3a8a))
@@ -739,8 +676,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(|window, cx| {
             let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
             let problems = cx.new(|_| ProblemList::new(|_| {}));
-            let permissions = cx.new(|_| Permissions::open(std::path::Path::new("/nowhere")));
-            let mut view = WindowLayout::new(browser, problems, permissions, window, cx);
+            let mut view = WindowLayout::new(browser, problems, window, cx);
             show_layout(&mut view, layout, cx);
             view.open_tab(window, cx);
             view

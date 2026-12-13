@@ -7,10 +7,7 @@
 mod copy_of_data_mod;
 mod messages_from_mods;
 
-use crate::{
-    mod_finder::{FoundMod, ModFailure, ModKind},
-    permissions::Permission,
-};
+use crate::mod_finder::{FoundMod, ModFailure, ModKind, Permission};
 use anyhow::{Context as _, Result, bail, ensure};
 use copy_of_data_mod::{CopyOfDataMod, FileNames, FolderForCopies};
 use futures::StreamExt;
@@ -61,7 +58,7 @@ pub struct CallingMod {
     problems_while_drawing: Rc<RefCell<Vec<String>>>,
     version: Rc<str>,
     file_names: FileNames,
-    may: Rc<[Permission]>,
+    permissions: Rc<[Permission]>,
     /// Tells which version of the mod this is. See [`Version::capabilities`].
     capabilities: Capabilities,
 }
@@ -77,7 +74,7 @@ impl CallingMod {
             problems_while_drawing: Rc::default(),
             version: version.name.as_str().into(),
             file_names: version.file_names.clone(),
-            may: version.may.clone(),
+            permissions: version.permissions.clone(),
             capabilities: version.capabilities(),
         }
     }
@@ -87,9 +84,9 @@ impl CallingMod {
         &self.version
     }
 
-    /// Whether you allowed this.
+    /// Whether its `mod.json` lists this.
     pub fn may(&self, permission: &Permission) -> bool {
-        self.may.contains(permission)
+        self.permissions.contains(permission)
     }
 
     /// For something that is wrong with what the mod draws now, though it draws. It
@@ -567,7 +564,7 @@ impl ModRuntime {
             panel_id: panel_id.map(Into::into),
             mod_id: found_mod.id.clone(),
             file_names: FileNames::default(),
-            may: found_mod.may.as_slice().into(),
+            permissions: found_mod.permissions.as_slice().into(),
         };
         let loaded = self.load_version(&found_mod, &mut version, window, cx);
         loaded.map_err(|error| {
@@ -644,7 +641,7 @@ impl ModRuntime {
 
     /// Loading uses gpui-shell's default policy, and a view keeps the one it was
     /// loaded with, as do the views it makes. So this makes one mod's policy the
-    /// default for a moment. It allows the core functions, what you allowed this mod,
+    /// default for a moment. It allows the core functions, what this mod's `mod.json` lists,
     /// and nothing else.
     fn with_policy_for<Output>(
         &self,
@@ -676,7 +673,7 @@ impl ModRuntime {
 /// gpui-shell names its own settings, which mods here don't have.
 fn say_how_to_allow(mut problem: String) -> String {
     const NETWORK: &str = "add it to capabilities.network.hosts or capabilities.network.http";
-    const IN_MOD_JSON: &str = "to \"needs\" in its mod.json, and allow it in the window";
+    const IN_MOD_JSON: &str = "to \"permissions\" in its mod.json";
     if !problem.contains("capabilities.") {
         return problem;
     }
@@ -732,7 +729,7 @@ struct Version {
     panel_id: Option<String>,
     mod_id: String,
     file_names: FileNames,
-    may: Rc<[Permission]>,
+    permissions: Rc<[Permission]>,
 }
 
 impl Version {
@@ -743,7 +740,7 @@ impl Version {
         let mut hosts: Vec<_> = Some(self.name.clone()).into_iter().collect();
         hosts.retain(|name| !name.is_empty());
         let mut folders = Vec::new();
-        for permission in &*self.may {
+        for permission in &*self.permissions {
             match permission {
                 Permission::Network(host) => hosts.push(host.clone()),
                 Permission::Files(folder) => folders.push(folder.clone()),
@@ -1237,8 +1234,7 @@ export default class TestMod extends View {{
                 folder: self.folder.path().join(folder),
                 entry_file: "main.js".into(),
                 core_version: "1".into(),
-                needs: Vec::new(),
-                may: Vec::new(),
+                permissions: Vec::new(),
             }
         }
 

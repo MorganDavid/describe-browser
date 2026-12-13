@@ -469,7 +469,7 @@ Each row is a piece of its own, in this order:
 |---|---|---|---|
 | `page` | The website inside a tab | Find, zoom | Page search |
 | `network` | Websites and services, without a page | Fetch data | GitHub lists, sync, AI tools |
-| `files` | Folders that you allow | Read and write | Export, notes as files |
+| `files` | Folders that the mod lists | Read and write | Export, notes as files |
 | `clipboard` | What you copied | Read and write | Copy a tab's address, clipboard history |
 | `notifications` | Messages from macOS | Show one | Reminders |
 | `panel` | One area of the window | Show, hide, resize, draw above the page | Command palette, hidden sidebar |
@@ -480,7 +480,7 @@ The events `browser.onIdle` and those for `download`, with the `downloads` mod, 
 
 > **Decided: code that runs in pages isn't part of hooks.** User scripts are [a system of their own](13-site-mods-plan.md), with their own permissions. They cover dark mode, reader view, site fixes and ad blocking.
 
-gpui-shell can already allow network, folders and the clipboard for each mod separately. Today we allow none. A mod would ask in `mod.json`, such as `"needs": ["network:api.github.com"]`, and you approve it once.
+gpui-shell can allow network, folders and the clipboard for each mod separately. **Decided on 13 December 2026:** a mod may do what its `mod.json` lists, such as `"permissions": ["network:api.github.com"]`, and nobody is asked.
 
 **Never given to mods:** cookies and passwords, answers to camera or location questions, certificate errors, and the true address of a page.
 
@@ -689,17 +689,12 @@ All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can
 
 | Plan | Built | Why |
 |---|---|---|
-| You approve it once | The window asks at the top, above everything that mods draw: **Allow** or **Not now**. "Not now" lasts until the browser quits | A mod can't draw over the question or click it |
-| Not mentioned | Shipped mods may do what they need without asking. Your own copy of one may not | They are part of the browser |
-| Not mentioned | You are asked again if a mod needs more, and not if it needs less | |
-| Not mentioned | A mod never gets a folder that holds your setup, or is inside it | It could give itself anything, or change other mods |
-| Not mentioned | "Ask Again What Mods May Do" in the menu bar takes everything back | There was no way to change your mind |
+| First planned: you approve it once | **Nobody is asked.** A mod may do whatever its `mod.json` lists, and nothing else | Decided on 13 December 2026. A question in the window was built and removed. It is in commit `913097b`, for when people share mods |
+| Not mentioned | A mod never gets a folder that holds your setup, or is inside it, nor your whole home folder, `~/Library` or hidden folders | It could change other mods, or read passwords |
 
-- `needs` can be `network:<host>`, `files:<folder>`, `clipboard:read`, `clipboard:write` and `notifications`. A name with no meaning is an error.
+- `permissions` can be `network:<host>`, `files:<folder>`, `clipboard:read`, `clipboard:write` and `notifications`. Anything else is an error.
 - `fetch` and `fs/promises` are gpui-shell's own. Only its messages are changed, because they told people to edit a file that our mods don't have.
-- What you allowed is in `permissions.json` beside the saved data, not in your setup folder, so it isn't shared with your mods.
-- **It is remembered by the mod's name, not its code.** A mod that you allowed keeps that when its code changes, also if someone else changes it. Asking at every save would make writing mods impossible.
-- **A mod with a website can send it what it knows,** such as your open tabs. The question says so.
+- **A mod with a website can send it what it knows,** such as your open tabs, without you noticing. Read the `mod.json` of mods that other people wrote.
 
 #### Panels
 

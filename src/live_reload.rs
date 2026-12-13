@@ -8,7 +8,6 @@ use crate::{
     layout::{ChosenLayout, Panel, WindowLayout, choose_layout},
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
-    permissions::Permissions,
     problem_list::{About, Freeze, LoadResult, ProblemList},
 };
 use anyhow::Result;
@@ -49,7 +48,6 @@ pub struct LiveReload {
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
     problems: Entity<ProblemList>,
-    permissions: Entity<Permissions>,
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
     loaded: RefCell<FilesSeen>,
@@ -74,7 +72,6 @@ impl LiveReload {
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
         problems: Entity<ProblemList>,
-        permissions: Entity<Permissions>,
         data_mods_run: impl FnOnce(&mut App),
         window: &mut Window,
         cx: &mut App,
@@ -85,7 +82,6 @@ impl LiveReload {
             window_layout,
             data_mods,
             problems,
-            permissions,
             window: window.window_handle(),
             loaded: RefCell::default(),
             has_written_types: Cell::default(),
@@ -124,7 +120,7 @@ impl LiveReload {
     ) {
         let about = About::DataMod(mod_id.into());
         let was_data_mod = self.data_mods.read(cx).installed().any(|id| id == mod_id);
-        let copies = self.find_copies_to_try(&about, mod_id, cx);
+        let copies = self.find_copies_to_try(&about, mod_id);
         let is_installed = self.mod_finder.list_mods().contains(mod_id);
         let is_data_mod = is_installed
             && match copies.iter().find_map(|copy| copy.as_ref().ok()) {
@@ -153,45 +149,15 @@ impl LiveReload {
         });
     }
 
-    /// With what each may do. If yours needs something that you haven't allowed, you are
-    /// asked.
-    fn find_copies_to_try(
-        &self,
-        about: &About,
-        mod_id: &str,
-        cx: &mut App,
-    ) -> Vec<Result<FoundMod, ModFailure>> {
+    fn find_copies_to_try(&self, about: &About, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
         let use_the_shipped_copy = self.use_the_shipped_copy.borrow().contains(about);
         let shipped = use_the_shipped_copy
             .then(|| self.mod_finder.find_shipped_copy_behind_yours(mod_id))
             .flatten();
-        let mut copies = match shipped {
+        match shipped {
             Some(shipped) => vec![shipped],
             None => self.mod_finder.find_mod_folders(mod_id),
-        };
-        let is_yours = |copy: &FoundMod| self.mod_finder.is_in_your_folder(&copy.folder);
-        if !copies.iter().flatten().any(is_yours) {
-            // So that nothing is asked about a copy that has gone.
-            self.permissions.update(cx, |permissions, cx| {
-                permissions.find_allowed(mod_id, &[], cx);
-            });
         }
-        for copy in copies.iter_mut().flatten() {
-            copy.may = match is_yours(copy) {
-                true => self.permissions.update(cx, |permissions, cx| {
-                    permissions.find_allowed(mod_id, &copy.needs, cx)
-                }),
-                // Shipped mods are part of the browser.
-                false => copy.needs.clone(),
-            };
-        }
-        copies
-    }
-
-    /// Call this when a mod may do more or less than before. It is loaded again soon.
-    pub fn load_again(&self, mod_id: &str) {
-        // As if its files looked different now.
-        self.loaded.borrow_mut().mods.remove(mod_id);
     }
 
     /// Its files are different now, so it gets every chance again.
@@ -330,7 +296,7 @@ impl LiveReload {
                 let Some(mod_id) = self.find_mod_in(panel_id, cx) else {
                     return Ok(false);
                 };
-                let copies = cx.update(|cx| self.find_copies_to_try(about, &mod_id, cx));
+                let copies = self.find_copies_to_try(about, &mod_id);
                 let mods = vec![(panel_id.clone(), copies)];
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
                 Ok(self.mod_runtime.is_shown(panel_id, cx))
@@ -395,14 +361,9 @@ impl LiveReload {
             .map(|panel| {
                 let about = About::Panel(panel.id.clone());
                 self.forget_freezes(&about);
-                let copies = cx.update(|cx| self.find_copies_to_try(&about, &panel.mod_id, cx));
-                (panel.id, copies)
+                (panel.id, self.mod_finder.find_mod_folders(&panel.mod_id))
             })
             .collect();
-        let in_use = cx.update(|cx| self.known_mods(cx));
-        self.permissions.update(cx, |permissions, cx| {
-            permissions.keep_waiting_only_for(|mod_id| in_use.contains(mod_id), cx);
-        });
         self.loaded.replace(seen);
         if changed.is_empty() {
             return Ok(());
@@ -521,9 +482,8 @@ impl LiveReload {
         }
         let new_views = panels.into_iter().map(|panel| {
             // This panel may have had a mod that froze.
-            let about = About::Panel(panel.id.clone());
-            self.forget_freezes(&about);
-            let copies = self.find_copies_to_try(&about, &panel.mod_id, cx);
+            self.forget_freezes(&About::Panel(panel.id.clone()));
+            let copies = self.mod_finder.find_mod_folders(&panel.mod_id);
             let view = self.mod_runtime.start_mod(&panel.id, copies, window, cx);
             (panel.id, view)
         });

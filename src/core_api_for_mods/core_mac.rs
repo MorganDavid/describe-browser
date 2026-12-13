@@ -1,10 +1,10 @@
 //! `core/clipboard` and `core/notifications`: what you copied, and messages from macOS.
-//! A mod can use these only if you allowed it.
+//! A mod can use these only if its `mod.json` lists them under `permissions`.
 
 use super::{Caller, with_app};
 use crate::{
+    mod_finder::Permission,
     notifications::{Notification, NotificationCenter},
-    permissions::Permission,
 };
 use gpui::ClipboardItem;
 use gpui_shell::{HostError, HostModule, HostValue};
@@ -13,16 +13,16 @@ use std::rc::Rc;
 const LONGEST_NOTIFICATION: usize = 1_000;
 
 const TYPES_FOR_CORE_CLIPBOARD: &str = r#"
-  /** The text you copied last, or `null`. Needs `"clipboard:read"` in `mod.json`. Not while drawing. */
+  /** The text you copied last, or `null`. Needs the permission `"clipboard:read"` in `mod.json`. Not while drawing. */
   export function readClipboard(): string | null;
-  /** Like Cmd+C. Needs `"clipboard:write"` in `mod.json`. In clicks, actions and events. */
+  /** Like Cmd+C. Needs the permission `"clipboard:write"` in `mod.json`. In clicks, actions and events. */
   export function writeClipboard(text: string): void;
 "#;
 
 const TYPES_FOR_CORE_NOTIFICATIONS: &str = r#"
   /**
-   * Shows a message outside the window. Needs `"notifications"` in `mod.json`. In clicks,
-   * actions and events. The promise fails if macOS doesn't allow it.
+   * Shows a message outside the window. Needs the permission `"notifications"` in `mod.json`.
+   * In clicks, actions and events. The promise fails if macOS doesn't allow it.
    */
   export function showNotification(notification: { title: string, text?: string }): Promise<void>;
 "#;
