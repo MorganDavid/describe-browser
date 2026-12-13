@@ -12,8 +12,8 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | **Built** on 13 December 2026. [What differs](#step-4) |
 | 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | **Built** on 13 December 2026. [What differs](#step-5) |
 | 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | **Built** on 13 December 2026, without the move to another thread. [What differs](#step-6) |
-| 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | **In progress.** Page, network, files, clipboard, notifications and panels are built. [Downloads are put off](#later-downloads). [What differs](#step-7) |
-| 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | Not started |
+| 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | **Built** on 13 December 2026, without [downloads](#later-downloads) and [`browser.onIdle`](#later-the-idle-event), which are put off. [What differs](#step-7) |
+| 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | **Nine of ten work.** The tenth needs downloads. Not yet tried by an agent that sees no Rust. [What differs](#step-8) |
 | Later: [shortcuts](#later-shortcuts), and [events from mods](#later-events-from-mods) | Not planned in detail |
 
 Where this disagrees with [Storage and data mods](04-storage-and-data-mods.md#commands-events-and-decisions), this one is newer. Places in the window are called **panels** here: see [step 4](#step-4-rename-places-to-panels-s).
@@ -582,6 +582,14 @@ From the types in `objc2-web-kit` 0.3, which we already use. **None of this has 
 
 A small program with a local web server: does pausing also report a failure, does resuming ask for the path again, does the half-finished file stay where it was, and does WebKit mark the file as downloaded?
 
+## Later: the idle event
+
+**`browser.onIdle` is put off.** It isn't needed yet: `runActionLater` covers slow work that should happen now and then. It was written and tested with a fake clock, then removed, so it is small to add again:
+
+- `CGEventSource::seconds_since_last_event_type`, in `objc2-core-graphics`, says how long ago the last key, click or movement was. Use the state `CombinedSessionState` and the event type `u32::MAX`, which means any input. It wasn't tried on a real Mac.
+- Look every 30 seconds, and tell data mods once when it reaches 5 minutes. Tell them again only after you have come back.
+- It counts input in every app, not only the browser. That is better for slow work than "not using the browser".
+
 ## What we built, and what differs
 
 Written while building. Each entry is something that isn't in the plan, or isn't as it says.
@@ -703,6 +711,42 @@ All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can
 | Not mentioned | Letting go of a dragged line draws every mod once | They can read the sizes now |
 
 **Seen in the real app:** the command palette over a live website.
+
+#### Menu bar and timers
+
+| Plan | Built | Why |
+|---|---|---|
+| `menuBar`: add items | A data mod lists `menuItems: { "Name": "action" }` beside its actions. They are in a menu "Mods" | There is nothing to add or remove while running, and they go when the mod goes. In a menu of their own, they can't pass for the browser's |
+| "`wait` covers timers" | Also `runActionLater(milliseconds, action, arguments)`, up to 30 days | `wait` takes at most 9 seconds, so nothing could happen every few minutes. Asking again for the same thing moves it, so there are never two |
+
+- `runActionLater` counts as a new beginning after a minute or more, so a mod can repeat something forever. Faster than that, the [loop guard](#rules) stops it.
+- It is forgotten when the browser quits. If the data mod is stopped or broken at that moment, the action waits until it runs again.
+- A timer begins at `browser.onStart`, so a mod that you add while the browser is open needs a restart, or an action that starts it.
+
+#### Not tried for real
+
+- **A notification from macOS.** Only tested with a fake, because the first one makes macOS ask you a question.
+- **Choosing an item in the menu "Mods" with the pointer.** Tests run what it would run.
+- **The GitHub example against GitHub.** `fetch` was tested with a server on this Mac.
+- Finding and zooming in a real page. The calls compile against WebKit, and tests use a fake page.
+
+### Step 8
+
+| Ask for | Result |
+|---|---|
+| Reopen the last closed tab | Shipped, in `history` and `vertical-tabs` |
+| Close tabs not viewed for a week | Example `tab-cleaner` |
+| At most 20 tabs | Works, in a test |
+| Links to other sites in the background | Works, in a test |
+| History with search, export to a file | Example `history-panel` |
+| How long pages took | Works, in a test |
+| A command palette | Example `command-palette` |
+| Downloads beside the page | **Doesn't work.** See [Later: downloads](#later-downloads) |
+| GitHub pull requests beside the page | Examples `github-pull-requests` and `pull-requests-panel` |
+
+**The same person wrote the browser and these mods.** The plan asks for an agent that sees only the setup folder and the skill. That is still to do.
+
+Writing them showed two limits: a data mod can't read another one, so the export is a view, and a query can be read only while drawing, so the export starts from `render()`.
 
 ## Decisions
 

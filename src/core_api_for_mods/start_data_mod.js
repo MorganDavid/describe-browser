@@ -17,9 +17,10 @@ import {
 export default class DataModStarter {
   init() {
     const functions = readDefaultExport();
-    const { queries, actions, events, decisions } = functions;
+    const { queries, actions, events, decisions, menuItems } = functions;
     offerFunctions(
       Object.keys(queries), Object.keys(actions), Object.keys(events), Object.keys(decisions),
+      Object.keys(menuItems), Object.values(menuItems),
     );
     serveRequests(functions);
   }
@@ -30,10 +31,10 @@ function readDefaultExport() {
   if (!isPlainObject(dataMod)) {
     throw new Error("a data mod must `export default` an object, such as { queries: {}, actions: {} }");
   }
-  const { queries = {}, actions = {}, events = {}, decisions = {}, ...others } = dataMod;
+  const { queries = {}, actions = {}, events = {}, decisions = {}, menuItems = {}, ...others } = dataMod;
   const unknown = Object.keys(others);
   if (unknown.length > 0) {
-    throw new Error(`a data mod has only "queries", "actions", "events" and "decisions", not "${unknown.join('", "')}"`);
+    throw new Error(`a data mod has only "queries", "actions", "events", "decisions" and "menuItems", not "${unknown.join('", "')}"`);
   }
   for (const [group, functions] of Object.entries({ queries, actions, events, decisions })) {
     if (!isPlainObject(functions)) throw new Error(`"${group}" must be an object`);
@@ -43,7 +44,13 @@ function readDefaultExport() {
   }
   refuseUnknownNames("event", events, getNamesOfEvents());
   refuseUnknownNames("decision", decisions, getNamesOfDecisions());
-  return { queries, actions, events, decisions };
+  if (!isPlainObject(menuItems)) throw new Error('"menuItems" must be an object');
+  for (const [name, action] of Object.entries(menuItems)) {
+    if (!Object.hasOwn(actions, action)) {
+      throw new Error(`the menu item "${name}" runs "${action}", which isn't one of the actions`);
+    }
+  }
+  return { queries, actions, events, decisions, menuItems };
 }
 
 function refuseUnknownNames(kind, functions, known) {

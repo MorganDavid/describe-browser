@@ -1,0 +1,1 @@
+{ "type": "data", "entry": "main.js", "core": "1", "needs": ["network:api.github.com"] }

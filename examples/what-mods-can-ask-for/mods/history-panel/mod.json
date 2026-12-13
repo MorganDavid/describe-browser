@@ -1,0 +1,1 @@
+{ "type": "view", "entry": "main.js", "core": "1", "needs": ["files:~/Documents/change-browse"] }

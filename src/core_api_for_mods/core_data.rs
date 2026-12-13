@@ -26,6 +26,7 @@ pub(super) const CODE_THAT_STARTS_DATA_MODS: &str = include_str!("start_data_mod
 
 /// Less than a data mod may take to answer, which the data mods box decides.
 const LONGEST_WAIT: Duration = Duration::from_secs(9);
+const LONGEST_WAIT_FOR_ACTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 const TYPES_FOR_VIEW_MODS: &str = r#"
   // For view mods only. A data mod can't use another data mod.
@@ -98,6 +99,11 @@ const TYPES_FOR_DATA_MODS: &str = r#"
     events?: Events;
     /** What the browser asks before it goes on. Only for that: to hear what happened, use events. */
     decisions?: Decisions;
+    /**
+     * What this adds to the menu bar, under "Mods". Each name runs one of the `actions`,
+     * without arguments: `{ "Export History": "exportToFile" }`
+     */
+    menuItems?: { [name: string]: string };
   }
 
   /**
@@ -120,6 +126,14 @@ const TYPES_FOR_DATA_MODS: &str = r#"
    * seconds in total, and the others wait for it meanwhile.
    */
   export function wait(milliseconds: number): Promise<void>;
+  /**
+   * Runs one of this data mod's own actions after this many milliseconds, at most 30 days.
+   * Only in actions and events. Asking again for the same action with the same arguments only
+   * moves it. It is forgotten when the browser quits, so ask in `browser.onStart` too.
+   *
+   * To repeat something, let the action ask for itself first, at least a minute later.
+   */
+  export function runActionLater(milliseconds: number, action: string, actionArguments?: object): void;
   /** A new GUID, for something inside an item. Don't sort by it. */
   export function newId(): string;
 "#;
@@ -171,6 +185,31 @@ fn add_functions_for_view_mods(module: HostModule, caller: &Caller) -> HostModul
 fn add_functions_for_data_mods(module: HostModule, caller: &Caller) -> HostModule {
     module
         .function("newId", |_| Ok(Uuid::now_v7().to_string().into()))
+        .function("runActionLater", {
+            let caller = caller.clone();
+            move |arguments| {
+                const NAME: &str = "runActionLater";
+                let after = arguments.number(0)?;
+                if !(0. ..=LONGEST_WAIT_FOR_ACTION.as_millis() as f64).contains(&after) {
+                    return Err(HostError::new(format!(
+                        "{NAME}() takes a number of milliseconds first, from 0 to {}, but got \
+                         {after}",
+                        LONGEST_WAIT_FOR_ACTION.as_millis()
+                    )));
+                }
+                let action = arguments.string(1)?;
+                let given = read_optional_arguments(NAME, arguments)?;
+                caller.refuse_while_only_reading(NAME)?;
+                let cause = caller.find_cause(NAME)?;
+                let after = Duration::from_secs_f64(after / 1000.);
+                with_data_mods(&caller.data_mods, |data_mods, cx| {
+                    let (id, chain) = (&caller.calling_mod.id, cause.chain().clone());
+                    data_mods.run_action_later(id, action, given, after, chain, cx)
+                })?
+                .map_err(HostError::new)?;
+                Ok(HostValue::Null)
+            }
+        })
         .async_function("wait", |arguments| {
             let time = read_waiting_time(arguments.number(0)?)?;
             let waited = with_current_app(|cx| cx.background_executor().timer(time));
@@ -402,6 +441,10 @@ pub(super) fn make_run_data_mod(
                     actions: read_names(arguments.value(1)?),
                     events: read_names(arguments.value(2)?),
                     decisions: read_names(arguments.value(3)?),
+                    menu_items: {
+                        let names = read_names(arguments.value(4)?).into_iter();
+                        names.zip(read_names(arguments.value(5)?)).collect()
+                    },
                 };
                 with_data_mods(&data_mods, |data_mods, _| {
                     data_mods.set_offered_functions(&id, &version, offered);

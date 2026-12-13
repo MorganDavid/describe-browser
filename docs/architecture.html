@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black box architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Eighteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Nineteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
 --field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
@@ -56,7 +56,7 @@ li span{display:block;color:var(--muted);font-size:15px}
 <body>
 
 <section class="band field">
-  <h1>Eighteen black boxes, one loop</h1>
+  <h1>Nineteen black boxes, one loop</h1>
   <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
   <div class="bar" id="flows"></div>
   <div class="bar">
@@ -65,7 +65,7 @@ li span{display:block;color:var(--muted);font-size:15px}
     <p id="step" aria-live="polite"></p>
   </div>
   <div class="scroll">
-    <svg viewBox="-70 -34 1090 1334" role="group" aria-label="Eighteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads mods and the layout from the mod finder. Errors go to the problem list, which the layout and the commands for agents read.">
+    <svg viewBox="-70 -34 1090 1334" role="group" aria-label="Nineteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads mods and the layout from the mod finder. Errors go to the problem list, which the layout and the commands for agents read.">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
         <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
@@ -166,7 +166,7 @@ const boxes = {
   api: {x:670,y:350,name:'Core API',short:'core/tabs, core/data',file:'src/core_api_for_mods.rs and its folder',
     job:'The only door between JavaScript and the browser.',
     hides:'Rust types, ID conversion, delayed requests, and how a data mod waits for its next request.', swap:'fake tabs, so a mod can be checked without a browser.',
-    ins:[['The calling mod','From the mod runtime: its ID and kind, whether it is drawing, and a way to report a late failure'],['readFromDataMod, runDataModAction','View mods only. The first only while drawing, the second never then.'],['newId, saveItem, getItem, getAllItems, deleteItem','Data mods only. Saving and deleting only while an action runs.'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, loadTab, closeTab, navigateTab','Refused while drawing, and in a query. openTab returns the ID at once, and can open in the background.'],['wait(milliseconds)','Data mods only, at most 9 seconds'],['getPanels, showPanel, hidePanel, resizePanel','core/panels. The layout carries them out.'],['findInPage, setPageZoom','core/page. A mod hears only whether a text was found.'],['readClipboard, writeClipboard, showNotification','Refused unless you allowed it'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing, and in a query']],
+    ins:[['The calling mod','From the mod runtime: its ID and kind, whether it is drawing, and a way to report a late failure'],['readFromDataMod, runDataModAction','View mods only. The first only while drawing, the second never then.'],['newId, saveItem, getItem, getAllItems, deleteItem','Data mods only. Saving and deleting only while an action runs.'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, loadTab, closeTab, navigateTab','Refused while drawing, and in a query. openTab returns the ID at once, and can open in the background.'],['wait(milliseconds)','Data mods only, at most 9 seconds'],['getPanels, showPanel, hidePanel, resizePanel','core/panels. The layout carries them out.'],['runActionLater(milliseconds, action)','Data mods only. The data mods box keeps the time, and forgets it when the browser quits.'],['findInPage, setPageZoom','core/page. A mod hears only whether a text was found.'],['readClipboard, writeClipboard, showNotification','Refused unless you allowed it'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing, and in a query']],
     outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt, openerId }. The ID is a GUID, as text.'],['Events for data mods','tell_data_mods(event) turns what the browser says into a name, such as tab.onOpen, and plain data'],['Decisions','let_data_mods_decide() answers what the browser asks: where a link opens, and which tab is next. Every answer is checked here, and a wrong one is a problem.'],['One request to the browser','Runs just after the click'],['Items to save, find or delete','To the storage box, with the ID of the mod that asked. A mod can\'t name another.'],['Requests to the data mods box','And answers from data mods. Everything becomes JSON here.'],['{ status, data, error }','For a query: loading, ready, missing or error. It never waits.'],['A clear error, at once','For a change while drawing, an ID that isn\'t one, or an address that isn\'t complete. JavaScript gets it, with file and line.'],['A late failure','If the browser refuses the request after the click. Through the calling mod to the problem list, so agents see it.']]},
   store: {x:340,y:530,name:'Tab store',short:'Remembers tabs',file:'src/tabs.rs',
     job:'The only place that knows which tabs exist.',
@@ -203,6 +203,11 @@ const boxes = {
     hides:'how a need in mod.json is written, which folders are never allowed, and the file it is saved in.', swap:'one that also asks before a mod uses something for the first time.',
     ins:[['Permission::understand(text)','From the mod finder: one of the "needs" in a mod.json, such as network:api.github.com'],['find_allowed(mod, needs)','From live reload, each time it loads a mod of yours. Shipped mods may do everything they need.'],['allow(question), put_off(question)','From a click in a part of the window that no mod draws'],['take_everything_back()','From the menu bar']],
     outs:[['What the mod may do now','Live reload puts it in the found mod. The mod runtime gives gpui-shell the websites and folders, and the calling mod answers may(permission).'],['questions()','For the layout to show at the top of the window, one at a time'],['PermissionsChanged(mod)','So that live reload loads that mod again'],['describe_waiting()','For the report that agents read']]},
+  menubar: {x:670,y:1080,name:'Menu bar',short:'The top of the screen',file:'src/menu_bar.rs',
+    job:'Shows what the browser itself offers in the menu bar, and what mods add.',
+    hides:'how macOS shows menus, the shortcuts for copying and quitting, and how the browser restarts.', swap:'a list that tests can read.',
+    ins:[['set_items_of_mods(items)','From the data mods box, each time a data mod starts, changes or stops']],
+    outs:[['RunActionOfDataMod','You chose an item of a mod. The data mods box runs that action.'],['AskAgainWhatModsMayDo','To the layout, which tells the permissions box'],['Quit, and restart with or without your mods','No mod can remove these']]},
   notifications: {x:340,y:1080,name:'Notifications',short:'Messages from macOS',file:'src/notifications.rs',
     job:'Shows a message outside the window.',
     hides:'the notification center of macOS, and its own question whether this app may.', swap:'a list that tests can read, as they already do.',
@@ -214,7 +219,8 @@ const boxes = {
 const edges = {
   allowed:['permissions','reload','M10 1120H-58V-12H400V20',180,-17,'middle','what mods may do'],
   question:['permissions','layout','M60 1080V1010H-46V560H10',68,1070,'start','questions for you'],
-  notify:['api','notifications','M860 446V470H980V1160H560',972,1150,'end','notifications'],
+  menu:['datamods','menubar','M890 90H1000V1128H890',990,1060,'end','menu items'],
+  notify:['api','notifications','M860 446V470H980V1200H450V1176',972,1194,'end','notifications'],
   files:['finder','reload','M230 44H340',285,35,'middle','files'],
   saved:['reload','finder','M340 64H230',285,81,'middle','changed?'],
   load:['reload','runtime','M450 116V170',459,148,'start','load mods'],

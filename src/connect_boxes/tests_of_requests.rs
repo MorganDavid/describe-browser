@@ -313,7 +313,8 @@ fn the_example_palette_finds_and_runs_commands(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     let toolbar = bounds_of("panel toolbar", cx);
-    let button = toolbar.origin + gpui::point(gpui::px(130.), gpui::px(22.));
+    let button = gpui::point(gpui::px(320.), gpui::px(22.));
+    let button = toolbar.origin + button;
     click(button, cx);
     assert!(cx.debug_bounds("panel command-palette").is_some());
     cx.simulate_input("hide tab");
@@ -321,8 +322,9 @@ fn the_example_palette_finds_and_runs_commands(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("panel command-palette").is_none());
     assert!(cx.debug_bounds("panel vertical-tabs").is_none());
 
+    let toolbar = bounds_of("panel toolbar", cx);
     click(
-        bounds_of("panel toolbar", cx).origin + gpui::point(gpui::px(130.), gpui::px(22.)),
+        toolbar.origin + gpui::point(gpui::px(320.), gpui::px(22.)),
         cx,
     );
     cx.simulate_input("find in");
@@ -336,4 +338,264 @@ fn the_example_palette_finds_and_runs_commands(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("panel page-search").is_none());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
+}
+
+fn open_with_data_mod<'a>(
+    code: &str,
+    cx: &'a mut TestAppContext,
+) -> (Setup, &'a mut VisualTestContext) {
+    let folder = TemporaryFolder::new();
+    let code = format!(
+        r#"import {{ runActionLater }} from "core/data";
+import {{ getOpenTabs, openTab }} from "core/tabs";
+export default {{ {code} }};"#
+    );
+    write_mod_of_kind(&folder, "data", "worker", &code);
+    open_in(folder, cx)
+}
+
+fn let_time_pass(seconds: u64, cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(seconds));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn an_action_can_run_later_and_again_and_again(cx: &mut TestAppContext) {
+    let code = r#"actions: {
+        work({ step }) {
+          runActionLater(60_000, "work", { step: step + 1 });
+          openTab(`https://work.example/${step}`, { show: false });
+        },
+      },
+      events: { "browser.onStart"() {
+        // The second only moves the first.
+        runActionLater(60_000, "work", { step: 0 });
+        runActionLater(90_000, "work", { step: 0 });
+      } }"#;
+    let (setup, cx) = open_with_data_mod(code, cx);
+    let before = setup.web.open_tabs().len();
+    let_time_pass(70, cx);
+    assert_eq!(setup.web.open_tabs().len(), before);
+    // Many more than one chain of events may have.
+    for step in 1..=30 {
+        let_time_pass(if step == 1 { 21 } else { 61 }, cx);
+        assert_eq!(setup.web.open_tabs().len(), before + step);
+    }
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn a_mod_that_repeats_something_too_fast_is_stopped(cx: &mut TestAppContext) {
+    let code = r#"actions: { work() { runActionLater(100, "work"); } },
+      events: { "browser.onStart"() { runActionLater(100, "work"); } }"#;
+    let (setup, cx) = open_with_data_mod(code, cx);
+    for _ in 0..30 {
+        let_time_pass(1, cx);
+    }
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(text.contains("again and again"), "{text}");
+}
+
+#[gpui::test]
+fn only_your_own_actions_can_run_later(cx: &mut TestAppContext) {
+    let code =
+        r#"events: { "browser.onStart"() { runActionLater(1, "wrok"); } }, actions: { work() {} }"#;
+    let (setup, cx) = open_with_data_mod(code, cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(
+        text.contains("has no action \"wrok\". It has: work"),
+        "{text}"
+    );
+}
+
+fn items_in_menu_of_mods(cx: &mut VisualTestContext) -> Vec<(String, Box<dyn gpui::Action>)> {
+    let menus = cx.update(|_, cx| cx.get_menus()).unwrap();
+    let items = menus.into_iter().filter(|menu| menu.name == "Mods");
+    let items = items.flat_map(|menu| menu.items);
+    let items = items.filter_map(|item| match item {
+        gpui::OwnedMenuItem::Action { name, action, .. } => Some((name, action)),
+        _ => None,
+    });
+    items.collect()
+}
+
+#[gpui::test]
+fn mods_add_to_the_menu_bar(cx: &mut TestAppContext) {
+    let code = r#"actions: { work() { openTab("https://menu.example/"); } }, menuItems: { "Do It": "work" }"#;
+    let (setup, cx) = open_with_data_mod(code, cx);
+    let before = setup.web.open_tabs().len();
+    let (name, action) = items_in_menu_of_mods(cx).remove(0);
+    assert_eq!(name, "Do It");
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    cx.run_until_parked();
+    assert_eq!(setup.web.open_tabs().len(), before + 1);
+
+    let code = r#"export default { actions: { work() {} }, menuItems: { "Do It": "wrok" } };"#;
+    setup.folder.write("setup/mods/worker/main.js", code);
+    wait_a_second(cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(
+        text.contains("runs \"wrok\", which isn't one of the actions"),
+        "{text}"
+    );
+
+    std::fs::remove_dir_all(setup.folder.path().join("setup/mods/worker")).unwrap();
+    wait_a_second(cx);
+    assert!(items_in_menu_of_mods(cx).is_empty());
+}
+
+#[gpui::test]
+fn the_example_reminder_shows_a_notification(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    copy_folder(
+        std::path::Path::new("examples/what-mods-can-ask-for/mods/reminders"),
+        &folder.path().join("setup/mods/reminders"),
+    );
+    let (setup, cx) = open_in(folder, cx);
+    click_answer("allow-permission", cx);
+    let (_, action) = items_in_menu_of_mods(cx).remove(0);
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    let_time_pass(599, cx);
+    assert!(setup.notifications.borrow().is_empty());
+    let_time_pass(2, cx);
+    assert_eq!(setup.notifications.borrow()[0].title, "Reminder");
+}
+
+#[gpui::test]
+fn a_mod_can_fetch_from_the_website_you_allow(cx: &mut TestAppContext) {
+    use std::io::{Read as _, Write as _};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+            let answer =
+                "HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"found\": 7}";
+            stream.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    let on_click = format!(
+        r#"(async () => (await (await fetch("http://{address}/")).json()).found)()
+          .then(report, (error) => report(error.message));"#
+    );
+    let (setup, cx) = open_with_needs(r#""network:127.0.0.1""#, &on_click, cx);
+    click_answer("allow-permission", cx);
+    click_panel(100., cx);
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    assert_eq!(setup.click_and_get_report(cx), 7);
+}
+
+#[gpui::test]
+fn a_mod_can_make_the_folder_that_you_allow(cx: &mut TestAppContext) {
+    let parent = TemporaryFolder::new();
+    let folder = parent.path().canonicalize().unwrap().join("new/folder");
+    let path = folder.display();
+    let on_click = format!(
+        r#"(async () => {{
+          const {{ mkdir }} = await import("fs/promises");
+          await mkdir("{path}", {{ recursive: true }});
+          await writeFile("{path}/note.txt", "hello");
+        }})().then(() => report("done"), (error) => report(error.message));"#
+    );
+    let (setup, cx) = open_with_needs(&format!("\"files:{path}\""), &on_click, cx);
+    click_answer("allow-permission", cx);
+    click_panel(100., cx);
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    assert_eq!(setup.click_and_get_report(cx), "done");
+    assert!(folder.join("note.txt").is_file());
+}
+
+// Step 8 of docs/12-hooks-plan.md: things that people ask for. The others are example mods.
+
+#[gpui::test]
+fn a_mod_can_keep_at_most_20_tabs(cx: &mut TestAppContext) {
+    let code = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  actions: { openMany() { for (let i = 0; i < 30; i++) openTab("https://many.example/"); } },
+  menuItems: { "Open Many": "openMany" },
+  events: {
+    "tab.onOpen"({ tab }) {
+      const tooMany = getOpenTabs().length - 20;
+      const others = getOpenTabs().filter(({ id }) => id !== tab.id);
+      others.sort((a, b) => (a.lastViewedAt ?? a.openedAt) - (b.lastViewedAt ?? b.openedAt));
+      for (const { id } of others.slice(0, Math.max(0, tooMany))) closeTab(id);
+    },
+  },
+};
+export default dataMod;"#;
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "at-most-20", code);
+    let (setup, cx) = open_in(folder, cx);
+    let (_, action) = items_in_menu_of_mods(cx).remove(0);
+    cx.update(|window, cx| window.dispatch_action(action, cx));
+    wait_a_second(cx);
+    assert_eq!(setup.web.open_tabs().len(), 20);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn a_mod_can_open_links_to_other_websites_in_the_background(cx: &mut TestAppContext) {
+    let code = r#"import { getOpenTabs } from "core/tabs";
+const findHost = (url) => /^https?:\/\/([^/?#]+)/.exec(url)?.[1];
+export default {
+  decisions: {
+    "link.onPressDecision"({ tabId, url }) {
+      const from = getOpenTabs().find(({ id }) => id === tabId);
+      if (from && findHost(from.url) !== findHost(url)) return { where: "backgroundTab", url };
+    },
+  },
+};"#;
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "other-websites", code);
+    let (setup, cx) = open_in(folder, cx);
+    let tab = setup.web.open_tabs()[0];
+    for (url, expected) in [("https://example.com/b", 1), ("https://other.example/", 2)] {
+        let press = crate::browser::LinkPress {
+            url: url.into(),
+            modifiers: gpui::Modifiers::default(),
+            mouse_button: Some(gpui::MouseButton::Left),
+            wants_new_tab: false,
+        };
+        setup.web.press_link(tab, press, cx);
+        assert_eq!(setup.web.open_tabs().len(), expected, "{url}");
+    }
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+}
+
+#[gpui::test]
+fn a_mod_can_show_how_long_pages_took(cx: &mut TestAppContext) {
+    let times = r#"import { getAllItems, saveItem } from "core/data";
+export default {
+  queries: { list: () => getAllItems() },
+  events: { "page.onLoad": async ({ url, milliseconds }) => { await saveItem({ url, milliseconds }); } },
+};"#;
+    let folder = TemporaryFolder::new();
+    write_mod_of_kind(&folder, "data", "load-times", times);
+    let view = format!(
+        "import {{ readFromDataMod }} from \"core/data\";\n{}",
+        test_mod(
+            r#"this.times = readFromDataMod("load-times", "list").data;"#,
+            "report(this.times.map(({ milliseconds }) => milliseconds));",
+        )
+    );
+    write_mod_in(&folder, "vertical-tabs", &view);
+    let (setup, cx) = open_in(folder, cx);
+    let loaded = crate::browser::PageEvent::Loaded {
+        tab: setup.web.open_tabs()[0],
+        url: "https://example.com/".into(),
+        took: std::time::Duration::from_millis(250),
+    };
+    setup.web.send(loaded, cx);
+    assert_eq!(setup.click_and_get_report(cx), serde_json::json!([250]));
 }

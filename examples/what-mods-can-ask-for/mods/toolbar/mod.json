@@ -1,1 +1,1 @@
-{ "type": "view", "entry": "main.js", "core": "1" }
+{ "type": "view", "entry": "main.js", "core": "1", "needs": ["clipboard:write"] }

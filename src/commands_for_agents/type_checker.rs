@@ -137,7 +137,12 @@ mod tests {
             "bookmarks",
             "bookmarks-panel",
             "command-palette",
+            "github-pull-requests",
+            "history-panel",
             "page-search",
+            "pull-requests-panel",
+            "reminders",
+            "tab-cleaner",
             "toolbar",
         ] {
             let code = folder.path().join("mods").join(name).join("main.js");
