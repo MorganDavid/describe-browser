@@ -135,6 +135,10 @@ pub enum ModKind {
 pub struct FoundMod {
     /// Also the name of its folder.
     pub id: String,
+    /// What it is called in lists, if its `mod.json` says so.
+    pub title: Option<String>,
+    /// What it does, for people, if its `mod.json` says so.
+    pub description: Option<String>,
     pub kind: ModKind,
     pub folder: PathBuf,
     /// What our JavaScript engine runs. `None` for a site mod, which has a
@@ -156,6 +160,18 @@ pub struct ModCode {
 /// Every web extension has this file, and no other mod does.
 pub const MANIFEST_OF_SITE_MODS: &str = "manifest.json";
 
+/// A mod that is there, for a list of them. It may not work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledMod {
+    pub id: String,
+    /// The name of its folder if its `mod.json` has none.
+    pub title: String,
+    /// Empty if its `mod.json` has none.
+    pub description: String,
+    /// `None` if no copy has a `mod.json` that makes sense.
+    pub kind: Option<ModKind>,
+}
+
 /// Why a mod, or one copy of it, can't be used.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModFailure {
@@ -172,6 +188,8 @@ impl fmt::Display for ModFailure {
 
 #[derive(Deserialize)]
 struct ModDescriptionFile {
+    title: Option<String>,
+    description: Option<String>,
     r#type: ModKind,
     entry: Option<String>,
     core: Option<String>,
@@ -308,6 +326,26 @@ impl ModFinder {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| !name.starts_with('.'))
             .collect()
+    }
+
+    /// What to call each installed mod, and what it does, in the order of their IDs. From
+    /// the first copy whose `mod.json` makes sense, even if its code doesn't work.
+    pub fn describe_installed_mods(&self) -> Vec<InstalledMod> {
+        let describe = |id: String| {
+            let mut copies = self.find_mod_folders(&id).into_iter().flatten();
+            let found_mod = copies.next();
+            let kind = found_mod.as_ref().map(|found_mod| found_mod.kind);
+            let (title, description) = found_mod
+                .map(|found_mod| (found_mod.title, found_mod.description))
+                .unwrap_or_default();
+            InstalledMod {
+                title: title.unwrap_or_else(|| id.clone()),
+                description: description.unwrap_or_default(),
+                kind,
+                id,
+            }
+        };
+        self.list_mods().into_iter().map(describe).collect()
     }
 
     /// Every copy of a mod, in the order to try them. A copy that can't be used
@@ -640,8 +678,11 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
             Ok(Vec::new()),
         ),
     };
+    let keep_if_any = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
     Ok(FoundMod {
         id: mod_id.into(),
+        title: keep_if_any(description.title),
+        description: keep_if_any(description.description),
         kind: description.r#type,
         folder: folder.into(),
         code: code
@@ -691,12 +732,72 @@ mod tests {
     }
 
     #[test]
+    fn every_mod_is_described_by_the_first_copy_that_makes_sense() {
+        let folder = TemporaryFolder::new();
+        let describe = |kind: &str, more: &str| {
+            format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1"{more} }}"#)
+        };
+        let shipped = r#", "title": "Shipped", "description": "It ships.""#;
+        for name in ["yours", "broken"] {
+            let path = format!("shipped/mods/{name}/mod.json");
+            folder.write(&path, &describe("view", shipped));
+        }
+        let yours = describe("view", r#", "title": "Yours""#);
+        folder.write("setup/mods/yours/mod.json", &yours);
+        let wrong_title = describe("view", r#", "title": 5"#);
+        folder.write("setup/mods/broken/mod.json", &wrong_title);
+        folder.write("setup/mods/unreadable/mod.json", "{");
+        folder.write(
+            "setup/mods/empty/mod.json",
+            &describe("data", r#", "title": " ""#),
+        );
+        let site = r#"{ "type": "site", "title": "Site", "description": "Blocks." }"#;
+        folder.write("setup/mods/site/mod.json", site);
+
+        let described = |finder: &ModFinder| -> Vec<_> {
+            let mods = finder.describe_installed_mods().into_iter();
+            mods.map(|it| (it.id, it.title, it.description, it.kind))
+                .collect()
+        };
+        let expect = |mods: &[(&str, &str, &str, Option<ModKind>)]| -> Vec<_> {
+            let mods = mods.iter();
+            mods.map(|&(id, title, description, kind)| {
+                (id.into(), title.into(), description.into(), kind)
+            })
+            .collect()
+        };
+        let finder = finder_in(&folder);
+        assert_eq!(
+            described(&finder),
+            expect(&[
+                ("broken", "Shipped", "It ships.", Some(ModKind::View)),
+                ("empty", "empty", "", Some(ModKind::Data)),
+                ("site", "Site", "Blocks.", Some(ModKind::Site)),
+                ("unreadable", "unreadable", "", None),
+                ("yours", "Yours", "", Some(ModKind::View)),
+            ])
+        );
+        let refused = finder.find_mod_folders("broken").swap_remove(0);
+        let message = refused.unwrap_err().message;
+        assert!(message.contains("broken/mod.json"), "{message}");
+        assert_eq!(
+            described(&finder.ignoring_your_files()),
+            expect(&[
+                ("broken", "Shipped", "It ships.", Some(ModKind::View)),
+                ("yours", "Shipped", "It ships.", Some(ModKind::View)),
+            ])
+        );
+    }
+
+    #[test]
     fn your_copy_comes_before_the_shipped_one() {
         let folder = TemporaryFolder::new();
         folder.write("shipped/mods/tabs/mod.json", GOOD);
         let finder = finder_in(&folder);
         let shipped = FoundMod {
             id: "tabs".into(),
+            title: None,
+            description: None,
             kind: ModKind::View,
             folder: folder.path().join("shipped/mods/tabs"),
             code: Some(ModCode {
@@ -713,6 +814,8 @@ mod tests {
         );
         let yours = FoundMod {
             id: "tabs".into(),
+            title: None,
+            description: None,
             kind: ModKind::View,
             folder: folder.path().join("setup/mods/tabs"),
             code: Some(ModCode {

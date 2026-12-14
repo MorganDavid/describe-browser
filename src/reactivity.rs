@@ -20,6 +20,8 @@ pub enum Key {
     ShownTab,
     /// Changes when any colour or the font does, or the window goes from light to dark.
     Theme,
+    /// Changes when a mod was added or removed, or is called or described differently.
+    InstalledMods,
     /// Changes when another version of this data mod starts, or it stops.
     DataMod(Rc<str>),
     /// Changes when one query of a data mod, with these arguments, gives a

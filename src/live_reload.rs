@@ -1,11 +1,13 @@
-//! Loads the themes, the layout, the shortcuts and the mods: all of them at the start, and afterwards
+//! Loads the themes, the layout with its menu items, the shortcuts and the mods: all of them at the start, and afterwards
 //! whatever you save. It decides when to load and in which order, and whether a mod
 //! that froze gets another chance. Whether a new version is good enough to be used is
 //! up to the boxes it asks.
 
 use crate::{
     data_mods::{DataMods, say_it_froze},
-    layout::{ChosenLayout, Panel, WindowLayout, choose_layout},
+    installed_mods::InstalledMods,
+    layout::{ChosenLayout, FloatingPanelClosed, Panel, WindowLayout, choose_layout},
+    menu_bar::MenuBar,
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, Freeze, LoadResult, ProblemList},
@@ -52,7 +54,9 @@ pub struct LiveReload {
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
     site_mods: Entity<SiteMods>,
+    installed_mods: Entity<InstalledMods>,
     shortcuts: Entity<Shortcuts>,
+    menu_bar: Entity<MenuBar>,
     problems: Entity<ProblemList>,
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
@@ -79,7 +83,9 @@ impl LiveReload {
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
         site_mods: Entity<SiteMods>,
+        installed_mods: Entity<InstalledMods>,
         shortcuts: Entity<Shortcuts>,
+        menu_bar: Entity<MenuBar>,
         problems: Entity<ProblemList>,
         data_mods_run: impl FnOnce(&mut App),
         window: &mut Window,
@@ -92,7 +98,9 @@ impl LiveReload {
             window_layout,
             data_mods,
             site_mods,
+            installed_mods,
             shortcuts,
+            menu_bar,
             problems,
             window: window.window_handle(),
             loaded: RefCell::default(),
@@ -102,6 +110,7 @@ impl LiveReload {
             use_the_shipped_copy: RefCell::default(),
         });
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
+        this.describe_installed_mods(cx);
         // They start in the background, so the sooner the better.
         this.read_settings_of_site_mods(cx);
         for mod_id in this.mod_finder.list_mods() {
@@ -123,9 +132,50 @@ impl LiveReload {
         this.load_shortcuts(cx);
         this.loaded.replace(seen);
 
+        let renewing = Rc::downgrade(&this);
+        let renew = move |_, FloatingPanelClosed(panel): &FloatingPanelClosed, cx: &mut App| {
+            let Some(this) = renewing.upgrade() else {
+                return;
+            };
+            let panel = panel.clone();
+            // Later, because its mod may have closed it. Fails only if the window has closed.
+            cx.spawn(async move |cx| this.start_floating_panel_afresh(&panel, cx).ok())
+                .detach();
+        };
+        cx.subscribe(&this.window_layout, renew).detach();
+
         let watching = this.clone();
         cx.spawn(async move |cx| watching.watch(cx).await).detach();
         this
+    }
+
+    fn describe_installed_mods(&self, cx: &mut App) {
+        let mods = self.mod_finder.describe_installed_mods();
+        self.installed_mods
+            .update(cx, |installed, cx| installed.set(mods, cx));
+    }
+
+    /// So that a floating panel has nothing left in it when it opens again, and opens at
+    /// once.
+    fn start_floating_panel_afresh(&self, panel: &Panel, cx: &mut AsyncApp) -> Result<()> {
+        // One that couldn't be loaded, or froze too often, waits until it is saved.
+        if !self.mod_runtime.is_shown(&panel.id, cx) || !self.panels(cx).contains(panel) {
+            return Ok(());
+        }
+        let copies = self.find_copies_to_try(&About::Panel(panel.id.clone()), &panel.mod_id);
+        self.window.update(cx, |_, window, cx| {
+            let view = self
+                .mod_runtime
+                .start_mod_afresh(&panel.id, copies, window, cx);
+            self.window_layout
+                .update(cx, |layout, cx| layout.replace_view(panel, view, cx));
+        })
+    }
+
+    /// Call this when mods may offer other actions than before.
+    fn check_actions_again(&self, cx: &mut App) {
+        self.shortcuts.update(cx, Shortcuts::check_actions_again);
+        self.menu_bar.update(cx, MenuBar::check_actions_again);
     }
 
     /// Always before the mods, because it says where they must never run.
@@ -338,7 +388,7 @@ impl LiveReload {
         self.problems
             .update(cx, |problems, cx| problems.set_freeze(about, freeze, cx));
         // The shipped copy may have other ones.
-        self.shortcuts.update(cx, Shortcuts::check_actions_again);
+        cx.update(|cx| self.check_actions_again(cx));
         Ok(())
     }
 
@@ -432,6 +482,9 @@ impl LiveReload {
             });
         }
         cx.update(|cx| {
+            if !have_changed.is_empty() {
+                self.describe_installed_mods(cx);
+            }
             for mod_id in &have_changed {
                 self.load_if_site_mod(mod_id, cx);
             }
@@ -470,8 +523,9 @@ impl LiveReload {
         // Last, as at the start.
         if shortcuts_have_changed {
             cx.update(|cx| self.load_shortcuts(cx));
-        } else if actions_may_have_changed {
-            self.shortcuts.update(cx, Shortcuts::check_actions_again);
+        }
+        if actions_may_have_changed {
+            cx.update(|cx| self.check_actions_again(cx));
         }
         Ok(())
     }
@@ -608,9 +662,13 @@ impl LiveReload {
             ..Default::default()
         };
         self.tell_about_layout(result, cx);
+        let (menu, file) = (layout.menu.clone(), layout.file.clone());
         self.window_layout.update(cx, |window_layout, cx| {
             window_layout.set_layout(layout, new_views, cx);
         });
+        // After the panels, because only a mod that runs says which actions it has.
+        self.menu_bar
+            .update(cx, |menu_bar, cx| menu_bar.set_items(menu, file, cx));
         let panel_ids: Vec<_> = {
             let panels = self.window_layout.read(cx).panels();
             panels.map(|panel| panel.id.clone()).collect()

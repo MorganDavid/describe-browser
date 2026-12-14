@@ -1,8 +1,10 @@
 //! The only door between JavaScript and the browser: the functions that mods
-//! import from `core/tabs`, `core/data` and `core/theme`. Only plain data goes through. See
+//! import from `core/tabs`, `core/data`, `core/theme`, `core/mods` and `core/panel`. Only plain data goes through. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
 mod core_data;
+mod core_mods;
+mod core_panel;
 mod core_theme;
 mod decisions;
 mod events;
@@ -11,6 +13,8 @@ use crate::{
     browser::{Browser, BrowserEvent, NewTab},
     causes::{Cause, Chain},
     data_mods::DataMods,
+    installed_mods::InstalledMods,
+    layout::WindowLayout,
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
     storage::Storage,
@@ -22,6 +26,8 @@ use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
+use core_mods::make_core_mods;
+use core_panel::make_core_panel;
 use core_theme::make_core_theme;
 use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
@@ -103,23 +109,29 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   export function reloadTab(id: string): void;
 "#;
 
-/// The functions for mods in `window`. They all act on these four.
+/// The functions for mods in `window`. They all act on these.
 pub fn core_api_for_mods(
     browser: &Entity<Browser>,
     data_mods: &Entity<DataMods>,
     storage: Storage,
     theme: &Entity<Theme>,
+    installed_mods: &Entity<InstalledMods>,
+    window_layout: &Entity<WindowLayout>,
     window: AnyWindowHandle,
 ) -> CoreApi {
     let make_caller = {
         let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
         let theme = theme.downgrade();
+        let installed_mods = installed_mods.downgrade();
+        let window_layout = window_layout.downgrade();
         Rc::new(move |calling_mod| Caller {
             calling_mod,
             browser: browser.clone(),
             data_mods: data_mods.clone(),
             storage: storage.clone(),
             theme: theme.clone(),
+            installed_mods: installed_mods.clone(),
+            window_layout: window_layout.clone(),
             window,
             only_reads_in: Rc::default(),
         })
@@ -136,6 +148,8 @@ pub fn core_api_for_mods(
                     ModKind::Site => modules.clear(),
                     ModKind::View => modules.extend([
                         make_core_data_for_view_mods(&caller),
+                        make_core_mods(caller.clone()),
+                        make_core_panel(caller.clone()),
                         make_core_theme(caller),
                     ]),
                     ModKind::Data => modules.extend([
@@ -155,6 +169,8 @@ pub fn core_api_for_mods(
             vec![
                 make_core_data_for_types(&caller),
                 make_core_theme(caller.clone()),
+                make_core_mods(caller.clone()),
+                make_core_panel(caller.clone()),
                 make_core_tabs(caller),
             ]
         }),
@@ -300,6 +316,8 @@ struct Caller {
     data_mods: WeakEntity<DataMods>,
     storage: Storage,
     theme: WeakEntity<Theme>,
+    installed_mods: WeakEntity<InstalledMods>,
+    window_layout: WeakEntity<WindowLayout>,
     window: AnyWindowHandle,
     /// What a data mod does now if it may only read, like `render()`: a query or a
     /// decision.

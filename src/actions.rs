@@ -12,7 +12,7 @@ use crate::{
     tabs::TabId,
 };
 use futures::channel::oneshot;
-use gpui::{AnyWindowHandle, App, Context, Entity, Window};
+use gpui::{AnyWindowHandle, App, Context, Entity, Task, Window};
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -36,6 +36,10 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 4] = [
     }),
 ];
 
+/// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
+/// can't have it itself, because its own run only while it is on screen.
+pub const OPEN_FLOATING_PANEL: &str = "openFloatingPanel";
+
 type ActOnTab = fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) -> anyhow::Result<()>;
 
 /// How a mod describes one of its actions.
@@ -46,9 +50,18 @@ pub struct OfferedAction {
     pub needs_arguments: bool,
 }
 
+/// What someone chose, such as with a line in `shortcuts.json` or a menu item.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActionToRun {
+    /// Its full name, such as `history.reopenLastClosedTab`.
+    pub action: String,
+    /// An object, or `Null` if there are none.
+    pub arguments: Value,
+}
+
 /// What is known about an action without running it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FoundAction {
+enum FoundAction {
     Exists {
         needs_arguments: bool,
     },
@@ -56,8 +69,8 @@ pub enum FoundAction {
     CannotTellNow,
 }
 
-/// `Err` says why it didn't work. Canceled if its mod stopped before it was done.
-pub type LaterOutcome = oneshot::Receiver<Result<(), String>>;
+/// `Err` says why it didn't work.
+pub type LaterOutcome = Task<Result<(), String>>;
 
 #[derive(Clone)]
 pub struct Actions {
@@ -88,9 +101,26 @@ impl Actions {
         }
     }
 
-    /// Looks for an action by its full name, such as `history.reopenLastClosedTab`. The
+    /// Whether this could run: there is such an action, and it is told what it needs. The
     /// error says what there is instead.
-    pub fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
+    pub fn check(&self, runs: &ActionToRun, cx: &App) -> Result<(), String> {
+        let found = self.find_action(&runs.action, cx)?;
+        let needs_arguments = matches!(
+            found,
+            FoundAction::Exists {
+                needs_arguments: true
+            }
+        );
+        if needs_arguments && runs.arguments.is_null() {
+            return Err(format!(
+                "{} must be told something. Write {{ \"action\": {:?}, \"arguments\": {{ … }} }}",
+                runs.action, runs.action
+            ));
+        }
+        Ok(())
+    }
+
+    fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
         let (mod_id, action) = split_name(name)?;
         if mod_id == NAME_OF_THE_BROWSER {
             let names = ACTIONS_OF_THE_BROWSER.map(|(known, _)| known.to_string());
@@ -103,6 +133,11 @@ impl Actions {
         }
         let data_mods = self.data_mods.read(cx);
         let is_data_mod = data_mods.installed().any(|installed| installed == mod_id);
+        if action == OPEN_FLOATING_PANEL && self.window_layout.read(cx).can_float(mod_id) {
+            return Ok(FoundAction::Exists {
+                needs_arguments: false,
+            });
+        }
         let offered = match is_data_mod {
             true => data_mods.offered_actions(mod_id),
             // Any panel will do, because the mod is the same.
@@ -116,6 +151,10 @@ impl Actions {
                 })
             }
         };
+        let kind = self.find_kind(mod_id);
+        if action == OPEN_FLOATING_PANEL && kind == Some(ModKind::View) {
+            return Err(say_it_does_not_float(mod_id));
+        }
         if let Some(offered) = offered {
             let found = offered.iter().find(|offered| offered.name == action);
             let found = found.ok_or_else(|| {
@@ -134,20 +173,29 @@ impl Actions {
                 installed.join(", ")
             ));
         }
-        let copies = self.mod_finder.find_mod_folders(mod_id);
-        match copies.iter().flatten().next() {
-            Some(found_mod) if found_mod.kind == ModKind::Site => Err(format!(
+        match kind {
+            Some(ModKind::Site) => Err(format!(
                 "\"{mod_id}\" is a site mod, and those have no actions"
             )),
             _ => Ok(FoundAction::CannotTellNow),
         }
     }
 
-    /// Runs an action just after what happens now, because that is using the window.
-    /// `arguments` is an object, or `Null` for none.
-    pub fn run_action(&self, name: &str, arguments: Value, cx: &mut App) -> LaterOutcome {
+    fn find_kind(&self, mod_id: &str) -> Option<ModKind> {
+        let copies = self.mod_finder.find_mod_folders(mod_id);
+        Some(copies.iter().flatten().next()?.kind)
+    }
+
+    /// Runs an action just after what happens now, because that is using the window. Keep
+    /// what this returns, or detach it.
+    pub fn run_action(&self, runs: ActionToRun, cx: &mut App) -> LaterOutcome {
         let (sender, outcome) = oneshot::channel();
-        let (this, name) = (self.clone(), name.to_string());
+        let ActionToRun {
+            action: name,
+            arguments,
+        } = runs;
+        let this = self.clone();
+        let name_for_later = name.clone();
         cx.defer(move |cx| {
             let window = this.window;
             // Fails only if the window has closed.
@@ -161,7 +209,12 @@ impl Actions {
                 })
                 .ok();
         });
-        outcome
+        cx.spawn(async move |_| {
+            // Canceled if its mod stopped first.
+            let outcome = outcome.await;
+            outcome
+                .unwrap_or_else(|_| Err(format!("{name_for_later} was stopped before it was done")))
+        })
     }
 
     fn pass_on(
@@ -191,6 +244,15 @@ impl Actions {
             let when_done = move |answer: Result<Value, String>| tell(answer.map(|_| ()));
             return self.data_mods.update(cx, |data_mods, cx| {
                 data_mods.run_action(mod_id, action, arguments, when_done, cx);
+            });
+        }
+        if action == OPEN_FLOATING_PANEL {
+            let opened = self.window_layout.update(cx, |layout, cx| {
+                layout.open_floating_panel(mod_id, window, cx)
+            });
+            return tell(match opened {
+                true => Ok(()),
+                false => Err(say_it_does_not_float(mod_id)),
             });
         }
         let Some(panel) = self.find_panel_on_screen(mod_id, cx) else {
@@ -241,6 +303,13 @@ fn split_name(name: &str) -> Result<(&str, &str), String> {
              \"history.reopenLastClosedTab\""
         )
     })
+}
+
+fn say_it_does_not_float(mod_id: &str) -> String {
+    format!(
+        "\"{mod_id}\" can't float yet. Add {{ \"mod\": \"{mod_id}\", \"width\": 440, \"height\": \
+         520 }} to \"floating\" in layout.json"
+    )
 }
 
 fn say_what_there_is(owner: &str, action: &str, names: &[String]) -> String {

@@ -1,6 +1,6 @@
 ---
 name: change-mod-writing
-description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to add, change or turn off a keyboard shortcut, to change or hide something on a website, to move or resize parts of the window, or to create, edit or debug a mod.
+description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to add, change or turn off a keyboard shortcut, to add or remove a menu item, to show something in a box over the page, to change or hide something on a website, to move or resize parts of the window, or to create, edit or debug a mod.
 ---
 
 # Writing a change-browse mod
@@ -13,6 +13,8 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
 - The shipped data mod `history` remembers the pages you visited and the tabs you closed. Its query `visits({ search, limit })` finds pages, and its actions are `reopenLastClosedTab()` and `forget({ url })`.
 - The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. Cmd+T uses it too.
+- The shipped view `installed-mods-list` lists every mod, from **Mods → Show All Mods…**. It only shows them: turning one on or off isn't built yet.
+- [Menu items](#menu-items) and [floating panels](#floating-panels), boxes over the page, are lines in `layout.json`.
 - Every keyboard shortcut is a line in [`shortcuts.json`](#shortcuts), and can run any action of a mod.
 - Saving a mod, `layout.json` or `shortcuts.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
@@ -92,6 +94,8 @@ init(props, cx) {
 |---|---|
 | Move, resize, hide or add a panel | `layout.json` |
 | Change what is inside a panel | The mod |
+| Show a panel in a box over the page | [`floating`](#floating-panels) in `layout.json` |
+| Add, change or remove a menu item | [`menu`](#menu-items) in `layout.json` |
 | Make a key do something, or nothing | [`shortcuts.json`](#shortcuts) |
 
 A mod can't choose its own panel. Never set a panel's position or width in its code.
@@ -123,6 +127,38 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 - To use one mod twice, give one of them an `id`.
 - The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
+- **Your file replaces all of the shipped one**, also its `floating` and `menu`. Keep those lines when you copy it, or the menu Tabs and **Show All Mods…** are gone.
+
+### Floating panels
+
+A box over the page, in the middle of the window, with the mod's title and × at the top. Any view mod can be in one. `floating` goes beside `row` or `column`, and `menu` too:
+
+```json
+{
+  "row": [ { "mod": "vertical-tabs", "size": 240 }, { "pages": true } ],
+  "floating": [ { "mod": "bookmarks-list", "width": 440, "height": 520 } ],
+  "menu": { "mods": [
+    { "title": "Show Bookmarks…", "action": "bookmarks-list.openFloatingPanel" }
+  ] }
+}
+```
+
+- **The browser gives every mod in `floating` the action `openFloatingPanel`.** Run it from a menu item or a [key](#shortcuts): `"cmd-b": "bookmarks-list.openFloatingPanel"`. Without one of those, nothing opens it, so add one. Never write an action with that name yourself.
+- `width` and `height` are pixels, and needed. The bar at the top takes 44 of the height.
+- Escape, × and a click outside close it. Don't draw a title, a close button or a border around the mod.
+- The first text field has the keyboard at once, so don't call `focus()`.
+- **It starts again each time**: nothing stays on `this`. Put what should stay in a [data mod](#data-mods).
+- To close it yourself, such as after Enter, call `closeFloatingPanel()` from `core/panel`, in an event and not in `render()`. In an ordinary panel it does nothing, so the same mod can be in both.
+- One is open at a time.
+- `shot` shows it only while it is open. Ask the user to open it first, or put the mod in the `row` for a moment.
+
+### Menu items
+
+Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.json`](#shortcuts), and `arguments` if the action must be told something.
+
+- There are two lists: `tabs` for the menu Tabs, and `mods` for the top of the menu Mods. You can't add menus, or change the others.
+- A title looks like those of other Mac apps: `Show Bookmarks…`, with `…` if it opens something.
+- An item whose action doesn't exist is grey, and `check` says why. An item without a `title` or an `action` is a mistake, and then all of `layout.json` is refused.
 
 ## Shortcuts
 
@@ -138,6 +174,7 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 
 - **Only write what should change.** The shipped lines stay, so never copy them. They are in `shortcuts.json` in this repository, or in the app's `Contents/Resources/`. Look there first, because the key may do this already.
 - An action is the name of a mod's folder, a dot, and one of its `actions`. [Data mods](#data-mods) and [view mods](#actions-of-a-view-mod) can have them, yours and the shipped ones.
+- Every mod in [`floating`](#floating-panels) also has `openFloatingPanel`.
 - The browser itself has only `browser.closeShownTab`, `browser.goBack`, `browser.goForward` and `browser.reloadPage`.
 - Use the longer form if an action must be told something. `check` says when it must.
 - `null` turns a key off, and then the page gets it.
@@ -153,7 +190,7 @@ If no mod has the action, add it to one. Copy a shipped mod for that only if you
 ## Add a mod
 
 1. Create `mods/<name>/` in the setup folder, with the two files below. The name can't be `browser`.
-2. For a view mod, add `{ "mod": "<name>", "size": 200 }` to `layout.json`. After `pages` in a `row` is on the right. A [data mod](#data-mods) or a [site mod](#site-mods) doesn't go in there.
+2. For a view mod, add `{ "mod": "<name>", "size": 200 }` to `layout.json`. After `pages` in a `row` is on the right. Or put it in [a box over the page](#floating-panels). A [data mod](#data-mods) or a [site mod](#site-mods) doesn't go in there.
 3. [Run `check`](#check-every-change).
 
 Write the mod first. Otherwise the window says that it isn't installed until you have.
@@ -173,8 +210,16 @@ To change a shipped theme, copy it there from `themes/` in this repository, or f
 `mod.json` is required. The folder's name is the mod's ID. This is for a view mod:
 
 ```json
-{ "type": "view", "entry": "main.js", "core": "1" }
+{
+  "title": "Bookmarks",
+  "description": "Lists the pages you saved. Click one to open it.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}
 ```
+
+**Always write a `title` and a `description`**, for every type of mod. The user sees them in the list of mods, and the title at the top of a floating panel. Say in plain words what it does for them, not how. If a mod you change has none, add them.
 
 `main.js` must `export default` a class that extends `View`. It can import the mod's own files, such as `./row.js`, but nothing from outside its folder.
 
@@ -268,7 +313,7 @@ export default class AddressField extends View {
 
 ## Actions of a view mod
 
-Something that belongs to what is on screen, such as putting the cursor in a field, can be an action that [a key](#shortcuts) runs:
+Something that belongs to what is on screen, such as putting the cursor in a field, can be an action that [a key](#shortcuts) or [a menu item](#menu-items) runs:
 
 ```js
 export default class AddressBar extends View {
@@ -307,6 +352,10 @@ A tab is `{ id, title, url, live, openedAt, lastViewedAt, openerId }`.
 - Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
 - An `id` that has gone does nothing. Text that was never an ID, such as a position in the list, is an error.
 
+## The installed mods: `core/mods`
+
+`getInstalledMods()` is for view mods, in `render()` or anywhere else. It returns `{ id, title, description, type }` for each, by title. `type` is `"view"`, `"data"`, `"site"`, or `null` if its `mod.json` can't be read. The view draws again by itself when they change.
+
 ## Data mods
 
 Put data in a data mod when it belongs to the browser rather than to one panel, such as bookmarks. Several views can then show the same list. **A view's own small state stays on `this`**, such as whether a menu is open.
@@ -314,7 +363,13 @@ Put data in a data mod when it belongs to the browser rather than to one panel, 
 A data mod goes in `mods/<name>/` like any other, but not in `layout.json`. It starts with the browser, or as soon as you add it.
 
 ```json
-{ "type": "data", "entry": "main.js", "core": "1" }
+{
+  "title": "Bookmarks: data",
+  "description": "Remembers the pages you saved.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}
 ```
 
 ```js
@@ -486,7 +541,7 @@ A site mod is an ordinary web extension, manifest version 3, plus a `mod.json`. 
 
 ```text
 mods/hide-shorts/
-    mod.json         { "type": "site" }
+    mod.json         { "title": "Hide Shorts", "description": "Hides Shorts on YouTube.", "type": "site" }
     manifest.json
     style.css
 ```

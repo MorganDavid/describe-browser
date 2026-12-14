@@ -5,12 +5,12 @@
 mod shortcut_files;
 
 use crate::{
-    actions::{Actions, FoundAction},
+    actions::{ActionToRun, Actions},
     mod_finder::{ShortcutFiles, TextFile},
     problem_list::{About, LoadResult, ProblemList},
 };
 use gpui::{Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, NativeView};
-use shortcut_files::{ActionToRun, UnderstoodFile, understand_shortcuts};
+use shortcut_files::{UnderstoodFile, understand_shortcuts};
 use std::collections::BTreeMap;
 
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
@@ -120,7 +120,7 @@ impl Shortcuts {
                 let checked = line
                     .runs
                     .as_ref()
-                    .map_or(Ok(()), |runs| self.check(runs, cx));
+                    .map_or(Ok(()), |runs| self.actions.check(runs, cx));
                 match checked {
                     Ok(()) => {
                         decided.insert(key.clone(), line.runs.clone());
@@ -156,23 +156,6 @@ impl Shortcuts {
         self.tell_failures(cx);
     }
 
-    fn check(&self, runs: &ActionToRun, cx: &App) -> Result<(), String> {
-        let found = self.actions.find_action(&runs.action, cx)?;
-        let needs_arguments = matches!(
-            found,
-            FoundAction::Exists {
-                needs_arguments: true
-            }
-        );
-        if needs_arguments && runs.arguments.is_null() {
-            return Err(format!(
-                "{} must be told something. Write {{ \"action\": {:?}, \"arguments\": {{ … }} }}",
-                runs.action, runs.action
-            ));
-        }
-        Ok(())
-    }
-
     /// GPUI can only forget all keys at once, so everyone else's are put back. Ours come
     /// last, because then they win, also while you type in a text field.
     fn bind_keys(&self, cx: &mut Context<Self>) {
@@ -202,13 +185,10 @@ impl Shortcuts {
         let Some(runs) = self.working.get(key).cloned() else {
             return;
         };
-        let outcome = self.actions.run_action(&runs.action, runs.arguments, cx);
+        let outcome = self.actions.run_action(runs, cx);
         let key = key.to_string();
         cx.spawn(async move |this, cx| {
-            let outcome = outcome.await.unwrap_or_else(|_| {
-                let action = &runs.action;
-                Err(format!("{action} was stopped before it was done"))
-            });
+            let outcome = outcome.await;
             let note =
                 |this: &mut Self, cx: &mut Context<Self>| this.note_outcome(key, outcome, cx);
             this.update(cx, note).ok();

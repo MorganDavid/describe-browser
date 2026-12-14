@@ -1,5 +1,6 @@
 //! Understands the text of `shortcuts.json`. The format is in docs/15-shortcuts-plan.md.
 
+use crate::actions::ActionToRun;
 use serde::{
     Deserialize, Deserializer,
     de::{MapAccess, Visitor},
@@ -14,13 +15,6 @@ pub(super) struct Line {
     pub written_key: String,
     /// `None` turns the key off.
     pub runs: Option<ActionToRun>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct ActionToRun {
-    pub action: String,
-    /// An object, or `Null` if there are none.
-    pub arguments: Value,
 }
 
 /// One file that is JSON, though some of its lines may be wrong.
