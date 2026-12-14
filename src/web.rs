@@ -4,9 +4,13 @@ mod downloads;
 mod icon_links;
 mod questions_of_page;
 mod site_mods_in_webkit;
+mod text_in_pages;
 
 use crate::{
-    browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    browser::{
+        HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState, TextHighlight,
+        TextRange, TextSearch, WebEngine, WebPage,
+    },
     page_questions::PageQuestion,
     site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
@@ -48,6 +52,7 @@ use std::{
     rc::Rc,
     time::Instant,
 };
+use text_in_pages::{TextInPage, let_text_script_into_pages_of};
 use uuid::Uuid;
 
 /// Creates pages that share cookies and site data. WebKit saves those itself, in your
@@ -128,6 +133,7 @@ impl WebEngine for WebKit {
             configuration
         };
         let_script_into_pages_of(&configuration, self.main_thread);
+        let_text_script_into_pages_of(&configuration, self.main_thread);
         if let Some(site_mods) = &self.for_every_page.site_mods {
             site_mods.let_into_pages_of(&configuration);
         }
@@ -275,6 +281,31 @@ impl WebPage for WebKitPage {
     fn set_zoom(&self, zoom: f64) {
         unsafe { self.web_view.setPageZoom(zoom) };
     }
+
+    fn find_text(&self, search: &TextSearch) -> LaterFoundText {
+        self.observer.text_in_page().find(&self.web_view, search)
+    }
+
+    fn highlight_text(&self, highlight: &TextHighlight) {
+        let text = self.observer.text_in_page();
+        text.highlight(&self.web_view, highlight);
+    }
+
+    fn remove_highlights_of(&self, owner: &str) {
+        let text = self.observer.text_in_page();
+        text.remove_highlights_of(&self.web_view, owner);
+    }
+
+    fn recolor_highlights(&self, colors: &[HighlightColor]) {
+        let text = self.observer.text_in_page();
+        text.recolor_highlights(&self.web_view, colors);
+    }
+
+    fn scroll_to_text(&self, range: &TextRange) {
+        self.observer
+            .text_in_page()
+            .scroll_to(&self.web_view, range);
+    }
 }
 
 fn address(url: &NSURL) -> Option<String> {
@@ -335,6 +366,7 @@ struct ObserverState {
     /// Also for the pages that this page opens.
     for_every_page: ForEveryPage,
     icon_links: IconLinksOfPage,
+    text_in_page: TextInPage,
     /// When the page began to load.
     loading_since: Cell<Option<Instant>>,
 }
@@ -499,6 +531,7 @@ define_class!(
             web_view: &WKWebView,
             _navigation: Option<&WKNavigation>,
         ) {
+            self.text_in_page().forget_frames();
             if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
                 self.send(PageEvent::Reached { tab: self.ivars().tab, url });
             }
@@ -636,6 +669,7 @@ impl PageObserver {
         let observer = Self::alloc(main_thread).set_ivars(ObserverState {
             tab,
             icon_links: IconLinksOfPage::new(tab, for_every_page.icon_events.clone()),
+            text_in_page: TextInPage::default(),
             for_every_page,
             loading_since: Cell::default(),
         });
@@ -645,6 +679,10 @@ impl PageObserver {
 
     fn icon_links(&self) -> &IconLinksOfPage {
         &self.ivars().icon_links
+    }
+
+    fn text_in_page(&self) -> &TextInPage {
+        &self.ivars().text_in_page
     }
 
     fn tell_failure(&self, error: &NSError) {

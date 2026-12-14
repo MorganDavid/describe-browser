@@ -1,4 +1,4 @@
-// One text field, to try a floating panel with. What you type opens in a new tab.
+// One text field, to try a frameless floating panel with. What you type opens in a new tab.
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -15,10 +15,12 @@ export default class PretendSearchBox extends View {
   }
 
   render() {
-    return v_flex().p(12).gap(4)
+    const theme = getTheme();
+    return v_flex().id("box").w("40rem").p(12).gap(4).rounded(14)
+      .bg(theme.background).border_1().border_color(theme.border).shadow_xl()
       .child(TextField.new(this.field).accessibility_label("Search, or type an address"))
       .when(this.problem !== "", (box) => box.child(
-        div().text_color(getTheme().destructive).child(this.problem)));
+        div().text_color(theme.destructive).child(this.problem)));
   }
 
   openTypedText(cx) {

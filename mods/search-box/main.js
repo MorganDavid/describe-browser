@@ -18,10 +18,12 @@ export default class SearchBox extends View {
   }
 
   render() {
-    return v_flex().size_full().justify_center().px(12).gap(4)
+    const theme = getTheme();
+    return v_flex().id("search-box").w("40rem").p(12).gap(4).rounded(14)
+      .bg(theme.background).border_1().border_color(theme.border).shadow_xl()
       .child(TextField.new(this.field).accessibility_label(WHAT_TO_TYPE).h(44).text_size(18))
       .when(this.problem !== "", (box) => box.child(
-        div().px(10).truncate().text_color(getTheme().destructive).child(this.problem)));
+        div().px(10).truncate().text_color(theme.destructive).child(this.problem)));
   }
 
   openTypedTextInNewTab(cx) {

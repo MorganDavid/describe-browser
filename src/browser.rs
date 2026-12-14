@@ -1,14 +1,21 @@
 //! Everything you can do with tabs. It keeps the tab store and the live pages
 //! in step, and is the only code that changes either.
 
+mod text_in_page;
+
+pub use text_in_page::{
+    FoundText, HighlightColor, TextHighlight, TextMatch, TextRange, TextSearch,
+};
+
 use crate::{
     causes::Cause,
     tabs::{Live, Tab, TabId, TabStore},
 };
 use anyhow::Result;
 use futures::{
-    StreamExt,
+    FutureExt, StreamExt,
     channel::{mpsc::UnboundedReceiver, oneshot},
+    select_biased,
 };
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, Modifiers, MouseButton, NativeView, Window,
@@ -23,6 +30,9 @@ use std::{
 /// What happens in a page this long after a mod asked it to go somewhere counts as
 /// caused by that mod. Nothing says for sure what a page does because of what.
 const A_PAGE_REACTS_WITHIN: Duration = Duration::from_secs(10);
+
+/// A page that is busy with itself can't answer. Then nobody should wait for it forever.
+const LONGEST_SEARCH: Duration = Duration::from_secs(5);
 
 pub trait WebEngine {
     /// Creates a page for a tab and starts loading `url`.
@@ -41,7 +51,19 @@ pub trait WebPage {
     /// How large the page is drawn. 1 is the size that the website chose.
     fn zoom(&self) -> f64;
     fn set_zoom(&self, zoom: f64);
+    /// Searches the text that you can see, also in frames. The error says what is wrong with
+    /// a pattern. Canceled if the page closes first.
+    fn find_text(&self, search: &TextSearch) -> LaterFoundText;
+    /// Colours text until the page loads another address. Skips what has changed.
+    fn highlight_text(&self, highlight: &TextHighlight);
+    fn remove_highlights_of(&self, owner: &str);
+    /// For the highlights that are there, by the names of their colours.
+    fn recolor_highlights(&self, colors: &[HighlightColor]);
+    /// Does nothing if the text has changed.
+    fn scroll_to_text(&self, range: &TextRange);
 }
+
+pub type LaterFoundText = oneshot::Receiver<Result<FoundText, String>>;
 
 /// The sizes that a page can have, in steps that are easy to see.
 const ZOOM_STEPS: [f64; 13] = [
@@ -566,6 +588,56 @@ impl Browser {
         };
         if let Some(next) = next {
             live.page.set_zoom(next);
+        }
+    }
+
+    /// A tab that has gone or hasn't loaded has no text.
+    pub fn find_text(&self, tab: TabId, search: &TextSearch, cx: &Context<Self>) -> LaterFoundText {
+        let (sender, receiver) = oneshot::channel();
+        let Some(live) = self.pages.get(&tab).filter(|_| !search.text.is_empty()) else {
+            sender.send(Ok(FoundText::default())).ok();
+            return receiver;
+        };
+        let mut found = live.page.find_text(search).fuse();
+        let mut too_late = cx.background_executor().timer(LONGEST_SEARCH).fuse();
+        cx.background_executor()
+            .spawn(async move {
+                let found = select_biased! {
+                    found = found => found.unwrap_or_else(|_| Ok(FoundText::default())),
+                    _ = too_late => Err("the page is too busy to search it".into()),
+                };
+                // Fails only if nobody waits any more.
+                sender.send(found).ok();
+            })
+            .detach();
+        receiver
+    }
+
+    /// Does nothing if the tab has gone or hasn't loaded.
+    pub fn highlight_text(&self, tab: TabId, highlight: &TextHighlight) {
+        if let Some(live) = self.pages.get(&tab) {
+            live.page.highlight_text(highlight);
+        }
+    }
+
+    /// In every tab.
+    pub fn remove_highlights_of(&self, owner: &str) {
+        for live in self.pages.values() {
+            live.page.remove_highlights_of(owner);
+        }
+    }
+
+    /// Call this when the theme has changed. `colors` are all that a highlight can have.
+    pub fn recolor_highlights(&self, colors: &[HighlightColor]) {
+        for live in self.pages.values() {
+            live.page.recolor_highlights(colors);
+        }
+    }
+
+    /// Does nothing if the tab has gone or hasn't loaded.
+    pub fn scroll_to_text(&self, tab: TabId, range: &TextRange) {
+        if let Some(live) = self.pages.get(&tab) {
+            live.page.scroll_to_text(range);
         }
     }
 

@@ -3,7 +3,7 @@
 //! actions box. See docs/16-installed-mods-list-plan.md#menu-items.
 
 use crate::{
-    actions::Actions,
+    actions::{Actions, WhyItDidNotRun},
     layout::{MenuItem, MenuItems},
     mod_finder::ModFinder,
     problem_list::{About, LoadResult, ProblemList},
@@ -187,7 +187,7 @@ impl MenuBar {
     fn note_outcome(
         &mut self,
         item: MenuItem,
-        outcome: Result<(), String>,
+        outcome: Result<(), WhyItDidNotRun>,
         cx: &mut Context<Self>,
     ) {
         self.failed.retain(|(failed, _)| *failed != item);
@@ -195,7 +195,7 @@ impl MenuBar {
         if let Err(error) = outcome
             && is_there
         {
-            self.failed.push((item, error));
+            self.failed.push((item, error.to_string()));
         }
         self.tell_failures(cx);
     }

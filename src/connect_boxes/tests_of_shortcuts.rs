@@ -340,17 +340,28 @@ fn only_the_version_on_screen_is_asked(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_view_that_is_not_on_screen_is_explained(cx: &mut TestAppContext) {
     let hidden = r#"{ "row": [{ "mod": "address-bar", "hidden": true }, { "pages": true }] }"#;
-    for layout in [hidden, r#"{ "pages": true }"#] {
+    let nowhere = r#"{ "pages": true }"#;
+    for (layout, exit_code, expected) in [
+        // It may come on screen later, so this isn't a mistake.
+        (
+            hidden,
+            0,
+            "cmd-l was pressed, but \"address-bar\" isn't on screen, so nothing happened",
+        ),
+        (
+            nowhere,
+            1,
+            "The shortcut cmd-l failed: address-bar.focusAddressField can't run, because \
+             \"address-bar\" isn't on screen. Add it to layout.json",
+        ),
+    ] {
         let mut cx = cx.new_app();
         let (setup, cx) = open_with(Some(layout), &[], &mut cx);
         assert_eq!(setup.ask_for_problems(cx).1, 0);
         press_keys("cmd-l", cx);
-        let (text, _) = setup.ask_for_problems(cx);
-        assert_has(
-            &text,
-            "The shortcut cmd-l failed: address-bar.focusAddressField can't run, because \
-             \"address-bar\" isn't on screen",
-        );
+        let (text, found_exit_code) = setup.ask_for_problems(cx);
+        assert_has(&text, expected);
+        assert_eq!(found_exit_code, exit_code, "{text}");
     }
 }
 

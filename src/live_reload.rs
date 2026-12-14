@@ -9,7 +9,7 @@ use crate::{
     layout::{ChosenLayout, FloatingPanelClosed, Panel, WindowLayout, choose_layout},
     menu_bar::MenuBar,
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
-    mod_runtime::ModRuntime,
+    mod_runtime::{ModRuntime, SizeOfPanel},
     problem_list::{About, Freeze, LoadResult, ProblemList},
     shortcuts::Shortcuts,
     site_mods::SiteMods,
@@ -164,9 +164,9 @@ impl LiveReload {
         }
         let copies = self.find_copies_to_try(&About::Panel(panel.id.clone()), &panel.mod_id);
         self.window.update(cx, |_, window, cx| {
-            let view = self
-                .mod_runtime
-                .start_mod_afresh(&panel.id, copies, window, cx);
+            let view =
+                self.mod_runtime
+                    .start_mod_afresh(&panel.id, size_of(panel), copies, window, cx);
             self.window_layout
                 .update(cx, |layout, cx| layout.replace_view(panel, view, cx));
         })
@@ -645,7 +645,10 @@ impl LiveReload {
             // This panel may have had a mod that froze.
             self.forget_freezes(&About::Panel(panel.id.clone()));
             let copies = self.mod_finder.find_mod_folders(&panel.mod_id);
-            let view = self.mod_runtime.start_mod(&panel.id, copies, window, cx);
+            let size = size_of(&panel);
+            let view = self
+                .mod_runtime
+                .start_mod(&panel.id, size, copies, window, cx);
             (panel.id, view)
         });
         let new_views = new_views.collect();
@@ -690,6 +693,13 @@ impl LiveReload {
         self.problems.update(cx, |problems, cx| {
             problems.set_load_result(About::Layout, result, cx);
         });
+    }
+}
+
+fn size_of(panel: &Panel) -> SizeOfPanel {
+    match panel.is_frameless {
+        true => SizeOfPanel::OfTheMod,
+        false => SizeOfPanel::Given,
     }
 }
 

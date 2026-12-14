@@ -27,7 +27,7 @@ Three things make the colours work without the agent having to think about it:
 
 1. **Defaults.** A panel has the right background, text colour and font before the mod does anything.
 2. **Types.** Each colour's type says what it is for, so the agent reads that beside the name.
-3. **Fixed names.** Every theme has the same 18 colours, so a mod works with all of them, and `check` finds a misspelled one.
+3. **Fixed names.** Every theme has the same 20 colours, so a mod works with all of them, and `check` finds a misspelled one.
 
 A mod may still use a colour of its own, such as `"#ff0000"`. Nothing complains.
 
@@ -163,6 +163,8 @@ No others ship with the app. More can be added later as files in `themes/`.
 
 ## Which colour for what
 
+Since then, [find in page](18-find-in-page-plan.md) added two more, `highlight` and `highlight_strong`, for text that is marked on a page. The other 18 are below.
+
 These are the 18 names gpui-base already has. Agents know most of them from shadcn/ui, and parts of gpui-base, such as selected text, use them by themselves.
 
 | Job | Colour |
@@ -213,7 +215,7 @@ Each is a mix, starting from `surface`, so that it can be seen on a panel. That 
 
 The numbers are a start. Pictures decide. Look above all at `accent` on `background`, such as a button under the mouse on white: in `default-light` the two are almost the same. The contrast measured [below](#what-we-tested) was with the old `accent`.
 
-gpui-component has over 100 colours of its own, such as the one of a switch that is off. Theme sets each from these 18.
+gpui-component has over 100 colours of its own, such as the one of a switch that is off. Theme sets each from these.
 
 ## What a mod looks like
 
@@ -247,7 +249,7 @@ When the theme changes, every mod is drawn again by itself. `getTheme()` must be
 
 ### `core/theme`
 
-These are the types. `check` finds a misspelled name among the 18.
+These are the types. `check` finds a misspelled name. The two for marked text came later.
 
 ```ts
   /** The colours of the theme. Every theme has them all. */
@@ -480,7 +482,7 @@ We also worked out four presets with a script, with Herdr's colours, before the 
 | Question | Suggestion |
 |---|---|
 | Is a colour outside the theme an error in `check`? | **Decided on 13 December 2026: no.** The guide says to always use the theme |
-| Are the names fixed? | **Decided on 13 December 2026: yes, 18**, and no extra ones |
+| Are the names fixed? | **Decided on 13 December 2026: yes, 18**, and no extra ones. The browser added two on 14 December 2026, for [marked text](18-find-in-page-plan.md#highlights) |
 | Do we keep gpui-base's names, though `accent` is easy to misread? | **Yes.** Our own names would mean two lists, because gpui-base's parts use theirs |
 | Is the font only in the theme, so that using your own font with a standard theme means copying that theme? | **Decided on 13 December 2026: yes** |
 | How do mods name a colour? | **Decided on 13 December 2026:** `theme.primary`, after `const theme = getTheme()` |

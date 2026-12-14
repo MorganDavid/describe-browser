@@ -25,6 +25,9 @@ pub struct Panel {
     /// Different for every panel.
     pub id: String,
     pub mod_id: String,
+    /// Whether the browser draws nothing around it, so that it is as large as what the mod
+    /// draws. Only a floating one can be.
+    pub is_frameless: bool,
 }
 
 /// What `layout.json` adds to the menus that can have items of yours, in order.
@@ -45,9 +48,27 @@ pub struct MenuItem {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct FloatingPanel {
     pub panel: Panel,
-    /// With its header.
-    pub size: Size<Pixels>,
+    /// With its header. `None` if it is frameless.
+    pub size: Option<Size<Pixels>>,
+    pub position: FloatingPosition,
+    /// Otherwise it stays, and what is behind it can be used.
+    pub closes_on_click_outside: bool,
 }
+
+/// The middle is that of the window, and the corners are those of the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum FloatingPosition {
+    #[default]
+    Center,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+const NAMES_OF_POSITIONS: &str =
+    "\"center\", \"topLeft\", \"topRight\", \"bottomLeft\" or \"bottomRight\"";
 
 /// Uses the first file that makes sense. If none does, the page gets the whole
 /// window, so there is always something to show.
@@ -213,6 +234,10 @@ struct FloatingPanelInFile {
     id: Option<String>,
     width: Option<f32>,
     height: Option<f32>,
+    position: Option<Value>,
+    frameless: Option<bool>,
+    #[serde(rename = "closeOnClickOutside")]
+    close_on_click_outside: Option<bool>,
     #[serde(flatten)]
     unknown: Map<String, Value>,
 }
@@ -310,6 +335,7 @@ impl LayoutReader {
             (None, None, Some(mod_id), None) => Shows::Mod(Panel {
                 id: id.unwrap_or_else(|| mod_id.clone()),
                 mod_id,
+                is_frameless: false,
             }),
             (None, None, None, Some(pages)) => {
                 self.read_pages(&pages, location)?;
@@ -359,13 +385,41 @@ impl LayoutReader {
                 "{location}: needs a \"width\" and a \"height\", in pixels, such as 440"
             )),
         };
-        let size = size(read("width", panel.width)?, read("height", panel.height)?);
+        let is_frameless = panel.frameless.unwrap_or(false);
+        let size = match is_frameless {
+            false => Some(size(
+                read("width", panel.width)?,
+                read("height", panel.height)?,
+            )),
+            true => {
+                for (name, length) in [("width", panel.width), ("height", panel.height)] {
+                    if length.is_some() {
+                        self.warnings.push(format!(
+                            "{location}: \"{name}\" is ignored, because a frameless panel is as \
+                             large as what its mod draws. Set it in the mod"
+                        ));
+                    }
+                }
+                None
+            }
+        };
+        let position = match panel.position {
+            None => FloatingPosition::default(),
+            Some(position) => serde_json::from_value(position)
+                .map_err(|_| format!("{location}: \"position\" must be {NAMES_OF_POSITIONS}"))?,
+        };
         // Different from the usual one, so that a mod can be in a row and float too.
         let id = panel.id.unwrap_or_else(|| format!("floating {mod_id}"));
         self.add_id(&id)?;
         Ok(FloatingPanel {
-            panel: Panel { id, mod_id },
+            panel: Panel {
+                id,
+                mod_id,
+                is_frameless,
+            },
             size,
+            position,
+            closes_on_click_outside: panel.close_on_click_outside.unwrap_or(true),
         })
     }
 
@@ -572,6 +626,14 @@ mod tests {
                 "\"arguments\" is an object",
             ),
             (r#"{ "mod": "a", "menu": [] }"#, "line 1"),
+            (
+                r#"{ "mod": "a", "floating": [{ "mod": "b", "width": 9, "height": 9, "position": "top" }] }"#,
+                "\"position\" must be \"center\", \"topLeft\"",
+            ),
+            (
+                r#"{ "mod": "a", "floating": [{ "mod": "b", "frameless": "yes" }] }"#,
+                "line 1",
+            ),
         ] {
             let (panels, layout) = choose(yours);
             assert_eq!(panels, [("shipped".into(), "shipped".into())], "{yours}");
@@ -597,8 +659,30 @@ mod tests {
         let expected = [("a", "a"), ("floating a", "a"), ("small", "a")];
         assert_eq!(panels, expected.map(|(id, name)| (id.into(), name.into())));
         assert_eq!(layout.tree.panels_on_screen().len(), 1);
-        assert_eq!(layout.tree.floating[0].size, size(px(440.), px(520.)));
+        let first = &layout.tree.floating[0];
+        assert_eq!(first.size, Some(size(px(440.), px(520.))));
+        assert_eq!(first.position, FloatingPosition::Center);
+        assert!(first.closes_on_click_outside && !first.panel.is_frameless);
         assert_eq!(layout.menu, MenuItems::default());
+    }
+
+    #[test]
+    fn a_frameless_panel_has_no_size_and_can_stay_in_a_corner() {
+        let (_, layout) = choose(
+            r#"{ "pages": true, "floating": [
+                { "mod": "a", "frameless": true, "position": "bottomLeft", "closeOnClickOutside": false },
+                { "mod": "b", "frameless": true, "width": 9 }
+            ] }"#,
+        );
+        assert!(layout.errors.is_empty());
+        let [a, b] = &layout.tree.floating[..] else {
+            panic!("there are two");
+        };
+        assert!(a.panel.is_frameless && a.size.is_none() && !a.closes_on_click_outside);
+        assert_eq!(a.position, FloatingPosition::BottomLeft);
+        assert!(b.size.is_none() && b.closes_on_click_outside);
+        assert_eq!(layout.warnings.len(), 1);
+        assert!(layout.warnings[0].contains("entry 2 of \"floating\": \"width\" is ignored"));
     }
 
     #[test]

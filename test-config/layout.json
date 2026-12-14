@@ -7,14 +7,16 @@
     ] },
     { "size": 420, "column": [
       { "mod": "theme-toggle-panel", "size": 48 },
+      { "mod": "page-text-panel", "size": 48 },
       { "mod": "checklist-panel" },
       { "mod": "hook-log-panel", "size": 240 }
     ] }
   ],
   "floating": [
-    { "mod": "search-box", "width": 640, "height": 118 },
+    { "mod": "search-box", "frameless": true },
+    { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false },
     { "mod": "installed-mods-list", "width": 480, "height": 640 },
-    { "mod": "pretend-search-box", "width": 640, "height": 104 },
+    { "mod": "pretend-search-box", "frameless": true },
     { "mod": "theme-toggle-panel", "width": 280, "height": 100 }
   ],
   "menu": {

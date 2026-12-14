@@ -1,9 +1,11 @@
 //! The only door between JavaScript and the browser: the functions that mods
-//! import from `core/tabs`, `core/data`, `core/theme`, `core/mods` and `core/panel`. Only plain data goes through. See
+//! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel` and
+//! `core/page`. Only plain data goes through. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
 mod core_data;
 mod core_mods;
+mod core_page;
 mod core_panel;
 mod core_theme;
 mod decisions;
@@ -27,6 +29,8 @@ use core_data::{
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
 use core_mods::make_core_mods;
+pub use core_page::list_highlight_colors;
+use core_page::make_core_page;
 use core_panel::make_core_panel;
 use core_theme::make_core_theme;
 use decisions::DataModsDecide;
@@ -48,66 +52,7 @@ const CORE_API_VERSION: &str = "1";
 /// say so.
 const SCHEMES_OF_PAGES: [&str; 6] = ["https", "http", "file", "about", "data", "blob"];
 
-const TYPES_FOR_CORE_TABS: &str = r#"
-  /** A copy of what the browser knows about a tab. Changing it does nothing. */
-  export interface Tab {
-    /** A GUID. Permanent, and never used for another tab. */
-    readonly id: string;
-    /** Empty until the page has one. */
-    readonly title: string;
-    readonly url: string;
-    /**
-     * `none`: the tab is from before the browser was closed, and its page loads when
-     * it is shown.
-     */
-    readonly live: "none" | "loading" | "ready";
-    /** In milliseconds, like `Date.now()`. */
-    readonly openedAt: number;
-    /** When the tab was last on screen, in milliseconds. Missing if it never was. */
-    readonly lastViewedAt?: number;
-    /**
-     * The `id` of the tab it was opened from, which may have closed since. Missing if
-     * there is none, and after a restart.
-     */
-    readonly openerId?: string;
-  }
-
-  // These work anywhere. Your view draws again by itself when tabs change.
-
-  /** Every open tab, in the order they were opened. */
-  export function getOpenTabs(): readonly Tab[];
-  /** The tab on screen, or `null` if none is open. */
-  export function getShownTab(): Tab | null;
-
-  // These work in clicks, and in the actions and events of a data mod, but not while
-  // drawing. The change happens just after the event, so reading tabs before then shows the old
-  // state. An ID of a tab that has gone does nothing. Text that isn't an ID, or
-  // isn't a full address, is an error.
-
-  /**
-   * Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com".
-   * Returns the tab's `id`, though `getOpenTabs()` doesn't have it until later.
-   */
-  export function openTab(url: string, options?: {
-    /** `false` loads it in the background. Default: `true`. */
-    show?: boolean,
-    /** The `id` of the tab it is opened from. */
-    openerId?: string | null,
-  }): string;
-  export function showTab(id: string, options?: {
-    /** `false` leaves the keyboard where it is. Default: `true`, so the page gets it. */
-    focusPage?: boolean,
-  }): void;
-  /** Loads the page of a tab that is `none`, without showing it. */
-  export function loadTab(id: string): void;
-  /** If the tab is on screen, the most recently viewed one is shown next. */
-  export function closeTab(id: string): void;
-  /** Loads a full address in a tab. */
-  export function navigateTab(id: string, url: string): void;
-  export function goBackInTab(id: string): void;
-  export function goForwardInTab(id: string): void;
-  export function reloadTab(id: string): void;
-"#;
+const TYPES_FOR_CORE_TABS: &str = include_str!("../types/core-tabs.d.ts");
 
 /// The functions for mods in `window`. They all act on these.
 pub fn core_api_for_mods(
@@ -134,6 +79,7 @@ pub fn core_api_for_mods(
             window_layout: window_layout.clone(),
             window,
             only_reads_in: Rc::default(),
+            removes_highlights_at_end: Rc::default(),
         })
     };
     CoreApi {
@@ -142,7 +88,10 @@ pub fn core_api_for_mods(
             let make_caller = make_caller.clone();
             move |calling_mod| {
                 let caller = make_caller(calling_mod);
-                let mut modules = vec![make_core_tabs(caller.clone())];
+                let mut modules = vec![
+                    make_core_tabs(caller.clone()),
+                    make_core_page(caller.clone()),
+                ];
                 match caller.calling_mod.kind {
                     // These can't reach the core at all.
                     ModKind::Site => modules.clear(),
@@ -170,6 +119,7 @@ pub fn core_api_for_mods(
                 make_core_data_for_types(&caller),
                 make_core_theme(caller.clone()),
                 make_core_mods(caller.clone()),
+                make_core_page(caller.clone()),
                 make_core_panel(caller.clone()),
                 make_core_tabs(caller),
             ]
@@ -203,9 +153,18 @@ pub fn tell_data_mods_that_the_browser_started(data_mods: &Entity<DataMods>, cx:
     });
 }
 
+/// The files in `types/` are complete, so that people and editors can read them. But
+/// gpui-shell writes `declare module` itself, so this leaves it out.
+fn read_types_inside_module(file: &'static str) -> &'static str {
+    let types = file
+        .split_once('{')
+        .and_then(|(_, rest)| rest.rsplit_once('}'));
+    types.expect("a file in types/ has no `declare module`").0
+}
+
 fn make_core_tabs(caller: Caller) -> HostModule {
     HostModule::new("core/tabs")
-        .declarations(TYPES_FOR_CORE_TABS)
+        .declarations(read_types_inside_module(TYPES_FOR_CORE_TABS))
         .function("getOpenTabs", {
             let caller = caller.clone();
             move |_| {
@@ -322,6 +281,8 @@ struct Caller {
     /// What a data mod does now if it may only read, like `render()`: a query or a
     /// decision.
     only_reads_in: Rc<Cell<Option<OnlyReads>>>,
+    /// Whether something waits for this view mod to stop, to remove its highlights.
+    removes_highlights_at_end: Rc<Cell<bool>>,
 }
 
 impl Caller {

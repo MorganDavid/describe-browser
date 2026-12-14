@@ -1,22 +1,13 @@
 //! `core/panel`: what a view mod can do with the panel that it is in.
 
-use super::{Caller, with_app};
+use super::{Caller, read_types_inside_module, with_app};
 use gpui_shell::{HostModule, HostValue};
 
-const TYPES_FOR_CORE_PANEL: &str = r#"
-  // For view mods only.
-
-  /**
-   * Closes the floating panel that this view is in, such as after Enter in a search box. In
-   * an ordinary panel it does nothing, so the same mod works in both. Works in clicks and
-   * other events, but not while drawing. It closes just after the event.
-   */
-  export function closeFloatingPanel(): void;
-"#;
+const TYPES_FOR_CORE_PANEL: &str = include_str!("../../types/core-panel.d.ts");
 
 pub(super) fn make_core_panel(caller: Caller) -> HostModule {
     HostModule::new("core/panel")
-        .declarations(TYPES_FOR_CORE_PANEL)
+        .declarations(read_types_inside_module(TYPES_FOR_CORE_PANEL))
         .function("closeFloatingPanel", move |_| {
             caller.refuse_while_only_reading("closeFloatingPanel")?;
             let (layout, window) = (caller.window_layout.clone(), caller.window);

@@ -9,7 +9,7 @@ use crate::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
     core_api_for_mods::{
-        core_api_for_mods, let_data_mods_decide, tell_data_mods,
+        core_api_for_mods, let_data_mods_decide, list_highlight_colors, tell_data_mods,
         tell_data_mods_that_the_browser_started,
     },
     data_mods::{DataModNews, DataMods},
@@ -212,6 +212,20 @@ pub fn connect_boxes(
         }
     };
     when_something_changes(tell_that_facts_changed, cx);
+    let (recolored, colors_of) = (browser.downgrade(), theme.downgrade());
+    let recolor_highlights = move |key, cx: &mut App| {
+        if key == Key::Theme {
+            let (browser, theme) = (recolored.clone(), colors_of.clone());
+            // The theme is still being changed now.
+            cx.defer(move |cx| {
+                if let (Some(browser), Some(theme)) = (browser.upgrade(), theme.upgrade()) {
+                    let colors = list_highlight_colors(theme.read(cx));
+                    browser.read(cx).recolor_highlights(&colors);
+                }
+            });
+        }
+    };
+    when_something_changes(recolor_highlights, cx);
     let told = data_mods.downgrade();
     let pass_on_event = move |_: Entity<Browser>, event: &BrowserEvent, cx: &mut App| {
         if let Some(data_mods) = told.upgrade() {
@@ -370,7 +384,11 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
             };
             problems.set_load_result(about, result, cx);
         }
-        ModEvent::Drawn { problems: reasons } => {
+        ModEvent::Drawn {
+            problems: reasons,
+            warnings,
+        } => {
+            problems.set_current_warnings(&about, warnings);
             problems.set_current_problems(about, reasons, cx);
         }
         ModEvent::Failed { problem } => problems.add_problem(about, problem, cx),
@@ -389,6 +407,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
     setup.folder.read("setup/types/core.d.ts")
 }
 
+#[cfg(test)]
+mod tests_of_core_page;
 #[cfg(test)]
 mod tests_of_floating_panels;
 #[cfg(test)]
@@ -458,9 +478,9 @@ mod tests {
     /// A browser that opens in a folder with this file uses only the shipped mods.
     pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
     /// The `shortcuts.json` of a test that has none. Cmd+N opens the start page at once.
-    /// Cmd+T is off, because it needs the search box, which few layouts of tests have.
+    /// Cmd+T and Cmd+F are off, because each needs a box that few layouts of tests have.
     pub(super) const CMD_N_OPENS_A_TAB: &str =
-        r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null }"#;
+        r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null, "cmd-f": null }"#;
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
 

@@ -25,7 +25,12 @@ export const TEST_PAGE = makePage("Test page", `
     <button onclick="this.textContent = confirm('Are you sure?') ? 'You agreed' : 'You canceled'">Ask me</button>
     <button onclick="document.documentElement.requestFullscreen()">Fill the screen</button></p>
   <p>Pretend ad:</p>
-  <iframe src="${PRETEND_AD}" width="480" height="160"></iframe>`);
+  <iframe src="${PRETEND_AD}" width="480" height="160"></iframe>
+  <h2>Text to find</h2>
+  <p>A needle, and a <b>nee</b>dle in two parts. Carrots are a vegetable.</p>
+  <p hidden>This needle can't be seen, so it doesn't count.</p>
+  <iframe srcdoc="<p>A needle in a frame.</p>" width="480" height="80"></iframe>
+  <p style="margin-top: 1500px">The last needle is far down. Spinach is a vegetable too.</p>`);
 
 export const BACKGROUND_PAGE = makePage("Opened in the background",
   "<p>A mod opened this behind the test page.</p>");

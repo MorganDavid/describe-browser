@@ -80,6 +80,8 @@ struct Entry {
     loading: Vec<String>,
     used_instead: Option<String>,
     warnings: Vec<String>,
+    /// About what it does all the time, like `current`.
+    current_warnings: Vec<String>,
     current: Vec<String>,
     other: Vec<String>,
     freeze: Option<Freeze>,
@@ -107,6 +109,10 @@ struct Message {
 impl Entry {
     fn problems(&self) -> impl Iterator<Item = &String> {
         self.loading.iter().chain(&self.current).chain(&self.other)
+    }
+
+    fn all_warnings(&self) -> impl Iterator<Item = &String> {
+        self.warnings.iter().chain(&self.current_warnings)
     }
 
     /// `freeze` is what to say about that.
@@ -177,6 +183,7 @@ impl ProblemList {
         entry.running_from = running_from;
         if is_new_version {
             entry.current.clear();
+            entry.current_warnings.clear();
             entry.other.clear();
             entry.freeze = None;
         }
@@ -222,6 +229,17 @@ impl ProblemList {
         }
     }
 
+    /// Like [`Self::set_current_problems`], for what looks like a mistake but works. Only
+    /// the report has these.
+    pub fn set_current_warnings(&mut self, about: &About, warnings: Vec<String>) {
+        if let Some(entry) = self.entries.get_mut(about)
+            && entry.current_warnings != warnings
+        {
+            print_new_ones(&self.print, entry, &entry.current_warnings, &warnings);
+            entry.current_warnings = warnings;
+        }
+    }
+
     /// Adds a problem that stays until a new version runs, such as with a click.
     pub fn add_problem(&mut self, about: About, problem: String, cx: &mut Context<Self>) {
         let Some(entry) = self.entries.get_mut(&about) else {
@@ -260,7 +278,7 @@ impl ProblemList {
         let has_warnings = self
             .entries
             .values()
-            .any(|entry| !entry.warnings.is_empty());
+            .any(|entry| entry.all_warnings().next().is_some());
         let mut parts = match (has_errors, has_warnings) {
             (true, _) => errors,
             (false, true) => vec!["No errors.".into()],
@@ -273,10 +291,8 @@ impl ProblemList {
             }
         };
         let entries = || self.entries.iter();
-        let warnings = entries().flat_map(|(_, entry)| {
-            let warnings = entry.warnings.iter();
-            warnings.map(|warning| entry.with_name(warning))
-        });
+        let warnings = entries()
+            .flat_map(|(_, entry)| entry.all_warnings().map(|warning| entry.with_name(warning)));
         add_part("Warnings:", warnings.collect());
         let running = entries().filter_map(|(about, entry)| {
             let name = match about {

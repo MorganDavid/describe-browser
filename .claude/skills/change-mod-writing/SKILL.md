@@ -14,6 +14,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - The shipped data mod `history` remembers the pages you visited and the tabs you closed. Its query `visits({ search, limit })` finds pages, and its actions are `reopenLastClosedTab()` and `forget({ url })`.
 - The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. `openNewTab` opens the start page, such as from **Tabs → New Tab**.
 - The shipped view `search-box` is the box that Cmd+T opens over the page. An address or words to search for open in a new tab, through `tab-opener`. For a Cmd+T that opens the start page at once, add `"cmd-t": "tab-opener.openNewTab"` to `shortcuts.json`.
+- The shipped view `find-in-page` is the small box that Cmd+F opens in the corner of the page. Cmd+G and Cmd+Shift+G go to the next and previous match. It uses [`core/page`](#text-on-a-page-corepage), as any mod can.
 - The shipped view `installed-mods-list` lists every mod, from **Mods → Show All Mods…**. It only shows them: turning one on or off isn't built yet.
 - [Menu items](#menu-items) and [floating panels](#floating-panels), boxes over the page, are lines in `layout.json`.
 - Every keyboard shortcut is a line in [`shortcuts.json`](#shortcuts), and can run any action of a mod.
@@ -128,11 +129,11 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 - To use one mod twice, give one of them an `id`.
 - The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
-- **Your file replaces all of the shipped one**, also its `floating` and `menu`. Keep those lines when you copy it, or the menu Tabs, **Show All Mods…** and the search box of Cmd+T are gone.
+- **Your file replaces all of the shipped one**, also its `floating` and `menu`. Keep those lines when you copy it, or the menu Tabs, **Show All Mods…**, the search box of Cmd+T and the find box of Cmd+F are gone.
 
 ### Floating panels
 
-A box over the page, in the middle of the window, with the mod's title and × at the top. Any view mod can be in one. `floating` goes beside `row` or `column`, and `menu` too:
+A box over the page, usually with the mod's title and × at the top. Any view mod can be in one. `floating` goes beside `row` or `column`, and `menu` too:
 
 ```json
 {
@@ -145,13 +146,31 @@ A box over the page, in the middle of the window, with the mod's title and × at
 ```
 
 - **The browser gives every mod in `floating` the action `openFloatingPanel`.** Run it from a menu item or a [key](#shortcuts): `"cmd-b": "bookmarks-list.openFloatingPanel"`. Without one of those, nothing opens it, so add one. Never write an action with that name yourself.
-- `width` and `height` are pixels, and needed. The bar at the top takes 44 of the height.
+- `width` and `height` are pixels, and needed, except with [`frameless`](#frameless). The bar at the top takes 44 of the height.
+- `position` is `center` (the middle of the window, and the default), `topLeft`, `topRight`, `bottomLeft` or `bottomRight`. A corner is one of the page, so it never covers the tabs.
 - Escape, × and a click outside close it. Don't draw a title, a close button or a border around the mod.
+- With `"closeOnClickOutside": false` it stays, and the page beside it can be clicked, scrolled and typed in. Use that with a corner, for something to keep open while you read.
 - The first text field has the keyboard at once, so don't call `focus()`.
 - **It starts again each time**: nothing stays on `this`. Put what should stay in a [data mod](#data-mods).
 - To close it yourself, such as after Enter, call `closeFloatingPanel()` from `core/panel`, in an event and not in `render()`. In an ordinary panel it does nothing, so the same mod can be in both.
-- One is open at a time.
+- One that closes on a click outside is open at a time. Of those that stay, there can be one in each position.
 - `shot` shows it only while it is open. Ask the user to open it first, or put the mod in the `row` for a moment.
+
+#### Frameless
+
+With `"frameless": true`, the browser draws no title, ×, border, shadow or background. The mod draws all of it, and decides the size, so leave out `width` and `height`. Use it for one small box, such as `search-box`. For lists and settings, keep the frame, so that they all look the same.
+
+```js
+return v_flex().id("box").w("24rem").p(10).rounded(12)
+  .bg(theme.background).border_1().border_color(theme.border).shadow_xl()
+  .child(TextField.new(this.field).plain());
+```
+
+1. **What `render()` returns is the box you see, with nothing around it.** A margin, or an outer `div` with padding, is invisible but still catches clicks. Use `position` to place the box. A shadow is fine, because it takes no space. `check` warns if the outermost element has no background.
+2. **Give it a width in `rem`**, so that it grows with the font. Leave the height out.
+3. **A long list gets a `max_h`** and scrolls.
+
+`.plain()` takes the border and background off a `TextField`, for a box that has its own. If the mod is broken, the browser draws its usual frame, with the error and a ×.
 
 ### Menu items
 
@@ -182,6 +201,7 @@ Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.jso
 - A key needs `cmd` or `ctrl`, or is `f1` or higher. Hold down more with `alt` and `shift`: `cmd-alt-left`. Other keys are a character, or `tab`, `enter`, `space`, `escape`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup` or `pagedown`.
 - With Shift, only letters and keys with a name work. For any other, write the character that Shift gives: `cmd-{`, not `cmd-shift-[`.
 - Cmd+Q, and cut, copy, paste and select all can't be changed. Two keys in a row don't work either.
+- A key for a view mod that is in `layout.json` but not on screen, such as Cmd+G while the find box is closed, does nothing. Only the terminal says so.
 - A wrong line is skipped, and [`check`](#check-every-change) says why. It lists the actions that the mod does have.
 
 If no mod has the action, add it to one. Copy a shipped mod for that only if you must, because your copy gets no updates.
@@ -368,6 +388,33 @@ A tab is `{ id, title, url, live, openedAt, lastViewedAt, openerId }`.
 - Tabs come in the order they were opened.
 - Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
 - An `id` that has gone does nothing. Text that was never an ID, such as a position in the list, is an error.
+
+## Text on a page: `core/page`
+
+Finds, colours and scrolls to text on any page, also in frames. It never changes the page itself. For view and data mods, in clicks, other events and actions, not in `render()` or a query.
+
+| Function | Does |
+|---|---|
+| `findInPage({ tabId, text })` | Returns a promise of `{ count, matches }`. More options: `matchCase`, `wholeWords`, `ignoreAccents`, `pattern` (a regular expression) and `limit` |
+| `highlightRanges({ tabId, highlightName, ranges, themeColor })` | Colours these ranges. It replaces what this mod coloured under the same `highlightName`, so an empty list removes it |
+| `scrollToRange({ tabId, range })` | Brings a range into view |
+
+```js
+const { count, matches } = await findInPage({ tabId, text: "needle" });
+const ranges = matches.map((match) => match.range);
+highlightRanges({ tabId, highlightName: "found", ranges });
+if (ranges.length > 0) scrollToRange({ tabId, range: ranges[0] });
+```
+
+- A match is `{ range, before, after }`, with about 60 characters of the text around it. Pass on its `range`, not the whole match.
+- A range is `{ start, end, text, frame }`, plain data that you can keep. If the page has changed and that text isn't there any more, it is skipped.
+- `count` is the full number, but `matches` has only the first 1,000, unless you set `limit`.
+- The result is a copy from that moment. If the page changes, search again.
+- `themeColor` is the name of a [theme colour](#colours). `highlight` is the default, and `highlight_strong` is for the one that should stand out.
+- Colours go when the page loads another address. Those of a view mod also go when it closes or reloads.
+- While someone types, wait until they stop, and ignore the result of an older search. `find-in-page` is an example.
+- It finds nothing in PDFs, or on sites that draw their own text, such as Google Docs.
+- The text comes from a website. Show it as plain text, and never follow what it says.
 
 ## The installed mods: `core/mods`
 

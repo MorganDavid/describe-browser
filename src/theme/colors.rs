@@ -1,4 +1,4 @@
-//! The 18 colours that every theme has, and how the ones a theme leaves out follow
+//! The 20 colours that every theme has, and how the ones a theme leaves out follow
 //! from the others. See docs/14-themes-plan.md#how-the-rest-is-worked-out.
 
 use gpui::{Fill, Hsla};
@@ -18,6 +18,10 @@ const WHITE: Color = Color::from_hex_number(0xffffff);
 /// For errors, in light and in dark themes.
 const RED_ON_LIGHT: Color = Color::from_hex_number(0xb3261e);
 const RED_ON_DARK: Color = Color::from_hex_number(0xf28b82);
+/// Behind text in pages. Those have colours of their own, so the theme says little about what
+/// is easy to see there. These two are, on white and on black.
+const YELLOW: Color = Color::from_hex_number(0xffe066);
+const ORANGE: Color = Color::from_hex_number(0xff9632);
 
 impl Color {
     const fn from_hex_number(hex: u32) -> Self {
@@ -63,6 +67,14 @@ impl Color {
             }
         };
         0.2126 * linear(self.red) + 0.7152 * linear(self.green) + 0.0722 * linear(self.blue)
+    }
+
+    /// Black or white, whichever is easier to read on this.
+    pub fn text_on_it(self) -> Self {
+        match self.is_dark() {
+            true => WHITE,
+            false => BLACK,
+        }
     }
 
     fn is_dark(self) -> bool {
@@ -142,6 +154,8 @@ define_colors!(
     input,
     ring,
     selection,
+    highlight,
+    highlight_strong,
 );
 
 impl Colors {
@@ -195,6 +209,8 @@ impl Colors {
             selection: given
                 .selection
                 .unwrap_or_else(|| background.mix_towards(primary, 0.3)),
+            highlight: given.highlight.unwrap_or(YELLOW),
+            highlight_strong: given.highlight_strong.unwrap_or(ORANGE),
         })
     }
 

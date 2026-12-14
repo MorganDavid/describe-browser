@@ -397,3 +397,207 @@ fn a_panel_that_freezes_can_be_closed_and_stays_stopped(cx: &mut TestAppContext)
     assert!(!is_floating_panel_open(cx));
     assert_eq!(setup.ask_for_problems(cx).1, 1);
 }
+
+/// Like `FIELD`, for a frameless panel: one box with a background, as wide as `WIDTH` says.
+const BOX: &str = r#"import { View, div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { getTheme } from "core/theme";
+import { TextField, TextFieldState } from "core/ui";
+export default class Box extends View {
+  init() {
+    this.field = TextFieldState.new("");
+    this.field.on("submit", () => console.log(`typed ${this.field.value()}`));
+  }
+  render() {
+    return h_flex().id("box").w(WIDTH).p(10).gap(4).rounded(12).bg(getTheme().background)
+      .child(TextField.new(this.field).flex_1())
+      .child(div().flex_none().child("1/12"));
+  }
+}"#;
+
+fn write_box(width: &str) -> String {
+    BOX.replace("WIDTH", width)
+}
+
+/// `field` and `other` stay in a corner, and `asks` closes with a click outside.
+const CORNERS: &str = r#"{
+  "row": [{ "mod": "vertical-tabs", "size": 240 }, { "column": [
+    { "mod": "address-bar", "size": 44 }, { "pages": true }
+  ] }],
+  "floating": [
+    { "mod": "field", "position": "topRight", "frameless": true, "closeOnClickOutside": false },
+    { "mod": "other", "position": "POSITION", "frameless": true, "closeOnClickOutside": false },
+    { "mod": "asks", "frameless": true }
+  ],
+  "menu": { "mods": [
+    { "title": "Field", "action": "field.openFloatingPanel" },
+    { "title": "Other", "action": "other.openFloatingPanel" },
+    { "title": "Asks", "action": "asks.openFloatingPanel" }
+  ] }
+}"#;
+
+fn open_corners<'a>(
+    position_of_other: &str,
+    width: &str,
+    cx: &'a mut TestAppContext,
+) -> (Setup, &'a mut VisualTestContext) {
+    let layout = CORNERS.replace("POSITION", position_of_other);
+    let code = write_box(width);
+    let mods = [("field", &*code), ("other", &*code), ("asks", &*code)];
+    let (setup, cx) = open_with(Some(&layout), &mods, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    (setup, cx)
+}
+
+const FIELD_PANEL: &str = "panel floating field";
+const OTHER_PANEL: &str = "panel floating other";
+const ASKS_PANEL: &str = "panel floating asks";
+
+#[gpui::test]
+fn a_panel_in_a_corner_lets_you_use_everything_else(cx: &mut TestAppContext) {
+    let (setup, cx) = open_corners("topLeft", "300", cx);
+    press_keys("cmd-n", cx);
+    let tabs = setup.web.open_tabs();
+    choose_menu_item("Mods", "Field", cx);
+    let pages = bounds_of("pages", cx);
+    let panel = bounds_of(FIELD_PANEL, cx);
+    assert_eq!(panel.size.width, px(300.));
+    assert_eq!(
+        pages.top_right() - panel.top_right(),
+        point(px(12.), px(-12.))
+    );
+    // It has the keyboard at once.
+    cx.simulate_input("a");
+    press_keys("enter", cx);
+    assert_eq!(take_said(&setup), ["typed a"]);
+
+    // The list of tabs hears a click, and the panel stays. Then the page has the keyboard,
+    // also Escape. That a real page hears clicks can't be tried here.
+    click(point(px(60.), px(middle_of_row(0))), cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    cx.simulate_input("b");
+    press_keys("enter escape", cx);
+    assert!(take_said(&setup).is_empty());
+    click(panel.origin + point(px(-2.), px(5.)), cx);
+    assert!(cx.debug_bounds(FIELD_PANEL).is_some());
+
+    // Its action gives it the keyboard again, with what was there. Then Escape closes it.
+    choose_menu_item("Mods", "Field", cx);
+    cx.simulate_input("c");
+    press_keys("enter escape", cx);
+    assert_eq!(take_said(&setup), ["typed ac"]);
+    assert!(cx.debug_bounds(FIELD_PANEL).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn each_position_has_one_panel_that_stays(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (_setup, window) = open_corners("bottomLeft", "300", &mut first);
+    choose_menu_item("Mods", "Field", window);
+    choose_menu_item("Mods", "Other", window);
+    assert!(window.debug_bounds(FIELD_PANEL).is_some());
+    let (pages, other) = (bounds_of("pages", window), bounds_of(OTHER_PANEL, window));
+    let distance = other.bottom_left() - pages.bottom_left();
+    assert_eq!(distance, point(px(12.), px(-12.)));
+    // One that closes by itself is above both, and they are still there afterwards.
+    choose_menu_item("Mods", "Asks", window);
+    let asks = bounds_of(ASKS_PANEL, window);
+    let middle = window.update(|window, _| window.viewport_size());
+    assert_eq!(asks.center(), point(middle.width / 2., middle.height / 2.));
+    click(pages.center() + point(px(0.), px(100.)), window);
+    assert!(window.debug_bounds(ASKS_PANEL).is_none());
+    assert!(window.debug_bounds(FIELD_PANEL).is_some());
+    assert!(window.debug_bounds(OTHER_PANEL).is_some());
+    // Opening one that stays closes it too.
+    choose_menu_item("Mods", "Asks", window);
+    choose_menu_item("Mods", "Field", window);
+    assert!(window.debug_bounds(ASKS_PANEL).is_none());
+
+    let (_setup, cx) = open_corners("topRight", "300", cx);
+    choose_menu_item("Mods", "Field", cx);
+    choose_menu_item("Mods", "Other", cx);
+    assert!(cx.debug_bounds(FIELD_PANEL).is_none());
+    assert!(cx.debug_bounds(OTHER_PANEL).is_some());
+}
+
+#[gpui::test]
+fn a_frameless_panel_is_as_large_as_its_mod_and_fits_in_the_window(cx: &mut TestAppContext) {
+    let (setup, cx) = open_corners("topLeft", "\"20rem\"", cx);
+    choose_menu_item("Mods", "Field", cx);
+    let small = bounds_of(FIELD_PANEL, cx);
+    assert_eq!(small, bounds_of("floating panel", cx));
+    assert!(cx.debug_bounds("close floating panel").is_none());
+    // It follows the font.
+    let theme = |size: f32| {
+        let colors = r##""background": "#ffffff", "foreground": "#000000", "primary": "#0000ff""##;
+        format!(r#"{{ "colors": {{ {colors} }}, "font": {{ "size": {size} }} }}"#)
+    };
+    let mut widths = Vec::new();
+    for size in [11., 18.] {
+        let file = "setup/themes/default-light.json";
+        setup.folder.write(file, &theme(size));
+        wait_a_second(cx);
+        let panel = bounds_of(FIELD_PANEL, cx);
+        widths.push(f32::from(panel.size.width) / size);
+        assert!(panel.size.height > px(size) && panel.size.height >= px(52.));
+    }
+    assert!((widths[0] - widths[1]).abs() < 0.1, "{widths:?}");
+
+    // Wider than the page, also what the mod draws itself.
+    let code = write_box("5000").replace("return h_flex()", "return h_flex().h(3000)");
+    setup.write_mod("field", &code);
+    wait_a_second(cx);
+    let (pages, panel) = (bounds_of("pages", cx), bounds_of(FIELD_PANEL, cx));
+    assert_eq!(panel.left() - pages.left(), px(12.));
+    assert_eq!(pages.bottom() - panel.bottom(), px(12.));
+    let contents = bounds_of("mod-contents", cx);
+    assert!(contents.size.width <= pages.size.width, "{contents:?}");
+}
+
+#[gpui::test]
+fn a_broken_frameless_panel_has_a_frame(cx: &mut TestAppContext) {
+    let (setup, cx) = open_corners("topLeft", "300", cx);
+    for broken in ["oops(", "class A { render() { while (true) {} } }"] {
+        // The second can only be found by drawing it.
+        let code = match broken {
+            "oops(" => format!("oops({BOX}"),
+            _ => write_box("300").replace("return h_flex()", "return oops()"),
+        };
+        setup.write_mod("asks", &code);
+        setup.ask_for_problems(cx);
+        choose_menu_item("Mods", "Asks", cx);
+        let problem = bounds_of("mod-problems", cx);
+        let panel = bounds_of("floating panel", cx);
+        assert!(panel.contains(&problem.center()) && problem.size.height > px(20.));
+        assert_eq!(panel.size.width, px(440.));
+        let close = bounds_of("close floating panel", cx).center();
+        click(close, cx);
+        assert!(!is_floating_panel_open(cx));
+    }
+    setup.write_mod("asks", &write_box("300"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    choose_menu_item("Mods", "Asks", cx);
+    assert!(cx.debug_bounds("close floating panel").is_none());
+}
+
+#[gpui::test]
+fn an_invisible_edge_around_a_frameless_mod_is_a_warning(cx: &mut TestAppContext) {
+    let (setup, cx) = open_corners("topLeft", "300", cx);
+    let warning = "asks: the outermost element that render() returns has no background";
+    choose_menu_item("Mods", "Asks", cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(!text.contains(warning), "{text}");
+    let code = write_box("300")
+        .replace("return h_flex()", "return div().p(50).child(h_flex()")
+        .replace("\"1/12\"));", "\"1/12\")));");
+    setup.write_mod("asks", &code);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert!(text.contains(warning) && exit_code == 0, "{text}");
+    // It is still known once the panel has closed.
+    press_keys("escape", cx);
+    assert!(setup.ask_for_problems(cx).0.contains(warning));
+    setup.write_mod("asks", &write_box("300"));
+    assert!(!setup.ask_for_problems(cx).0.contains(warning));
+}
