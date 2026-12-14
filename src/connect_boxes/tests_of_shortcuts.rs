@@ -95,6 +95,16 @@ fn shortcuts_win_while_you_type(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn enter_in_the_address_bar_loads_a_page_once(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let tab = setup.web.open_tabs()[0];
+    press_keys("cmd-l", cx);
+    cx.simulate_input("typed.example");
+    press_keys("enter", cx);
+    assert_eq!(setup.web.calls(tab)[1..], ["load https://typed.example"]);
+}
+
+#[gpui::test]
 fn an_action_can_be_told_something(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_shortcuts(
         r#"{ "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "github.com" } },

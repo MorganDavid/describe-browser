@@ -11,7 +11,7 @@ mod list_row;
 
 pub use icons::Icons;
 
-use gpui::App;
+use gpui::{App, KeyBinding};
 use gpui_shell::{COMPONENT_REGISTRY_API_VERSION, ComponentRegistry, FrozenComponentRegistry};
 use std::borrow::Cow;
 
@@ -30,10 +30,29 @@ const INTER: [&[u8]; 4] = [
 /// is drawn. The icons also need [`Icons`] as the app's assets.
 pub fn init(cx: &mut App) {
     gpui_shell::init_with_components(cx, &make_components_for_mods());
+    forget_repeated_keys(cx);
     let fonts = INTER.map(Cow::Borrowed);
     if let Err(error) = cx.text_system().add_fonts(fonts.into()) {
         eprintln!("the font Inter can't be used: {error:#}");
     }
+}
+
+/// gpui-shell and gpui-component both prepare gpui-base, so each of its keys is there twice.
+/// Then Enter in a text field would open what you typed twice.
+fn forget_repeated_keys(cx: &mut App) {
+    let mut kept: Vec<KeyBinding> = Vec::new();
+    for binding in cx.key_bindings().borrow().bindings() {
+        let is_the_same = |other: &KeyBinding| {
+            other.keystrokes() == binding.keystrokes()
+                && other.predicate() == binding.predicate()
+                && other.action().partial_eq(binding.action())
+        };
+        // The last one wins, so that one stays.
+        kept.retain(|other| !is_the_same(other));
+        kept.push(binding.clone());
+    }
+    cx.clear_key_bindings();
+    cx.bind_keys(kept);
 }
 
 /// For [`crate::mod_runtime::ModRuntime::new`]. gpui-shell takes one set.
