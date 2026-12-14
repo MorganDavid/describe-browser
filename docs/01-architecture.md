@@ -169,7 +169,11 @@ change-browse.app/Contents/Resources/
     layout.json                                 where each mod goes
     shortcuts.json                              the shortcuts you changed
     settings.json                               your changes: chosen data mods, limits
-    AGENTS.md, jsconfig.json, types/            regenerated on every start, ignored by Git
+    AGENTS.md, CLAUDE.md                        tell agents to read SKILL.md
+    SKILL.md                                    the guide: how to change the browser
+    jsconfig.json, types/                       for editors and `check`
+                                                (these five are written again at every start, and ignored by Git)
+    AGENTS.user.md                              your own instructions for agents, never overwritten
 ~/Library/Application Support/<bundle id>/
     core.db                                     tabs, closed tabs, panes and their arrangement, windows, mods already seen
     mods/<install id>/data.db                   settings for every mod; databases for data mods

@@ -1,3 +1,8 @@
 # change-browse writes these again at every start.
 /types/
 /jsconfig.json
+/AGENTS.md
+/CLAUDE.md
+/SKILL.md
+# Yours, and not for this repository.
+/AGENTS.user.md

@@ -1523,6 +1523,33 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// Whether an agent follows it can't be tried here.
+#[gpui::test]
+fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(cx);
+    assert!(
+        setup
+            .folder
+            .read("setup/CLAUDE.md")
+            .starts_with("@AGENTS.md\n")
+    );
+    assert!(setup.folder.read("setup/AGENTS.md").contains("`SKILL.md`"));
+    let guide = setup.folder.read("setup/SKILL.md");
+    assert!(guide.contains("shortcuts.json"));
+}
+
+#[gpui::test]
+fn your_own_instructions_for_agents_are_kept(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(&mut cx.new_app());
+    let file = "setup/AGENTS.user.md";
+    for pointer in ["setup/AGENTS.md", "setup/CLAUDE.md"] {
+        assert!(setup.folder.read(pointer).contains("AGENTS.user.md"));
+    }
+    setup.folder.write(file, "Always answer in French.");
+    let (setup, _) = open_again(setup, cx);
+    assert_eq!(setup.folder.read(file), "Always answer in French.");
+}
+
 #[gpui::test]
 fn the_log_lists_what_happened(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);

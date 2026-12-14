@@ -326,7 +326,7 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 **Read first:** [Mod language](06-mod-language.md), [Core mods](07-core-mods.md)
 
 **Build**
-- A short `AGENTS.md`: what each mod does, the `core` functions, [when to change the layout and when to change a mod](05-ui.md#which-file-to-change), and how to check a change with `check` and `shot`.
+- A guide for agents, which is the [mod-writing skill](../.claude/skills/change-mod-writing/SKILL.md). The browser writes it to the setup folder, with a short `AGENTS.md` that points to it: what each mod does, the `core` functions, [when to change the layout and when to change a mod](05-ui.md#which-file-to-change), and how to check a change with `check` and `shot`.
 - `browser fork`, and a menu item that opens the setup folder.
 
 **Then ask Claude Code, with no changes to Rust allowed:**

@@ -362,6 +362,18 @@ const STEPS = [
     todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/mods/hide-text/mod.json. Then move that folder somewhere else, and back.",
     expected: "The open list has every mod, in groups by type, and changes within a second each time.",
   },
+  {
+    id: "an_agent_finds_the_guide",
+    title: "Ask an agent to change the browser",
+    todo: "Open a terminal in the folder test-config and start claude. Ask it how to add a keyboard shortcut.",
+    expected: "It reads SKILL.md first, without being told to, and answers with shortcuts.json.",
+  },
+  {
+    id: "your_own_instructions_for_agents_are_kept",
+    title: "Give agents your own instructions",
+    todo: "Write “Always answer in French.” in test-config/AGENTS.user.md. Quit the browser and open it again. Then start claude in test-config and ask it something. Delete the file afterwards.",
+    expected: "The file still says what you wrote, and the answer is in French.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */

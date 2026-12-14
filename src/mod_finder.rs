@@ -35,7 +35,35 @@ const EDITOR_SETTINGS: &str = r#"{
 }
 "#;
 const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
-                          /types/\n/jsconfig.json\n";
+                          /types/\n/jsconfig.json\n/AGENTS.md\n/CLAUDE.md\n/SKILL.md\n";
+
+/// Inside the program, so that the guide is always about this version of it.
+const MOD_WRITING_SKILL: &str = include_str!("../.claude/skills/change-mod-writing/SKILL.md");
+/// Only says where the guide is, so that there is one guide to keep up to date.
+const INSTRUCTIONS_FOR_AGENTS: &str = "\
+<!-- change-browse writes this file again at every start, so changes to it are lost.
+If you want to add custom instructions, add them to AGENTS.user.md. -->
+
+# A change-browse setup folder
+
+This folder decides how the user's browser, change-browse, looks and behaves.
+
+Before you answer a question about the browser or change anything here, read `SKILL.md`,
+beside this file. It is the guide to changing the browser.
+
+Also read all of [AGENTS.user.md](AGENTS.user.md) before you work, if it is there. It has
+the user's own instructions. If the user wants to add custom instructions, add them to that
+file and not to this one.
+
+If you can't find `SKILL.md`, ask the user to quit change-browse and open it again. It
+writes that file at every start.
+";
+/// Claude Code reads this file, and not `AGENTS.md`.
+const INSTRUCTIONS_FOR_CLAUDE: &str = "@AGENTS.md\n@AGENTS.user.md\n";
+/// Only a start. The file is the user's.
+const PLACE_FOR_INSTRUCTIONS_OF_THE_USER: &str = "\
+<!-- Optional. Write your own instructions for agents here. change-browse never changes this file. -->
+";
 
 /// In your home folder.
 const USUAL_SETUP_FOLDER: &str = ".config/change-browse";
@@ -468,6 +496,29 @@ impl ModFinder {
         let git_ignore = self.setup_folder.join(".gitignore");
         if fs::symlink_metadata(&git_ignore).is_err() {
             write_file(&git_ignore, GIT_IGNORE)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the guide to writing mods in your setup folder, so that an agent started there
+    /// knows what to do. Always replaces what is there, except the user's own instructions.
+    pub fn write_guide_for_agents(&self) -> Result<()> {
+        fs::create_dir_all(&self.setup_folder)
+            .with_context(|| format!("could not create {}", self.setup_folder.display()))?;
+        for (name, contents) in [
+            ("SKILL.md", MOD_WRITING_SKILL),
+            ("CLAUDE.md", INSTRUCTIONS_FOR_CLAUDE),
+            // After CLAUDE.md, which may be a link to this file.
+            ("AGENTS.md", INSTRUCTIONS_FOR_AGENTS),
+        ] {
+            write_file_if_different(&self.setup_folder.join(name), contents)?;
+        }
+        let instructions_of_the_user = self.setup_folder.join("AGENTS.user.md");
+        if fs::symlink_metadata(&instructions_of_the_user).is_err() {
+            write_file(
+                &instructions_of_the_user,
+                PLACE_FOR_INSTRUCTIONS_OF_THE_USER,
+            )?;
         }
         Ok(())
     }
@@ -1089,6 +1140,29 @@ mod tests {
         assert_eq!(folder.read("setup/types/core.d.ts"), "new");
         assert!(folder.read("setup/jsconfig.json").contains("checkJs"));
         assert_eq!(folder.read("setup/.gitignore"), "mine");
+    }
+
+    #[test]
+    fn the_guide_for_agents_is_replaced_at_every_start() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        let files = ["setup/SKILL.md", "setup/AGENTS.md", "setup/CLAUDE.md"];
+        let written = || files.map(|file| folder.read(file));
+        finder.write_guide_for_agents().unwrap();
+        let first = written();
+        assert!(first[0].starts_with("---\nname: change-mod-writing\n"));
+        assert!(first[1].contains("`SKILL.md`"));
+        assert!(first[1].contains("(AGENTS.user.md)"));
+        assert_eq!(first[2], "@AGENTS.md\n@AGENTS.user.md\n");
+        assert!(folder.read("setup/AGENTS.user.md").contains("Optional"));
+
+        folder.write("setup/AGENTS.user.md", "mine");
+        for file in files {
+            folder.write(file, "out of date");
+        }
+        finder.write_guide_for_agents().unwrap();
+        assert_eq!(written(), first);
+        assert_eq!(folder.read("setup/AGENTS.user.md"), "mine");
     }
 
     #[test]

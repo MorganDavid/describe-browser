@@ -61,7 +61,7 @@ $browser shot [file.png]    # a picture of the window, without web pages
 
 Add `--config <folder>` if the browser was started with it. The exit code is 0 if nothing is wrong, 1 if something is, and 2 if part of it couldn't be checked. `check` needs [Node](https://nodejs.org), and `run.sh` downloads TypeScript for it the first time.
 
-Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md).
+Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` and a `CLAUDE.md` that point to it. So to change your browser, start an agent in that folder: `cd ~/.config/change-browse && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
 
 To test how well an agent manages, give it a setup of its own:
 
@@ -69,7 +69,7 @@ To test how well an agent manages, give it a setup of its own:
 ./new-config.sh <name>
 ```
 
-This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. The folder has a copy of the skill. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
+This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
 
 ## The idea in one picture
 
