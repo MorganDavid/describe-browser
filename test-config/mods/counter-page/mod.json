@@ -1,0 +1,7 @@
+{
+  "title": "Counter",
+  "description": "Counts whatever you type, to try a view mod that has a whole tab: mod://counter-page.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

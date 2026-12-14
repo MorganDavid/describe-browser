@@ -393,7 +393,10 @@ impl Actions {
             });
         }
         let say_it_is_nowhere = || {
-            format!("{name} can't run, because \"{mod_id}\" isn't on screen. Add it to layout.json")
+            format!(
+                "{name} can't run, because \"{mod_id}\" isn't on screen. Add it to layout.json, or \
+                 open mod://{mod_id} in a tab"
+            )
         };
         if let Some(act) = find_action_of_docked_panel(action) {
             let is_there = self
@@ -445,9 +448,10 @@ impl Actions {
                 .update(cx, |layout, cx| layout.show_docked_panel(mod_id, cx))
     }
 
-    /// If it is in several panels, the first in `layout.json`.
+    /// If it is in several panels, the first in `layout.json`. One in a tab counts while that
+    /// is on screen.
     fn find_panel_on_screen(&self, mod_id: &str, cx: &App) -> Option<String> {
-        let mut panels = self.window_layout.read(cx).panels_on_screen().into_iter();
+        let mut panels = self.window_layout.read(cx).panels_on_screen(cx).into_iter();
         Some(panels.find(|panel| panel.mod_id == mod_id)?.id.clone())
     }
 }

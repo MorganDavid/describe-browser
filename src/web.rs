@@ -14,7 +14,7 @@ use crate::{
     page_questions::PageQuestion,
     site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
-    tabs::{Live, TabId},
+    tabs::{Live, ShownInTab, TabId},
 };
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
@@ -451,8 +451,15 @@ define_class!(
                 // A file that the website made itself. WebKit has it, so it isn't asked.
                 || request.URL().and_then(|url| url.scheme()).is_some_and(|scheme| *scheme == *ns_string!("blob"));
             if !can_load {
-                // What WebKit does by itself if nobody decides, such as for `mailto:`.
-                if let Some(url) = request.URL().filter(|url| !url.isFileURL()) {
+                // What WebKit does by itself if nobody decides, such as for `mailto:`. No other
+                // app has mods, so macOS shouldn't look for one.
+                let is_for_other_app = |url: &Retained<NSURL>| {
+                    let leads_to_mod = address(url).is_some_and(|url| {
+                        matches!(ShownInTab::at_address(&url), ShownInTab::Mod(_))
+                    });
+                    !url.isFileURL() && !leads_to_mod
+                };
+                if let Some(url) = request.URL().filter(is_for_other_app) {
                     NSWorkspace::sharedWorkspace().openURL(&url);
                 }
                 // A frame may ask for this too, while the page itself goes on.

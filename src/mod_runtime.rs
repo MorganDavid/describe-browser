@@ -701,7 +701,7 @@ impl ModRuntime {
         let Some(code) = &found_mod.code else {
             bail!(
                 "it is a site mod, which only changes websites. It runs by itself, so it can't be \
-                 in the layout"
+                 in the layout or in a tab"
             );
         };
         ensure!(
@@ -728,7 +728,7 @@ impl ModRuntime {
             (ModKind::Data, None) => make_copy(self.core_api.code_that_starts_data_mods, false)?,
             (ModKind::Data, Some(_)) => bail!(
                 "it is a data mod, which never draws. It runs by itself, so it can't be in the \
-                 layout"
+                 layout or in a tab"
             ),
             (ModKind::View, None) => bail!("it is a view mod, so it can't run as a data mod"),
             (ModKind::Site, _) => bail!("a site mod has no code for this engine"),

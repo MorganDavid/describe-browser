@@ -10,8 +10,9 @@ use crate::{
     browser::Browser,
     installed_mods::InstalledMods,
     problem_list::{About, ProblemList},
-    reactivity::when_something_changes,
+    reactivity::{Key, when_something_changes},
     styled_components_for_mods::{draw_floating_panel, is_text_field_focused},
+    tabs::{ShownInTab, TabId},
     theme::{Theme, size_of_one_rem},
 };
 use gpui::{
@@ -63,6 +64,9 @@ pub struct WindowLayout {
     line_drag: Option<LineDrag>,
     /// Those that stay come first, because the other kind is drawn over them.
     open_floating_panels: Vec<OpenFloatingPanel>,
+    /// The tabs that show a mod, once they have been on screen. The last one to close may
+    /// still be here, until the next tab is chosen.
+    panels_in_tabs: Vec<PanelInTab>,
     area_of_pages: AreaOfPages,
     /// `None` until someone wants those presses.
     use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
@@ -73,6 +77,19 @@ pub struct WindowLayout {
 pub struct FloatingPanelClosed(pub Panel);
 
 impl EventEmitter<FloatingPanelClosed> for WindowLayout {}
+
+/// A mod came into a tab that is on screen, or a tab with one closed or shows something else.
+/// Those that came need a view: see [`WindowLayout::panels_in_tabs_to_fill`].
+pub struct PanelsInTabsChanged;
+
+impl EventEmitter<PanelsInTabsChanged> for WindowLayout {}
+
+/// A mod that has the whole area of the pages while its tab is on screen.
+struct PanelInTab {
+    tab: TabId,
+    /// Its ID is that of the tab.
+    panel: Panel,
+}
 
 /// One that is on screen.
 struct OpenFloatingPanel {
@@ -121,6 +138,20 @@ impl WindowLayout {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&problems, |_, _, cx| cx.notify()).detach();
+        // For when nobody has to choose the next tab any more.
+        cx.observe(&browser, |this, _, cx| this.follow_tabs(cx))
+            .detach();
+        let this = cx.weak_entity();
+        let follow_tabs = move |key, cx: &mut App| {
+            if matches!(key, Key::Tabs | Key::ShownTab) {
+                let this = this.clone();
+                // The tabs are still being changed now.
+                cx.defer(move |cx| {
+                    this.update(cx, |this, cx| this.follow_tabs(cx)).ok();
+                });
+            }
+        };
+        when_something_changes(follow_tabs, cx);
         // A mod that had the keyboard may have gone. Without this, shortcuts
         // would stop working until the next click.
         cx.on_focus_lost(window, |this, window, cx| {
@@ -142,9 +173,12 @@ impl WindowLayout {
             drawn_lengths: Rc::default(),
             line_drag: None,
             open_floating_panels: Vec::new(),
+            panels_in_tabs: Vec::new(),
             area_of_pages: Rc::default(),
             use_side_button_of_mouse: None,
         };
+        // Tabs from before the browser was closed are there already.
+        this.follow_tabs(cx);
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
         // shortcuts wouldn't work in a window without tabs.
         this.focus_page(window, cx);
@@ -161,15 +195,79 @@ impl WindowLayout {
     }
 
     /// Every panel of the layout on screen, including hidden ones and closed floating ones.
+    /// Then the mods in tabs, also in tabs that aren't on screen now.
     pub fn panels(&self) -> impl Iterator<Item = &Panel> {
-        self.tree.panels()
+        let in_tabs = self.panels_in_tabs.iter().map(|in_tab| &in_tab.panel);
+        self.tree.panels().chain(in_tabs)
     }
 
-    /// Those that you can see, in the order of the layout. Open floating ones are last.
-    pub fn panels_on_screen(&self) -> Vec<&Panel> {
+    /// Those that you can see, in the order of the layout. Then the mod in the tab on screen,
+    /// and open floating ones are last.
+    pub fn panels_on_screen(&self, cx: &App) -> Vec<&Panel> {
         let mut panels = self.tree.panels_on_screen();
+        if self.tree.shows_pages() {
+            panels.extend(self.shown_panel_in_tab(cx));
+        }
         panels.extend(self.open_floating_panels.iter().map(|open| &open.panel));
         panels
+    }
+
+    /// The mods in tabs that have no view yet. Give each one with [`Self::replace_view`].
+    pub fn panels_in_tabs_to_fill(&self) -> Vec<Panel> {
+        let panels = self.panels_in_tabs.iter().map(|in_tab| &in_tab.panel);
+        panels
+            .filter(|panel| !self.mod_views.contains_key(&panel.id))
+            .cloned()
+            .collect()
+    }
+
+    /// `None` if the tab on screen has a page.
+    fn shown_panel_in_tab(&self, cx: &App) -> Option<&Panel> {
+        let shown = self.browser.read(cx).read_tab_store().shown()?;
+        self.find_panel_in_tab(shown)
+    }
+
+    fn find_panel_in_tab(&self, tab: TabId) -> Option<&Panel> {
+        let mut in_tabs = self.panels_in_tabs.iter();
+        Some(&in_tabs.find(|in_tab| in_tab.tab == tab)?.panel)
+    }
+
+    /// Makes a panel for the mod in the tab on screen, if it has none, and drops those whose
+    /// tab has closed or shows something else.
+    fn follow_tabs(&mut self, cx: &mut Context<Self>) {
+        let browser = self.browser.read(cx);
+        let tabs = browser.read_tab_store();
+        let leaving = browser.leaving_tab();
+        let find_mod_in = |tab: TabId| match tabs.tab(tab)?.shows() {
+            ShownInTab::Mod(mod_id) => Some(mod_id),
+            ShownInTab::WebPage => None,
+        };
+        let mod_views = &mut self.mod_views;
+        let mut have_changed = false;
+        self.panels_in_tabs.retain(|PanelInTab { tab, panel }| {
+            let stays = leaving == Some(*tab) || find_mod_in(*tab) == Some(&panel.mod_id);
+            if !stays {
+                mod_views.remove(&panel.id);
+                have_changed = true;
+            }
+            stays
+        });
+        if let Some(tab) = tabs.shown()
+            && let Some(mod_id) = find_mod_in(tab)
+            && self.find_panel_in_tab(tab).is_none()
+        {
+            let panel = Panel {
+                id: tab.to_string(),
+                mod_id: mod_id.into(),
+                is_frameless: false,
+            };
+            self.panels_in_tabs.push(PanelInTab { tab, panel });
+            have_changed = true;
+        }
+        if have_changed {
+            cx.emit(PanelsInTabsChanged);
+            cx.notify();
+        }
     }
 
     /// Whether this mod has a panel in a row or column, hidden or not.
@@ -351,8 +449,11 @@ impl WindowLayout {
         self.file_in_use = layout.file;
         self.mod_views.extend(new_views);
         let tree = &self.tree;
-        self.mod_views
-            .retain(|id, _| tree.panels().any(|panel| panel.id == *id));
+        let in_tabs = &self.panels_in_tabs;
+        self.mod_views.retain(|id, _| {
+            let is_in_tab = in_tabs.iter().any(|in_tab| in_tab.panel.id == *id);
+            is_in_tab || tree.panels().any(|panel| panel.id == *id)
+        });
         self.open_floating_panels.retain_mut(|open| {
             let mut floating = tree.floating.iter();
             let floating = floating.find(|floating| floating.panel == open.panel);
@@ -774,6 +875,7 @@ impl WindowLayout {
         div().absolute().child(listener)
     }
 
+    /// The page or the mod of the tab on screen.
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let browser = self.browser.read(cx);
         let area_of_pages = self.area_of_pages.clone();
@@ -786,23 +888,26 @@ impl WindowLayout {
             .relative()
             .child(note_area.absolute().top_0().left_0().size_full())
             .debug_selector(|| "pages".into())
-            .map(|area| match browser.shown_view() {
-                Some(page) => area.child(page),
-                None => match browser.leaving_view() {
-                    Some(page) => area.relative().child(page).child(
-                        div()
-                            .absolute()
-                            .size_full()
-                            .top_0()
-                            .left_0()
-                            .track_focus(browser.empty_focus())
-                            .occlude(),
-                    ),
-                    None => area
-                        .track_focus(browser.empty_focus())
-                        .p_4()
-                        .child("No tab open"),
-                },
+            .map(|area| {
+                if let Some(page) = browser.shown_view() {
+                    return area.child(page);
+                }
+                let area = area.track_focus(browser.empty_focus());
+                if let Some(panel) = self.shown_panel_in_tab(cx) {
+                    return area.child(self.render_panel(panel, cx));
+                }
+                let leaving = browser.leaving_view().map(IntoElement::into_any_element);
+                let leaving = leaving.or_else(|| {
+                    let panel = self.find_panel_in_tab(browser.leaving_tab()?)?;
+                    Some(self.render_panel(panel, cx).into_any_element())
+                });
+                match leaving {
+                    // With a shield over it.
+                    Some(leaving) => area
+                        .child(leaving)
+                        .child(div().absolute().size_full().top_0().left_0().occlude()),
+                    None => area.p_4().child("No tab open"),
+                }
             })
     }
 
@@ -1484,8 +1589,8 @@ mod tests {
             { "mod": "second" }
         ] }"#;
         let (view, _, cx) = open_with_layout(layout, cx);
-        view.read_with(cx, |view, _| {
-            let on_screen = view.panels_on_screen().into_iter();
+        view.read_with(cx, |view, cx| {
+            let on_screen = view.panels_on_screen(cx).into_iter();
             let on_screen: Vec<_> = on_screen.map(|panel| panel.mod_id.as_str()).collect();
             assert_eq!(on_screen, ["first", "second"]);
             assert_eq!(view.panels().count(), 4);

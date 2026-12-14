@@ -1,6 +1,6 @@
 ---
 name: change-mod-writing
-description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to add, change or turn off a keyboard shortcut, to add or remove a menu item, to show something in a box over the page, to change or hide something on a website, to move or resize parts of the window, or to create, edit or debug a mod.
+description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to add, change or turn off a keyboard shortcut, to add or remove a menu item, to show something in a box over the page or in a tab, to change or hide something on a website, to move or resize parts of the window, or to create, edit or debug a mod.
 ---
 
 # Writing a change-browse mod
@@ -16,6 +16,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - The shipped view `search-box` is the box that Cmd+T opens over the page. An address or words to search for open in a new tab, through `tab-opener`. For a Cmd+T that opens the start page at once, add `"cmd-t": "tab-opener.openNewTab"` to `shortcuts.json`.
 - The shipped view `find-in-page` is the small box that Cmd+F opens in the corner of the page. Cmd+G and Cmd+Shift+G go to the next and previous match. It uses [`core/page`](#text-on-a-page-corepage), as any mod can.
 - The shipped view `installed-mods-list` lists every mod, from **Mods → Show All Mods…**. It only shows them: turning one on or off isn't built yet.
+- Any view mod can [have a whole tab](#a-mod-in-a-tab), at an address such as `mod://bookmarks-page`.
 - [Menu items](#menu-items) and [floating panels](#floating-panels), boxes over the page, are lines in `layout.json`.
 - Every keyboard shortcut is a line in [`shortcuts.json`](#shortcuts), and can run any action of a mod.
 - Saving a mod, `layout.json` or `shortcuts.json` updates the window within a second. No page reloads.
@@ -56,7 +57,7 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 | 2 | Part of it was **not checked**, and it says which part and why. Don't report this as success |
 
 - "The previous version is still running" means that your change isn't running.
-- "Running now" lists the mods in the layout. If yours isn't there, add it to `layout.json`.
+- "Running now" lists the mods in the layout, and those in tabs that have been on screen. If yours isn't there, add it to `layout.json`, or ask the user to open [its tab](#a-mod-in-a-tab).
 - Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then. You can [try actions yourself](#try-actions-without-clicking).
 - Work that `init()` starts with `cx.spawn` may finish after `check` does. Run it again to see its errors.
 - Messages from `console.log()` stay after a reload, so some may be from an older version.
@@ -97,6 +98,7 @@ init(props, cx) {
 | Move, resize, hide or add a panel | `layout.json` |
 | Change what is inside a panel | The mod |
 | Show a panel in a box over the page | [`floating`](#floating-panels) in `layout.json` |
+| Give a mod a whole tab, such as a screen with all bookmarks | [Its address](#a-mod-in-a-tab), and nothing in the layout itself |
 | Add, change or remove a menu item | [`menu`](#menu-items) in `layout.json` |
 | Show or hide a panel with a key | [`showOrHidePanel`](#show-or-hide-a-panel) in `shortcuts.json` |
 | Show, hide or open a panel from a button in a mod | [`runAction`](#run-any-action-from-a-view-mod) |
@@ -186,6 +188,24 @@ return v_flex().id("box").w("24rem").p(10).rounded(12)
 
 `.plain()` takes the border and background off a `TextField`, for a box that has its own. If the mod is broken, the browser draws its usual frame, with the error and a ×.
 
+### A mod in a tab
+
+**Any view mod can fill a tab, where a web page would be.** Use that for a whole screen, such as all bookmarks or settings. It is an ordinary view mod, and needs no line in `row`, `column` or `floating`. You open its address, `mod://` and the name of its folder:
+
+```json
+{ "title": "Show All Bookmarks", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://bookmarks-page" } }
+```
+
+That is a [menu item](#menu-items). The same action and arguments work for a [key](#shortcuts), and from a view with [`runAction`](#run-any-action-from-a-view-mod). The user can also type the address. Nothing else opens the mod, so add one of these.
+
+- If a tab has the mod already, `tab-opener` shows that one. `openTab("mod://bookmarks-page")` opens one more, with its own state.
+- The mod keeps running behind other tabs, with everything on `this`. It stops when its tab closes. After a restart the tab is back, but `this` is empty, so put what should stay in a [data mod](#data-mods).
+- The tab is called after the `title` in `mod.json`, and has its first letter as an icon. The mod can't change either while it runs.
+- Open websites with `openTab(url)`, so that the mod stays. With `navigateTab()` the website takes its place, and Back doesn't return to it.
+- Back, Forward, Reload, zoom and find in page do nothing there. A page that is wider or longer than the tab must scroll by itself: `.overflow_y_scroll()`.
+- Its own [actions](#actions-of-a-view-mod) run while its tab is on screen.
+- A website can't open it, and a decision about a link can't lead to it.
+
 ### Menu items
 
 Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.json`](#shortcuts), and `arguments` if the action must be told something.
@@ -226,7 +246,7 @@ If no mod has the action, add it to one. Copy a shipped mod for that only if you
 ## Add a mod
 
 1. Create `mods/<name>/` in the setup folder, with the two files below. The name can't be `browser`.
-2. For a view mod, add `{ "mod": "<name>", "size": 200 }` to `layout.json`. After `pages` in a `row` is on the right. Or put it in [a box over the page](#floating-panels). A [data mod](#data-mods) or a [site mod](#site-mods) doesn't go in there.
+2. For a view mod, add `{ "mod": "<name>", "size": 200 }` to `layout.json`. After `pages` in a `row` is on the right. Or put it in [a box over the page](#floating-panels) or [in a tab](#a-mod-in-a-tab). A [data mod](#data-mods) or a [site mod](#site-mods) doesn't go in there.
 3. [Run `check`](#check-every-change).
 
 Write the mod first. Otherwise the window says that it isn't installed until you have.
@@ -380,7 +400,7 @@ export default class AddressBar extends View {
 - Use arrow functions, so that `this` is the view. The view is drawn again afterwards, so you don't need `cx.notify()`.
 - An action gets one object with its arguments, or nothing. With `({ by }) => …`, whoever runs it must give them. With `({ by = 1 } = {}) => …`, it can leave them out.
 - It can be `async`. What it returns is ignored. An error is shown with the key, or goes to the view that ran it.
-- If its panel is [hidden](#show-or-hide-a-panel), that is shown first. While its floating panel is closed, the action doesn't run. If the mod is in two panels, the first in `layout.json` gets it.
+- If its panel is [hidden](#show-or-hide-a-panel), that is shown first. While its floating panel is closed, or its [tab](#a-mod-in-a-tab) isn't on screen, the action doesn't run. If the mod is in two panels, the first in `layout.json` gets it.
 - Put anything that isn't about the screen in a [data mod](#data-mods), because that works without a panel.
 
 ## Run any action from a view mod
@@ -418,6 +438,7 @@ const bookmark = await runAction("bookmarks.add", { url, title });
 A tab is `{ id, title, url, live, openedAt, lastViewedAt, openerId }`.
 
 - `id` is a GUID, and says nothing about the order. `title` can be empty, so fall back to `url`.
+- A `url` that starts with `mod://` means that the tab shows [a mod](#a-mod-in-a-tab), and no page.
 - `live` is `"none"`, `"loading"` or `"ready"`. `none` is a tab from before the browser was closed. Its page loads when it is shown, or with `loadTab`.
 - Times are milliseconds, like `Date.now()`. `lastViewedAt` is missing if the tab was never shown.
 - `openerId` is the tab it was opened from. It is missing if there is none, and after a restart.

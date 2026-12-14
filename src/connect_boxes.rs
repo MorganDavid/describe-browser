@@ -241,6 +241,23 @@ pub fn connect_boxes(
         }
     };
     when_something_changes(recolor_highlights, cx);
+    let (told, titles_of) = (browser.downgrade(), installed_mods.downgrade());
+    let tell_titles_of_mods = move |key, cx: &mut App| {
+        if key == Key::InstalledMods {
+            let (browser, installed_mods) = (told.clone(), titles_of.clone());
+            // The list is still being changed now.
+            cx.defer(move |cx| {
+                if let (Some(browser), Some(installed)) =
+                    (browser.upgrade(), installed_mods.upgrade())
+                {
+                    let mods = installed.read(cx).list().iter();
+                    let titles = mods.map(|it| (it.id.clone(), it.title.clone())).collect();
+                    browser.update(cx, |browser, cx| browser.set_titles_of_mods(titles, cx));
+                }
+            });
+        }
+    };
+    when_something_changes(tell_titles_of_mods, cx);
     let told = data_mods.downgrade();
     let pass_on_event = move |_: Entity<Browser>, event: &BrowserEvent, cx: &mut App| {
         if let Some(data_mods) = told.upgrade() {
@@ -440,6 +457,8 @@ mod tests_of_core_page;
 mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_hooks;
+#[cfg(test)]
+mod tests_of_mods_in_tabs;
 #[cfg(test)]
 mod tests_of_shortcuts;
 #[cfg(test)]

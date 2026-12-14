@@ -52,6 +52,9 @@ const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// with a doctype and no style at all.
 const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" type="image/svg+xml" href="icon.svg"><style>h1 { color: black }</style><h1 id="target">Hello</h1>CONTENT
 <a id="download" href="/report.txt?clicked" download></a>
+<a id="to-mod" href="mod://tab-page"></a><a id="to-mod-in-new-tab" href="mod://tab-page" target="_blank"></a>
+<button id="go-to-mod" onclick="location.href = 'mod://tab-page'"></button>
+<button id="open-mod" onclick="window.open('mod://tab-page')"></button>
 <button id="move" onclick="history.pushState(null, '', '/elsewhere/page')"></button>
 <script>
 document.cookie = "who=you; path=/";
@@ -603,7 +606,7 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 9] = [
+    let checks: [(&str, Check); 10] = [
         ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
         ("a mod stays on its own site", a_mod_stays_on_its_own_site),
@@ -616,6 +619,7 @@ fn site_mods_work_in_webkit() {
         ("ads are blocked", ads_are_blocked),
         ("text is found and coloured", text_is_found_and_coloured),
         ("the never list", a_site_on_the_never_list_is_untouched),
+        ("websites can't open a mod", websites_can_not_open_a_mod),
     ];
     for (name, check) in checks {
         let began = Instant::now();
@@ -670,6 +674,55 @@ fn files_are_downloaded(browser: &Browser) {
     let after = browser.click("#download");
     assert_eq!(after["id"], page["id"]);
     browser.wait_for_file("home/Downloads/report 2.txt");
+}
+
+/// Says which tabs there are whenever a page has loaded.
+const TAB_TELLER: &str = r#"import { getOpenTabs } from "core/tabs";
+export default {
+  events: {
+    "page.onLoad": ({ url }) =>
+      console.log("tabs " + JSON.stringify({ url, all: getOpenTabs().map((tab) => tab.url) })),
+  },
+};"#;
+
+/// Not a site mod either. A mod that has a tab may do more than a website.
+fn websites_can_not_open_a_mod(browser: &Browser) {
+    let describe =
+        |kind: &str| format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1" }}"#);
+    browser.write("mods/tab-teller/mod.json", &describe("data"));
+    browser.write("mods/tab-teller/main.js", TAB_TELLER);
+    browser.write("mods/tab-page/mod.json", &describe("view"));
+    browser.write(
+        "mods/tab-page/main.js",
+        r#"import { View, div } from "gpui-kit";
+export default class TabPage extends View { render() { return div(); } }"#,
+    );
+    browser.assert_no_problems();
+    let visit_and_read_tabs = |address: &str| -> Vec<String> {
+        browser.visit(SITE, address);
+        let is_about_it = |line: &&str| line.contains("tabs {") && line.contains(address);
+        browser.wait_until_page(|_| browser.log().lines().any(|line| is_about_it(&line)));
+        let log = browser.log();
+        let said = log.lines().find(is_about_it).unwrap();
+        let said: Value = serde_json::from_str(said.split_once("tabs ").unwrap().1).unwrap();
+        serde_json::from_value(said["all"].clone()).unwrap()
+    };
+    let before = visit_and_read_tabs("/page?before-links-to-mods");
+    let page = browser.look();
+    for way in ["#to-mod", "#to-mod-in-new-tab", "#go-to-mod", "#open-mod"] {
+        browser.click(way);
+        // Nothing says that nothing happens.
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(browser.look()["id"], page["id"], "{way}");
+    }
+    let after = visit_and_read_tabs("/page?after-links-to-mods");
+    assert_eq!(after.len(), before.len(), "{after:?}");
+    assert!(
+        !after.iter().any(|url| url.starts_with("mod:")),
+        "{after:?}"
+    );
+    let (report, _) = browser.ask_for_problems();
+    assert!(!report.contains("mods/tab-page"), "{report}");
 }
 
 /// Says what it found, and colours it. It is a data mod, so the colours stay.
