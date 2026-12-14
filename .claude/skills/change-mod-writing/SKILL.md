@@ -83,7 +83,7 @@ Call the action from `init()` for a moment, look at the result with `check` and 
 ```js
 init(props, cx) {
   cx.spawn(async (cx) => {
-    await runDataModAction("notes", "add", { text: "A test" });
+    await runAction("notes.add", { text: "A test" });
   });
 }
 ```
@@ -99,6 +99,7 @@ init(props, cx) {
 | Show a panel in a box over the page | [`floating`](#floating-panels) in `layout.json` |
 | Add, change or remove a menu item | [`menu`](#menu-items) in `layout.json` |
 | Show or hide a panel with a key | [`showOrHidePanel`](#show-or-hide-a-panel) in `shortcuts.json` |
+| Show, hide or open a panel from a button in a mod | [`runAction`](#run-any-action-from-a-view-mod) |
 | Make a key do something, or nothing | [`shortcuts.json`](#shortcuts) |
 
 A mod can't choose its own panel. Never set a panel's position or width in its code.
@@ -134,14 +135,15 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 
 ### Show or hide a panel
 
-**The browser gives every mod in a `row` or `column` the action `showOrHidePanel`.** Cmd+S runs it for the list of tabs. For another panel, add a [key](#shortcuts) or a [menu item](#menu-items): `"cmd-shift-b": "address-bar.showOrHidePanel"`.
+**The browser gives every mod in a `row` or `column` the actions `showPanel`, `hidePanel` and `showOrHidePanel`.** Cmd+S runs the last one for the list of tabs. For another panel, add a [key](#shortcuts) or a [menu item](#menu-items): `"cmd-shift-b": "address-bar.showOrHidePanel"`.
 
+- A button in a view runs them with [`runAction`](#run-any-action-from-a-view-mod). A view can hide itself too, but then something else must bring it back, such as a key.
 - The rest of the window takes the space at once, and no page reloads.
 - The mod keeps running while its panel is hidden, with everything on `this`. It comes back with the same size.
 - Running another [action of the mod](#actions-of-a-view-mod) shows the panel first. So Cmd+L also works while the address bar is hidden.
 - To start with a hidden panel, give it `"hidden": true`. After a restart, or when you save `layout.json`, the file decides again.
-- If the mod is in two panels, it is about the first in `layout.json`.
-- Never write an action with that name yourself.
+- If the mod is in two panels, they are about the first in `layout.json`.
+- Never write an action with one of those names yourself.
 
 ### Floating panels
 
@@ -157,7 +159,7 @@ A box over the page, usually with the mod's title and × at the top. Any view mo
 }
 ```
 
-- **The browser gives every mod in `floating` the action `openFloatingPanel`.** Run it from a menu item or a [key](#shortcuts): `"cmd-b": "bookmarks-list.openFloatingPanel"`. Without one of those, nothing opens it, so add one. Never write an action with that name yourself.
+- **The browser gives every mod in `floating` the action `openFloatingPanel`.** Run it from a menu item or a [key](#shortcuts): `"cmd-b": "bookmarks-list.openFloatingPanel"`. Or run it from [another view](#run-any-action-from-a-view-mod). Without one of those, nothing opens it, so add one. Never write an action with that name yourself.
 - `width` and `height` are pixels, and needed, except with [`frameless`](#frameless). The bar at the top takes 44 of the height.
 - `position` is `center` (the middle of the window, and the default), `topLeft`, `topRight`, `bottomLeft` or `bottomRight`. A corner is one of the page, so it never covers the tabs.
 - Escape, × and a click outside close it. Don't draw a title, a close button or a border around the mod.
@@ -206,7 +208,7 @@ Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.jso
 
 - **Only write what should change.** The shipped lines stay, so never copy them. They are in `shortcuts.json` in this repository, or in the app's `Contents/Resources/`. Look there first, because the key may do this already.
 - An action is the name of a mod's folder, a dot, and one of its `actions`. [Data mods](#data-mods) and [view mods](#actions-of-a-view-mod) can have them, yours and the shipped ones.
-- Every mod in [`floating`](#floating-panels) also has `openFloatingPanel`, and every mod in a `row` or `column` has [`showOrHidePanel`](#show-or-hide-a-panel).
+- Every mod in [`floating`](#floating-panels) also has `openFloatingPanel`, and every mod in a `row` or `column` has [`showPanel`, `hidePanel` and `showOrHidePanel`](#show-or-hide-a-panel).
 - The browser itself has only `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut` and `browser.resetZoom`.
 - Use the longer form if an action must be told something. `check` says when it must.
 - `null` turns a key off, and then the page gets it.
@@ -363,7 +365,7 @@ export default class AddressField extends View {
 
 ## Actions of a view mod
 
-Something that belongs to what is on screen, such as putting the cursor in a field, can be an action that [a key](#shortcuts) or [a menu item](#menu-items) runs:
+Something that belongs to what is on screen, such as putting the cursor in a field, can be an action that [a key](#shortcuts), [a menu item](#menu-items) or [a view](#run-any-action-from-a-view-mod) runs:
 
 ```js
 export default class AddressBar extends View {
@@ -376,10 +378,31 @@ export default class AddressBar extends View {
 ```
 
 - Use arrow functions, so that `this` is the view. The view is drawn again afterwards, so you don't need `cx.notify()`.
-- An action gets one object with its arguments, or nothing. With `({ by }) => …`, the shortcut must give them. With `({ by = 1 } = {}) => …`, it can leave them out.
-- It can be `async`. What it returns is ignored, and an error is shown with the key.
+- An action gets one object with its arguments, or nothing. With `({ by }) => …`, whoever runs it must give them. With `({ by = 1 } = {}) => …`, it can leave them out.
+- It can be `async`. What it returns is ignored. An error is shown with the key, or goes to the view that ran it.
 - If its panel is [hidden](#show-or-hide-a-panel), that is shown first. While its floating panel is closed, the action doesn't run. If the mod is in two panels, the first in `layout.json` gets it.
 - Put anything that isn't about the screen in a [data mod](#data-mods), because that works without a panel.
+
+## Run any action from a view mod
+
+`runAction` from `core/actions` runs every action that [`shortcuts.json`](#shortcuts) can, by the same name:
+
+```js
+import { runAction } from "core/actions";
+
+// In clicks and other events:
+runAction("vertical-tabs.hidePanel");
+runAction("installed-mods-list.openFloatingPanel");
+runAction("browser.zoomIn");
+const bookmark = await runAction("bookmarks.add", { url, title });
+```
+
+- It returns a promise, which fails if the action does. Only an action of a data mod gives something back.
+- `check` knows every action that is installed, with its arguments and result. So write the whole name as text, and don't put it together from parts.
+- A view can run its own actions too, also those of its panel. But call a method of your own directly.
+- The actions of `browser` are about the tab on screen. For any other tab, use [`core/tabs`](#tabs-coretabs).
+- It doesn't work in `render()`, and data mods and site mods don't have it.
+- **Never let two actions run each other.** A mod that runs more than 100 in a second is refused for the rest of that second, with `loop detected`. For many things at once, write one action that takes a list.
 
 ## Tabs: `core/tabs`
 
@@ -577,7 +600,8 @@ const dataMod = {
 ### Use one in a view
 
 ```js
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 
 // In render():
 const { status, data, error } = readFromDataMod("bookmarks", "list");
@@ -586,7 +610,7 @@ const { status, data, error } = readFromDataMod("bookmarks", "list");
 add(cx, tab) {
   cx.spawn(async (cx) => {
     try {
-      await runDataModAction("bookmarks", "add", { url: tab.url, title: tab.title });
+      await runAction("bookmarks.add", { url: tab.url, title: tab.title });
       this.message = "";
     } catch (error) {
       this.message = `Could not save: ${error.message}`;

@@ -6,6 +6,7 @@ mod shortcut_files;
 
 use crate::{
     actions::{ActionToRun, Actions, WhyItDidNotRun},
+    causes::Cause,
     mod_finder::{ShortcutFiles, TextFile},
     problem_list::{About, LoadResult, ProblemList},
 };
@@ -13,8 +14,9 @@ use gpui::{
     Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, NativeView,
     NavigationDirection,
 };
+use serde_json::Value;
 use shortcut_files::{MOUSE_BACK, MOUSE_FORWARD, UnderstoodFile, understand_shortcuts};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
 /// whole kinds of actions, whatever their keys are.
@@ -33,7 +35,7 @@ pub fn reserve_shortcuts(view: &NativeView) {
 }
 
 pub struct Shortcuts {
-    actions: Actions,
+    actions: Rc<Actions>,
     problems: Entity<ProblemList>,
     yours: UsedFile,
     shipped: UsedFile,
@@ -71,7 +73,7 @@ impl UsedFile {
 
 impl Shortcuts {
     /// No key does anything until [`Self::read_files`] is called.
-    pub fn new(actions: Actions, problems: Entity<ProblemList>, cx: &mut App) -> Entity<Self> {
+    pub fn new(actions: Rc<Actions>, problems: Entity<ProblemList>, cx: &mut App) -> Entity<Self> {
         let this = cx.new(|_| Self {
             actions,
             problems,
@@ -207,7 +209,7 @@ impl Shortcuts {
         let Some(runs) = self.working.get(key).cloned() else {
             return;
         };
-        let outcome = self.actions.run_action(runs, cx);
+        let outcome = self.actions.run_action(runs, Cause::browser(), cx);
         let key = key.to_string();
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
@@ -221,11 +223,11 @@ impl Shortcuts {
     fn note_outcome(
         &mut self,
         key: String,
-        outcome: Result<(), WhyItDidNotRun>,
+        outcome: Result<Value, WhyItDidNotRun>,
         cx: &mut Context<Self>,
     ) {
         match outcome {
-            Ok(()) => self.failed.remove(&key),
+            Ok(_) => self.failed.remove(&key),
             // Such as the key for the next match, while the box for that is closed.
             Err(WhyItDidNotRun::NotOnScreen { mod_id, .. }) => {
                 let message = format!(

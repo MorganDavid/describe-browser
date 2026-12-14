@@ -4,6 +4,7 @@
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},
+    causes::Cause,
     layout::{MenuItem, MenuItems},
     mod_finder::ModFinder,
     problem_list::{About, LoadResult, ProblemList},
@@ -13,7 +14,8 @@ use gpui::{
     Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, Menu, OsAction, actions,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
-use std::path::PathBuf;
+use serde_json::Value;
+use std::{path::PathBuf, rc::Rc};
 
 actions!(
     change_browse,
@@ -38,7 +40,7 @@ struct RunMenuItem {
 }
 
 pub struct MenuBar {
-    actions: Actions,
+    actions: Rc<Actions>,
     problems: Entity<ProblemList>,
     ignores_your_files: bool,
     items: MenuItems,
@@ -53,7 +55,7 @@ pub struct MenuBar {
 impl MenuBar {
     /// Has only the fixed items until [`Self::set_items`] is called.
     pub fn new(
-        actions: Actions,
+        actions: Rc<Actions>,
         problems: Entity<ProblemList>,
         mod_finder: &ModFinder,
         cx: &mut App,
@@ -174,7 +176,9 @@ impl MenuBar {
     }
 
     fn run(&mut self, item: MenuItem, cx: &mut Context<Self>) {
-        let outcome = self.actions.run_action(item.runs.clone(), cx);
+        let outcome = self
+            .actions
+            .run_action(item.runs.clone(), Cause::browser(), cx);
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
             let note =
@@ -187,7 +191,7 @@ impl MenuBar {
     fn note_outcome(
         &mut self,
         item: MenuItem,
-        outcome: Result<(), WhyItDidNotRun>,
+        outcome: Result<Value, WhyItDidNotRun>,
         cx: &mut Context<Self>,
     ) {
         self.failed.retain(|(failed, _)| *failed != item);

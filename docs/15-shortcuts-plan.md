@@ -155,6 +155,17 @@ export default class AddressBar extends View {
 
 **Done when** Cmd+L selects the address while a page has the keyboard, and your own view mod can have a shortcut too.
 
+### Actions from view mods
+
+**Built on 14 December 2026.** A view mod runs any action by the name that it has here, with `runAction("vertical-tabs.hidePanel")` from `core/actions`. It replaced `runDataModAction`, which could only reach data mods.
+
+| Question | Decision |
+|---|---|
+| Who can use it? | View mods. A data mod never uses another mod, and site mods can't reach the core |
+| Is it typed? | Yes. The browser lists what every mod exports in `types/actions.d.ts`, so names, arguments and results come from the mods themselves |
+| Do functions such as `openTab` become actions? | No. They work on any tab, and data mods need them too. What you would put on a key is an action |
+| What about two views that run each other's actions without end? | Nothing in the design can rule that out. So a mod may run 100 actions in a second, and is named in an error after that. Following the chain isn't possible, because a view that has waited no longer knows what it was asked |
+
 ## Later
 
 Each needs its own requirements first.
@@ -162,7 +173,7 @@ Each needs its own requirements first.
 | | What step 1 gives it | What is missing |
 |---|---|---|
 | **A list of shortcuts**, drawn by a mod | Actions knows every action, and Shortcuts every key | A function for view mods, such as `getActions()`: name, title and keys of each. Small |
-| **Cmd+P**: search every action | The same list, and one way to run any of them | `getActions()` and `runAction(name)`, the [structured definition](#do-we-need-a-more-structured-definition-now), and a panel above the page, which [isn't built](12-hooks-plan.md#later-what-mods-can-ask-for). The fuzzy search itself is a mod |
+| **Cmd+P**: search every action | The same list, and one way to run any of them | `getActions()`, the [structured definition](#do-we-need-a-more-structured-definition-now), and a panel above the page, which [isn't built](12-hooks-plan.md#later-what-mods-can-ask-for). The fuzzy search itself is a mod |
 | **A window to change shortcuts** | One line for each key, so a program can change one | A request that writes `shortcuts.json`. Until now the browser never changes your files |
 
 ## What we tested

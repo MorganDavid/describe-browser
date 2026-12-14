@@ -3,7 +3,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 import { getShownTab, openTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { Button, IconButton, ListRow } from "core/ui";
@@ -18,7 +19,7 @@ export default class BookmarksPanel extends View {
     return v_flex().size_full().p(8).gap(8)
       .child(Button.new("add").icon("bookmark-plus").label("Bookmark this page").disabled(!tab)
         .on_click((event, cx) =>
-          this.change(cx, "add", { url: tab.url, title: tab.title || tab.url })))
+          this.change(cx, () => runAction("bookmarks.add", { url: tab.url, title: tab.title || tab.url }))))
       .when(this.problem !== "", (panel) => panel.child(renderProblem(this.problem)))
       .child(v_flex().id("bookmarks").flex_1().min_h_0().overflow_y_scroll().gap(2)
         .children(this.renderBookmarks()));
@@ -36,15 +37,15 @@ export default class BookmarksPanel extends View {
   renderBookmark({ id, url, title }) {
     return ListRow.new(id).icon("bookmark").label(title)
       .end_on_hover(IconButton.new(`remove-${id}`, "x").small().tooltip("Remove")
-        .on_click((event, cx) => this.change(cx, "remove", { id })))
+        .on_click((event, cx) => this.change(cx, () => runAction("bookmarks.remove", { id }))))
       .on_click(() => openTab(url));
   }
 
-  change(cx, action, options) {
+  change(cx, act) {
     cx.spawn(async (cx) => {
       let problem = "";
       try {
-        await runDataModAction("bookmarks", action, options);
+        await act();
       } catch (error) {
         problem = `Could not change the bookmarks: ${error.message}`;
       }

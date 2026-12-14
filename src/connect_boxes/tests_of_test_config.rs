@@ -1107,6 +1107,48 @@ fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+const RUN_ACTIONS_PANEL: &str = "panel run-actions-panel";
+
+#[gpui::test]
+fn a_mod_runs_any_action(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    click_in(RUN_ACTIONS_PANEL, 155., 24., cx);
+    assert!(is_floating_panel_open(cx));
+    press_keys("escape", cx);
+    assert!(!is_floating_panel_open(cx));
+    click_in(RUN_ACTIONS_PANEL, 253., 24., cx);
+    let calls = setup.web.calls(tab);
+    assert!(calls.last().unwrap().starts_with("zoom"), "{calls:?}");
+    press_keys("cmd-0", cx);
+    click_in(RUN_ACTIONS_PANEL, 57., 24., cx);
+    assert!(cx.debug_bounds(RUN_ACTIONS_PANEL).is_none());
+    for _ in 0..2 {
+        choose_menu_item("Mods", "Show the Action Buttons", cx);
+        assert!(cx.debug_bounds(RUN_ACTIONS_PANEL).is_some());
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_mod_in_a_loop_is_stopped(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    click_in(RUN_ACTIONS_PANEL, 351., 24., cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    let expected = "loop detected: run-actions-panel is behaving badly and keeps repeating calls";
+    assert!(text.contains(expected), "{text}");
+    wait_a_second(cx);
+    // Whatever the window says about it is above the buttons, so this is measured from below.
+    let buttons = bounds_of(RUN_ACTIONS_PANEL, cx);
+    click(
+        point(buttons.left() + px(253.), buttons.bottom() - px(24.)),
+        cx,
+    );
+    assert!(setup.web.calls(tab).last().unwrap().starts_with("zoom"));
+}
+
 /// Returns what was in the file before.
 fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
     let before = setup.folder.read("setup/layout.json");

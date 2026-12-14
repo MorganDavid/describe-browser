@@ -5,7 +5,8 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex, Popover, v_flex } from "gpui-base";
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, ListRow, SiteIcon, TextField, TextFieldState } from "core/ui";
@@ -44,7 +45,7 @@ export default class VerticalTabs extends View {
         .when(pinned.length > 0, (list) => list.child(this.renderPinnedTabs(pinned, shownId)))
         .child(ListRow.new("new-tab").icon("plus").label("New tab")
           .on_click((event, cx) =>
-            this.change(cx, () => runDataModAction("tab-opener", "openNewTab"))))
+            this.change(cx, () => runAction("tab-opener.openNewTab"))))
         .children(others.map((item) =>
           this.renderPlace(item, canArrange, item.type === "folder"
             ? this.renderFolder(item)
@@ -65,7 +66,7 @@ export default class VerticalTabs extends View {
         IconButton.new("reopen", "undo-2").tooltip("Reopen closed tab")
           .disabled(closedTabs.data.length === 0)
           .on_click((event, cx) =>
-            this.change(cx, () => runDataModAction("history", "reopenLastClosedTab")))));
+            this.change(cx, () => runAction("history.reopenLastClosedTab")))));
   }
 
   /**
@@ -168,7 +169,7 @@ export default class VerticalTabs extends View {
       choices.push({
         label: pinned ? "Unpin" : "Pin",
         icon: pinned ? "pin-off" : "pin",
-        act: (cx) => this.arrange(cx, "setPinned", { tabId: id, on: !pinned }),
+        act: (cx) => this.change(cx, () => runAction("tab-organizer.setPinned", { tabId: id, on: !pinned })),
       });
     }
     choices.push({ label: "Close", icon: "x", act: () => closeTab(id) });
@@ -189,7 +190,7 @@ export default class VerticalTabs extends View {
       {
         label: "Remove, but keep its tabs",
         icon: "x",
-        act: (cx) => this.arrange(cx, "removeFolder", { id }),
+        act: (cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })),
       },
     ];
   }
@@ -233,7 +234,7 @@ export default class VerticalTabs extends View {
           }))
         .child(IconButton.new(`remove-${id}`, "x").small()
           .tooltip("Remove the folder, but keep its tabs")
-          .on_click((event, cx) => this.arrange(cx, "removeFolder", { id }))))
+          .on_click((event, cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })))))
       .on_click((event, cx) => {
         if (!this.closedFolders.delete(id)) this.closedFolders.add(id);
         cx.notify();
@@ -241,7 +242,7 @@ export default class VerticalTabs extends View {
   }
 
   createFolder(cx) {
-    this.arrange(cx, "createFolder", { name: "New folder" }, (id) => this.startRenaming(id, "New folder"));
+    this.change(cx, () => runAction("tab-organizer.createFolder", { name: "New folder" }), (id) => this.startRenaming(id, "New folder"));
   }
 
   startRenaming(id, name) {
@@ -253,7 +254,7 @@ export default class VerticalTabs extends View {
     const id = this.renamed;
     if (id === null) return;
     this.renamed = null;
-    this.arrange(cx, "renameFolder", { id, name: this.nameField.value() });
+    this.change(cx, () => runAction("tab-organizer.renameFolder", { id, name: this.nameField.value() }));
     cx.notify();
   }
 
@@ -287,25 +288,20 @@ export default class VerticalTabs extends View {
     if (held === null || !neighbour) return;
     if (target.part === "inside") {
       this.closedFolders.delete(neighbour.id);
-      return this.arrange(cx, "move", { id: held, folder: neighbour.id });
+      return this.change(cx, () => runAction("tab-organizer.move", { id: held, folder: neighbour.id }));
     }
     // A folder can't go in another, so it goes beside that one.
     const isFolder = this.items.some(({ id, type }) => id === held && type === "folder");
     const folder = isFolder ? null : neighbour.folder ?? null;
     const anchor = isFolder && neighbour.folder ? neighbour.folder : neighbour.id;
     const after = target.part === "after" ? anchor : this.findItemBefore(anchor, folder, held);
-    this.arrange(cx, "move", { id: held, after, folder });
+    this.change(cx, () => runAction("tab-organizer.move", { id: held, after, folder }));
   }
 
   /** The item that this one comes straight after, in the same folder, or `null`. */
   findItemBefore(id, folder, held) {
     const siblings = this.items.filter((item) => (item.folder ?? null) === folder && item.id !== held);
     return siblings[siblings.findIndex((item) => item.id === id) - 1]?.id ?? null;
-  }
-
-  /** Asks `tab-organizer` for a change. */
-  arrange(cx, action, options, whenDone) {
-    this.change(cx, () => runDataModAction("tab-organizer", action, options), whenDone);
   }
 
   /** Runs an action, and shows why if that fails. */

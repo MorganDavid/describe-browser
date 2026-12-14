@@ -4,8 +4,8 @@ declare module "core/data" {
   /** The browser lists every installed data mod here, in `data-mods.d.ts`. */
   export interface InstalledDataMods {}
 
-  type FunctionsOf<Name extends keyof InstalledDataMods, Group extends "queries" | "actions"> =
-    InstalledDataMods[Name] extends { [Key in Group]: infer Functions } ? Functions : {};
+  type QueriesOf<Name extends keyof InstalledDataMods> =
+    InstalledDataMods[Name] extends { queries: infer Queries } ? Queries : {};
   type ArgumentsOf<Called> = Called extends (...given: infer Given) => any ? Given : never;
   type ResultOf<Called> = Called extends (...given: any) => infer Result ? Awaited<Result> : never;
 
@@ -30,22 +30,10 @@ declare module "core/data" {
    */
   export function readFromDataMod<
     Name extends keyof InstalledDataMods,
-    Query extends keyof FunctionsOf<Name, "queries">,
+    Query extends keyof QueriesOf<Name>,
   >(
     dataMod: Name,
     query: Query,
-    ...queryArguments: ArgumentsOf<FunctionsOf<Name, "queries">[Query]>
-  ): DataModReading<ResultOf<FunctionsOf<Name, "queries">[Query]>>;
-  /**
-   * Asks a data mod for a change, in clicks and other events. The promise has what
-   * the action returned, and fails if the action does.
-   */
-  export function runDataModAction<
-    Name extends keyof InstalledDataMods,
-    Action extends keyof FunctionsOf<Name, "actions">,
-  >(
-    dataMod: Name,
-    action: Action,
-    ...actionArguments: ArgumentsOf<FunctionsOf<Name, "actions">[Action]>
-  ): Promise<ResultOf<FunctionsOf<Name, "actions">[Action]>>;
+    ...queryArguments: ArgumentsOf<QueriesOf<Name>[Query]>
+  ): DataModReading<ResultOf<QueriesOf<Name>[Query]>>;
 }

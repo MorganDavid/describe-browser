@@ -1,8 +1,9 @@
 //! The only door between JavaScript and the browser: the functions that mods
-//! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel` and
-//! `core/page`. Only plain data goes through. See
+//! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
+//! `core/page` and `core/actions`. Only plain data goes through. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
+mod core_actions;
 mod core_data;
 mod core_mods;
 mod core_page;
@@ -12,6 +13,7 @@ mod decisions;
 mod events;
 
 use crate::{
+    actions::{ActionToRun, LaterOutcome},
     browser::{Browser, BrowserEvent, NewTab},
     causes::{Cause, Chain},
     data_mods::DataMods,
@@ -24,6 +26,7 @@ use crate::{
     theme::Theme,
 };
 use anyhow::Result;
+use core_actions::make_core_actions;
 use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
@@ -54,16 +57,33 @@ const SCHEMES_OF_PAGES: [&str; 6] = ["https", "http", "file", "about", "data", "
 
 const TYPES_FOR_CORE_TABS: &str = include_str!("../types/core-tabs.d.ts");
 
-/// The functions for mods in `window`. They all act on these.
-pub fn core_api_for_mods(
-    browser: &Entity<Browser>,
-    data_mods: &Entity<DataMods>,
-    storage: Storage,
-    theme: &Entity<Theme>,
-    installed_mods: &Entity<InstalledMods>,
-    window_layout: &Entity<WindowLayout>,
-    window: AnyWindowHandle,
-) -> CoreApi {
+/// Runs an action for whoever the cause names, just after what happens now.
+pub type RunAction = Rc<dyn Fn(ActionToRun, Cause, &mut App) -> LaterOutcome>;
+
+/// What the functions for mods act on.
+pub struct WhatModsActOn<'a> {
+    pub browser: &'a Entity<Browser>,
+    pub data_mods: &'a Entity<DataMods>,
+    pub storage: Storage,
+    pub theme: &'a Entity<Theme>,
+    pub installed_mods: &'a Entity<InstalledMods>,
+    pub window_layout: &'a Entity<WindowLayout>,
+    pub run_action: RunAction,
+    pub window: AnyWindowHandle,
+}
+
+/// The functions for mods in one window.
+pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
+    let WhatModsActOn {
+        browser,
+        data_mods,
+        storage,
+        theme,
+        installed_mods,
+        window_layout,
+        run_action,
+        window,
+    } = acts_on;
     let make_caller = {
         let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
         let theme = theme.downgrade();
@@ -77,6 +97,7 @@ pub fn core_api_for_mods(
             theme: theme.clone(),
             installed_mods: installed_mods.clone(),
             window_layout: window_layout.clone(),
+            run_action: run_action.clone(),
             window,
             only_reads_in: Rc::default(),
             removes_highlights_at_end: Rc::default(),
@@ -96,6 +117,7 @@ pub fn core_api_for_mods(
                     // These can't reach the core at all.
                     ModKind::Site => modules.clear(),
                     ModKind::View => modules.extend([
+                        make_core_actions(caller.clone()),
                         make_core_data_for_view_mods(&caller),
                         make_core_mods(caller.clone()),
                         make_core_panel(caller.clone()),
@@ -116,6 +138,7 @@ pub fn core_api_for_mods(
         make_modules_for_types: Box::new(move |calling_mod| {
             let caller = make_caller(calling_mod);
             vec![
+                make_core_actions(caller.clone()),
                 make_core_data_for_types(&caller),
                 make_core_theme(caller.clone()),
                 make_core_mods(caller.clone()),
@@ -277,6 +300,7 @@ struct Caller {
     theme: WeakEntity<Theme>,
     installed_mods: WeakEntity<InstalledMods>,
     window_layout: WeakEntity<WindowLayout>,
+    run_action: RunAction,
     window: AnyWindowHandle,
     /// What a data mod does now if it may only read, like `render()`: a query or a
     /// decision.

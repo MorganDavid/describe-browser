@@ -148,7 +148,7 @@ export default { queries: { color }, actions: { color } };"#;
     let (setup, cx) = open_with_data_mod(
         data_mod,
         r#"this.reading = readFromDataMod("numbers", "color");"#,
-        r#"runDataModAction("numbers", "color").then(() => {
+        r#"runAction("numbers.color").then(() => {
             console.log(this.reading.error);
         });"#,
         cx,

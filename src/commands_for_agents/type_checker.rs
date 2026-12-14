@@ -259,12 +259,13 @@ export default dataMod;"#,
             folder.write(&format!("mods/{name}/mod.json"), describe);
             folder.write(&format!("mods/{name}/main.js"), code);
         }
-        let view = r#"import { readFromDataMod, runDataModAction } from "core/data";
+        let view = r#"import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 export async function fine() {
   readFromDataMod("notes", "list").data.map((note) => note.text);
   readFromDataMod("notes", "find", { text: "a" }).data[0].id;
-  (await runDataModAction("notes", "add", { text: "a" })).id;
-  runDataModAction("notes", "clear");
+  (await runAction("notes.add", { text: "a" })).id;
+  runAction("notes.clear");
 }
 export function wrong() {
   readFromDataMod("note", "list");
@@ -272,16 +273,48 @@ export function wrong() {
   readFromDataMod("notes", "list").data[0].txt;
   readFromDataMod("notes", "find", { text: 1 });
   readFromDataMod("notes", "find");
-  runDataModAction("notes", "find", { text: "a" });
+  runAction("notes.find", { text: "a" });
 }"#;
         folder.write("mods/panel/main.js", view);
+        // It runs its own action from that action, so the types mustn't go in circles.
+        let view_with_actions = r#"import { View, div } from "gpui-kit";
+import { runAction } from "core/actions";
+export default class Mine extends View {
+  actions = {
+    /** @param {{ size: number }} options */
+    grow: ({ size }) => runAction("with.dots.grow", { size: size - 1 }),
+    stop() {},
+  };
+  render() { return div(); }
+}
+export async function fine() {
+  await runAction("with.dots.stop");
+  await runAction("with.dots.hidePanel");
+  await runAction("with.dots.openFloatingPanel");
+  await runAction("browser.zoomIn");
+}
+export async function wrong() {
+  await runAction("with.dots.grow", { size: "1" });
+  await runAction("with.dots.grow");
+  await runAction("with.dots.shrink");
+  (await runAction("with.dots.grow", { size: 1 })).length;
+  await runAction("browser.quit");
+  await runAction("notes.hidePanel");
+  await runAction("nobody.hidePanel");
+}"#;
+        folder.write(
+            "mods/with.dots/mod.json",
+            r#"{ "type": "view", "entry": "main.js", "core": "1" }"#,
+        );
+        folder.write("mods/with.dots/main.js", view_with_actions);
         list_data_mods(&folder);
         let TypeCheck::Mistakes(mistakes) = check_types(folder.path(), &get_typescript()) else {
             panic!("it was skipped");
         };
-        let mut expected: Vec<_> = (9..=14)
+        let mut expected: Vec<_> = (10..=15)
             .map(|line| format!("panel/main.js({line},"))
             .collect();
+        expected.extend((18..=24).map(|line| format!("with.dots/main.js({line},")));
         expected.push("misspelled/main.js(2,".into());
         expected.push("listener/main.js(5,".into());
         expected.push("listener/main.js(6,".into());

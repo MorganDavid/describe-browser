@@ -128,13 +128,13 @@ It follows the panes in the ["changr" design](https://claude.ai/artifact/VRBY2E5
 
 ### Opening one is an action
 
-**Every mod in `floating` gets the action `openFloatingPanel`.** So a menu item, a key and later a button all open it the same way:
+**Every mod in `floating` gets the action `openFloatingPanel`.** So a menu item, a key and a button all open it the same way:
 
 | From | How |
 |---|---|
 | The menu | `{ "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" }` |
 | A key, in `shortcuts.json` | `"cmd-shift-m": "installed-mods-list.openFloatingPanel"` |
-| A button in another mod, later | `runAction("installed-mods-list.openFloatingPanel")`. View mods can run only the actions of data mods today, so this function is new. It is small, because the box Actions already does the work |
+| A button in another mod | [`runAction("installed-mods-list.openFloatingPanel")`](15-shortcuts-plan.md#actions-from-view-mods) |
 | Cmd+P, later | It is in the list of all actions, like any other |
 
 **The browser adds this action, not the mod.** A view mod's own actions run only while it is on screen, so a closed panel can't open itself. It also means that any view mod can float without a change, and that a broken one still opens and says why.
