@@ -256,20 +256,22 @@ pub fn connect_boxes(
         }
     };
     when_something_changes(tell_that_facts_changed, cx);
-    let (recolored, colors_of) = (browser.downgrade(), theme.downgrade());
-    let recolor_highlights = move |key, cx: &mut App| {
+    let (recolored, theme_of) = (browser.downgrade(), theme.downgrade());
+    let let_pages_follow_theme = move |key, cx: &mut App| {
         if key == Key::Theme {
-            let (browser, theme) = (recolored.clone(), colors_of.clone());
+            let (browser, theme) = (recolored.clone(), theme_of.clone());
             // The theme is still being changed now.
             cx.defer(move |cx| {
                 if let (Some(browser), Some(theme)) = (browser.upgrade(), theme.upgrade()) {
-                    let colors = list_highlight_colors(theme.read(cx));
-                    browser.read(cx).recolor_highlights(&colors);
+                    let theme = theme.read(cx);
+                    let browser = browser.read(cx);
+                    browser.recolor_highlights(&list_highlight_colors(theme));
+                    browser.set_dark_mode(theme.colors().is_dark());
                 }
             });
         }
     };
-    when_something_changes(recolor_highlights, cx);
+    when_something_changes(let_pages_follow_theme, cx);
     let told = data_mods.downgrade();
     let pass_on_event = move |_: Entity<Browser>, event: &BrowserEvent, cx: &mut App| {
         if let Some(data_mods) = told.upgrade() {

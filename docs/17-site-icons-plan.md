@@ -73,15 +73,25 @@ flowchart LR
 
 A site mod could do the same job, but then icons would go away when someone turns it off.
 
+### Light and dark
+
+Some websites have two icons. GitHub's is almost black for light mode and white for dark mode, and its page names the one that fits.
+
+- **Pages are told to be dark or light by the theme of the browser**, not by macOS. So the icon fits the tabs.
+- When the theme changes, each page that is loaded may name its other icon.
+- **An icon that a website has only once can still be hard to see.** The same goes for an SVG with a rule for dark mode inside, because we always draw its normal look.
+
 ### What is kept
 
 As in Chrome, in two lists. So a hundred pages with the same icon need only one picture:
 
 | List | Example |
 |---|---|
-| Pages | this page → `https://github.githubassets.com/favicons/favicon.png` |
+| Pages | this page, in light mode → `https://github.githubassets.com/favicons/favicon.png` |
 | Icons | `https://github.githubassets.com/favicons/favicon.png` → the picture, and when it was downloaded |
 
+- **The list of pages knows the mode, and the list of icons doesn't.** Two icons have two addresses, so they are never mixed up. A page that was open in both modes is in the list twice.
+- **A tab that isn't loaded has the right icon too**, if its page was open in that mode before. Otherwise it shows the one from the other mode until it loads, because most websites have only one.
 - **The last 1,000 pages**, and only icons that one of them uses. Drawing a page's icon counts as using it, so those of open tabs stay.
 - **An icon is downloaded again** when you visit a page that uses it and it is more than a week old.
 - **Both addresses are saved as a code (a hash)**, not as readable text. Otherwise this would be a second list of the pages you visited.
@@ -130,6 +140,7 @@ Websites choose these addresses and files, so nothing about them is trusted:
 |---|---|
 | `tabs_show_the_icon_of_their_website` | Open github.com: a gray box, and then its icon. A page without an icon has a letter |
 | `two_pages_of_one_website_keep_their_own_icons` | Two pages of one website with different icons, side by side |
+| `an_icon_fits_the_light_or_dark_theme` | Switch between dark and light: GitHub's icon is white, and then almost black |
 
 Unit tests: which link is chosen, too large, too slow, broken, not a picture, `http` on a secure page, and ten pages that ask at once. In the one test with real WebKit, on the page that is open anyway: the links arrive, and no cookie is sent.
 

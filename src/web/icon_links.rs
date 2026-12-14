@@ -57,6 +57,8 @@ fn find_world(main_thread: MainThreadMarker) -> Retained<WKContentWorld> {
 #[derive(Deserialize)]
 struct Message {
     url: String,
+    #[serde(rename = "isDark")]
+    is_dark: bool,
     links: Vec<IconLink>,
 }
 
@@ -87,9 +89,13 @@ define_class!(
             };
             let observer: &AnyObject = (*delegate).as_ref();
             if let Some(observer) = observer.downcast_ref::<PageObserver>()
-                && let Ok(Message { url, links }) = serde_json::from_str(&body.to_string())
+                && let Ok(Message {
+                    url,
+                    is_dark,
+                    links,
+                }) = serde_json::from_str(&body.to_string())
             {
-                observer.icon_links().tell_links(url, links);
+                observer.icon_links().tell_links(url, is_dark, links);
             }
         }
     }
@@ -158,9 +164,13 @@ impl IconLinksOfPage {
         }
     }
 
-    fn tell_links(&self, url: String, links: Vec<IconLink>) {
-        let tab = self.tab;
-        self.send(PageIconEvent::NamesIcons { tab, url, links });
+    fn tell_links(&self, url: String, is_dark: bool, links: Vec<IconLink>) {
+        self.send(PageIconEvent::NamesIcons {
+            tab: self.tab,
+            url,
+            is_dark,
+            links,
+        });
     }
 
     fn send(&self, event: PageIconEvent) {

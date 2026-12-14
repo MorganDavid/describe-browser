@@ -53,7 +53,7 @@ declare module "core/theme" {
   export function getAppearance(): "light" | "dark";
   /**
    * Uses the theme for light or the one for dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
-   * The change happens just after the event.
+   * The change happens just after the event. Websites that have a dark look follow the theme, whatever macOS says.
    */
   export function setAppearance(appearance: "light" | "dark"): void;
 }

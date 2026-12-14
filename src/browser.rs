@@ -37,6 +37,9 @@ const LONGEST_SEARCH: Duration = Duration::from_secs(5);
 pub trait WebEngine {
     /// Creates a page for a tab and starts loading `url`.
     fn open_page(&self, tab: TabId, url: &str) -> Result<Box<dyn WebPage>>;
+    /// Whether websites are told that you like them dark, in open pages and in all that open
+    /// later. They are light until this is called, whatever macOS says.
+    fn set_dark_mode(&self, is_dark: bool);
 }
 
 /// One live page. Dropping it closes the page.
@@ -625,6 +628,11 @@ impl Browser {
         for live in self.pages.values() {
             live.page.remove_highlights_of(owner);
         }
+    }
+
+    /// Call this when the theme has changed. Websites that can be dark follow it.
+    pub fn set_dark_mode(&self, is_dark: bool) {
+        self.engine.set_dark_mode(is_dark);
     }
 
     /// Call this when the theme has changed. `colors` are all that a highlight can have.

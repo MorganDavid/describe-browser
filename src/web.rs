@@ -28,7 +28,10 @@ use objc2::{
     rc::{Retained, Weak},
     runtime::{AnyObject, Bool, ProtocolObject},
 };
-use objc2_app_kit::{NSEventModifierFlags, NSWorkspace};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSEventModifierFlags, NSWorkspace,
+};
 use objc2_foundation::{
     NSArray, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
@@ -66,8 +69,6 @@ pub struct WebKit {
     data_store: Retained<WKWebsiteDataStore>,
     for_every_page: ForEveryPage,
     main_thread: MainThreadMarker,
-    /// The pages it made. They may have closed.
-    pages: RefCell<Vec<Weak<WKWebView>>>,
 }
 
 /// What each page needs, also one that another page opens.
@@ -79,6 +80,10 @@ struct ForEveryPage {
     downloads: Retained<Downloads>,
     /// `None` if macOS is too old.
     site_mods: Option<Rc<SiteModsInWebKit>>,
+    /// Those that were made. They may have closed.
+    pages: Rc<RefCell<Vec<Weak<WKWebView>>>>,
+    /// Whether websites are told that you like them dark.
+    is_dark: Rc<Cell<bool>>,
 }
 
 impl WebKit {
@@ -102,9 +107,10 @@ impl WebKit {
                 questions,
                 downloads: Downloads::new(file_events, main_thread),
                 site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
+                pages: Rc::default(),
+                is_dark: Rc::default(),
             },
             main_thread,
-            pages: RefCell::default(),
         }
     }
 
@@ -117,7 +123,7 @@ impl WebKit {
     /// because websites choose how they look when they load. Zero if there is no other
     /// page.
     fn frame_for_new_page(&self) -> NSRect {
-        let mut pages = self.pages.borrow_mut();
+        let mut pages = self.for_every_page.pages.borrow_mut();
         pages.retain(|page| page.load().is_some());
         let frames = pages.iter().filter_map(Weak::load).map(|page| page.frame());
         let mut seen = frames.filter(|frame| frame.size.width > 0. && frame.size.height > 0.);
@@ -150,11 +156,37 @@ impl WebEngine for WebKit {
             self.for_every_page.clone(),
             self.main_thread,
         );
-        let made = Weak::from_retained(&page.web_view);
-        self.pages.borrow_mut().push(made);
         page.load(url)?;
         Ok(Box::new(page))
     }
+
+    fn set_dark_mode(&self, is_dark: bool) {
+        let ForEveryPage {
+            pages,
+            is_dark: current,
+            ..
+        } = &self.for_every_page;
+        if current.replace(is_dark) == is_dark {
+            return;
+        }
+        // Not while the list is borrowed, because WebKit may call us.
+        let open: Vec<_> = pages.borrow().iter().filter_map(Weak::load).collect();
+        for page in open {
+            make_dark_or_light(&page, is_dark);
+        }
+    }
+}
+
+/// Otherwise a page follows macOS, which may differ from the browser around it.
+fn make_dark_or_light(page: &WKWebView, is_dark: bool) {
+    // SAFETY: AppKit has had both since macOS 10.14.
+    let name = unsafe {
+        match is_dark {
+            true => NSAppearanceNameDarkAqua,
+            false => NSAppearanceNameAqua,
+        }
+    };
+    page.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
 }
 
 struct WebKitPage {
@@ -174,6 +206,7 @@ impl WebKitPage {
         main_thread: MainThreadMarker,
     ) -> Self {
         let site_mods = for_every_page.site_mods.clone();
+        let (pages, is_dark) = (for_every_page.pages.clone(), for_every_page.is_dark.get());
         let observer = PageObserver::new(tab, for_every_page, main_thread);
         // SAFETY: We are on the main thread, and `drop` removes the observer
         // before either object goes away.
@@ -195,6 +228,9 @@ impl WebKitPage {
             }
             web_view
         };
+        // Before it loads, because websites choose how they look then.
+        make_dark_or_light(&web_view, is_dark);
+        pages.borrow_mut().push(Weak::from_retained(&web_view));
         Self {
             tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
             web_view,

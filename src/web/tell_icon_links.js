@@ -13,18 +13,24 @@
     .slice(0, MOST_LINKS)
     .map(({ href, rel, type, sizes }) => ({ address: href, rel, type, sizes: String(sizes) }));
 
-  let toldLinks = "";
+  // Changes only when the page hears of it too. Until then, its links are for the mode before.
+  const darkMode = matchMedia("(prefers-color-scheme: dark)");
+  let isDark = darkMode.matches;
+
+  const describe = () => ({ isDark, links: findLinks() });
+
+  let told = "";
   const tell = () => {
-    const links = findLinks();
-    toldLinks = JSON.stringify(links);
-    window.webkit.messageHandlers.iconLinks.postMessage(JSON.stringify({ url: location.href, links }));
+    const now = describe();
+    told = JSON.stringify(now);
+    window.webkit.messageHandlers.iconLinks.postMessage(JSON.stringify({ url: location.href, ...now }));
   };
 
   let waiting;
   const tellIfChanged = () => {
     clearTimeout(waiting);
     waiting = setTimeout(() => {
-      if (JSON.stringify(findLinks()) !== toldLinks) tell();
+      if (JSON.stringify(describe()) !== told) tell();
     }, MILLISECONDS_BEFORE_TELLING);
   };
 
@@ -38,6 +44,11 @@
       attributeFilter: ["href", "rel", "type", "sizes", "media"],
     });
   }
+  // Some pages choose another icon then, with `media` or a script of their own.
+  darkMode.addEventListener("change", ({ matches }) => {
+    isDark = matches;
+    tellIfChanged();
+  });
   // A page that you went back to wasn't loaded again.
   addEventListener("pageshow", ({ persisted }) => {
     if (persisted) tell();

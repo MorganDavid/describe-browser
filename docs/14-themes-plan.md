@@ -323,7 +323,7 @@ gpui-base also has `set_theme`, which would let one mod recolour the whole windo
 
 **Text sizes** such as `text_xs()` and `text_lg()` follow the theme's size. Sizes in numbers, such as `h(28)`, don't.
 
-**Websites don't change.** They follow macOS, so a dark browser can show light pages.
+**Websites follow the theme too.** They are told that you like dark pages if the theme's `background` is dark, whatever macOS says. Those without a dark look stay light. This was decided on 14 December 2026. Before, they followed macOS, and a white icon could end up on a white tab.
 
 ## When something is wrong
 
