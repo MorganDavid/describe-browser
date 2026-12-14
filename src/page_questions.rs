@@ -1,8 +1,8 @@
-//! What a website asks of you: to read a message, to agree, to choose files, or to let it use
-//! your camera and microphone. It shows the dialogs of the system, one at a time. GPUI has
+//! What a website asks of you: to read a message, to agree, to choose files, to say where a
+//! download goes, or to let it use your camera and microphone. It shows the dialogs of the system, one at a time. GPUI has
 //! those for every system, so nothing here knows which one this is.
 
-use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use futures::{Stream, StreamExt};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
 use std::path::PathBuf;
 
@@ -34,6 +34,14 @@ pub enum Asks {
         can_be_folders: bool,
         /// None means that you chose nothing.
         answer: WaitingAnswer<Vec<PathBuf>>,
+    },
+    /// Where a download goes.
+    ChooseWhereToSave {
+        /// Where the dialog starts.
+        folder: PathBuf,
+        file_name: String,
+        /// None means that you canceled. If there is such a file, you chose to replace it.
+        answer: WaitingAnswer<Option<PathBuf>>,
     },
     /// This is only about the website. The system asks by itself whether the browser may use
     /// them at all.
@@ -83,7 +91,7 @@ impl<Answer: Default> Drop for WaitingAnswer<Answer> {
 /// Asks you each question, until the window closes. The next one waits, so that a website
 /// can't cover the screen with dialogs.
 pub fn ask_questions_of_pages(
-    mut questions: UnboundedReceiver<PageQuestion>,
+    mut questions: impl Stream<Item = PageQuestion> + Unpin + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -124,6 +132,21 @@ async fn ask(PageQuestion { site, asks }: PageQuestion, cx: &mut AsyncWindowCont
                 PromptButton::cancel("Don't Allow"),
             ];
             answer.give(show_dialog(&title, "", &buttons, cx).await == Some(0));
+        }
+        Asks::ChooseWhereToSave {
+            folder,
+            file_name,
+            answer,
+        } => {
+            let Ok(chosen) = cx.update(|_, cx| cx.prompt_for_new_path(&folder, Some(&file_name)))
+            else {
+                return; // The window has closed.
+            };
+            match chosen.await {
+                Ok(Ok(file)) => answer.give(file),
+                Ok(Err(error)) => eprintln!("could not ask where to save a file: {error:#}"),
+                Err(_) => {}
+            }
         }
         Asks::ChooseFiles {
             can_be_several,

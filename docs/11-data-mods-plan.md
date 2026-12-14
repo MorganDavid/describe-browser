@@ -338,14 +338,14 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
   - gpui-shell reports these errors only inside `cx.spawn`. Reporting the others needs a change in gpui-shell, so we don't do that now.
   - Two examples broke this rule, and are fixed. A test checks that the panel shows its message when an action fails.
 - **Everything in `core/data` has types**, so `check` finds mistakes in names, arguments and results:
-  - The browser lists every installed data mod in `types/data-mods.d.ts`, at each start and whenever one comes or goes:
+  - The browser lists every installed data mod in `reference/api/data-mods.d.ts`, at each start and whenever one comes or goes:
 
     ```ts
     interface InstalledDataMods {
       "bookmarks": typeof import("../mods/bookmarks/main.js").default;
     }
     ```
-  - `readFromDataMod` takes its names, arguments and results from that list. `runAction` has a list of its own, `types/actions.d.ts`, which also has the view mods.
+  - `readFromDataMod` takes its names, arguments and results from that list. `runAction` has a list of its own, `reference/api/actions.d.ts`, which also has the view mods.
   - A `DataMod` type checks a data mod's shape, such as `querys`. It needs `/** @satisfies {import("core/data").DataMod} */` above `const dataMod = {`. Right above `export default {`, TypeScript ignores it.
   - `check` asks the browser first, and checks the types afterwards. So the types of a mod you just added are there.
   - Mods describe their data and arguments in comments: `/** @type {{ id: string, title: string }[]} */`. Without one, those are `any`.

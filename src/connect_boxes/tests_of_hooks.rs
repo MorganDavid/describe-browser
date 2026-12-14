@@ -523,7 +523,10 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(std::fs::read_to_string(layout).unwrap(), "broken");
     // `check` still looks at your mods, so it needs their types.
-    let types = setup.folder.path().join("setup/types/data-mods.d.ts");
+    let types = setup
+        .folder
+        .path()
+        .join("setup/reference/api/data-mods.d.ts");
     assert!(std::fs::read_to_string(types).unwrap().contains("mine"));
 }
 
@@ -607,7 +610,8 @@ fn the_address_bar_has_buttons(cx: &mut TestAppContext) {
     }
     assert_eq!(setup.web.calls(tab)[1..], ["back", "forward", "reload"]);
     let right = f32::from(bounds_of(bar, cx).size.width);
-    click_in(bar, right - 22., 22., cx);
+    // The last one is for downloads.
+    click_in(bar, right - 54., 22., cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(
         address_of_newest_tab(&setup),

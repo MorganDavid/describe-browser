@@ -875,6 +875,7 @@ impl DataMods {
         data_mod: &str,
         action: &str,
         arguments: Value,
+        chain: &Chain,
         when_done: impl FnOnce(ActionResult) + 'static,
         cx: &mut Context<Self>,
     ) {
@@ -910,8 +911,7 @@ impl DataMods {
             arguments,
         };
         let work = Work::Action(Box::new(when_done));
-        // Only a click leads to an action, so nothing came before.
-        asked.waiting.push_back((request, work, Chain::default()));
+        asked.waiting.push_back((request, work, chain.clone()));
         self.give_request_if_possible(data_mod, cx);
     }
 
@@ -1299,7 +1299,8 @@ mod tests {
             let heard = done.clone();
             self.data_mods.update(cx, |data_mods, cx| {
                 let when_done = move |result| *heard.borrow_mut() = Some(result);
-                data_mods.run_action(data_mod, action, Value::Null, when_done, cx);
+                let chain = Chain::default();
+                data_mods.run_action(data_mod, action, Value::Null, &chain, when_done, cx);
             });
             done
         }

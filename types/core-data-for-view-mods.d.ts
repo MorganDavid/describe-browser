@@ -26,7 +26,8 @@ declare module "core/data" {
 
   /**
    * Reads a query of a data mod, while drawing. It never waits, and your view
-   * draws again by itself when the result changes.
+   * draws again by itself when the result changes. Handle every `status`. Without arguments:
+   * `readFromDataMod("history", "closedTabs")`.
    */
   export function readFromDataMod<
     Name extends keyof InstalledDataMods,

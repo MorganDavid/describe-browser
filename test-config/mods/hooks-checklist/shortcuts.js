@@ -28,6 +28,7 @@ export const SHORTCUTS = [
       { key: "cmd-w", name: "Cmd+W", does: "Closes the tab on screen" },
       { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },
       { key: "ctrl-shift-tab", name: "Ctrl+Shift+Tab", does: "Shows the previous tab in the list" },
+      { key: "cmd-shift-j", name: "Cmd+Shift+J", does: "Opens the list of downloads" },
       { key: "cmd-l", name: "Cmd+L", does: "Selects the address, so that you can type another" },
       { key: "cmd-s", name: "Cmd+S", does: "Hides the list of tabs, or shows it again" },
       { key: "cmd-r", name: "Cmd+R", does: "Reloads the page" },

@@ -6,7 +6,7 @@
 import { getAllItems, saveItem } from "core/data";
 import { getOpenTabs, openTab } from "core/tabs";
 import {
-  BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, LINKS, REDIRECTED_PAGE, TEST_PAGE,
+  BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, FILE_FOR_A_FOLDER, LINKS, REDIRECTED_PAGE, TEST_PAGE,
 } from "./test-pages.js";
 import { SHORTCUTS } from "./shortcuts.js";
 
@@ -257,8 +257,86 @@ const STEPS = [
   {
     id: "download_a_file",
     title: "Download a file",
-    todo: "On the test page, click “Download a file”, twice. Then open any project on github.com, press “Code” and then “Download ZIP”.",
-    expected: "Your Downloads folder has “change-browse test.txt”, “change-browse test 2.txt” and the ZIP. Each page stays as it was.",
+    todo: "On the test page, click “Download a file” and press Save. Then open any project on github.com, press “Code” and then “Download ZIP”, and choose another folder for it.",
+    expected: "Each time, a dialog asks where to save the file, and starts in your Downloads folder. Both files are where you put them, and each page stays as it was.",
+  },
+  {
+    id: "replace_a_file",
+    title: "Replace a file",
+    todo: "Click “Download a file” again, choose the same folder and name as before, and press Replace.",
+    expected: "There is still one file with that name, and it is new.",
+  },
+  {
+    id: "cancel_the_save_dialog",
+    title: "Cancel the save dialog",
+    todo: "Click “Download a file”, and press Cancel.",
+    expected: "No file is saved, and the list of downloads doesn't open.",
+  },
+  {
+    id: "the_list_opens_when_a_download_starts",
+    title: "See a download start",
+    todo: "Close the list of downloads. Download the ZIP of a large project, such as github.com/torvalds/linux, and look at the top right of the page after you press Save.",
+    expected: "The list opens, and says how much has arrived. In Finder, the file ends in “.download”. Close the list, and it stays closed.",
+  },
+  {
+    id: "the_list_opens_without_the_address_bar",
+    title: "See a download start without the address bar",
+    todo: "Press Cmd+Shift+B to hide the address bar. Click “Download a file” on the test page, and press Save. Then press Cmd+Shift+B again.",
+    expected: "The list of downloads opens, although its button isn't there.",
+  },
+  {
+    id: "the_reload_button_turns_while_a_page_loads",
+    title: "See the reload button turn",
+    todo: "Open a large website, such as theguardian.com, and press the reload button in the address bar. Press it again while it turns.",
+    expected: "The arrow speeds up gently and turns until the page has loaded. Then it slows down and stops upright, without a jump.",
+  },
+  {
+    id: "buttons_work_in_another_mod",
+    title: "Use the buttons of the address bar somewhere else",
+    todo: "Press Cmd+Shift+B to hide the address bar. Try the small buttons in the panel on the right, and then “Reload” beside them.",
+    expected: "Back, forward, reload, new tab and downloads work as in the address bar. “Reload” is a changed copy: it has words, and is grey while the page loads.",
+  },
+  {
+    id: "cancel_a_running_download",
+    title: "Cancel a download",
+    todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
+    expected: "It leaves the list, and no part of the file is where you wanted it.",
+  },
+  {
+    id: "open_the_list_with_its_button",
+    title: "Open the list of downloads",
+    todo: "Close the list, and press the button at the right end of the address bar. Press “Show in Finder” beside a file, and then “Remove from list”.",
+    expected: "The list opens. Finder selects the file. Then it leaves the list, but the file stays.",
+  },
+  {
+    id: "find_a_download_after_a_restart",
+    title: "Find a download after a restart",
+    todo: "Download a file, press Cmd+Q, and run ./open-test-config.sh again. Press Cmd+Shift+J.",
+    expected: "The file is still in the list.",
+  },
+  {
+    id: "a_mod_chooses_the_folder_of_a_file",
+    hook: "download.onStartDecision",
+    todo: "On the test page, click “Download into a folder”, twice.",
+    expected: "Nothing asks you. The folder “change-browse test” in your Downloads folder has the file, and a second one with the number 2.",
+  },
+  {
+    id: "a_started_download_is_heard",
+    hook: "download.onStart",
+    todo: "The same click.",
+    expected: "This is ticked as soon as the file has a place.",
+  },
+  {
+    id: "a_finished_download_is_heard",
+    hook: "download.onFinish",
+    todo: "The same click.",
+    expected: "This is ticked when the file is in its place.",
+  },
+  {
+    id: "a_failed_download_is_heard",
+    hook: "download.onFail",
+    todo: "Download the ZIP of a large project, and turn Wi-Fi off before it is done. It can take a minute.",
+    expected: "The list of downloads says that it failed, and why. No part of the file is left.",
   },
   {
     id: "choose_files_for_a_website",
@@ -435,6 +513,18 @@ const STEPS = [
     expected: "It reads SKILL.md first, without being told to, and answers with shortcuts.json.",
   },
   {
+    id: "a_new_config_has_a_layout_to_edit",
+    title: "Start with a layout to edit",
+    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Delete the line of address-bar in the layout.json that is there now.",
+    expected: "The window looks as usual at first, and the address bar goes within a second.",
+  },
+  {
+    id: "an_editor_explains_the_files",
+    title: "See what a setting does",
+    todo: "Open the folder test-config in VS Code, and layout.json in it. Rest the mouse on “floating”. Then change “position” to “middle”, without saving.",
+    expected: "It says what “floating” is for, and underlines “middle” because only five positions exist.",
+  },
+  {
     id: "your_own_instructions_for_agents_are_kept",
     title: "Give agents your own instructions",
     todo: "Write “Always answer in French.” in test-config/AGENTS.user.md. Quit the browser and open it again. Then start claude in test-config and ask it something. Delete the file afterwards.",
@@ -551,9 +641,25 @@ const dataMod = {
       if (url !== LINKS.broken) return;
       results.a_page_that_fails_is_heard = { worked: true, happened: problem };
     }),
+
+    "download.onStart": ({ download: { fileName } }) => changeState(({ results }) => {
+      results.a_started_download_is_heard = { worked: true, happened: `“${fileName}” is on its way.` };
+    }),
+
+    "download.onFinish": ({ download: { fileName, file } }) => changeState(({ results }) => {
+      results.a_finished_download_is_heard = { worked: true, happened: `“${fileName}” is complete.` };
+      // It has a number if you did this before.
+      if (!fileName.startsWith(FILE_FOR_A_FOLDER.replace(".txt", ""))) return;
+      const worked = file.endsWith(`/Downloads/change-browse test/${fileName}`);
+      results.a_mod_chooses_the_folder_of_a_file = { worked, happened: `It is ${file}` };
+    }),
+
+    "download.onFail": ({ problem }) => changeState(({ results }) => {
+      results.a_failed_download_is_heard = { worked: true, happened: problem };
+    }),
   },
 
-  // Only about the links and the tab of the checklist, so that everything else still
+  // Only about the links, the file and the tab of the checklist, so that everything else still
   // works as usual.
   decisions: {
     "link.onPressDecision"({ url }) {
@@ -566,6 +672,10 @@ const dataMod = {
       const { closingId, chosenId } = await readState();
       const isOpen = getOpenTabs().some(({ id }) => id === chosenId);
       if (closingTab.id === closingId && isOpen) return chosenId;
+    },
+
+    "download.onStartDecision"({ fileName }) {
+      if (fileName === FILE_FOR_A_FOLDER) return { where: "folder", folder: "~/Downloads/change-browse test" };
     },
   },
 };

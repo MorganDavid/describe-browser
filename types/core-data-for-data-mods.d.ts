@@ -4,11 +4,16 @@ declare module "core/data" {
   /**
    * What a data mod exports. Put this above it, so that `check` finds mistakes:
    * `/** @satisfies {import("core/data").DataMod} *\/`
+   *
+   * Queries and actions get one object, or nothing. That and what they return is plain data.
+   * Write `@param` and `@returns` above each, because `check` uses them in views too. Each, and
+   * each event, gets 10 seconds. `await` everything: once one has finished, nothing can be
+   * saved or changed.
    */
   export interface DataMod {
-    /** Views read these. They run again by themselves, and must not change anything. */
+    /** Views read these. Those in use run again by themselves after each action. They must not change anything. */
     queries?: { [name: string]: (queryArguments: any) => any };
-    /** Views ask for these. They run one at a time, and may change things. */
+    /** Keys, menu items and other mods run these, as `<mod>.<action>`. They run one at a time, and may change things. */
     actions?: { [name: string]: (actionArguments: any) => any };
     /**
      * Run when something happens, one at a time and between actions. They may change
@@ -24,13 +29,24 @@ declare module "core/data" {
    * Only in actions and events. `await` it, or you won't hear that it failed.
    *
    * Without an `id` it is new, and what you get back has one. With an `id` it
-   * replaces what was saved, so include the fields that stay the same.
+   * replaces what was saved, so include the fields that stay the same:
+   * `saveItem({ ...item, colour })`.
+   *
+   * What is saved belongs to the name of the mod and survives a restart, so a renamed mod
+   * starts empty. If there are several kinds of item, give each a `type`.
    */
   export function saveItem<Item extends object>(items: Item[]): Promise<(Item & { id: string })[]>;
   export function saveItem<Item extends object>(item: Item): Promise<Item & { id: string }>;
   /** What was saved with this `id`, or `null` if there is nothing. */
   export function getItem(id: string): Promise<any>;
-  /** Everything this data mod saved, in the order it was first saved. At most 10,000. */
+  /**
+   * Everything this data mod saved, in the order it was first saved. At most 10,000. Read it
+   * again each time, rather than keeping a copy. To sort, save a time or position, and never use
+   * the `id`.
+   *
+   * Old items lack the fields that you add later, so fill those in: `({ colour: null, ...item })`.
+   * Never rename a field, or change what it means.
+   */
   export function getAllItems(): Promise<any[]>;
   /** Deletes one item, or several at once. Only in actions and events. One that has gone is fine. */
   export function deleteItem(id: string | string[]): Promise<void>;

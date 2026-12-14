@@ -1,10 +1,13 @@
 //! The only door between JavaScript and the browser: the functions that mods
 //! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
-//! `core/page` and `core/actions`. Only plain data goes through. See
+//! `core/page`, `core/downloads` and `core/actions`. Only plain data goes through. Also
+//! `core/component-library`, which is JavaScript that uses those. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
+mod component_library;
 mod core_actions;
 mod core_data;
+mod core_downloads;
 mod core_mods;
 mod core_page;
 mod core_panel;
@@ -17,6 +20,7 @@ use crate::{
     browser::{Browser, BrowserEvent, NewTab},
     causes::{Cause, Chain},
     data_mods::DataMods,
+    downloads::{DownloadEvent, Downloads},
     installed_mods::InstalledMods,
     layout::WindowLayout,
     mod_finder::ModKind,
@@ -26,11 +30,13 @@ use crate::{
     theme::Theme,
 };
 use anyhow::Result;
+use component_library::COMPONENT_LIBRARY;
 use core_actions::make_core_actions;
 use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
+use core_downloads::make_core_downloads;
 use core_mods::make_core_mods;
 pub use core_page::list_highlight_colors;
 use core_page::make_core_page;
@@ -64,6 +70,7 @@ pub type RunAction = Rc<dyn Fn(ActionToRun, Cause, &mut App) -> LaterOutcome>;
 pub struct WhatModsActOn<'a> {
     pub browser: &'a Entity<Browser>,
     pub data_mods: &'a Entity<DataMods>,
+    pub downloads: &'a Entity<Downloads>,
     pub storage: Storage,
     pub theme: &'a Entity<Theme>,
     pub installed_mods: &'a Entity<InstalledMods>,
@@ -77,6 +84,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
     let WhatModsActOn {
         browser,
         data_mods,
+        downloads,
         storage,
         theme,
         installed_mods,
@@ -86,13 +94,14 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
     } = acts_on;
     let make_caller = {
         let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
-        let theme = theme.downgrade();
+        let (downloads, theme) = (downloads.downgrade(), theme.downgrade());
         let installed_mods = installed_mods.downgrade();
         let window_layout = window_layout.downgrade();
         Rc::new(move |calling_mod| Caller {
             calling_mod,
             browser: browser.clone(),
             data_mods: data_mods.clone(),
+            downloads: downloads.clone(),
             storage: storage.clone(),
             theme: theme.clone(),
             installed_mods: installed_mods.clone(),
@@ -119,11 +128,13 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                     ModKind::View => modules.extend([
                         make_core_actions(caller.clone()),
                         make_core_data_for_view_mods(&caller),
+                        make_core_downloads(caller.clone()),
                         make_core_mods(caller.clone()),
                         make_core_panel(caller.clone()),
                         make_core_theme(caller),
                     ]),
                     ModKind::Data => modules.extend([
+                        make_core_actions(caller.clone()),
                         make_core_data_for_data_mods(&caller),
                         make_run_data_mod(
                             &caller.calling_mod,
@@ -140,6 +151,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             vec![
                 make_core_actions(caller.clone()),
                 make_core_data_for_types(&caller),
+                make_core_downloads(caller.clone()),
                 make_core_theme(caller.clone()),
                 make_core_mods(caller.clone()),
                 make_core_page(caller.clone()),
@@ -148,16 +160,24 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             ]
         }),
         code_that_starts_data_mods: CODE_THAT_STARTS_DATA_MODS,
+        component_library: COMPONENT_LIBRARY,
     }
 }
 
-/// Lets data mods decide what the browser asks.
-pub fn let_data_mods_decide(browser: &Entity<Browser>, data_mods: &Entity<DataMods>, cx: &mut App) {
+/// Lets data mods decide what the browser and the downloads box ask.
+pub fn let_data_mods_decide(
+    browser: &Entity<Browser>,
+    downloads: &Entity<Downloads>,
+    data_mods: &Entity<DataMods>,
+    cx: &mut App,
+) {
     let decider = DataModsDecide {
         browser: browser.downgrade(),
+        downloads: downloads.downgrade(),
         data_mods: data_mods.downgrade(),
     };
-    browser.update(cx, |browser, _| browser.set_decider(decider));
+    browser.update(cx, |browser, _| browser.set_decider(decider.clone()));
+    downloads.update(cx, |downloads, _| downloads.set_decider(decider));
 }
 
 /// Tells the data mods that want to know what happened.
@@ -165,6 +185,18 @@ pub fn tell_data_mods(event: &BrowserEvent, data_mods: &Entity<DataMods>, cx: &m
     let (name, arguments) = events::describe_event(event);
     data_mods.update(cx, |data_mods, cx| {
         data_mods.tell_event(name, &to_json(&arguments), event.cause.chain(), cx);
+    });
+}
+
+/// The same for a download that started or ended. A website began it, so no mod led to it.
+pub fn tell_data_mods_about_download(
+    event: &DownloadEvent,
+    data_mods: &Entity<DataMods>,
+    cx: &mut App,
+) {
+    let (name, arguments) = events::describe_download_event(event);
+    data_mods.update(cx, |data_mods, cx| {
+        data_mods.tell_event(name, &to_json(&arguments), &Chain::default(), cx);
     });
 }
 
@@ -296,6 +328,7 @@ struct Caller {
     calling_mod: CallingMod,
     browser: WeakEntity<Browser>,
     data_mods: WeakEntity<DataMods>,
+    downloads: WeakEntity<Downloads>,
     storage: Storage,
     theme: WeakEntity<Theme>,
     installed_mods: WeakEntity<InstalledMods>,

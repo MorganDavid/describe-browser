@@ -1,5 +1,5 @@
 declare module "core/actions" {
-  // For view mods only.
+  // For view mods and data mods.
 
   /** The browser lists what every installed mod can do here, in `actions.d.ts`. */
   export interface ActionsOfInstalledMods {}
@@ -58,8 +58,25 @@ declare module "core/actions" {
    * data mod, of a view mod, of a panel or of the browser. Works in clicks and other events,
    * but not while drawing.
    *
+   * Write the whole name as text, so that `check` can look for it. Running an action of a hidden
+   * panel shows it first. A closed floating panel must be opened first with its `openFloatingPanel`,
+   * or the others fail. Two actions must not run each other: the browser stops loops.
+   *
    * The promise has what an action of a data mod returned, and nothing for the others. It
    * fails if the action does.
+   *
+   * A data mod can use it in an action or event, and must `await` it there. It can't run its own
+   * actions: call the function.
+   *
+   * A view mod has actions of its own for what is on screen. They are arrow functions, so that
+   * `this` works, and get one object or nothing. If it can be left out, it has a default:
+   *
+   *     actions = {
+   *       focusNote: () => this.field.focus(),
+   *       showNext: ({ by = 1 } = {}) => this.move(by),
+   *     };
+   *
+   * They can't have the names that the browser gives to every view mod, such as `showPanel`.
    */
   export function runAction<Name extends ActionName>(
     action: Name,

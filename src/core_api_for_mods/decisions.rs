@@ -6,26 +6,30 @@ use super::{SCHEMES_OF_PAGES, core_data::to_json, is_address_of_page, plain_tab}
 use crate::{
     browser::{Browser, Decider, LaterDecision, LinkDecision, LinkPlace, LinkPress},
     data_mods::DataMods,
+    downloads::{Downloads, FileToPlace, PlaceDecider, WhereToSave},
     tabs::{Tab, TabId},
 };
 use futures::channel::oneshot;
 use gpui::{App, Modifiers, MouseButton, WeakEntity};
 use gpui_shell::{HostObject, HostValue};
 use serde_json::Value;
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 /// A data mod that lists any other name is refused. Keep this in step with
 /// [`TYPES_OF_DECISIONS`].
-pub(super) const NAMES_OF_DECISIONS: [&str; 2] = [LINK_PRESSED, TAB_CLOSING];
+pub(super) const NAMES_OF_DECISIONS: [&str; 3] = [LINK_PRESSED, TAB_CLOSING, DOWNLOAD_STARTING];
 const LINK_PRESSED: &str = "link.onPressDecision";
 const TAB_CLOSING: &str = "tab.onCloseDecision";
+const DOWNLOAD_STARTING: &str = "download.onStartDecision";
 
 /// Without a catch-all, so that `check` finds misspelled names and wrong answers.
 pub(super) const TYPES_OF_DECISIONS: &str = include_str!("../../types/core-data-decisions.d.ts");
 
 /// Asks data mods.
+#[derive(Clone)]
 pub(super) struct DataModsDecide {
     pub browser: WeakEntity<Browser>,
+    pub downloads: WeakEntity<Downloads>,
     pub data_mods: WeakEntity<DataMods>,
 }
 
@@ -62,6 +66,27 @@ impl Decider for DataModsDecide {
             })
         };
         self.ask(TAB_CLOSING, &question.into(), understand, cx)
+    }
+}
+
+impl PlaceDecider for DataModsDecide {
+    fn decide_where_to_save(
+        &self,
+        file: &FileToPlace,
+        cx: &mut App,
+    ) -> Option<LaterDecision<WhereToSave>> {
+        let question = HostObject::new()
+            .field("tabId", file.tab.to_string())
+            .field("url", file.url.as_str())
+            .field("fileName", file.file_name.as_str())
+            .field("bytes", file.bytes.map(|bytes| bytes as f64));
+        let downloads = self.downloads.clone();
+        let understand = move |answer: &Value, cx: &App| {
+            let downloads = downloads.upgrade().ok_or("the browser is closing")?;
+            let check_folder = |folder: &str| downloads.read(cx).check_folder(folder);
+            understand_place_of_download(answer, check_folder)
+        };
+        self.ask(DOWNLOAD_STARTING, &question.into(), understand, cx)
     }
 }
 
@@ -160,6 +185,22 @@ fn understand_link_decision(answer: &Value) -> Result<LinkDecision, String> {
     }
 }
 
+fn understand_place_of_download(
+    answer: &Value,
+    check_folder: impl Fn(&str) -> Result<PathBuf, String>,
+) -> Result<WhereToSave, String> {
+    let folder = answer.get("folder").and_then(Value::as_str);
+    match (answer.get("where").and_then(Value::as_str), folder) {
+        (Some("ask"), _) => Ok(WhereToSave::Ask),
+        (Some("nowhere"), _) => Ok(WhereToSave::Nowhere),
+        (Some("folder"), Some(folder)) => check_folder(folder).map(WhereToSave::Folder),
+        _ => Err(format!(
+            "it must return {{ where: \"ask\" }}, {{ where: \"folder\", folder }} or \
+             {{ where: \"nowhere\" }}, or nothing, but got {answer}"
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +213,34 @@ mod tests {
             name.split_once("\"?(").map(|(name, _)| name)
         });
         assert_eq!(declared.collect::<Vec<_>>(), NAMES_OF_DECISIONS);
+    }
+
+    #[test]
+    fn only_allowed_answers_about_downloads_are_understood() {
+        let understand = |answer: Value| {
+            understand_place_of_download(&answer, |folder| match folder {
+                "/no" => Err("not there".into()),
+                folder => Ok(folder.into()),
+            })
+        };
+        assert_eq!(understand(json!({ "where": "ask" })), Ok(WhereToSave::Ask));
+        assert_eq!(
+            understand(json!({ "where": "nowhere" })),
+            Ok(WhereToSave::Nowhere)
+        );
+        assert_eq!(
+            understand(json!({ "where": "folder", "folder": "/yes" })),
+            Ok(WhereToSave::Folder("/yes".into()))
+        );
+        for wrong in [
+            json!("ask"),
+            json!({ "where": "folder" }),
+            json!({ "where": "elsewhere", "folder": "/yes" }),
+            json!({ "folder": "/yes" }),
+            json!({ "where": "folder", "folder": "/no" }),
+        ] {
+            assert!(understand(wrong.clone()).is_err(), "{wrong}");
+        }
     }
 
     #[test]

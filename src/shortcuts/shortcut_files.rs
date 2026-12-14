@@ -62,6 +62,10 @@ pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String>
     let mut understood = UnderstoodFile::default();
     let mut written: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (written_key, value) in entries {
+        // For editors and agents.
+        if written_key == "$schema" {
+            continue;
+        }
         let key = match understand_key(&written_key) {
             Ok(key) => key,
             Err(error) => {

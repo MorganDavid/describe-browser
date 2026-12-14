@@ -111,6 +111,8 @@ impl LiveReload {
             restarts: RefCell::default(),
             use_the_shipped_copy: RefCell::default(),
         });
+        // Before anything is read, because it may put a layout in your folder.
+        this.write_types(cx);
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
         this.describe_installed_mods(cx);
         // They start in the background, so the sooner the better.
@@ -130,7 +132,6 @@ impl LiveReload {
             this.load_if_data_mod(&mod_id, &in_layout, window, cx);
         }
         data_mods_run(cx);
-        this.write_types(cx);
         this.show_layout(layout, &mut seen, window, cx);
         this.loaded.replace(seen);
         this.start_mods_in_tabs(window, cx);
@@ -622,7 +623,10 @@ impl LiveReload {
         if had_failed {
             let types = self.mod_runtime.type_declarations();
             written = types
-                .and_then(|types| mod_finder.write_types_for_editors(&types))
+                .and_then(|types| {
+                    let library = self.mod_runtime.component_library();
+                    mod_finder.write_reference_folder(&types, library.files)
+                })
                 .and_then(|()| mod_finder.write_guide_for_agents());
         }
         let written = written.and_then(|()| mod_finder.describe_installed_mods_for_editors());
@@ -632,7 +636,7 @@ impl LiveReload {
         }
         let problem = written.err().map(|error| {
             format!(
-                "could not write types for mods and the guide for agents, so `check` and \
+                "could not write the reference folder and the guide for agents, so `check` and \
                  your agent may use old ones: {error:#}"
             )
         });

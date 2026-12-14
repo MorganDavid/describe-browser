@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Bookmarks panel",
   "description": "Lists your bookmarks, and adds the page on screen.",
   "type": "view",
