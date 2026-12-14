@@ -17,6 +17,7 @@ mod problem_list;
 mod reactivity;
 mod restart;
 mod shortcuts;
+mod site_icons;
 mod site_mods;
 mod storage;
 mod styled_components_for_mods;
@@ -35,7 +36,8 @@ use commands_for_agents::{
 use connect_boxes::{OutsideWorld, connect_boxes};
 use gpui::{App, QuitMode, TitlebarOptions, WindowOptions};
 use mod_finder::ModFinder;
-use std::process::ExitCode;
+use site_icons::DownloadWithoutCookies;
+use std::{process::ExitCode, rc::Rc};
 use storage::{IsInUse, Storage};
 use styled_components_for_mods::Icons;
 use web::WebKit;
@@ -101,12 +103,15 @@ fn main() -> ExitCode {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let (site_mod_sender, site_mod_events) = futures::channel::mpsc::unbounded();
-                let engine = WebKit::new(sender, site_mod_sender, id_of_setup);
+                let (icon_sender, icon_events) = futures::channel::mpsc::unbounded();
+                let engine = WebKit::new(sender, icon_sender, site_mod_sender, id_of_setup);
                 let outside_world = OutsideWorld {
                     site_mod_engine: Box::new(engine.site_mod_engine()),
                     site_mod_events,
                     engine: Box::new(engine),
                     page_events,
+                    icon_events,
+                    icon_downloader: Rc::new(DownloadWithoutCookies),
                     questions,
                     mod_finder,
                     storage,

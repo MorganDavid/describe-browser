@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black box architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Twenty-three black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Twenty-four black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
 --field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
@@ -56,7 +56,7 @@ li span{display:block;color:var(--muted);font-size:15px}
 <body>
 
 <section class="band field">
-  <h1>Twenty-three black boxes, one loop</h1>
+  <h1>Twenty-four black boxes, one loop</h1>
   <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
   <div class="bar" id="flows"></div>
   <div class="bar">
@@ -65,7 +65,7 @@ li span{display:block;color:var(--muted);font-size:15px}
     <p id="step" aria-live="polite"></p>
   </div>
   <div class="scroll">
-    <svg viewBox="-130 -170 1230 1710" role="group" aria-label="Twenty-three boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads themes, mods and the layout from the mod finder. The theme gives colours to the layout, the core API and the styled components, which mods use. Errors go to the problem list, which the layout and the commands for agents read. Site mods are checked by a box of their own, which tells the web engine what to run in pages. Keys go to the shortcuts box, which asks the actions box to run something in the browser, a data mod or a view mod. The menu bar box asks it for the same. The installed mods box keeps the title of every mod, for the layout and the core API.">
+    <svg viewBox="-150 -170 1280 1860" role="group" aria-label="Twenty-four boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads themes, mods and the layout from the mod finder. The theme gives colours to the layout, the core API and the styled components, which mods use. Errors go to the problem list, which the layout and the commands for agents read. Site mods are checked by a box of their own, which tells the web engine what to run in pages. Keys go to the shortcuts box, which asks the actions box to run something in the browser, a data mod or a view mod. The menu bar box asks it for the same. The installed mods box keeps the title of every mod, for the layout and the core API. The site icons box hears from the web engine which icons a page names, keeps them in the storage box, and tells the styled components what to draw.">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
         <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
@@ -97,7 +97,7 @@ li span{display:block;color:var(--muted);font-size:15px}
         <li><b>One box owns each fact.</b><span>The tab store owns tabs, the data mods box owns the latest result of each query, the theme owns colours, and the problem list owns what is wrong. Everyone else gets a copy.</span></li>
         <li><b>Changes and requests take different routes.</b><span>Facts go up through the change notifier. Requests go down through the core API. No box updates the screen by itself.</span></li>
         <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. Everything is made and connected in one place, <code>src/connect_boxes.rs</code>.</span></li>
-        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, SQLite only in the storage box, the rules for web extensions only in the site mods box, gpui-shell only in the mod runtime, the core API and the styled components, gpui-component only in the theme and the styled components, and key bindings only in the shortcuts box, apart from the five fixed ones of the menu bar box. The data mods and storage boxes see only JSON. GPUI is shared by the boxes that draw.</span></li>
+        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, SQLite only in the storage box, the rules for web extensions only in the site mods box, gpui-shell only in the mod runtime, the core API and the styled components, gpui-component only in the theme and the styled components, and key bindings only in the shortcuts box, apart from the five fixed ones of the menu bar box. Pictures from websites are read only in the site icons box. The data mods and storage boxes see only JSON. GPUI is shared by the boxes that draw.</span></li>
       </ul>
     </div>
     <div>
@@ -121,8 +121,8 @@ const boxes = {
   parts: {x:10,y:-150,name:'Styled components',short:'core/ui: buttons, rows',file:'src/styled_components_for_mods.rs and its folder',
     job:'Has the finished components that mods import from core/ui, the icons and the font. It also draws the box around a floating panel, from the same parts.',
     hides:'gpui-component\'s parts, every size and corner, how Lucide\'s lines are made thinner.', swap:'parts of our own, with the same names for mods.',
-    ins:[['init()','Once, before anything is drawn. Adds the font Inter.'],['make_components_for_mods()','For the mod runtime, and for what gpui-shell needs at the start'],['Colours','From gpui-component\'s theme, which the theme box sets'],['What a mod wrote','Such as IconButton.new("reload", "rotate-cw").on_click(…). An icon that Lucide doesn\'t have is an error.'],['draw_floating_panel(title, contents, on_close)','From the layout, which decides its size and place']],
-    outs:[['Button, IconButton, ListRow, TextField, TextFieldState, Switch','To the mod runtime, as one set. Each comes with its types and a description, for agents.'],['Icons','The app\'s assets: icons/<name>.svg'],['A box with a title and ×','For the layout. Whoever draws it doesn\'t know what is inside.'],['is_text_field_focused(window)','For the layout, to find the first text field in a floating panel']]},
+    ins:[['init()','Once, before anything is drawn. Adds the font Inter.'],['make_components_for_mods()','For the mod runtime, and for what gpui-shell needs at the start'],['Colours','From gpui-component\'s theme, which the theme box sets'],['What a mod wrote','Such as IconButton.new("reload", "rotate-cw").on_click(…). An icon that Lucide doesn\'t have is an error.'],['draw_floating_panel(title, contents, on_close)','From the layout, which decides its size and place'],['An icon, on its way, or missing','From the site icons box. Drawn as the icon, a gray box or the first letter of the website, all of the same size.']],
+    outs:[['look_up_icon(address)','To the site icons box, each time a SiteIcon is drawn'],['Button, IconButton, ListRow, SiteIcon, TextField, TextFieldState, Switch','To the mod runtime, as one set. Each comes with its types and a description, for agents.'],['Icons','The app\'s assets: icons/<name>.svg'],['A box with a title and ×','For the layout. Whoever draws it doesn\'t know what is inside.'],['is_text_field_focused(window)','For the layout, to find the first text field in a floating panel']]},
   theme: {x:340,y:-150,name:'Theme',short:'Colours and font',file:'src/theme.rs and its folder',
     job:'The only place that knows how everything is coloured. It works out 18 colours from at least three.',
     hides:'how theme files and settings.json are understood, how colours are mixed, and how gpui-component and gpui-base get theirs.', swap:'one with other rules for the colours that a file leaves out.',
@@ -171,7 +171,7 @@ const boxes = {
   notifier: {x:340,y:350,name:'Change notifier',short:'Says what changed',file:'src/reactivity.rs',
     job:'Passes on "this changed" without knowing who cares.',
     hides:'who is listening and, later, who read what.', swap:'a version that redraws only the mods that read the change.',
-    ins:[['publish(key)','Such as Tab(12), InstalledMods, or the result of one query with its arguments. Only for real changes.'],['read(key)','Notes who read what. Ignored for now.'],['when_something_changes(listener)','Signs up a listener for as long as the app runs']],
+    ins:[['publish(key)','Such as Tab(12), InstalledMods, SiteIcons, or the result of one query with its arguments. Only for real changes.'],['read(key)','Notes who read what. Ignored for now.'],['when_something_changes(listener)','Signs up a listener for as long as the app runs']],
     outs:[['Calls each listener with the key','Straight away, in the middle of the change. Listeners only ask for a redraw, and read the new value then.']]},
   api: {x:670,y:350,name:'Core API',short:'core/tabs, data, mods…',file:'src/core_api_for_mods.rs and its folder',
     job:'The only door between JavaScript and the browser.',
@@ -194,9 +194,9 @@ const boxes = {
     ins:[['set_running(mod, version, is it yours), set_broken, stop_frozen, remove','From live reload. A new version takes over from the old one, and results in use stay until it has answered.'],['set_offered_functions, give_next_request, answer_request','From a data mod, through the core API. It also says which actions need arguments. With its version, because a new one starts while the old one runs.'],['read_query(mod, query, arguments, drawing)','From a view, while it draws. The result is kept for as long as that drawing may be on screen.'],['run_action(mod, action, arguments, when_done)','From a view, in a click, or from the actions box'],['what_may_change_things(mod, version)','The action or event that runs now, with what led to it. The core API asks this before it saves or changes anything.'],['tell_event(name, arguments, chain)','From the core API. Every data mod that listed the name gets it. This box doesn\'t know what it means.'],['ask_for_decision(name, arguments, understand)','From the core API. Asks every data mod that listed the name at the same time, and uses the first good answer within 150 ms: yours by name, then the shipped ones. Returns false at once if none listed it.'],['note_that_facts_were_read(mod), facts_have_changed()','A data mod read tabs, and tabs changed. This box doesn\'t know what a tab is.']],
     outs:[['The next request','Query, action, event or decision, name, arguments and a GUID. Actions and events run one at a time, in order. A decision goes before everything, also while one of those runs. Events wait while a mod is stopped or reloads.'],['offered_actions(mod)','For the actions box: the name of each, and whether it needs arguments. Nothing unless the mod runs.'],['EventProblem(text)','An event or a decision failed, was too slow or had a wrong answer, or too many events were waiting. To the problem list.'],['What is known now','Loading, ready, missing, error or stopped, with the last result that worked'],['NeverAnswered(version, problem)','For live reload, if a request isn\'t answered within 10 seconds'],['How an action went','Its result, or an error that names the data mod, the action and the line'],['publish(key)','If a result is different from the one before it, or another version runs'],['Failing queries','To the problem list, until they work again']]},
   storage: {x:670,y:880,name:'Storage',short:'Keeps data on disk',file:'src/storage.rs',
-    job:'Saves items for data mods and tabs for the browser, in one database file each.',
-    hides:'SQLite, its thread, files and folders, backups, damage and limits.', swap:'another database, or plain files.',
-    ins:[['open(folder)','Once. Refused if another browser uses the folder.'],['save_items, delete_items, get_item, get_all_items','With the ID of a data mod. Everything runs in the order it was asked for.'],['save_tabs(tabs), load_tabs()','All of them at once'],['id_of_mod(mod ID)','For the site mods box. The same random ID each time, also when the mod was away.'],['finish(longest wait)','Before quitting. Returns when everything is on disk.']],
+    job:'Saves items for data mods, and tabs and icons for the browser, in one database file each.',
+    hides:'SQLite, its thread, files and folders, how older databases are brought up to date, backups, damage and limits.', swap:'another database, or plain files.',
+    ins:[['open(folder)','Once. Refused if another browser uses the folder.'],['save_items, delete_items, get_item, get_all_items','With the ID of a data mod. Everything runs in the order it was asked for.'],['save_tabs(tabs), load_tabs()','All of them at once'],['save_site_icons(pages, new icons), load_site_icons()','From the site icons box. Icons that no page uses are deleted. Every address is only a code.'],['id_of_mod(mod ID)','For the site mods box. The same random ID each time, also when the mod was away.'],['finish(longest wait)','Before quitting. Returns when everything is on disk.']],
     outs:[['An answer, later','The items, or an error for people to read. Several items are all saved, or none.'],['News','A file was damaged and replaced by its backup, or a backup failed. Goes to the problem list, and is shown at the top of the window.'],['Files','core.db, mods/(GUID)/data.db and daily backups, in Application Support']]},
   saver: {x:10,y:880,name:'Tab saver',short:'Brings tabs back',file:'src/tab_saver.rs',
     job:'Puts the saved tabs back when the browser starts, and saves them soon after each change.',
@@ -228,11 +228,16 @@ const boxes = {
     hides:'the order, and whether anything really changed.', swap:'one that also knows which mods are turned off.',
     ins:[['set(mods)','From live reload, at the start and when any mod changed']],
     outs:[['list()','For the core API, by title'],['title_of(mod ID)','For the layout, at the top of a floating panel. The ID, if it isn\'t installed.'],['publish(InstalledMods)','Only if something really changed']]},
+  icons: {x:340,y:1560,name:'Site icons',short:'The icon of each page',file:'src/site_icons.rs and its folder',
+    job:'The only box that knows icons: which page has which, downloading them, and keeping them.',
+    hides:'which link is best, downloads without cookies, every limit, how pictures are read and made small, and when an icon is downloaded again or forgotten.', swap:'one that asks WebKit for the icons, if that is ever possible with public API.',
+    ins:[['start(downloader, events, storage)','Once, before the first tab is drawn. Returns when the saved icons are read.'],['Page icon events','From the web engine. A page that only changed its address keeps its icon until it says otherwise.'],['look_up_icon(address)','From the styled components, for the full address of a page. Never downloads or waits. It counts as using the icon, and the last 1,000 pages are kept.'],['save_before_quitting()','Doesn\'t wait a moment']],
+    outs:[['An icon, on its way, or missing','On its way ends when the page stops loading or closes, and after at most 15 seconds of downloading'],['A request to a website','For each icon once, and again after a week, only when its page is visited. Without cookies or logins. Only https, or a website on this Mac.'],['save_site_icons','To the storage box, a second after a change'],['publish(SiteIcons)','When what is drawn for a page may be different']]},
   engine: {x:670,y:750,name:'Web engine',short:'Runs web pages',file:'src/web.rs and its folder',
     job:'Creates live web pages and reports what they do.',
     hides:'everything about WebKit, including cookies and logins, which WebKit saves itself.', swap:'the fake engine our tests already use. One day, Chromium.',
     ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page'],['can_run_site_mods(), run_site_mod(mod), stop_site_mod(mod ID)','A separate set, for the site mods box. It grants exactly the sites and permissions it is given, and refuses what a mod asks for later.'],['let_pages_load()','From the site mods box. Until then, pages say that they are loading, and wait. Without site mods on this macOS, they never wait.'],['leave_sites_alone(sites)','From the site mods box. These sites win over everything a mod was allowed. Block rules aren\'t part of this.']],
-    outs:[['Page events','Changed, Opened, Closed, Reached, Loaded, LoadFailed. LinkPressed comes with the link itself, which waits until it is followed or dropped.'],['Page state','Address, title, loading or ready'],['Site mod events','Runs, IsReady (new block rules may need another second or two), Refused, HasMistake or Failed, each with the version it is about. The text of Failed may come from a website.'],['A native view','The layout shows it but never looks inside']]},
+    outs:[['Page events','Changed, Opened, Closed, Reached, Loaded, LoadFailed. LinkPressed comes with the link itself, which waits until it is followed or dropped.'],['Page state','Address, title, loading or ready'],['Site mod events','Runs, IsReady (new block rules may need another second or two), Refused, HasMistake or Failed, each with the version it is about. The text of Failed may come from a website.'],['Page icon events','Loads, Moved, NamesIcons, StoppedLoading and Closed, for the site icons box. The links come from a small script in every page, also where no site mod may run. A website wrote them, so they aren\'t trusted.'],['A native view','The layout shows it but never looks inside']]},
 };
 
 // id: [from, to, path, label x, label y, anchor, label]
@@ -305,6 +310,11 @@ const edges = {
   openpanel:['actions','layout','M340 1318H-90V612H10',150,1330,'middle','open panel'],
   closepanel:['api','layout','M700 446V472H230',285,466,'middle','close panel'],
   closedpanel:['layout','reload','M230 596H274V138H390V116',234,613,'start','panel closed'],
+  iconlinks:['engine','icons','M890 836H1112V1590H560',836,1581,'middle','icon links'],
+  askicon:['parts','icons','M10 -80H-122V1590H340',110,1581,'middle','icon of this page?'],
+  icon:['icons','parts','M340 1626H-136V-120H10',110,1645,'middle','icon, gray or letter'],
+  keepicons:['icons','storage','M500 1560V1542H1100V950H890',790,1535,'middle','icons to keep'],
+  iconchanged:['icons','notifier','M400 1560V1542H296V412H340',330,1559,'end','changed'],
   event:['engine','browser','M862 750V626',871,733,'start','page events'],
 };
 
@@ -322,6 +332,15 @@ const flows = {
     ['view','GPUI draws the mod\'s view in its panel.'],
     ['tabchange','The notifier also tells the tab saver, which waits a moment for more changes.'],
     ['saving','It gives all tabs to the storage box, which saves them.'],
+  ],
+  'A tab gets its icon': [
+    ['iconlinks','The web engine says that a page loads. A moment later, its small script has read the icon links.'],
+    ['iconchanged','The site icons box chooses the best link and downloads that icon, once. It says that something changed, both when the download starts and when it is done.'],
+    ['redraw','The notifier tells the mod runtime, which draws every mod again.'],
+    ['describe','The mod describes SiteIcon.new(tab.url). It never knows whether the icon is there.'],
+    ['askicon','While that is drawn, the styled components ask what to show for this address.'],
+    ['icon','First it is a gray box, and then the icon. If the website has none, it is the first letter.'],
+    ['keepicons','A second later, the storage box gets the icon, so that it is there after a restart.'],
   ],
   'You click a tab': [
     ['click','You click a row. The layout passes the click to the mod\'s view.'],

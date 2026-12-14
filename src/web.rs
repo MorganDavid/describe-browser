@@ -1,9 +1,11 @@
 //! Everything that touches WebKit. No WebKit type leaves this box.
 
+mod icon_links;
 mod site_mods_in_webkit;
 
 use crate::{
     browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
     tabs::{Live, TabId},
 };
@@ -11,6 +13,7 @@ use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{Modifiers, MouseButton};
+use icon_links::{IconLinksOfPage, let_script_into_pages_of};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
@@ -43,6 +46,7 @@ use uuid::Uuid;
 pub struct WebKit {
     data_store: Retained<WKWebsiteDataStore>,
     events: UnboundedSender<PageEvent>,
+    icon_events: UnboundedSender<PageIconEvent>,
     main_thread: MainThreadMarker,
     /// The pages it made. They may have closed.
     pages: RefCell<Vec<Weak<WKWebView>>>,
@@ -54,6 +58,7 @@ impl WebKit {
     /// What site mods save is kept apart for each setup.
     pub fn new(
         events: UnboundedSender<PageEvent>,
+        icon_events: UnboundedSender<PageIconEvent>,
         site_mod_events: UnboundedSender<SiteModEvent>,
         id_of_setup: Uuid,
     ) -> Self {
@@ -63,6 +68,7 @@ impl WebKit {
         Self {
             data_store,
             events,
+            icon_events,
             main_thread,
             pages: RefCell::default(),
             site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
@@ -98,6 +104,7 @@ impl WebEngine for WebKit {
                 .setJavaScriptCanOpenWindowsAutomatically(false);
             configuration
         };
+        let_script_into_pages_of(&configuration, self.main_thread);
         if let Some(site_mods) = &self.site_mods {
             site_mods.let_into_pages_of(&configuration);
         }
@@ -106,6 +113,7 @@ impl WebEngine for WebKit {
             self.frame_for_new_page(),
             &configuration,
             self.events.clone(),
+            self.icon_events.clone(),
             self.site_mods.clone(),
             self.main_thread,
         );
@@ -130,10 +138,11 @@ impl WebKitPage {
         frame: NSRect,
         configuration: &WKWebViewConfiguration,
         events: UnboundedSender<PageEvent>,
+        icon_events: UnboundedSender<PageIconEvent>,
         site_mods: Option<Rc<SiteModsInWebKit>>,
         main_thread: MainThreadMarker,
     ) -> Self {
-        let observer = PageObserver::new(tab, events, site_mods.clone(), main_thread);
+        let observer = PageObserver::new(tab, events, icon_events, site_mods.clone(), main_thread);
         // SAFETY: We are on the main thread, and `drop` removes the observer
         // before either object goes away.
         let web_view = unsafe {
@@ -168,6 +177,7 @@ impl Drop for WebKitPage {
             // SAFETY: `new` added the observer for each of these keys.
             unsafe { self.web_view.removeObserver_forKeyPath(&self.observer, key) };
         }
+        self.observer.icon_links().tell_that_it_closed();
     }
 }
 
@@ -216,6 +226,8 @@ impl WebPage for WebKitPage {
     fn load(&self, url: &str) -> Result<()> {
         let url = NSURL::URLWithString(&NSString::from_str(url))
             .with_context(|| format!("not a valid address: {url}"))?;
+        let icon_links = self.observer.icon_links();
+        icon_links.tell_that_it_loads(address(&url).unwrap_or_default());
         let request = NSURLRequest::requestWithURL(&url);
         let tab = self.tab_for_site_mods.as_ref();
         if !tab.is_some_and(|tab| tab.must_wait_with(&request)) {
@@ -293,6 +305,8 @@ fn understand_mouse_button(number: isize) -> Option<MouseButton> {
 struct ObserverState {
     tab: TabId,
     events: UnboundedSender<PageEvent>,
+    icon_events: UnboundedSender<PageIconEvent>,
+    icon_links: IconLinksOfPage,
     /// For the pages that this page opens.
     site_mods: Option<Rc<SiteModsInWebKit>>,
     /// When the page began to load.
@@ -347,10 +361,12 @@ define_class!(
             _context: *mut c_void,
         ) {
             self.send(PageEvent::Changed(self.ivars().tab));
+            let Some(web_view) = page.and_then(|page| page.downcast_ref::<WKWebView>()) else {
+                return;
+            };
+            self.icon_links().look_at(web_view);
             // A website can change its address without loading anything.
-            if let Some(web_view) = page.and_then(|page| page.downcast_ref::<WKWebView>())
-                && let Some(url) = settled_address(web_view)
-            {
+            if let Some(url) = settled_address(web_view) {
                 self.send(PageEvent::Reached { tab: self.ivars().tab, url });
             }
         }
@@ -381,6 +397,11 @@ define_class!(
                 if let Some(url) = request.URL().filter(|url| !url.isFileURL()) {
                     NSWorkspace::sharedWorkspace().openURL(&url);
                 }
+                // A frame may ask for this too, while the page itself goes on.
+                let frame = unsafe { action.targetFrame() };
+                if frame.is_some_and(|frame| unsafe { frame.isMainFrame() }) {
+                    self.icon_links().tell_that_it_stopped();
+                }
                 return;
             }
             let is_link = unsafe {
@@ -405,10 +426,13 @@ define_class!(
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn webView_didStartProvisionalNavigation(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             _navigation: Option<&WKNavigation>,
         ) {
             self.ivars().loading_since.set(Some(Instant::now()));
+            if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
+                self.icon_links().tell_that_it_loads(url);
+            }
         }
 
         #[unsafe(method(webView:didCommitNavigation:))]
@@ -479,6 +503,7 @@ define_class!(
                 web_view.frame(),
                 configuration,
                 self.ivars().events.clone(),
+                self.ivars().icon_events.clone(),
                 self.ivars().site_mods.clone(),
                 self.mtm(),
             );
@@ -505,17 +530,24 @@ impl PageObserver {
     fn new(
         tab: TabId,
         events: UnboundedSender<PageEvent>,
+        icon_events: UnboundedSender<PageIconEvent>,
         site_mods: Option<Rc<SiteModsInWebKit>>,
         main_thread: MainThreadMarker,
     ) -> Retained<Self> {
         let observer = Self::alloc(main_thread).set_ivars(ObserverState {
             tab,
             events,
+            icon_links: IconLinksOfPage::new(tab, icon_events.clone()),
+            icon_events,
             site_mods,
             loading_since: Cell::default(),
         });
         // SAFETY: This is NSObject's initializer.
         unsafe { msg_send![super(observer), init] }
+    }
+
+    fn icon_links(&self) -> &IconLinksOfPage {
+        &self.ivars().icon_links
     }
 
     fn tell_failure(&self, error: &NSError) {

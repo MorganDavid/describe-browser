@@ -5,10 +5,14 @@
 use super::{tests::*, tests_of_floating_panels::*};
 use crate::{
     browser::{LinkPress, PageEvent},
+    fake_web_engine::make_icon_file,
+    site_icons::PageIconEvent,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
-use gpui::{Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px};
+use gpui::{
+    Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px, size,
+};
 use serde_json::Value;
 use std::{collections::BTreeSet, fs, path::Path, process::Command, time::Duration};
 
@@ -361,6 +365,127 @@ fn a_broken_theme_at_the_start_is_replaced(cx: &mut TestAppContext) {
     );
 }
 
+/// Opens a tab for this page in the list, and says that the page is loading.
+fn open_page(setup: &Setup, url: &str, cx: &mut VisualTestContext) -> TabId {
+    press_keys("cmd-t", cx);
+    let tab = newest_tab(setup);
+    setup.web.set_url(tab, url, cx);
+    tell_about_icon(
+        setup,
+        PageIconEvent::Loads {
+            tab,
+            url: url.into(),
+        },
+        cx,
+    );
+    tab
+}
+
+fn tell_about_icon(setup: &Setup, event: PageIconEvent, cx: &mut VisualTestContext) {
+    setup.web.icons.tell(event);
+    cx.run_until_parked();
+}
+
+fn name_icon(setup: &Setup, tab: TabId, url: &str, icon: &str, cx: &mut VisualTestContext) {
+    setup.web.icons.name_icon(tab, url, icon);
+    cx.run_until_parked();
+}
+
+fn answer_with_icon(setup: &Setup, icon: &str, cx: &mut VisualTestContext) {
+    let file = make_icon_file([255, 0, 0]);
+    assert!(setup.web.icons.answer(icon, Ok(file)));
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn tabs_show_the_icon_of_their_website(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let url = "https://github.com/";
+    let icon = "https://github.githubassets.com/favicon.png";
+    let tab = open_page(&setup, url, cx);
+    let gray_box = bounds_of("gray box of https://github.com/", cx);
+    assert_eq!(gray_box.size, size(px(16.), px(16.)));
+    assert!(bounds_of(TABS, cx).contains(&gray_box.center()));
+    name_icon(&setup, tab, url, icon, cx);
+    tell_about_icon(&setup, PageIconEvent::StoppedLoading(tab), cx);
+    assert!(cx.debug_bounds("gray box of https://github.com/").is_some());
+    answer_with_icon(&setup, icon, cx);
+    // Nothing moves.
+    assert_eq!(bounds_of("icon of https://github.com/", cx), gray_box);
+    assert!(cx.debug_bounds("gray box of https://github.com/").is_none());
+
+    // One without an icon.
+    let tab = open_page(&setup, "data:text/html,plain", cx);
+    assert!(
+        cx.debug_bounds("gray box of data:text/html,plain")
+            .is_some()
+    );
+    tell_about_icon(&setup, PageIconEvent::StoppedLoading(tab), cx);
+    assert!(cx.debug_bounds("letter of data:text/html,plain").is_some());
+
+    // In a pinned tile it is as large, but somewhere else.
+    let pin = 2;
+    choose_in_menu(pin, 60., middle_of_row(1) + 18., cx);
+    let in_tile = bounds_of("icon of https://github.com/", cx);
+    assert_eq!(in_tile.size, gray_box.size);
+    assert_ne!(in_tile.origin, gray_box.origin);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn two_pages_of_one_website_keep_their_own_icons(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (home, home_icon) = ("https://www.google.com/", "https://www.google.com/g.ico");
+    let (maps, maps_icon) = (
+        "https://www.google.com/maps",
+        "https://www.google.com/pin.ico",
+    );
+    for (url, icon) in [(home, home_icon), (maps, maps_icon)] {
+        let tab = open_page(&setup, url, cx);
+        name_icon(&setup, tab, url, icon, cx);
+    }
+    // Only one of them is there yet.
+    answer_with_icon(&setup, maps_icon, cx);
+    assert!(
+        cx.debug_bounds("icon of https://www.google.com/maps")
+            .is_some()
+    );
+    assert!(
+        cx.debug_bounds("gray box of https://www.google.com/")
+            .is_some()
+    );
+    answer_with_icon(&setup, home_icon, cx);
+    assert!(cx.debug_bounds("icon of https://www.google.com/").is_some());
+    assert_eq!(setup.web.icons.take_asked(), [home_icon, maps_icon]);
+}
+
+#[gpui::test]
+fn icons_are_still_there_after_a_restart(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    // Where the fake web engine says that every page is when it has loaded again.
+    for url in ["https://other.example/", "https://example.com/"] {
+        let icon = format!("{url}icon.png");
+        let tab = open_page(&setup, url, window);
+        name_icon(&setup, tab, url, &icon, window);
+        answer_with_icon(&setup, &icon, window);
+    }
+    wait_a_second(window);
+    wait_a_second(window);
+
+    let (setup, cx) = open_again(setup, cx);
+    // Only the page on screen has loaded.
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    for icon in [
+        "icon of https://other.example/",
+        "icon of https://example.com/",
+    ] {
+        assert!(cx.debug_bounds(icon).is_some(), "{icon}");
+    }
+    assert!(setup.web.icons.take_asked().is_empty());
+}
+
 const TABS: &str = "panel vertical-tabs";
 /// The middle of the buttons at the end of a row, and at the right of the bottom bar.
 const LAST_BUTTON: f32 = 212.;
@@ -462,13 +587,13 @@ fn reopen_a_closed_tab(cx: &mut TestAppContext) {
 
 /// What the mod does in a page is tested in tests/site_mods_in_webkit.rs, with a real one.
 #[gpui::test]
-fn a_site_mod_hides_and_shows_a_heading(cx: &mut TestAppContext) {
+fn a_site_mod_hides_and_shows_text(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
-    assert!(text.contains("hide-heading (site mod): "), "{text}");
+    assert!(text.contains("hide-text (site mod): "), "{text}");
     let running = setup.web.site_mods.running.borrow();
-    let site_mod = &running["hide-heading"];
+    let site_mod = &running["hide-text"];
     assert_eq!(site_mod.sites, ["https://example.com/*"]);
     assert!(site_mod.permissions.is_empty());
 }
@@ -870,10 +995,10 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
         let mods = setup.click_and_get_report(cx);
         choose_menu_item("Mods", "Show All Mods…", cx);
         let mods = mods.as_array().unwrap().clone();
-        mods.into_iter().find(|it| it["id"] == "hide-heading")
+        mods.into_iter().find(|it| it["id"] == "hide-text")
     };
     let found = find(cx).unwrap();
-    assert_eq!(found["title"], "Hide the heading");
+    assert_eq!(found["title"], "Hide the text");
     assert_eq!(found["type"], "site");
     assert!(
         found["description"]
@@ -882,13 +1007,13 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
             .contains("example.com")
     );
 
-    let file = "setup/mods/hide-heading/mod.json";
+    let file = "setup/mods/hide-text/mod.json";
     let before = setup.folder.read(file);
-    let after = before.replace("Hide the heading", "Another title");
+    let after = before.replace("Hide the text", "Another title");
     setup.folder.write(file, &after);
     wait_a_second(cx);
     assert_eq!(find(cx).unwrap()["title"], "Another title");
-    let folder = setup.folder.path().join("setup/mods/hide-heading");
+    let folder = setup.folder.path().join("setup/mods/hide-text");
     let elsewhere = setup.folder.path().join("elsewhere");
     fs::rename(&folder, &elsewhere).unwrap();
     wait_a_second(cx);

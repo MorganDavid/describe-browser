@@ -162,7 +162,7 @@ This plan makes the search box possible, and tests it with a small one in `test-
 │ Remembers the pages you visited, …    │
 │                                       │
 │ SITE MODS · change websites           │
-│ Hide the heading                      │
+│ Hide the text                         │
 │ Adds a button to example.com that …   │
 └───────────────────────────────────────┘
 ```
@@ -271,7 +271,7 @@ Then `floating`, the [shared header](#one-header-for-floating-and-docked-panels)
 
 | Checklist step | You see |
 |---|---|
-| `the_list_of_mods_follows_your_files` | Change the title of `hide-heading`, then move its folder away and back. The open list follows each time |
+| `the_list_of_mods_follows_your_files` | Change the title of `hide-text`, then move its folder away and back. The open list follows each time |
 
 **In every step:** update [the map](architecture.html), and the [guide for mods](../.claude/skills/change-mod-writing/SKILL.md), which is how your agent knows. It will also say to always write a title and description. Each checklist step has a test of the same name.
 

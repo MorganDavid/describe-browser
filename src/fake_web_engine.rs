@@ -2,11 +2,19 @@
 
 use crate::{
     browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    site_icons::{IconDownloader, IconLink, PageIconEvent},
     site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
     tabs::{Live, TabId},
 };
 use anyhow::{Result, ensure};
-use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures::{
+    FutureExt,
+    channel::{
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
+        oneshot,
+    },
+    future::LocalBoxFuture,
+};
 use gpui::VisualTestContext;
 use std::{
     cell::{Cell, RefCell},
@@ -29,6 +37,18 @@ pub struct FakeWeb {
     /// once.
     pub pages_keep_loading: Rc<Cell<bool>>,
     pub site_mods: Rc<FakeSiteMods>,
+    pub icons: Rc<FakeIcons>,
+}
+
+type FileOrProblem = Result<Vec<u8>, String>;
+
+/// What pages say about their icons, and the websites that those come from.
+#[derive(Default)]
+pub struct FakeIcons {
+    events: RefCell<Option<UnboundedSender<PageIconEvent>>>,
+    /// The addresses, in the order they were asked for.
+    asked: RefCell<Vec<String>>,
+    unanswered: RefCell<Vec<(String, oneshot::Sender<FileOrProblem>)>>,
 }
 
 /// What the web engine was told about site mods.
@@ -50,6 +70,7 @@ pub struct FakeSiteMods {
 /// One page, with what it was asked to do.
 struct FakeState {
     tab: TabId,
+    url: String,
     title: String,
     is_loading: bool,
     calls: Vec<String>,
@@ -68,6 +89,7 @@ impl FakeWeb {
             pages: Rc::default(),
             pages_keep_loading: Rc::default(),
             site_mods: Rc::default(),
+            icons: Rc::default(),
         };
         (web, receiver)
     }
@@ -90,6 +112,7 @@ impl FakeWeb {
     pub fn page(&self, tab: TabId) -> Box<dyn WebPage> {
         self.pages.borrow_mut().push(FakeState {
             tab,
+            url: "https://example.com/".into(),
             title: String::new(),
             is_loading: self.pages_keep_loading.get(),
             calls: Vec::new(),
@@ -110,6 +133,11 @@ impl FakeWeb {
             page.title = title.into();
             page.is_loading = false;
         });
+        self.send(PageEvent::Changed(tab), cx);
+    }
+
+    pub fn set_url(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
+        self.with_page(tab, |page| page.url = url.into());
         self.send(PageEvent::Changed(tab), cx);
     }
 
@@ -137,6 +165,64 @@ impl FakeWeb {
         let mut pages = self.pages.borrow_mut();
         act(pages.iter_mut().find(|page| page.tab == tab).unwrap())
     }
+}
+
+impl FakeIcons {
+    pub fn listen(&self) -> UnboundedReceiver<PageIconEvent> {
+        let (events, receiver) = unbounded();
+        self.events.replace(Some(events));
+        receiver
+    }
+
+    /// The page says that its icon is here.
+    pub fn name_icon(&self, tab: TabId, url: &str, icon: &str) {
+        self.tell(PageIconEvent::NamesIcons {
+            tab,
+            url: url.into(),
+            links: vec![IconLink {
+                address: icon.into(),
+                rel: "icon".into(),
+                ..IconLink::default()
+            }],
+        });
+    }
+
+    pub fn tell(&self, event: PageIconEvent) {
+        let events = self.events.borrow();
+        events.as_ref().unwrap().unbounded_send(event).unwrap();
+    }
+
+    /// What was downloaded since the last time.
+    pub fn take_asked(&self) -> Vec<String> {
+        self.asked.take()
+    }
+
+    /// Returns whether someone still waited for it.
+    pub fn answer(&self, icon: &str, answer: FileOrProblem) -> bool {
+        let mut unanswered = self.unanswered.borrow_mut();
+        let place = unanswered.iter().position(|(address, _)| address == icon);
+        let (_, sender) = unanswered.remove(place.expect("nobody asked for this icon"));
+        sender.send(answer).is_ok()
+    }
+}
+
+impl IconDownloader for FakeIcons {
+    fn download(&self, address: &str, _: usize) -> LocalBoxFuture<'static, FileOrProblem> {
+        let (sender, answer) = oneshot::channel();
+        self.asked.borrow_mut().push(address.into());
+        self.unanswered.borrow_mut().push((address.into(), sender));
+        async move { answer.await.unwrap() }.boxed_local()
+    }
+}
+
+/// A file with a picture of one colour.
+pub fn make_icon_file(color: [u8; 3]) -> Vec<u8> {
+    let picture = image::RgbImage::from_pixel(32, 32, image::Rgb(color));
+    let mut file = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    file.into_inner()
 }
 
 impl WebEngine for FakeWeb {
@@ -200,7 +286,7 @@ impl WebPage for FakePage {
     }
     fn state(&self) -> PageState {
         PageState {
-            url: Some("https://example.com/".into()),
+            url: Some(self.web.with_page(self.tab, |page| page.url.clone())),
             title: self.web.with_page(self.tab, |page| page.title.clone()),
             live: match self.web.with_page(self.tab, |page| page.is_loading) {
                 true => Live::Loading,

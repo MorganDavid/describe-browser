@@ -32,14 +32,8 @@ pub fn describe_component<Made: Any + Send + Sync>(
     methods: Vec<MethodDescriptor>,
     draw: fn(MaterializeRequest<'_>) -> anyhow::Result<AnyElement>,
 ) -> ComponentDescriptor {
-    let expected = arguments.iter();
-    let expected = expected.map(|name| ArgumentDescriptor::new(name, ArgumentSchema::String));
     let make = move |given: &[ComponentArgument]| {
-        let texts = given.iter().map(|argument| match argument {
-            ComponentArgument::String(text) => Ok(text.clone()),
-            _ => Err(format!("{name}.new() needs text")),
-        });
-        let texts = texts.collect::<Result<Vec<_>, _>>()?;
+        let texts = read_texts(name, given)?;
         if texts.first().is_none_or(String::is_empty) {
             return Err(format!("{name}.new() needs an ID, which can't be empty"));
         }
@@ -49,11 +43,47 @@ pub fn describe_component<Made: Any + Send + Sync>(
     ComponentDescriptor::new(name, Arc::new(DrawWith(draw)))
         .with_constructors(vec![ConstructorDescriptor::new(
             name,
-            expected.collect(),
+            expect_texts(arguments),
             make,
         )])
         .with_methods(methods)
         .with_documentation(description)
+}
+
+/// The same, for a component that only shows something, so that it needs no ID. Its texts can
+/// be empty.
+pub fn describe_component_without_id<Made: Any + Send + Sync>(
+    name: &'static str,
+    description: &'static str,
+    arguments: &'static [&'static str],
+    make: fn(&[String]) -> Made,
+    draw: fn(MaterializeRequest<'_>) -> anyhow::Result<AnyElement>,
+) -> ComponentDescriptor {
+    let make = move |given: &[ComponentArgument]| {
+        Ok(ComponentPayload::new(make(&read_texts(name, given)?)))
+    };
+    ComponentDescriptor::new(name, Arc::new(DrawWith(draw)))
+        .with_constructors(vec![ConstructorDescriptor::new(
+            name,
+            expect_texts(arguments),
+            make,
+        )])
+        .with_documentation(description)
+}
+
+fn expect_texts(arguments: &[&'static str]) -> Vec<ArgumentDescriptor> {
+    let expected = arguments.iter();
+    expected
+        .map(|name| ArgumentDescriptor::new(name, ArgumentSchema::String))
+        .collect()
+}
+
+fn read_texts(name: &str, given: &[ComponentArgument]) -> Result<Vec<String>, String> {
+    let texts = given.iter().map(|argument| match argument {
+        ComponentArgument::String(text) => Ok(text.clone()),
+        _ => Err(format!("{name}.new() needs text")),
+    });
+    texts.collect()
 }
 
 /// `name.new(state)`, for a component whose state the mod keeps.

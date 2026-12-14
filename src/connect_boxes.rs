@@ -22,6 +22,7 @@ use crate::{
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     shortcuts::{Shortcuts, reserve_shortcuts},
+    site_icons::{IconDownloader, PageIconEvent, SiteIcons},
     site_mods::{SiteModEngine, SiteModEvent, SiteMods},
     storage::Storage,
     styled_components_for_mods::make_components_for_mods,
@@ -44,6 +45,9 @@ const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 pub struct OutsideWorld {
     pub engine: Box<dyn WebEngine>,
     pub page_events: UnboundedReceiver<PageEvent>,
+    /// From the same web engine.
+    pub icon_events: UnboundedReceiver<PageIconEvent>,
+    pub icon_downloader: Rc<dyn IconDownloader>,
     /// The same web engine, for mods that run in pages.
     pub site_mod_engine: Box<dyn SiteModEngine>,
     pub site_mod_events: UnboundedReceiver<SiteModEvent>,
@@ -68,6 +72,8 @@ pub fn connect_boxes(
     let OutsideWorld {
         engine,
         page_events,
+        icon_events,
+        icon_downloader,
         site_mod_engine,
         site_mod_events,
         questions,
@@ -101,7 +107,8 @@ pub fn connect_boxes(
         window,
         cx,
     );
-    save_everything_before_quitting(tab_saver, storage.clone(), cx);
+    let site_icons = SiteIcons::start(icon_downloader, icon_events, storage.clone(), cx);
+    save_everything_before_quitting(tab_saver, site_icons, storage.clone(), cx);
 
     let listed = problems.clone();
     // Live reload needs the boxes that tell it about freezes, so it is made last.
@@ -188,8 +195,12 @@ pub fn connect_boxes(
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
-        // And data mods can't read the theme or the list of mods.
-        Key::DataMod(_) | Key::DataModResult { .. } | Key::Theme | Key::InstalledMods => {}
+        // And data mods can't read the theme, the list of mods or icons.
+        Key::DataMod(_)
+        | Key::DataModResult { .. }
+        | Key::Theme
+        | Key::InstalledMods
+        | Key::SiteIcons => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
@@ -284,9 +295,15 @@ async fn answer_questions(
     Ok(())
 }
 
-fn save_everything_before_quitting(tab_saver: Rc<TabSaver>, storage: Storage, cx: &mut App) {
+fn save_everything_before_quitting(
+    tab_saver: Rc<TabSaver>,
+    site_icons: Entity<SiteIcons>,
+    storage: Storage,
+    cx: &mut App,
+) {
     cx.on_app_quit(move |cx| {
         tab_saver.save_before_quitting(cx);
+        site_icons.update(cx, |icons, cx| icons.save_before_quitting(cx));
         // GPUI gives a future very little time, so this waits here.
         if !storage.finish(LONGEST_WAIT_BEFORE_QUITTING) {
             eprintln!("the disk is too slow, so the last changes may not have been saved");
@@ -496,12 +513,16 @@ mod tests {
         let is_never_ready = setup.folder.path().join(NEVER_READY).exists();
         setup.web.site_mods.are_never_ready.set(is_never_ready);
         let (site_mod_engine, site_mod_events) = setup.web.site_mod_engine();
+        let icon_events = setup.web.icons.listen();
+        let icon_downloader = setup.web.icons.clone();
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
                 page_events,
+                icon_events,
+                icon_downloader,
                 site_mod_engine: Box::new(site_mod_engine),
                 site_mod_events,
                 questions,

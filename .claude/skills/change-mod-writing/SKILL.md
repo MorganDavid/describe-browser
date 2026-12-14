@@ -197,7 +197,23 @@ Write the mod first. Otherwise the window says that it isn't installed until you
 
 ## How it looks
 
-Make it look polished. Build the UI with the components in `core/ui`: `Button`, `IconButton`, `ListRow`, `TextField` and `Switch`. They take sizes and colours, but `.child()` and `.hover()` don't work on them. For icons, use Lucide: `svg("icons/<name>.svg")`.
+Make it look polished. Build the UI with the components in `core/ui`: `Button`, `IconButton`, `ListRow`, `SiteIcon`, `TextField` and `Switch`. They take sizes and colours, but `.child()` and `.hover()` don't work on them. For icons, use Lucide: `svg("icons/<name>.svg")`.
+
+### The icon of a website
+
+```js
+import { SiteIcon } from "core/ui";
+
+ListRow.new(id).start(SiteIcon.new(tab.url)).label(tab.title)   // 16 × 16
+SiteIcon.new(tab.url).size(20)
+```
+
+- **Give it the full address of the page**, such as `tab.url` or the address of a bookmark. Not the domain, because two pages of one website can have different icons, and not the address of the icon.
+- It shows the icon, a gray box while that is on its way, or the first letter of the website. All have the same size. The view draws again by itself, so never handle loading or a missing icon yourself.
+- Drawing one never contacts a website. A page that was never open in this browser has a letter.
+- A mod can't get the picture or its address. Never load an icon from a website or a service, such as Google's.
+
+### Colours
 
 You must always use theme colours, with `getTheme()` from `core/theme`, called inside `render()`. Its types say what each colour is for.
 

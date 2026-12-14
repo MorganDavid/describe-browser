@@ -22,6 +22,8 @@ pub enum Key {
     Theme,
     /// Changes when a mod was added or removed, or is called or described differently.
     InstalledMods,
+    /// Changes when the icon of any page does, or is on its way.
+    SiteIcons,
     /// Changes when another version of this data mod starts, or it stops.
     DataMod(Rc<str>),
     /// Changes when one query of a data mod, with these arguments, gives a
