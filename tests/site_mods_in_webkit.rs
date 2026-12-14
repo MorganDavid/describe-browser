@@ -665,9 +665,10 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 10] = [
+    let checks: [(&str, Check); 11] = [
         ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
+        ("back and forward", a_tab_knows_whether_it_can_go_back),
         ("pages follow the theme", pages_are_as_dark_as_the_theme),
         ("a mod stays on its own site", a_mod_stays_on_its_own_site),
         ("saving changes what runs", saving_changes_what_runs),
@@ -961,6 +962,52 @@ fn icons_are_found_without_cookies(browser: &Browser) {
     assert!(with_cookie.iter().any(|address| address == "/told"));
     let is_icon = |address: &String| address.ends_with("icon.svg");
     assert!(!with_cookie.iter().any(is_icon), "{with_cookie:?}");
+}
+
+/// In the place of the shipped address bar. It goes to a page, back, and to another page, and
+/// says each time whether the tab can go back and forward. The page can't do this itself,
+/// because WebKit skips what a script opened without a click.
+const GOES_BACK: &str = r#"import { View, div } from "gpui-kit";
+import { getShownTab, goBackInTab, navigateTab } from "core/tabs";
+
+export default class GoesBack extends View {
+  actions = { focusAddressField: () => {} }; // For Cmd+L.
+  steps = [
+    (tab) => navigateTab(tab.id, tab.url.replace("?history", "?second")),
+    (tab) => goBackInTab(tab.id),
+    (tab) => navigateTab(tab.id, tab.url.replace("?history", "?third")),
+  ];
+  render(cx) {
+    const tab = getShownTab();
+    if (!tab) return div();
+    const ways = `can go back ${tab.canGoBack}, forward ${tab.canGoForward}`;
+    if (ways !== this.ways) console.log(this.ways = ways);
+    if (tab.live === "ready" && /[?](history|second)$/.test(tab.url) && tab.url !== this.url) {
+      this.url = tab.url;
+      const step = this.steps.shift();
+      cx.spawn(async (cx) => {
+        await cx.sleep(1000);
+        step?.(tab);
+      });
+    }
+    return div();
+  }
+}
+"#;
+
+fn a_tab_knows_whether_it_can_go_back(browser: &Browser) {
+    let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/address-bar/mod.json", description);
+    browser.write("mods/address-bar/main.js", GOES_BACK);
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?history");
+    browser.wait_for_page("/page?third");
+    browser.assert_no_problems();
+    let log = browser.log();
+    let said = log.lines().filter_map(|line| line.split_once("can go "));
+    let said: Vec<_> = said.map(|(_, ways)| ways).collect();
+    let [only_back, both] = ["back true, forward false", "back true, forward true"];
+    assert_eq!(said, [only_back, both, only_back]);
 }
 
 /// Whatever macOS says. Nothing is loaded again.

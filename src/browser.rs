@@ -86,6 +86,8 @@ pub struct PageState {
     pub url: Option<String>,
     pub title: String,
     pub live: Live,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
 }
 
 /// What pages report. These arrive after the fact, because the engine can call
@@ -884,6 +886,8 @@ impl Browser {
                 tab.title = state.title;
             }
             tab.live = state.live;
+            tab.can_go_back = state.can_go_back;
+            tab.can_go_forward = state.can_go_forward;
         });
     }
 }

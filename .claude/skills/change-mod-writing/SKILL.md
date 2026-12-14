@@ -88,7 +88,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 
 ### Modules for view and data mods
 
-- `core/tabs`: read, open, show, close, load, reload and navigate tabs.
+- `core/tabs`: read, open, show, close, load, reload and navigate tabs, go back and forward, and whether a tab can.
 - `core/actions`: `runAction`.
 - `core/data`: `readFromDataMod` for views. Saving, events and decisions for data mods.
 - `core/page`: find, colour and scroll to text on a page.

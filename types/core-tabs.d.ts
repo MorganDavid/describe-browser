@@ -11,6 +11,13 @@ declare module "core/tabs" {
      * it is shown.
      */
     readonly live: "none" | "loading" | "ready";
+    /**
+     * Whether `goBackInTab()` has somewhere to go. After a restart it is `false`, because the
+     * earlier pages of a tab aren't saved.
+     */
+    readonly canGoBack: boolean;
+    /** The same, for `goForwardInTab()`. */
+    readonly canGoForward: boolean;
     /** In milliseconds, like `Date.now()`. */
     readonly openedAt: number;
     /** When the tab was last on screen, in milliseconds. Missing if it never was. */

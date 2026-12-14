@@ -135,6 +135,12 @@ const STEPS = [
     expected: "Every tab has its icon at once, also those that haven't loaded.",
   },
   {
+    id: "back_and_forward_fade_when_there_is_nowhere_to_go",
+    title: "See whether you can go back",
+    todo: "Press “Open test page”, above, and click “Ordinary link”. Then press Back, at the top left.",
+    expected: "Both arrows are faded on the new tab. Back lights up after the click on the link, and Forward after you went back. A faded one does nothing.",
+  },
+  {
     id: "open_a_tab_from_the_list",
     title: "Open a tab from the list",
     todo: "Press “New tab”, above the tabs on the left.",

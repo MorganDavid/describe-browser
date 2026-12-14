@@ -53,6 +53,9 @@ pub struct Tab {
     pub url: String,
     pub title: String,
     pub live: Live,
+    /// Whether its page has somewhere to go back to. Not saved, so `false` after a restart.
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
     pub opened_at: SystemTime,
     /// When the tab was last on screen, set when it appears and again when it
     /// goes. `None` if it never was.
@@ -92,6 +95,8 @@ impl TabStore {
             url,
             title: String::new(),
             live: Live::Loading,
+            can_go_back: false,
+            can_go_forward: false,
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,

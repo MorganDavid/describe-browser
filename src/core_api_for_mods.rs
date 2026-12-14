@@ -550,6 +550,8 @@ fn plain_tab(tab: &Tab) -> HostValue {
         .field("title", tab.title.as_str())
         .field("url", tab.url.as_str())
         .field("live", live)
+        .field("canGoBack", tab.can_go_back)
+        .field("canGoForward", tab.can_go_forward)
         .field("openedAt", milliseconds(tab.opened_at));
     let plain = match tab.last_viewed_at {
         Some(time) => plain.field("lastViewedAt", milliseconds(time)),

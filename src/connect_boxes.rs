@@ -892,7 +892,16 @@ export default class TestMod extends View {{
 
         let shown = report["shown"].as_object().unwrap();
         let names: Vec<_> = shown.keys().map(String::as_str).collect();
-        let expected = ["id", "title", "url", "live", "openedAt", "lastViewedAt"];
+        let expected = [
+            "id",
+            "title",
+            "url",
+            "live",
+            "canGoBack",
+            "canGoForward",
+            "openedAt",
+            "lastViewedAt",
+        ];
         assert_eq!(names, expected);
         assert!(shown["id"].is_string());
         assert_eq!(shown["title"], "News");

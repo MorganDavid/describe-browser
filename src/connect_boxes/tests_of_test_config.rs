@@ -1182,11 +1182,37 @@ fn the_reload_button_turns_while_a_page_loads(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn back_and_forward_fade_when_there_is_nowhere_to_go(cx: &mut TestAppContext) {
+    const BACK: f32 = 22.;
+    const FORWARD: f32 = 54.;
+    let (setup, cx) = open_test_config(cx);
+    let first = setup.web.open_tabs()[0];
+    // A faded button does nothing.
+    let assert_works = |tab, expected: &[&str], cx: &mut VisualTestContext| {
+        let before = setup.web.calls(tab).len();
+        for x in [BACK, FORWARD] {
+            click_in("panel address-bar", x, 22., cx);
+        }
+        assert_eq!(setup.web.calls(tab)[before..], *expected);
+    };
+    assert_works(first, &[], cx);
+    setup.web.set_ways_to_go(first, (true, false), cx);
+    assert_works(first, &["back"], cx);
+    setup.web.set_ways_to_go(first, (false, true), cx);
+    assert_works(first, &["forward"], cx);
+    // Each tab has its own.
+    open_new_tabs(1, cx);
+    assert_works(newest_tab(&setup), &[], cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn buttons_work_in_another_mod(cx: &mut TestAppContext) {
     const PANEL: &str = "panel component-library-panel";
     let (setup, cx) = open_test_config(cx);
     press_keys("cmd-shift-b", cx);
     let tab = setup.web.open_tabs()[0];
+    setup.web.set_ways_to_go(tab, (true, true), cx);
     let before = setup.web.calls(tab).len();
     for x in [26., 58., 94.] {
         click_in(PANEL, x, 24., cx);
