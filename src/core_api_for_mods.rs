@@ -1,8 +1,10 @@
 //! The only door between JavaScript and the browser: the functions that mods
 //! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
-//! `core/page`, `core/downloads` and `core/actions`. Only plain data goes through. See
+//! `core/page`, `core/downloads` and `core/actions`. Only plain data goes through. Also
+//! `core/component-library`, which is JavaScript that uses those. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
+mod component_library;
 mod core_actions;
 mod core_data;
 mod core_downloads;
@@ -28,6 +30,7 @@ use crate::{
     theme::Theme,
 };
 use anyhow::Result;
+use component_library::COMPONENT_LIBRARY;
 use core_actions::make_core_actions;
 use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
@@ -131,6 +134,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                         make_core_theme(caller),
                     ]),
                     ModKind::Data => modules.extend([
+                        make_core_actions(caller.clone()),
                         make_core_data_for_data_mods(&caller),
                         make_run_data_mod(
                             &caller.calling_mod,
@@ -156,6 +160,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             ]
         }),
         code_that_starts_data_mods: CODE_THAT_STARTS_DATA_MODS,
+        component_library: COMPONENT_LIBRARY,
     }
 }
 
@@ -183,7 +188,7 @@ pub fn tell_data_mods(event: &BrowserEvent, data_mods: &Entity<DataMods>, cx: &m
     });
 }
 
-/// The same for a download that ended. A website began it, so no mod led to it.
+/// The same for a download that started or ended. A website began it, so no mod led to it.
 pub fn tell_data_mods_about_download(
     event: &DownloadEvent,
     data_mods: &Entity<DataMods>,

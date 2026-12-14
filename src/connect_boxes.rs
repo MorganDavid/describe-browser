@@ -465,9 +465,15 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
 
 /// The types that a real browser writes.
 #[cfg(test)]
-pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
+pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> Vec<(String, String)> {
     let (setup, _) = tests::open(None, cx);
-    setup.folder.read("setup/types/core.d.ts")
+    let folder = setup.folder.path().join("setup/reference/api");
+    let files = std::fs::read_dir(folder).unwrap().flatten().map(|file| {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        (name, text)
+    });
+    files.collect()
 }
 
 #[cfg(test)]
@@ -480,6 +486,8 @@ mod tests_of_downloads;
 mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_hooks;
+#[cfg(test)]
+mod tests_of_schemas;
 #[cfg(test)]
 mod tests_of_shortcuts;
 #[cfg(test)]
@@ -974,22 +982,25 @@ export default class TestMod extends View {{
     fn types_that_can_not_be_written_are_an_error(cx: &mut TestAppContext) {
         let folder = TemporaryFolder::new();
         // A file is where the folder should be.
-        folder.write("setup/types", "");
+        folder.write("setup/reference", "");
         let (setup, cx) = open_in(folder, cx);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1, "{text}");
-        assert!(text.contains("could not write types"), "{text}");
+        assert!(
+            text.contains("could not write the reference folder"),
+            "{text}"
+        );
         assert!(!text.contains(": nothing"), "{text}");
 
         // The next save tries again.
-        std::fs::remove_file(setup.folder.path().join("setup/types")).unwrap();
+        std::fs::remove_file(setup.folder.path().join("setup/reference")).unwrap();
         setup.write_mod("vertical-tabs", &test_mod("", ""));
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0, "{text}");
         assert!(
             setup
                 .folder
-                .read("setup/types/core.d.ts")
+                .read("setup/reference/api/core-tabs.d.ts")
                 .contains("core/tabs")
         );
     }
@@ -998,7 +1009,7 @@ export default class TestMod extends View {{
     fn the_types_follow_the_installed_data_mods(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
         let listed = |setup: &Setup| {
-            let types = setup.folder.read("setup/types/data-mods.d.ts");
+            let types = setup.folder.read("setup/reference/api/data-mods.d.ts");
             types.contains(r#""numbers": "#)
         };
         assert!(!listed(&setup));
@@ -1184,14 +1195,25 @@ export default class TestMod extends View {{
     #[gpui::test]
     fn starting_writes_types_to_the_setup_folder(cx: &mut TestAppContext) {
         let (setup, _) = open(None, cx);
-        let types = setup.folder.read("setup/types/core.d.ts");
-        assert!(types.contains(r#"declare module "core/tabs""#));
-        assert!(types.contains("export function getOpenTabs(): readonly Tab[];"));
-        for function in ["readFromDataMod", "runAction", "newId"] {
-            let declared = format!("export function {function}");
-            assert!(types.contains(&declared), "{function}");
+        for (module, function) in [
+            ("tabs", "getOpenTabs(): readonly Tab[];"),
+            ("data", "readFromDataMod"),
+            ("data", "newId"),
+            ("actions", "runAction"),
+        ] {
+            let types = setup
+                .folder
+                .read(&format!("setup/reference/api/core-{module}.d.ts"));
+            let declared = format!("declare module \"core/{module}\" {{");
+            assert!(types.starts_with(&declared), "{types}");
+            assert!(types.ends_with("\n}\n"), "{types}");
+            assert!(types.contains(&format!("export function {function}")));
+            assert_eq!(types.matches("declare module").count(), 1);
         }
-        assert!(!types.contains("core/run-data-mod"));
+        let others = setup.folder.read("setup/reference/api/gpui.d.ts");
+        assert!(others.contains("declare module \"gpui-kit\""));
+        assert!(!others.contains("declare module \"core/"));
+        assert!(!others.contains("core/run-data-mod"));
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
     }
 

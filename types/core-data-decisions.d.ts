@@ -8,6 +8,13 @@ declare module "core/data" {
    * What the browser asks before it goes on. You get 150 milliseconds in total, also
    * while one of your actions runs. The first mod with an opinion wins: yours by name,
    * then the shipped ones by name. Decisions can't change anything: use the event for that.
+   * Return nothing if your rule doesn't apply, so that the next mod is asked:
+   *
+   *     decisions: {
+   *       "download.onStartDecision"({ fileName }) {
+   *         if (fileName.endsWith(".pdf")) return { where: "folder", folder: "~/Documents/PDFs" };
+   *       },
+   *     },
    */
   export interface Decisions {
     /**

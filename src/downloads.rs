@@ -114,8 +114,13 @@ pub struct RunningDownload<'a> {
 
 /// Sent after it happened. Nobody hears about a download that you canceled.
 pub enum DownloadEvent {
+    /// It has a place. Never for one whose save dialog you cancel.
+    Started(Download),
     Finished(Download),
-    Failed { download: Download, problem: String },
+    Failed {
+        download: Download,
+        problem: String,
+    },
 }
 
 /// Shows where a file is, without opening it.
@@ -343,7 +348,9 @@ impl Downloads {
         transfer.download.file = place.file.clone();
         transfer.received_bytes = transfer.running.received_bytes();
         transfer.place = Some((place, now));
+        let started = DownloadEvent::Started(transfer.download.clone());
         publish(Key::Downloads, cx);
+        cx.emit(started);
         self.keep_looking_at_progress(cx);
         self.settle_if_ready(id, cx);
     }

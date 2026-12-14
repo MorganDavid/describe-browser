@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Hide the text",
   "description": "Adds a button to example.com that hides and shows its text.",
   "type": "site"

@@ -379,7 +379,7 @@ impl Actions {
         };
         if is_data_mod {
             return self.data_mods.update(cx, |data_mods, cx| {
-                data_mods.run_action(mod_id, action, arguments, tell_answer, cx);
+                data_mods.run_action(mod_id, action, arguments, cause.chain(), tell_answer, cx);
             });
         }
         let tell = move |outcome: Result<(), String>| tell_answer(outcome.map(|()| Value::Null));

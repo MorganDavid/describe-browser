@@ -214,6 +214,7 @@ So a mod that only wants to know uses the event, and never holds anything up. Th
 | `page.onNavigate` | A tab reached a new address. History saves this | `{ tabId, url }` | 6 |
 | `page.onLoad` | The page has finished loading | `{ tabId, url }` | 6 |
 | `page.onLoadFail` | The page couldn't load | `{ tabId, url, problem }` | 6 |
+| `download.onStart` | The file has a place, and arrives there now | `{ download }` | 7 |
 | `download.onFinish` | The file is complete | `{ download }` | 7 |
 | `download.onFail` | The download failed or was stopped | `{ download, problem }` | 7 |
 

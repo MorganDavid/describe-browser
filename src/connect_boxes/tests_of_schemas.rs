@@ -1,0 +1,396 @@
+//! The schemas tell agents and editors what a JSON file can have. Our own code decides. These
+//! give both the same files, so that a schema can't promise something else.
+
+use super::tests::*;
+use crate::temporary_folder::TemporaryFolder;
+use gpui::{TestAppContext, VisualTestContext};
+use jsonschema::Validator;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+fn repository() -> PathBuf {
+    env!("CARGO_MANIFEST_DIR").into()
+}
+
+fn read_json(file: &Path) -> Value {
+    let text = fs::read_to_string(file).unwrap();
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+}
+
+fn read_schema(name: &str) -> (Value, Validator) {
+    let schema = read_json(&repository().join(format!("schemas/{name}.schema.json")));
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    (schema, validator)
+}
+
+/// Writes the file and returns whether the browser has anything to say about it, also if
+/// that is only a warning.
+fn browser_complains(
+    setup: &Setup,
+    file: &str,
+    contents: &Value,
+    cx: &mut VisualTestContext,
+) -> bool {
+    let path = format!("setup/{file}");
+    setup.folder.write(&path, &contents.to_string());
+    let (text, _) = setup.ask_for_problems(cx);
+    let problems = text.split("Running now:").next().unwrap();
+    problems.contains(&path)
+}
+
+/// `good` is fine for both, and `bad` for neither. `bad_for_us` is fine for the schema,
+/// because it can't know. `bad_for_schema` is what only the schema complains about.
+struct Files {
+    schema: &'static str,
+    file: &'static str,
+    good: Vec<Value>,
+    bad: Vec<Value>,
+    bad_for_us: Vec<Value>,
+    bad_for_schema: Vec<Value>,
+}
+
+fn compare(files: Files, cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/mods/mine/main.js", "export default {};");
+    let (setup, cx) = open_in(folder, cx);
+    let (schema, validator) = read_schema(files.schema);
+    let examples = schema["examples"].as_array().cloned().unwrap_or_default();
+    for (contents, fits_schema, fits_browser) in []
+        .into_iter()
+        .chain(files.good.into_iter().map(|it| (it, true, true)))
+        .chain(files.bad.into_iter().map(|it| (it, false, false)))
+        .chain(files.bad_for_us.into_iter().map(|it| (it, true, false)))
+        .chain(files.bad_for_schema.into_iter().map(|it| (it, false, true)))
+    {
+        assert_eq!(validator.is_valid(&contents), fits_schema, "{contents}");
+        let complains = browser_complains(&setup, files.file, &contents, cx);
+        assert_eq!(!complains, fits_browser, "{contents}");
+    }
+    // What the examples use.
+    for name in ["notes", "bookmarks-list"] {
+        setup.write_mod(name, &test_mod("", ""));
+    }
+    let theme = setup
+        .folder
+        .read("setup/reference/defaults/themes/default-dark.json");
+    setup.folder.write("setup/themes/my-dark.json", &theme);
+    assert!(!examples.is_empty());
+    for example in examples {
+        assert!(validator.is_valid(&example), "{example}");
+        // That one needs a `manifest.json` too.
+        if example["type"] != "site" {
+            let complains = browser_complains(&setup, files.file, &example, cx);
+            assert!(!complains, "{example}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
+    let with = |more: Value| {
+        let mut layout =
+            json!({ "row": [{ "mod": "vertical-tabs", "size": 240 }, { "pages": true }] });
+        let more = more.as_object().unwrap().clone();
+        layout.as_object_mut().unwrap().extend(more);
+        layout
+    };
+    let floating = |panel: Value| with(json!({ "floating": [panel] }));
+    let menu_item = |item: Value| with(json!({ "menu": { "tabs": [item] } }));
+    let entry = |entry: Value| json!({ "row": [entry, { "pages": true }] });
+    let files = Files {
+        schema: "layout",
+        file: "layout.json",
+        good: vec![
+            with(json!({ "$schema": "./reference/schemas/layout.schema.json" })),
+            json!({ "pages": true }),
+            json!({ "column": [{ "row": [{ "mod": "vertical-tabs" }], "size": 100 }, { "pages": true }] }),
+            entry(
+                json!({ "mod": "vertical-tabs", "id": "a", "size": 200, "min": 100, "max": 300,
+                "resizable": false, "hidden": true }),
+            ),
+            floating(
+                json!({ "mod": "downloads-list", "width": 380, "height": 480,
+                "position": "topRight", "closeOnClickOutside": false, "id": "a" }),
+            ),
+            floating(json!({ "mod": "search-box", "frameless": true })),
+            menu_item(json!({ "title": "New Tab", "action": "tab-opener.openNewTab" })),
+            menu_item(
+                json!({ "title": "Open", "action": "tab-opener.openTypedText",
+                "arguments": { "text": "example.com" } }),
+            ),
+        ],
+        bad: vec![
+            json!({}),
+            json!([]),
+            json!({ "row": [] }),
+            with(json!({ "pages": true })),
+            with(json!({ "colour": "red" })),
+            entry(json!({ "mod": "vertical-tabs", "width": 200 })),
+            entry(json!({ "mod": "vertical-tabs", "size": "200" })),
+            entry(json!({ "mod": "vertical-tabs", "size": -1 })),
+            entry(json!({ "mod": "vertical-tabs", "floating": [] })),
+            floating(json!({ "mod": "downloads-list" })),
+            floating(json!({ "mod": "downloads-list", "width": 380 })),
+            floating(json!({ "mod": "downloads-list", "width": 0, "height": 480 })),
+            floating(json!({ "width": 380, "height": 480 })),
+            floating(
+                json!({ "mod": "downloads-list", "width": 380, "height": 480, "position": "middle" }),
+            ),
+            floating(json!({ "mod": "search-box", "frameless": true, "width": 380 })),
+            menu_item(json!({ "title": "New Tab" })),
+            menu_item(json!({ "title": " ", "action": "tab-opener.openNewTab" })),
+            menu_item(
+                json!({ "title": "New Tab", "action": "tab-opener.openNewTab", "arguments": 5 }),
+            ),
+            menu_item(
+                json!({ "title": "New Tab", "action": "tab-opener.openNewTab", "key": "cmd-t" }),
+            ),
+            with(json!({ "menu": { "view": [] } })),
+        ],
+        bad_for_us: vec![
+            // Two with one ID.
+            json!({ "row": [{ "mod": "vertical-tabs" }, { "mod": "vertical-tabs" }, { "pages": true }] }),
+            json!({ "row": [{ "pages": true }, { "pages": true }] }),
+            entry(json!({ "mod": "vertical-tabs", "min": 300, "max": 100 })),
+        ],
+        bad_for_schema: vec![],
+    };
+    compare(files, cx);
+}
+
+#[gpui::test]
+fn the_schema_of_shortcuts_agrees_with_the_browser(cx: &mut TestAppContext) {
+    // Off, because the layout of this test has no place for what they open.
+    let with = |key: &str, runs: Value| {
+        let mut file = json!({ "cmd-t": null, "cmd-f": null, "cmd-shift-j": null });
+        file[key] = runs;
+        file
+    };
+    let key = |key: &str| with(key, json!("browser.zoomIn"));
+    let good_keys = [
+        "cmd-b",
+        "ctrl-b",
+        "cmd-ctrl-alt-shift-b",
+        "shift-cmd-b",
+        "cmd-shift-q",
+        "alt-cmd-left",
+        "cmd-shift-left",
+        "cmd-{",
+        "cmd--",
+        "cmd-+",
+        "cmd-alt-1",
+        "f1",
+        "f35",
+        "shift-f5",
+        "cmd-f5",
+        "cmd-pageup",
+        "cmd-insert",
+        "mouse-back",
+        "mouse-forward",
+    ];
+    let bad_keys = [
+        "b",
+        "alt-b",
+        "shift-left",
+        "tab",
+        "cmd",
+        "cmd-",
+        "cmd-B",
+        "cmd-shift-[",
+        "cmd-shift-1",
+        "f0",
+        "f36",
+        "cmd-f36",
+        "option-b",
+        "cmd-q",
+        "cmd-c",
+        "cmd-a",
+        "cmd-k cmd-b",
+        "cmd-mouse-back",
+        "mouse-middle",
+        "cmd-return",
+        "",
+    ];
+    let files = Files {
+        schema: "shortcuts",
+        file: "shortcuts.json",
+        good: good_keys
+            .map(key)
+            .into_iter()
+            .chain([
+                with(
+                    "$schema",
+                    json!("./reference/schemas/shortcuts.schema.json"),
+                ),
+                with("cmd-r", json!(null)),
+                with("cmd-b", json!({ "action": "browser.zoomIn" })),
+                with(
+                    "cmd-b",
+                    json!({ "action": "tab-opener.openTypedText", "arguments": { "text": "a" } }),
+                ),
+            ])
+            .collect(),
+        bad: bad_keys
+            .map(key)
+            .into_iter()
+            .chain([
+                with("cmd-b", json!(5)),
+                with("cmd-b", json!("zoomIn")),
+                with("cmd-b", json!({ "arguments": {} })),
+                with(
+                    "cmd-b",
+                    json!({ "action": "browser.zoomIn", "arguments": [1] }),
+                ),
+                with("cmd-b", json!({ "action": "browser.zoomIn", "with": {} })),
+            ])
+            .collect(),
+        bad_for_us: vec![
+            with("cmd-b", json!("browser.quit")),
+            key("cmd-cmd-b"),
+            with("cmd-b", json!("tab-opener.openTypedText")),
+            json!({ "cmd-t": null, "cmd-f": null, "cmd-shift-j": null,
+                "cmd-alt-b": "browser.zoomIn", "alt-cmd-b": "browser.zoomIn" }),
+        ],
+        bad_for_schema: vec![],
+    };
+    compare(files, cx);
+}
+
+#[gpui::test]
+fn the_schema_of_settings_agrees_with_the_browser(cx: &mut TestAppContext) {
+    let files = Files {
+        schema: "settings",
+        file: "settings.json",
+        good: vec![
+            json!({ "$schema": "./reference/schemas/settings.schema.json" }),
+            json!({ "theme": { "light": "default-light", "dark": "default-dark" } }),
+            json!({ "theme": { "dark": "default-light" } }),
+            json!({ "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
+        ],
+        bad: vec![
+            json!({ "themes": {} }),
+            json!({ "theme": "default-dark" }),
+            json!({ "theme": { "night": "default-dark" } }),
+            json!({ "siteMods": { "never": [] } }),
+            json!({ "siteMods": { "neverOn": "mybank.com" } }),
+            json!({ "siteMods": { "neverOn": ["https://mybank.com/"] } }),
+            json!({ "siteMods": { "neverOn": ["*.mybank.com"] } }),
+        ],
+        bad_for_us: vec![json!({ "theme": { "dark": "nowhere" } })],
+        bad_for_schema: vec![],
+    };
+    compare(files, cx);
+}
+
+#[gpui::test]
+fn the_schema_of_themes_agrees_with_the_browser(cx: &mut TestAppContext) {
+    let colors = json!({ "background": "#ffffff", "foreground": "#1F1d1a", "primary": "#2f5bea" });
+    let with_color = |name: &str, color: &str| {
+        let mut colors = colors.clone();
+        colors[name] = color.into();
+        json!({ "colors": colors })
+    };
+    let with_font = |font: Value| json!({ "colors": colors, "font": font });
+    let files = Files {
+        schema: "theme",
+        file: "themes/default-light.json",
+        good: vec![
+            json!({ "$schema": "../reference/schemas/theme.schema.json", "colors": colors }),
+            with_color("highlight_strong", "#ff9632"),
+            with_font(json!({})),
+            with_font(json!({ "size": 11 })),
+            with_font(json!({ "family": "Inter", "size": 18 })),
+        ],
+        bad: vec![
+            json!({}),
+            json!({ "colors": { "background": "#ffffff", "foreground": "#1f1d1a" } }),
+            with_color("accnt", "#ffffff"),
+            with_color("accent", "white"),
+            with_color("accent", "#fff"),
+            with_color("accent", "#ffffff80"),
+            with_font(json!({ "size": 10 })),
+            with_font(json!({ "size": 19 })),
+            with_font(json!({ "weight": 500 })),
+            json!({ "colors": colors, "radius": 4 }),
+        ],
+        bad_for_us: vec![],
+        bad_for_schema: vec![],
+    };
+    compare(files, cx);
+}
+
+#[gpui::test]
+fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
+    let describe = |more: Value| {
+        let mut file = json!({ "title": "Mine", "description": "It is mine.", "type": "data",
+            "entry": "main.js", "core": "1" });
+        for (name, value) in more.as_object().unwrap() {
+            match value.is_null() {
+                true => file.as_object_mut().unwrap().remove(name),
+                false => file
+                    .as_object_mut()
+                    .unwrap()
+                    .insert(name.clone(), value.clone()),
+            };
+        }
+        file
+    };
+    let files = Files {
+        schema: "mod",
+        file: "mods/mine/mod.json",
+        good: vec![
+            describe(json!({})),
+            describe(json!({ "$schema": "../../reference/schemas/mod.schema.json" })),
+            describe(json!({ "type": "view" })),
+        ],
+        bad: vec![
+            describe(json!({ "type": null })),
+            describe(json!({ "type": "views" })),
+            describe(json!({ "entry": null })),
+            describe(json!({ "core": null })),
+            describe(json!({ "title": 5 })),
+            // A site mod has neither `entry` nor `core`.
+            describe(json!({ "type": "site" })),
+        ],
+        bad_for_us: vec![describe(json!({ "entry": "../main.js" }))],
+        // The browser works without these, but the list of mods looks bad.
+        bad_for_schema: vec![
+            describe(json!({ "title": null })),
+            describe(json!({ "description": null })),
+            describe(json!({ "author": "me" })),
+        ],
+    };
+    compare(files, cx);
+}
+
+#[test]
+fn the_files_in_this_repository_fit_their_schemas() {
+    let mut files: Vec<(&str, PathBuf)> = Vec::new();
+    for name in ["layout", "shortcuts"] {
+        for folder in ["", "test-config", "examples/bookmarks-test"] {
+            files.push((name, repository().join(folder).join(format!("{name}.json"))));
+        }
+    }
+    let list = |folder: &str| {
+        let entries = fs::read_dir(repository().join(folder)).unwrap().flatten();
+        entries.map(|entry| entry.path()).collect::<Vec<_>>()
+    };
+    files.extend(list("themes").into_iter().map(|theme| ("theme", theme)));
+    for mods in ["mods", "test-config/mods", "examples/bookmarks-test/mods"] {
+        let mods = list(mods).into_iter();
+        files.extend(mods.map(|folder| ("mod", folder.join("mod.json"))));
+    }
+    files.retain(|(_, file)| file.is_file());
+    assert!(files.len() > 20);
+    for (name, file) in files {
+        let errors: Vec<_> = read_schema(name)
+            .1
+            .iter_errors(&read_json(&file))
+            .map(|error| error.to_string())
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:?}", file.display());
+    }
+}

@@ -1,3 +1,13 @@
+# Keep the docs for users' agents up to date
+
+Users change their browser with an agent that only sees what we write to their setup folder. If that is wrong or missing, the agent fails. So whenever you change what a mod, JSON file or command can do, update these in the same change:
+
+- `src/mod_finder/index_for_agents.md`: their `AGENTS.md`, which says what to read and edit
+- `.claude/skills/change-mod-writing/SKILL.md`: the guide
+- `types/` and `schemas/`: every function and every setting
+
+Keep them short, with headings and lists instead of tables.
+
 # Build with black boxes
 
 The code is split into black boxes with clear inputs and outputs, mapped in [docs/architecture.html](docs/architecture.html). Read the map before changing `src/`.

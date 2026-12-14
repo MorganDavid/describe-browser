@@ -2,10 +2,12 @@
 
 use super::{
     describe_to_mods::{
-        describe_component, describe_disabled_method, describe_method, describe_method_with_text,
-        describe_on_click_method, finish_without_children, read_changes, read_made, read_on_click,
+        describe_component, describe_disabled_method, describe_method, describe_method_with_switch,
+        describe_method_with_text, describe_on_click_method, finish_without_children, read_changes,
+        read_made, read_on_click,
     },
     icons::find_icon,
+    turning_icon::find_angle_of_icon,
 };
 use gpui::{AnyElement, App, InteractiveElement as _, SharedString, Styled as _, px};
 use gpui_component::{
@@ -103,6 +105,7 @@ struct MadeIconButton {
 enum IconButtonChange {
     Small,
     Tooltip(String),
+    Turning(bool),
 }
 
 pub(super) fn describe_icon_button() -> ComponentDescriptor {
@@ -129,6 +132,13 @@ pub(super) fn describe_icon_button() -> ComponentDescriptor {
                  says it.",
                 |text| Ok(IconButtonChange::Tooltip(text)),
             ),
+            describe_method_with_switch(
+                "turning",
+                "Turns the icon round and round, for something that takes a while. With `false` \
+                 it finishes its turn, so call it each time you draw: \
+                 `.turning(tab.live === \"loading\")`. Use a round icon, such as `rotate-cw`.",
+                IconButtonChange::Turning,
+            ),
             describe_disabled_method(),
             describe_on_click_method(CALLED_WHEN_CLICKED),
         ],
@@ -140,14 +150,23 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
     let MadeIconButton { id, icon } = read_made(&request)?;
     let mut sizes = ICON_BUTTON;
     let mut tooltip = None;
+    let mut should_turn = None;
     for change in read_changes(&request) {
         match change {
             IconButtonChange::Small => sizes = SMALL_ICON_BUTTON,
             IconButtonChange::Tooltip(text) => tooltip = Some(text),
+            IconButtonChange::Turning(on) => should_turn = Some(on),
         }
     }
     let mut drawn = request
-        .with_window_app(|_, cx| Ok(make_icon_button(id, icon, sizes, tooltip, cx)))?
+        .with_window_app(|window, cx| {
+            let angle = should_turn.map(|on| find_angle_of_icon(&id, on, window, cx));
+            let button = make_icon_button(id, icon.clone(), sizes, tooltip, cx);
+            Ok(match angle {
+                Some(angle) => button.icon(Icon::empty().path(icon).rotate(angle)),
+                None => button,
+            })
+        })?
         .disabled(request.disabled());
     if let Some(on_click) = read_on_click(&request) {
         drawn = drawn.on_click(on_click);

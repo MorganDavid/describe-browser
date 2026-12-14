@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Address bar",
   "description": "Shows the address of the page, and opens what you type. Also has the buttons to go back and forward, reload, open a new tab, and see your downloads.",
   "type": "view",

@@ -8,6 +8,10 @@ use std::{
     process::{Command, Output},
 };
 
+/// The browser wrote these, so they have no mistakes of yours. But they run actions of shipped
+/// mods, and yours may take the place of those and have others.
+const NOT_YOURS: [&str; 2] = ["reference/component-library/", "reference/built-in-mods/"];
+
 #[derive(Debug, PartialEq)]
 pub enum TypeCheck {
     /// Each names the file, line and column. Empty if all is well.
@@ -30,7 +34,7 @@ fn check_types_with(node: &str, setup_folder: &Path, typescript_folder: &Path) -
         );
     }
     let settings = setup_folder.join("jsconfig.json");
-    if !settings.is_file() || !setup_folder.join("types/core.d.ts").is_file() {
+    if !settings.is_file() || !setup_folder.join("reference/api/gpui.d.ts").is_file() {
         return TypeCheck::Skipped(format!(
             "there are no types in {}. The browser writes them when it starts",
             setup_folder.display()
@@ -58,9 +62,18 @@ fn read_output(output: &Output, setup_folder: &Path) -> TypeCheck {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let mut mistakes: Vec<String> = Vec::new();
+    let mut is_yours = true;
+    let mut left_some_out = false;
     for line in text.lines() {
+        // A line that begins with a space is more about the mistake before it.
+        if !line.starts_with(' ') {
+            is_yours = !NOT_YOURS.iter().any(|folder| line.starts_with(folder));
+        }
+        if !is_yours {
+            left_some_out = true;
+            continue;
+        }
         match mistakes.last_mut() {
-            // More about the mistake before it.
             Some(mistake) if line.starts_with(' ') => {
                 mistake.push('\n');
                 mistake.push_str(line);
@@ -72,7 +85,7 @@ fn read_output(output: &Output, setup_folder: &Path) -> TypeCheck {
             _ => {}
         }
     }
-    if mistakes.is_empty() {
+    if mistakes.is_empty() && !left_some_out {
         let errors = String::from_utf8_lossy(&output.stderr);
         return TypeCheck::Skipped(format!(
             "TypeScript's checker failed: {}{}",
@@ -103,8 +116,15 @@ mod tests {
     fn write_setup(cx: &mut TestAppContext) -> TemporaryFolder {
         let folder = TemporaryFolder::new();
         let types = crate::connect_boxes::types_for_mods(cx);
-        ModFinder::new(folder.path().into(), folder.path().into())
-            .write_types_for_editors(&types)
+        let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("component-library");
+        let library = std::fs::read_dir(library).unwrap().flatten().map(|file| {
+            let name = file.file_name().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(file.path()).unwrap())
+        });
+        let library: Vec<_> = library.collect();
+        let library = library.iter().map(|(name, code)| (&**name, &**code));
+        ModFinder::new(folder.path().into(), folder.path().join("shipped"))
+            .write_reference_folder(&types, &library.collect::<Vec<_>>())
             .unwrap();
         folder
     }
@@ -123,8 +143,14 @@ mod tests {
             copy.arg("-R").arg(mods).arg(folder.path());
             assert!(copy.status().unwrap().success());
         }
+        // As if you had copied all of them, because mistakes in the library itself aren't told.
+        let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("component-library");
+        let mut copy = Command::new("cp");
+        copy.arg("-R").arg(library).arg(folder.path().join("mods"));
+        assert!(copy.status().unwrap().success());
         list_data_mods(&folder);
         for name in [
+            "component-library-panel",
             "address-bar",
             "search-box",
             "vertical-tabs",

@@ -29,6 +29,8 @@ const dataMod = {
     "page.onLoad": ({ url, title, milliseconds }) =>
       note("page.onLoad", { milliseconds, title, url }),
     "page.onLoadFail": ({ url, problem }) => note("page.onLoadFail", { problem, url }),
+    "download.onStart": ({ download: { fileName, bytes, url } }) =>
+      note("download.onStart", { fileName, bytes, url }),
     "download.onFinish": ({ download: { file, bytes, url } }) =>
       note("download.onFinish", { file, bytes, url }),
     "download.onFail": ({ download: { fileName, url }, problem }) =>

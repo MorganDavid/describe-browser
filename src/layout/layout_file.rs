@@ -346,6 +346,8 @@ struct UnderstoodLayout {
 
 fn understand_layout(text: &str) -> Result<UnderstoodLayout, String> {
     let mut root: EntryInFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    // For editors and agents.
+    root.unknown.remove("$schema");
     let floating = root.floating.take().unwrap_or_default();
     let menu = root.menu.take();
     let mut reader = LayoutReader::default();
@@ -669,7 +671,7 @@ mod tests {
             (r#"{ "pages": false }"#, "must be true"),
             (r#"{ "mod": "a", "size": "240" }"#, "line 1"),
             (r#"{ "mod": "a", "size": -1 }"#, "\"size\""),
-            (r#"{ "mod": "a", "max": 1e300 }"#, "\"max\""),
+            (r#"{ "mod": "a", "max": 1e300 }"#, "line 1"),
             (r#"{ "mod": "a", "min": 20, "max": 10 }"#, "larger than"),
             (
                 r#"{ "mod": "a", "floating": [{ "width": 1, "height": 1 }] }"#,

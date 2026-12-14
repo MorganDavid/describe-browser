@@ -233,3 +233,41 @@ fn the_browser_knows_which_mod_asked(cx: &mut TestAppContext) {
     wait_a_second(cx);
     assert_eq!(take_said(&setup), ["closed by browser"]);
 }
+
+/// Without knowing what led to each action, nothing would notice this before the limit for one
+/// mod, and slow ones would never reach that.
+#[gpui::test]
+fn data_mods_that_set_each_other_off_are_stopped(cx: &mut TestAppContext) {
+    let data_mod = |other: &str| {
+        format!(
+            "import {{ runAction }} from \"core/actions\";\n\
+             export default {{ actions: {{ go() {{ runAction(\"{other}.go\").catch((error) => \
+             console.log(error.message)); }} }} }};"
+        )
+    };
+    let others = [
+        ("data", "ping", &*data_mod("pong")),
+        ("data", "pong", &*data_mod("ping")),
+    ];
+    let mine = view_that_runs("", r#"return runAction("ping.go");"#);
+    let (setup, cx) = open_mine(&mine, &others, cx);
+    click_mine(&setup, cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(
+        text.contains("mods set each other off again and again: ping (go), pong (go)"),
+        "{text}"
+    );
+}
+
+#[gpui::test]
+fn a_data_mod_can_not_wait_for_itself(cx: &mut TestAppContext) {
+    let data_mod = r#"import { runAction } from "core/actions";
+export default { actions: { first: () => runAction("self.second"), second() {} } };"#;
+    let mine = view_that_runs("", r#"return runAction("self.first");"#);
+    let (setup, cx) = open_mine(&mine, &[("data", "self", data_mod)], cx);
+    let said = click_mine(&setup, cx);
+    assert!(
+        said[0].contains("a data mod can't run its own action \"second\""),
+        "{said:?}"
+    );
+}

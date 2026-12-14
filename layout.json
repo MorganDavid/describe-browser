@@ -1,4 +1,5 @@
 {
+  "$schema": "./reference/schemas/layout.schema.json",
   "row": [
     { "mod": "vertical-tabs", "size": 240 },
     { "column": [

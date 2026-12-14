@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mod.json",
+  "description": "Says what a mod is. It is in `mods/<name>/`, and the folder's name is the mod's ID, which can't be `browser`. A mod with the name of a shipped one replaces it.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The path to this schema. Keep it as the first line."
+    },
+    "title": {
+      "description": "A short name for people. It is also the title of a floating panel.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What it does, in plain words, because the user sees it in the list of mods.",
+      "type": "string"
+    },
+    "type": {
+      "description": "`view` draws a panel, and needs a place in `layout.json`. `data` keeps data and reacts to events. `site` changes websites, and needs a `manifest.json` of a web extension beside this file. Data and site mods start by themselves.",
+      "enum": ["view", "data", "site"]
+    },
+    "entry": {
+      "description": "The JavaScript file in this folder to start, usually `main.js`. Needed for `view` and `data`, and not allowed for `site`.",
+      "type": "string"
+    },
+    "core": {
+      "description": "The version of the browser's functions. Needed for `view` and `data`, and not allowed for `site`.",
+      "const": "1"
+    },
+    "permissions": {
+      "description": "Only for `site`. `site:access:all` is needed for a mod that runs on every website, or blocks what pages load. It can then read the user's bank and email, so use it only if the user wants that, and tell them.",
+      "type": "array",
+      "items": { "const": "site:access:all" }
+    }
+  },
+  "required": ["title", "description", "type"],
+  "if": { "properties": { "type": { "const": "site" } } },
+  "then": { "properties": { "entry": false, "core": false } },
+  "else": { "required": ["entry", "core"], "properties": { "permissions": false } },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "$schema": "../../reference/schemas/mod.schema.json",
+      "title": "Bookmarks",
+      "description": "Lists the pages you saved. Click one to open it.",
+      "type": "view",
+      "entry": "main.js",
+      "core": "1"
+    },
+    {
+      "$schema": "../../reference/schemas/mod.schema.json",
+      "title": "Hide Shorts",
+      "description": "Hides Shorts on YouTube.",
+      "type": "site"
+    }
+  ]
+}
