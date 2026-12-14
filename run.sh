@@ -21,10 +21,15 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
 cp "target/$profile/change-browse" "$app/Contents/MacOS/change-browse"
 cp -R mods "$app/Contents/Resources/mods"
+if ad_blocker=$(./get-ublock-origin-lite.sh); then
+    cp -R "$ad_blocker" "$app/Contents/Resources/mods/ublock-origin-lite"
+else
+    echo "could not get uBlock Origin Lite, so this browser doesn't block ads" >&2
+fi
 cp layout.json "$app/Contents/Resources/layout.json"
 cp shortcuts.json "$app/Contents/Resources/shortcuts.json"
 cp -R themes "$app/Contents/Resources/themes"
-# Of the icons and the font, which are inside the program.
+# Of the icons and the font, which are inside the program, and of the ad blocker.
 cp -R licenses "$app/Contents/Resources/licenses"
 # For `change-browse check`. Everything else works without it.
 if typescript=$(./get-typescript.sh); then

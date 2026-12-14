@@ -521,7 +521,12 @@ A site mod with `declarativeNetRequest` blocks what pages load. Those rules work
 - Pages that are open keep what they loaded, and new rules need some seconds. Ask the user to reload the page after that.
 - If the mod turns rule lists on or off while it runs, let it check all of them each time it starts. WebKit forgets the ones that it never turned on or off.
 
-**A real ad blocker** is uBlock Origin Lite. It isn't shipped. It works here, but pages can have ads for about 5 seconds after each start, and nobody has seen it stop a YouTube ad yet, so say so. The user adds it by hand, and only from its makers: put the files of its Safari version in `mods/ublock-origin-lite/`, unchanged, beside this `mod.json`: `{ "type": "site", "permissions": ["site:access:all"] }`. It has no popup or settings here. Updates are by hand too.
+**The browser comes with an ad blocker**, uBlock Origin Lite, as the shipped site mod `ublock-origin-lite`. So don't write one, and don't copy it into the setup folder: a new browser brings a new version.
+
+- Pages can have ads for about 5 seconds after each start. Ask the user to reload the page.
+- If it breaks a website, [name that site](#sites-that-no-site-mod-may-touch). That stops every site mod there. It has no switch, popup or settings here.
+- `check` always has two warnings about it, on `activeTab` and `web_accessible_resources`. Ignore those.
+- Nobody has seen it stop a YouTube ad yet, so don't promise that.
 
 ### Sites that no site mod may touch
 

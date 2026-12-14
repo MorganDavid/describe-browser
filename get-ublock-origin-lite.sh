@@ -1,0 +1,35 @@
+#!/bin/sh
+# Downloads uBlock Origin Lite, the ad blocker that the browser comes with, once, and
+# prints the folder it is in: a site mod with the files of its makers, unchanged, and our
+# mod.json. To update it, change the version and the checksum.
+set -eu
+cd "$(dirname "$0")"
+version=2026.1210.1510
+# GitHub shows it beside the file, so that nothing else can be shipped by mistake:
+# https://github.com/uBlockOrigin/uBOL-home/releases/tag/2026.1210.1510
+sha256=d6f9cb5c2a72015495d78e7ea241a753765397fb5c3054438d134506aea62b5b
+
+folder="$PWD/target/ublock-origin-lite-$version"
+if [ ! -d "$folder" ]; then
+    mkdir -p target
+    work=$(mktemp -d "$PWD/target/ublock-origin-lite.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    curl --fail --silent --show-error --location --output "$work/safari.zip" \
+        "https://github.com/uBlockOrigin/uBOL-home/releases/download/$version/uBOLite_$version.safari.zip"
+    actual=$(openssl dgst -sha256 -r "$work/safari.zip" | cut -d ' ' -f 1)
+    if [ "$actual" != "$sha256" ]; then
+        echo "uBlock Origin Lite $version isn't the file we expected, so it was thrown away" >&2
+        exit 1
+    fi
+    unzip -q "$work/safari.zip" -d "$work/mod"
+    cat > "$work/mod/mod.json" <<'MOD'
+{
+  "title": "uBlock Origin Lite",
+  "description": "Blocks ads and trackers on every website.",
+  "type": "site",
+  "permissions": ["site:access:all"]
+}
+MOD
+    mv "$work/mod" "$folder"
+fi
+echo "$folder"

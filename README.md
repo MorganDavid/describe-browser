@@ -11,6 +11,8 @@ A macOS browser where almost everything around the web page is a mod. You ask an
 ./run.sh --config <folder>     # use another setup folder
 ```
 
+It blocks ads with [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home), which `run.sh` downloads the first time. After each start, pages can have ads for about 5 seconds. uBlock Origin Lite is made by Raymond Hill, under the GPL version 3.
+
 To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, and edit `main.js`. Your copy is used instead of the shipped one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
 
 To move things, or to add a mod, put a `layout.json` in your setup folder. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:

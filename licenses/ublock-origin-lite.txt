@@ -1,0 +1,9 @@
+uBlock Origin Lite, by Raymond Hill and contributors, is in mods/ublock-origin-lite.
+
+It is free software under the GNU General Public License, version 3 or later. The full
+text is in mods/ublock-origin-lite/LICENSE.txt. Its own files are unchanged. We only
+added mod.json. While the browser runs, it uses a copy to which it adds rules for the
+websites that you name in settings.json.
+
+The download that we use: https://github.com/uBlockOrigin/uBOL-home/releases
+Its source code:          https://github.com/gorhill/uBlock
