@@ -290,7 +290,6 @@ impl Checking {
         let read = |file: &Value| {
             Some(FileWithRules {
                 path: file.get("path")?.as_str()?.into(),
-                is_enabled: file.get("enabled")?.as_bool()?,
             })
         };
         let files = rules.get("rule_resources").and_then(Value::as_array);
@@ -298,7 +297,7 @@ impl Checking {
         files.unwrap_or_else(|| {
             self.errors.push(
                 "\"declarative_net_request\" needs \"rule_resources\", a list in which each has \
-                 \"id\", \"enabled\" and \"path\""
+                 a \"path\""
                     .into(),
             );
             Vec::new()
@@ -474,8 +473,7 @@ mod tests {
             assert!(error.contains("site:access:all"), "{error}");
             let allowed = decide(ALL, manifest).unwrap();
             assert_eq!(allowed.files, ["ads.json", "/more.json"]);
-            let is_enabled = allowed.files_with_rules.iter().map(|file| file.is_enabled);
-            assert_eq!(is_enabled.collect::<Vec<_>>(), [true, false]);
+            assert_eq!(allowed.files_with_rules.len(), 2);
             assert!(allowed.can_block && allowed.sites.is_empty());
             assert!(allowed.warnings.is_empty(), "{:?}", allowed.warnings);
         }

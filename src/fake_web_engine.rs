@@ -42,8 +42,6 @@ pub struct FakeSiteMods {
     pub are_never_ready: Cell<bool>,
     pub pages_may_load: Cell<bool>,
     pub sites_left_alone: RefCell<Vec<String>>,
-    /// Whether this macOS has no way to stop block rules on a site.
-    pub always_blocks_everywhere: Cell<bool>,
     /// Whether macOS is too old for site mods.
     pub is_too_old: Cell<bool>,
     events: RefCell<Option<UnboundedSender<SiteModEvent>>>,
@@ -186,10 +184,6 @@ impl SiteModEngine for Rc<FakeSiteMods> {
 
     fn leave_sites_alone(&self, sites: &[String]) {
         self.sites_left_alone.replace(sites.to_vec());
-    }
-
-    fn can_leave_sites_alone_when_blocking(&self) -> bool {
-        !self.always_blocks_everywhere.get()
     }
 }
 

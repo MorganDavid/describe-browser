@@ -189,10 +189,8 @@ fn a_mod_can_block_with_rules_that_were_checked(cx: &mut TestAppContext) {
     assert!(!text.contains("Warnings"), "{text}");
     let running = find_running(&setup).unwrap();
     assert_eq!(running.permissions, ["declarativeNetRequest"]);
-    let address = running.address_blocked_when_ready.unwrap();
-    let (_, name) = address.rsplit_once('/').unwrap();
-    let rules = fs::read_to_string(running.folder.join("ads.json")).unwrap();
-    assert!(rules.contains(name), "{rules}");
+    let manifest = fs::read_to_string(running.folder.join("manifest.json")).unwrap();
+    assert!(manifest.contains("change-browse-rules.json"), "{manifest}");
 
     write_blocker(&setup.folder, &RULES.replace("block", "modifyHeaders"));
     let expected = ["mods/hide/ads.json: rule 1 changes headers"];
@@ -259,8 +257,7 @@ fn no_mod_touches_the_sites_in_the_settings(cx: &mut TestAppContext) {
     // Also not from the box that reads the themes there.
     assert!(!text.contains("settings.json"), "{text}");
     assert_eq!(left_alone(), ["mybank.com"]);
-    let before = find_running(&setup);
-    assert!(before.is_some());
+    assert!(find_running(&setup).is_some());
 
     // A mistake never makes the list shorter.
     setup
@@ -274,7 +271,6 @@ fn no_mod_touches_the_sites_in_the_settings(cx: &mut TestAppContext) {
         .write(SETTINGS, &NEVER_ON_MY_BANK.replace("mybank", "example"));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert_eq!(left_alone(), ["example.com"]);
-    assert_eq!(find_running(&setup), before);
 }
 
 #[gpui::test]
@@ -301,22 +297,31 @@ fn no_mod_runs_before_the_settings_can_be_read(cx: &mut TestAppContext) {
     assert!(find_running(&setup).is_some());
 }
 
-/// If a later macOS has no switch for block rules.
+/// What the block rules of the mod that runs say.
+fn read_rules(setup: &Setup) -> String {
+    let folder = find_running(setup).unwrap().folder;
+    fs::read_to_string(folder.join("ads.json")).unwrap()
+}
+
 #[gpui::test]
-fn a_blocker_stops_if_it_can_not_be_kept_away_from_a_site(cx: &mut TestAppContext) {
+fn block_rules_follow_the_settings(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
     write_blocker(&folder, RULES);
     let (setup, cx) = open_in(folder, cx);
-    setup.web.site_mods.always_blocks_everywhere.set(true);
-    assert!(find_running(&setup).is_some());
+    assert!(!read_rules(&setup).contains("allowAllRequests"));
     setup.folder.write(SETTINGS, NEVER_ON_MY_BANK);
-    assert_problem(&["hide: on this macOS, block rules"], &setup, cx);
-    assert_eq!(find_running(&setup), None);
-    write_blocker(&setup.folder, &RULES.replace('1', "2"));
-    assert_problem(&["hide: on this macOS, block rules"], &setup, cx);
-    assert_eq!(find_running(&setup), None);
-    // Others still run.
-    write_site_mod(&setup.folder, ORDINARY, "https://example.com/*");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(read_rules(&setup).contains("||mybank.com^"));
+
+    // The version that runs doesn't know the new site, and the new one has a mistake.
+    write_blocker(&setup.folder, "{");
+    assert_problem(&["ads.json", "still running"], &setup, cx);
     assert!(find_running(&setup).is_some());
+    let another = NEVER_ON_MY_BANK.replace("mybank", "another");
+    setup.folder.write(SETTINGS, &another);
+    assert_problem(&["ads.json", "It doesn't run."], &setup, cx);
+    assert_eq!(find_running(&setup), None);
+    write_blocker(&setup.folder, RULES);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(read_rules(&setup).contains("||another.com^"));
 }

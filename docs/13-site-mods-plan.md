@@ -270,9 +270,9 @@ Tried on 13 December 2026 with macOS 27.2.1, with two local sites. The program w
 |---|---|
 | Are sites that weren't allowed untouched? | **Yes**, also in frames, after a redirect and in windows that a page opened. A refused site wins over "every site". Pages from a file are untouched too |
 | Do block rules follow the allowed sites? | **No. They work on every site, even on a refused one**, whatever the manifest says. Redirect rules do need access to the site, and even that doesn't help for a refused one. So both blocking permissions need `site:access:all`, and "never on these sites" needs a second protection |
-| Can block rules be kept away from a site? | Yes, with a switch for each page load, `_setContentBlockersEnabled:`. **It isn't in Apple's public headers.** If a macOS doesn't have it, mods with rules don't run while the "never" list has sites |
+| Can block rules be kept away from a site? | Yes, with the standard rule `allowAllRequests` for that site. The prototype used a private switch, which we left out |
 | Do header rules work? | Those that change a request do. Removing a site's content security policy had no effect. WebKit has no way to turn them off, so we refuse them in the mod's rule files. **A mod that may redirect can still add one while it runs** |
-| When are rules active? | 1.0 to 1.6 seconds after the start for 113,000 rules, also the second time. Pages that load before that have ads. WebKit doesn't say when, so we add a rule of our own to the copy, and try its address in a page that is never shown |
+| When are rules active? | With 113,000 rules, 1.0 to 1.6 seconds after they change, and at once when they stayed the same. The prototype changed them at each start, so it seemed slow every time. WebKit doesn't say when |
 | Are mistakes in rule files reported? | **No.** WebKit ignores the whole file, or the rule. We check them ourselves |
 | Must WebKit know about our tabs? | **Yes, or a mod's scripts in pages can't talk to its background code** ("Tab not found"). Then a mod may also move a tab to another address, unless our tab refuses it. Addresses of sites without access stay hidden |
 | Does a new version change open pages? | Yes, at once, without a reload. Styles are replaced. **Scripts run again in the same page**, so mods must allow for that |
@@ -315,16 +315,18 @@ You or an agent write a site mod in the mods folder, and it runs.
 
 **What is there:**
 
-- Ads are blocked on the first page. **The wait costs about 1.1 seconds at each start** with 113,000 rules: that page came 1.8 seconds after opening the browser, instead of 0.7. Never later than the 2 seconds in 7 tries, but a slower Mac may be. Measured on one Mac, in the release build, with rules that we made up.
+- Ads are blocked on the first page, also with 113,000 rules. Pages wait for mods to load, at most 2 seconds. WebKit keeps what it made of the rules, so they work at once. **After rules change, pages can have ads for a second or two**, until WebKit has prepared them again. It doesn't say when, and we don't try to find out.
 - The list is `{ "siteMods": { "neverOn": ["mybank.com"] } }`, and means subdomains too. **With a mistake in `settings.json`, the list before it stays. If the browser starts with one, no site mod runs.**
 - Rule files with a mistake or a header change are refused, with the file and the number of the rule.
-- If WebKit never starts a mod's rules, `config-problems` says so after a minute.
+- **Only documented parts of WebKit**, and standard rules. On a site from the "never" list, Apple's site permissions stop scripts, and an `allowAllRequests` rule in every rule list of the copy stops blocking.
 
 **What isn't:**
 
 - **uBlock Origin Lite was never run here.** You add it by hand, as the [skill](../.claude/skills/change-mod-writing/SKILL.md#blocking-ads) says. Whether YouTube then plays without ads is open.
 - The "never" list is about the page you are on. Inside that page, a frame from another website still gets scripts, but no blocking. The frame can't read the page around it.
-- The switch that stops block rules isn't in Apple's public headers. Without it, mods that block don't run while the list has sites.
+- A mod that turns off all its rule lists and adds rules while it runs can still block on a "never" site. It can't read or change the page there.
+- **WebKit forgets which rule lists are on** (seen on macOS 27.2.1). If a mod turns one list on or off, the next start only has the lists that it ever turned on or off. So a mod that does this must check all its lists at each start.
+- A WebKit bug can [crash the browser](https://bugs.webkit.org/show_bug.cgi?id=305585) on macOS 26 if a mod with rules stops just after it started, says DuckDuckGo, which waits 3 seconds. We saw no crash on macOS 27.2.1, and don't protect against it.
 
 ### Step 4: site mods and view mods together (L)
 

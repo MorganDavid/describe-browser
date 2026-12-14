@@ -469,7 +469,8 @@ Use `"js": ["content.js"]` for scripts, beside or instead of `css`. They use `do
 A site mod with `declarativeNetRequest` blocks what pages load. Those rules work on every site, so `mod.json` needs `site:access:all`. [`test-config/mods/pretend-ad-blocker`](../../../test-config/mods/pretend-ad-blocker/manifest.json) is the smallest example.
 
 - Rules can `block`, `allow`, `allowAllRequests`, `redirect` and `upgradeScheme`. `redirect` needs `declarativeNetRequestWithHostAccess`, and the sites in `host_permissions`. `modifyHeaders` is refused, because websites protect the user with headers.
-- Pages that are open keep what they loaded. Ask the user to reload them.
+- Pages that are open keep what they loaded, and new rules need a second or two. Ask the user to reload the page after that.
+- If the mod turns rule lists on or off while it runs, let it check all of them each time it starts. WebKit forgets the ones that it never turned on or off.
 
 **A real ad blocker** is uBlock Origin Lite. It isn't shipped, and nobody has tried it in this browser yet, so say so. The user adds it by hand, and only from its makers: put the files of its Safari version in `mods/ublock-origin-lite/`, unchanged, beside this `mod.json`: `{ "type": "site", "permissions": ["site:access:all"] }`. It has no popup or settings here. Updates are by hand too.
 

@@ -5,23 +5,21 @@ use crate::site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun};
 use block2::{DynBlock, RcBlock};
 use futures::channel::mpsc::UnboundedSender;
 use objc2::{
-    ClassType as _, DefinedClass, MainThreadMarker, MainThreadOnly, available, define_class,
-    msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, available, define_class, msg_send,
     rc::{Retained, Weak as WeakObject},
-    runtime::{AnyClass, ProtocolObject},
-    sel,
+    runtime::ProtocolObject,
 };
 use objc2_app_kit::NSImage;
 use objc2_foundation::{
     NSArray, NSDate, NSError, NSNotification, NSNotificationCenter, NSNumber, NSObject,
-    NSObjectProtocol, NSRect, NSSet, NSString, NSTimer, NSURL, NSURLRequest, NSUUID, ns_string,
+    NSObjectProtocol, NSSet, NSString, NSURL, NSURLRequest, NSUUID, ns_string,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationDelegate, WKSnapshotConfiguration, WKWebExtension,
-    WKWebExtensionContext, WKWebExtensionContextPermissionStatus, WKWebExtensionController,
+    WKSnapshotConfiguration, WKWebExtension, WKWebExtensionContext,
+    WKWebExtensionContextPermissionStatus, WKWebExtensionController,
     WKWebExtensionControllerConfiguration, WKWebExtensionControllerDelegate,
     WKWebExtensionMatchPattern, WKWebExtensionPermission, WKWebExtensionTab, WKWebExtensionWindow,
-    WKWebView, WKWebViewConfiguration, WKWebpagePreferences, WKWebsiteDataStore,
+    WKWebView, WKWebViewConfiguration,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -29,7 +27,6 @@ use std::{
     net::IpAddr,
     ptr::{self, NonNull},
     rc::{Rc, Weak},
-    time::{Duration, Instant},
 };
 use uuid::Uuid;
 
@@ -41,13 +38,6 @@ const ABOUT_RUNNING: &str = "WKWebExtensionContextErrorDomain";
 /// from the mod's code.
 const HIGHEST_NUMBER_WITH_A_NAME: isize = 6;
 const BACKGROUND_CODE_FAILED: isize = 6;
-
-/// Of `WebKitErrorDomain`. Block rules stopped a page. Other failures have other numbers.
-const BLOCKED_BY_RULES: isize = 104;
-/// Rules take about a second to work if there are 100,000.
-const SECONDS_BETWEEN_PROBES: f64 = 0.05;
-/// After this, rules that still don't work never will.
-const LONGEST_WAIT_FOR_BLOCK_RULES: Duration = Duration::from_secs(60);
 
 /// Every page that should have site mods must know about this before it is made.
 pub(super) struct SiteModsInWebKit {
@@ -74,11 +64,7 @@ struct RunningSiteMod {
     context: Retained<WKWebExtensionContext>,
     /// How many of WebKit's errors were passed on.
     errors_told: Cell<usize>,
-    /// Or it has failed.
-    has_started_background_code: Cell<bool>,
-    /// There while its block rules don't work yet.
-    probe: RefCell<Option<Retained<ProbeOfBlockRules>>>,
-    was_told_ready: Cell<bool>,
+    is_ready: Cell<bool>,
     /// Stops listening to errors when this is dropped.
     _listening: Listening,
 }
@@ -151,22 +137,6 @@ impl SiteModsInWebKit {
         }
     }
 
-    /// Call this for each page that is about to load, and let it load with the result.
-    pub fn choose_preferences(&self, url: &NSURL, preferences: &WKWebpagePreferences) {
-        let host = url.host().map(|host| host.to_string().to_lowercase());
-        let Some(host) = host else { return };
-        let host = host.trim_end_matches('.');
-        let sites = self.sites_left_alone.borrow();
-        let is_left_alone = sites.iter().any(|site| {
-            let rest = host.strip_suffix(&**site);
-            rest.is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
-        });
-        if is_left_alone && has_switch_for_block_rules() {
-            // SAFETY: It was just checked that this exists. It takes a BOOL.
-            unsafe { msg_send![preferences, _setContentBlockersEnabled: false] }
-        }
-    }
-
     fn set_status_of_sites(
         &self,
         context: &WKWebExtensionContext,
@@ -211,9 +181,7 @@ impl SiteModsInWebKit {
             version: *version,
             context: context.clone(),
             errors_told: Cell::new(0),
-            has_started_background_code: Cell::new(false),
-            probe: RefCell::new(self.probe_block_rules(site_mod)),
-            was_told_ready: Cell::new(false),
+            is_ready: Cell::new(false),
             _listening: self.listen_to_errors(mod_id, &context),
         };
         self.running.borrow_mut().insert(mod_id.clone(), running);
@@ -303,18 +271,11 @@ impl SiteModsInWebKit {
                 this.tell_new_errors(&mod_id);
             }
         });
-        // The value of `WKWebExtensionContextErrorsDidUpdateNotification`, which isn't the
-        // same as its name. Using it would stop the app from opening on older macOS.
-        let name = ns_string!("WKWebExtensionContextErrorsDidUpdate");
+        let name = find_name_of_notification();
         let center = NSNotificationCenter::defaultCenter();
         // SAFETY: WebKit posts this on the main thread, and the object is of the right type.
         let token = unsafe {
-            center.addObserverForName_object_queue_usingBlock(
-                Some(name),
-                Some(context),
-                None,
-                &hear,
-            )
+            center.addObserverForName_object_queue_usingBlock(name, Some(context), None, &hear)
         };
         Listening(token)
     }
@@ -340,9 +301,7 @@ impl SiteModsInWebKit {
             };
             self.tell(site_mod.version, what);
             if domain == ABOUT_RUNNING && code == BACKGROUND_CODE_FAILED {
-                // WebKit never says so itself.
-                site_mod.has_started_background_code.set(true);
-                self.tell_if_ready(site_mod);
+                self.tell_ready(site_mod); // WebKit never says so itself.
             }
         }
     }
@@ -360,8 +319,7 @@ impl SiteModsInWebKit {
             let Some(this) = this.upgrade() else { return };
             let running = this.running.borrow();
             if let Some(site_mod) = running.get(&mod_id).filter(|it| it.version == version) {
-                site_mod.has_started_background_code.set(true);
-                this.tell_if_ready(site_mod);
+                this.tell_ready(site_mod);
             }
         };
         // SAFETY: We are on the main thread.
@@ -374,40 +332,8 @@ impl SiteModsInWebKit {
         }
     }
 
-    /// WebKit doesn't say when block rules work, so this tries one until it does.
-    fn probe_block_rules(&self, site_mod: &SiteModToRun) -> Option<Retained<ProbeOfBlockRules>> {
-        let address = site_mod.address_blocked_when_ready.as_ref()?;
-        let address = NSURL::URLWithString(&NSString::from_str(address))?;
-        let (this, mod_id, version) =
-            (self.this.clone(), site_mod.mod_id.clone(), site_mod.version);
-        let when_known = move |do_rules_work: bool| {
-            let Some(this) = this.upgrade() else { return };
-            let running = this.running.borrow();
-            if let Some(site_mod) = running.get(&mod_id).filter(|it| it.version == version) {
-                // Its page has a process of its own, which isn't needed any more.
-                let probe = site_mod.probe.take();
-                if !do_rules_work {
-                    let problem = "its block rules don't work. WebKit doesn't say why".into();
-                    this.tell(version, SiteModNews::HasMistake { problem });
-                }
-                this.tell_if_ready(site_mod);
-                drop(probe);
-            }
-        };
-        let probe = ProbeOfBlockRules::new(
-            &NSURLRequest::requestWithURL(&address),
-            &self.controller,
-            Box::new(when_known),
-            self.main_thread,
-        );
-        probe.try_once();
-        Some(probe)
-    }
-
-    fn tell_if_ready(&self, site_mod: &RunningSiteMod) {
-        let is_ready =
-            site_mod.has_started_background_code.get() && site_mod.probe.borrow().is_none();
-        if is_ready && !site_mod.was_told_ready.replace(true) {
+    fn tell_ready(&self, site_mod: &RunningSiteMod) {
+        if !site_mod.is_ready.replace(true) {
             self.tell(site_mod.version, SiteModNews::IsReady);
         }
     }
@@ -445,13 +371,15 @@ impl TabOfPage {
     }
 }
 
-/// Stops all block rules for one page load. It isn't in Apple's headers, so a later macOS
-/// may not have it.
-fn has_switch_for_block_rules() -> bool {
-    let preferences: &AnyClass = WKWebpagePreferences::class();
-    preferences
-        .instance_method(sel!(_setContentBlockersEnabled:))
-        .is_some()
+/// `WKWebExtensionContextErrorsDidUpdateNotification`. Naming it in the ordinary way would
+/// stop the app from opening on a macOS that doesn't have it.
+fn find_name_of_notification() -> Option<&'static NSString> {
+    let name = c"WKWebExtensionContextErrorsDidUpdateNotification";
+    // SAFETY: Apple declares it as a constant `NSString *`, which stays there forever.
+    unsafe {
+        let constant = libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()).cast::<*const NSString>();
+        constant.as_ref()?.as_ref()
+    }
 }
 
 struct ErrorFromWebKit {
@@ -568,10 +496,6 @@ impl SiteModEngine for EngineForSiteMods {
             }
         }
     }
-
-    fn can_leave_sites_alone_when_blocking(&self) -> bool {
-        has_switch_for_block_rules()
-    }
 }
 
 impl Drop for TabOfPage {
@@ -635,116 +559,6 @@ impl WindowForSiteMods {
         });
         // SAFETY: This is NSObject's initializer.
         unsafe { msg_send![super(window), init] }
-    }
-}
-
-struct PageThatIsNeverShown {
-    web_view: Retained<WKWebView>,
-    request: Retained<NSURLRequest>,
-    began: Instant,
-    /// Is told whether rules work, once.
-    when_known: Box<dyn Fn(bool)>,
-}
-
-define_class!(
-    /// Loads an address again and again, until a block rule stops it.
-    // SAFETY: As above.
-    #[unsafe(super(NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[ivars = PageThatIsNeverShown]
-    struct ProbeOfBlockRules;
-
-    unsafe impl NSObjectProtocol for ProbeOfBlockRules {}
-
-    #[allow(non_snake_case)]
-    unsafe impl WKNavigationDelegate for ProbeOfBlockRules {
-        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
-        fn webView_didFailProvisionalNavigation_withError(
-            &self,
-            _web_view: &WKWebView,
-            _navigation: Option<&WKNavigation>,
-            error: &NSError,
-        ) {
-            let ErrorFromWebKit { domain, code, .. } = read_error(error);
-            self.go_on(domain == "WebKitErrorDomain" && code == BLOCKED_BY_RULES);
-        }
-
-        /// Another program answers at this address.
-        #[unsafe(method(webView:didFinishNavigation:))]
-        fn webView_didFinishNavigation(
-            &self,
-            _web_view: &WKWebView,
-            _navigation: Option<&WKNavigation>,
-        ) {
-            self.go_on(false);
-        }
-    }
-);
-
-impl ProbeOfBlockRules {
-    fn new(
-        request: &Retained<NSURLRequest>,
-        controller: &WKWebExtensionController,
-        when_known: Box<dyn Fn(bool)>,
-        main_thread: MainThreadMarker,
-    ) -> Retained<Self> {
-        // SAFETY: We are on the main thread.
-        let web_view = unsafe {
-            let configuration = WKWebViewConfiguration::new(main_thread);
-            // Any other store would count as private, and those pages have no mods.
-            configuration.setWebsiteDataStore(&WKWebsiteDataStore::defaultDataStore(main_thread));
-            configuration.setWebExtensionController(Some(controller));
-            WKWebView::initWithFrame_configuration(
-                WKWebView::alloc(main_thread),
-                NSRect::ZERO,
-                &configuration,
-            )
-        };
-        let probe = Self::alloc(main_thread).set_ivars(PageThatIsNeverShown {
-            web_view,
-            request: request.clone(),
-            began: Instant::now(),
-            when_known,
-        });
-        // SAFETY: This is NSObject's initializer.
-        let probe: Retained<Self> = unsafe { msg_send![super(probe), init] };
-        let delegate = ProtocolObject::from_ref(&*probe);
-        // SAFETY: We are on the main thread. The web view doesn't keep it alive.
-        unsafe { probe.ivars().web_view.setNavigationDelegate(Some(delegate)) };
-        probe
-    }
-
-    fn try_once(&self) {
-        let PageThatIsNeverShown {
-            web_view, request, ..
-        } = self.ivars();
-        // SAFETY: We are on the main thread.
-        unsafe { web_view.loadRequest(request) };
-    }
-
-    /// A moment later, because WebKit is still busy with the page.
-    fn go_on(&self, is_blocked: bool) {
-        let this = WeakObject::new(self);
-        let act = RcBlock::new(move |_: NonNull<NSTimer>| {
-            let Some(this) = this.load() else {
-                return; // The mod has stopped.
-            };
-            let PageThatIsNeverShown {
-                began, when_known, ..
-            } = this.ivars();
-            if is_blocked || began.elapsed() > LONGEST_WAIT_FOR_BLOCK_RULES {
-                when_known(is_blocked);
-            } else {
-                this.try_once();
-            }
-        });
-        let seconds = if is_blocked {
-            0.
-        } else {
-            SECONDS_BETWEEN_PROBES
-        };
-        // SAFETY: The timer runs on this thread, where the probe lives.
-        unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, false, &act) };
     }
 }
 

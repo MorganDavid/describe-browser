@@ -1,11 +1,11 @@
 //! Checks the files with block rules of a site mod, because the web engine says nothing
-//! about mistakes in them. It also adds a rule of our own, which tells when they work.
+//! about mistakes in them. It also adds rules of our own, for the sites that every mod
+//! must leave alone. All of it is in the standard for web extensions.
 
 use super::copy_of_site_mod::CopyOfSiteMod;
 use serde::{Deserialize, de::IgnoredAny};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, fs};
-use uuid::Uuid;
+use std::{collections::BTreeSet, fs, path::Path};
 
 const KNOWN_ACTIONS: [&str; 5] = [
     "allow",
@@ -18,13 +18,14 @@ const KNOWN_ACTIONS: [&str; 5] = [
 const MOST_MISTAKES: usize = 5;
 /// Above every rule of the mod.
 const HIGHEST_PRIORITY: i32 = i32::MAX;
+/// A list of rules in every mod that can block.
+const OUR_RULESET: &str = "change-browse";
+const FILE_WITH_OUR_RULES: &str = "change-browse-rules.json";
 
 /// A file that a manifest names in `declarative_net_request`.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct FileWithRules {
     pub path: String,
-    /// Whether it is used from the start. A mod can turn the others on while it runs.
-    pub is_enabled: bool,
 }
 
 /// Only what we look at. A list can have many megabytes.
@@ -42,57 +43,58 @@ struct Action {
     kind: String,
 }
 
-/// Returns an address that is only blocked once the rules of this mod work, if any are
-/// used from the start. Nothing is at that address. Each error starts with the file.
+/// Adds our own rules to the copy: in every file of the mod, because it can turn files on
+/// and off, and in one more, for a mod that only adds rules while it runs. Returns the
+/// manifest with that one. Each error starts with the file.
 pub(super) fn check_rules_and_add_ours(
     files: &[FileWithRules],
+    sites_to_leave_alone: &[String],
+    manifest: &str,
     copy: &CopyOfSiteMod,
-) -> Result<Option<String>, Vec<String>> {
+) -> Result<String, Vec<String>> {
     let mut mistakes = Vec::new();
-    let name = Uuid::now_v7().to_string();
+    if copy.find_file(FILE_WITH_OUR_RULES).is_some() {
+        let problem = "the browser needs this name for itself";
+        mistakes.push(format!("{FILE_WITH_OUR_RULES}: {problem}"));
+    }
     let mut seen = BTreeSet::new();
-    let mut is_any_enabled = false;
-    for file in files {
+    for FileWithRules { path } in files {
         // One that is missing was reported already.
-        let Some(place) = copy.find_file(&file.path) else {
+        let Some(place) = copy.find_file(path) else {
             continue;
         };
-        if !seen.insert((place.clone(), file.is_enabled)) {
-            continue;
-        }
-        let describe = |problem: String| format!("{}: {problem}", file.path);
-        let text = match fs::read_to_string(&place) {
-            Ok(text) => text,
-            Err(error) => {
-                mistakes.push(describe(format!("could not be read: {error}")));
-                continue;
-            }
-        };
-        let highest_id = match check_rules(&text) {
-            Ok(highest_id) => highest_id,
-            Err(problems) => {
-                mistakes.extend(problems.into_iter().map(describe));
-                continue;
-            }
-        };
-        if !file.is_enabled {
+        if !seen.insert(place.clone()) {
             continue;
         }
-        is_any_enabled = true;
-        match add_our_rule(&text, highest_id, &name) {
-            Some(text) => {
-                if let Err(error) = fs::write(&place, text) {
-                    mistakes.push(describe(format!("the copy could not be written: {error}")));
-                }
-            }
-            None => mistakes.push(describe("it has too many rules".into())),
+        let checked = fs::read_to_string(&place)
+            .map_err(|error| vec![format!("could not be read: {error}")])
+            .and_then(|text| {
+                let highest_id = check_rules(&text)?;
+                add_our_rules(&text, highest_id, sites_to_leave_alone)
+                    .ok_or_else(|| vec!["it has too many rules".into()])
+            })
+            .and_then(|text| write(&place, &text));
+        if let Err(problems) = checked {
+            let name_file = |problem| format!("{path}: {problem}");
+            mistakes.extend(problems.into_iter().map(name_file));
         }
     }
     if !mistakes.is_empty() {
         return Err(mistakes);
     }
-    // Nobody listens there, so until it is blocked it fails at once, without the network.
-    Ok(is_any_enabled.then(|| format!("http://127.0.0.1:49151/change-browse/{name}")))
+    // WebKit doesn't accept a list without any rule.
+    let nobody = ["change-browse.invalid".to_string()];
+    let sites = match sites_to_leave_alone {
+        [] => &nobody,
+        sites => sites,
+    };
+    let rules = add_our_rules("[]", 0, sites).expect("there are few sites");
+    write(&copy.folder().join(FILE_WITH_OUR_RULES), &rules)?;
+    Ok(add_our_ruleset(manifest))
+}
+
+fn write(place: &Path, text: &str) -> Result<(), Vec<String>> {
+    fs::write(place, text).map_err(|error| vec![format!("the copy could not be written: {error}")])
 }
 
 /// Returns the highest ID.
@@ -123,20 +125,39 @@ fn check_rules(text: &str) -> Result<u32, Vec<String>> {
     }
 }
 
-/// `text` is a list, so it ends with `]`. Writing all of it again would take long.
-fn add_our_rule(text: &str, highest_id: u32, name: &str) -> Option<String> {
-    let id = highest_id
-        .checked_add(1)
-        .filter(|id| *id <= i32::MAX as u32)?;
-    let rule: Value = json!({
-        "id": id,
-        "priority": HIGHEST_PRIORITY,
-        "action": { "type": "block" },
-        "condition": { "urlFilter": name, "resourceTypes": ["main_frame"] },
-    });
-    let others = text.trim_end().strip_suffix(']')?;
-    let comma = if highest_id == 0 { "" } else { "," };
-    Some(format!("{others}{comma}{rule}]"))
+/// Every request of a page on these sites, and of its frames, is allowed. `text` is a list,
+/// so it ends with `]`. Writing all of it again would take long.
+fn add_our_rules(text: &str, highest_id: u32, sites: &[String]) -> Option<String> {
+    let mut whole = text.trim_end().strip_suffix(']')?.to_string();
+    for (index, site) in sites.iter().enumerate() {
+        let id = highest_id.checked_add(index as u32 + 1)?;
+        if id > i32::MAX as u32 {
+            return None;
+        }
+        let rule = json!({
+            "id": id,
+            "priority": HIGHEST_PRIORITY,
+            "action": { "type": "allowAllRequests" },
+            "condition": { "urlFilter": format!("||{site}^"), "resourceTypes": ["main_frame"] },
+        });
+        if id > 1 {
+            whole.push(',');
+        }
+        whole.push_str(&rule.to_string());
+    }
+    whole.push(']');
+    Some(whole)
+}
+
+fn add_our_ruleset(manifest: &str) -> String {
+    let mut manifest: Value = serde_json::from_str(manifest).expect("we wrote it ourselves");
+    let files = &mut manifest["declarative_net_request"]["rule_resources"];
+    if !files.is_array() {
+        *files = json!([]);
+    }
+    let files = files.as_array_mut().expect("it was just made one");
+    files.push(json!({ "id": OUR_RULESET, "enabled": true, "path": FILE_WITH_OUR_RULES }));
+    manifest.to_string()
 }
 
 #[cfg(test)]
@@ -147,34 +168,58 @@ mod tests {
     const BLOCK: &str = r#"[ { "id": 7, "action": { "type": "block" }, "condition": {} } ]
 "#;
 
-    fn check(text: &str, is_enabled: bool) -> (Result<Option<String>, Vec<String>>, String) {
+    /// Returns the manifest, and how the file with rules looks afterwards.
+    fn check(text: &str, sites: &[&str]) -> (Result<String, Vec<String>>, String) {
         let folder = TemporaryFolder::new();
         folder.write("mod/rules/ads.json", text);
-        let copy =
-            CopyOfSiteMod::make(&folder.path().join("mod"), &folder.path().join("copies")).unwrap();
+        let copies = folder.path().join("copies");
+        let copy = CopyOfSiteMod::make(&folder.path().join("mod"), &copies).unwrap();
         let file = FileWithRules {
             path: "/rules/ads.json".into(),
-            is_enabled,
         };
-        let result = check_rules_and_add_ours(&[file.clone(), file], &copy);
+        let sites: Vec<_> = sites.iter().map(|site| site.to_string()).collect();
+        let result = check_rules_and_add_ours(&[file.clone(), file], &sites, "{}", &copy);
+        assert_eq!(folder.read("mod/rules/ads.json"), text);
+        if result.is_ok() {
+            let ours = fs::read_to_string(copy.folder().join(FILE_WITH_OUR_RULES)).unwrap();
+            let ours: Vec<Value> = serde_json::from_str(&ours).unwrap();
+            assert_eq!(ours.len(), sites.len().max(1));
+        }
         let text = fs::read_to_string(copy.folder().join("rules/ads.json")).unwrap();
         (result, text)
     }
 
     #[test]
-    fn a_rule_of_ours_tells_when_the_others_work() {
-        for (text, rules, id) in [(BLOCK, 2, 8), ("[]", 1, 1)] {
-            let (address, text) = check(text, true);
-            let address = address.unwrap().unwrap();
-            let written: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(written.as_array().unwrap().len(), rules);
-            let ours = &written[rules - 1];
-            assert_eq!(ours["id"], id);
-            let name = ours["condition"]["urlFilter"].as_str().unwrap();
-            assert!(address.ends_with(name) && name.len() == 36, "{address}");
+    fn our_rules_come_last_and_win() {
+        let sites = ["mybank.com", "10.0.0.1"];
+        for (text, before) in [(BLOCK, 1), ("[]", 0)] {
+            let (manifest, text) = check(text, &sites);
+            let manifest: Value = serde_json::from_str(&manifest.unwrap()).unwrap();
+            let files = &manifest["declarative_net_request"]["rule_resources"];
+            assert_eq!(files[0]["id"], OUR_RULESET);
+            let rules: Vec<Value> = serde_json::from_str(&text).unwrap();
+            assert_eq!(rules.len(), before + 2);
+            for (index, site) in sites.into_iter().enumerate() {
+                let rule = &rules[before + index];
+                assert_eq!(rule["id"], before * 7 + index + 1);
+                assert_eq!(rule["action"]["type"], "allowAllRequests");
+                assert_eq!(rule["condition"]["urlFilter"], format!("||{site}^"));
+            }
         }
-        let (address, text) = check(BLOCK, false);
-        assert_eq!((address, &*text), (Ok(None), BLOCK));
+        // WebKit keeps what it made of the rules while they stay the same.
+        assert_eq!(check(BLOCK, &[]).1.trim(), BLOCK.trim());
+        assert_eq!(check(BLOCK, &sites), check(BLOCK, &sites));
+    }
+
+    #[test]
+    fn a_mod_keeps_its_own_files_with_rules() {
+        let files = json!([{ "id": "ads", "enabled": false, "path": "ads.json" }]);
+        let manifest = json!({ "declarative_net_request": { "rule_resources": files } });
+        let with_ours: Value =
+            serde_json::from_str(&add_our_ruleset(&manifest.to_string())).unwrap();
+        let files = &with_ours["declarative_net_request"]["rule_resources"];
+        assert_eq!(files.as_array().unwrap().len(), 2);
+        assert_eq!(files[0]["id"], "ads");
     }
 
     #[test]
@@ -189,16 +234,14 @@ mod tests {
             ("{}", "not a list of rules"),
             ("[", "line 1"),
         ] {
-            let mistakes = check(text, true).0.unwrap_err();
+            let mistakes = check(text, &["mybank.com"]).0.unwrap_err();
             assert!(mistakes[0].starts_with("/rules/ads.json: "), "{mistakes:?}");
             assert!(mistakes[0].contains(expected), "{mistakes:?}");
         }
-        // A mod could turn it on later.
-        assert!(check(&changes_headers, false).0.is_err());
         let many = format!(
             "[{}]",
             [&changes_headers[1..changes_headers.len() - 2]; 99].join(",")
         );
-        assert_eq!(check(&many, true).0.unwrap_err().len(), MOST_MISTAKES);
+        assert_eq!(check(&many, &[]).0.unwrap_err().len(), MOST_MISTAKES);
     }
 }
