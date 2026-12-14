@@ -1,1 +1,7 @@
-{ "type": "view", "entry": "main.js", "core": "1" }
+{
+  "title": "Checklist",
+  "description": "Shows what to try by hand in this test setup, and what worked.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

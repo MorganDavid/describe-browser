@@ -1,4 +1,6 @@
 {
+  "title": "History",
+  "description": "Remembers the pages you visited, and the tabs you closed so that you can reopen them.",
   "type": "data",
   "entry": "main.js",
   "core": "1"

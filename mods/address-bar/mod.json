@@ -1,4 +1,6 @@
 {
+  "title": "Address bar",
+  "description": "Shows the address of the page, and opens what you type. Also has the buttons to go back and forward, reload, and open a new tab.",
   "type": "view",
   "entry": "main.js",
   "core": "1"
