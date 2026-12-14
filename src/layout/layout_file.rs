@@ -91,6 +91,27 @@ impl LayoutTree {
         })
     }
 
+    /// Every panel that isn't hidden, and isn't in something hidden.
+    pub fn panels_on_screen(&self) -> Vec<&Panel> {
+        let mut panels = Vec::new();
+        self.add_panels_on_screen_in(self.root, &mut panels);
+        panels
+    }
+
+    fn add_panels_on_screen_in<'a>(&'a self, entry: EntryIndex, panels: &mut Vec<&'a Panel>) {
+        let entry = &self.entries[entry];
+        match &entry.shows {
+            _ if entry.hidden => {}
+            Shows::Pages => {}
+            Shows::Mod(panel) => panels.push(panel),
+            Shows::Split { children, .. } => {
+                for &child in children {
+                    self.add_panels_on_screen_in(child, panels);
+                }
+            }
+        }
+    }
+
     pub fn with_only_pages() -> Self {
         let pages = Entry {
             shows: Shows::Pages,

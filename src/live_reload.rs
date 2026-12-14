@@ -1,4 +1,4 @@
-//! Loads the themes, the layout and the mods: all of them at the start, and afterwards
+//! Loads the themes, the layout, the shortcuts and the mods: all of them at the start, and afterwards
 //! whatever you save. It decides when to load and in which order, and whether a mod
 //! that froze gets another chance. Whether a new version is good enough to be used is
 //! up to the boxes it asks.
@@ -9,6 +9,7 @@ use crate::{
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, Freeze, LoadResult, ProblemList},
+    shortcuts::Shortcuts,
     site_mods::SiteMods,
     theme::{Theme, choose_themes},
 };
@@ -51,6 +52,7 @@ pub struct LiveReload {
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
     site_mods: Entity<SiteMods>,
+    shortcuts: Entity<Shortcuts>,
     problems: Entity<ProblemList>,
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
@@ -77,6 +79,7 @@ impl LiveReload {
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
         site_mods: Entity<SiteMods>,
+        shortcuts: Entity<Shortcuts>,
         problems: Entity<ProblemList>,
         data_mods_run: impl FnOnce(&mut App),
         window: &mut Window,
@@ -89,6 +92,7 @@ impl LiveReload {
             window_layout,
             data_mods,
             site_mods,
+            shortcuts,
             problems,
             window: window.window_handle(),
             loaded: RefCell::default(),
@@ -113,6 +117,8 @@ impl LiveReload {
         data_mods_run(cx);
         this.write_types(cx);
         this.show_layout(layout, &mut seen, window, cx);
+        // Last, because only a mod that runs says which actions it has.
+        this.load_shortcuts(cx);
         this.loaded.replace(seen);
 
         let watching = this.clone();
@@ -145,6 +151,12 @@ impl LiveReload {
             self.theme
                 .update(cx, |theme, cx| theme.set_themes(themes, cx));
         }
+    }
+
+    fn load_shortcuts(&self, cx: &mut App) {
+        let files = self.mod_finder.read_shortcut_files();
+        self.shortcuts
+            .update(cx, |shortcuts, cx| shortcuts.read_files(files, cx));
     }
 
     /// Starts or reloads this mod if it is a data mod, whether or not a view uses it.
@@ -315,6 +327,8 @@ impl LiveReload {
         };
         self.problems
             .update(cx, |problems, cx| problems.set_freeze(about, freeze, cx));
+        // The shipped copy may have other ones.
+        self.shortcuts.update(cx, Shortcuts::check_actions_again);
         Ok(())
     }
 
@@ -434,11 +448,19 @@ impl LiveReload {
                 (panel.id, self.mod_finder.find_mod_folders(&panel.mod_id))
             })
             .collect();
+        let shortcuts_have_changed = seen.shortcuts != before.shortcuts;
+        let actions_may_have_changed = !have_changed.is_empty() || seen.layout != before.layout;
         self.loaded.replace(seen);
-        if changed.is_empty() {
-            return Ok(());
+        if !changed.is_empty() {
+            self.mod_runtime.reload_mods(changed, self.window, cx)?;
         }
-        self.mod_runtime.reload_mods(changed, self.window, cx)
+        // Last, as at the start.
+        if shortcuts_have_changed {
+            cx.update(|cx| self.load_shortcuts(cx));
+        } else if actions_may_have_changed {
+            self.shortcuts.update(cx, Shortcuts::check_actions_again);
+        }
+        Ok(())
     }
 
     /// Before views, so that they find them.

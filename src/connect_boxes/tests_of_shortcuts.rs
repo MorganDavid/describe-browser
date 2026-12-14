@@ -1,0 +1,339 @@
+//! What keys do, from `shortcuts.json` to the browser and mods. Like the tests beside
+//! this, these go all the way round, with only the web engine faked.
+
+use super::{tests::*, tests_of_test_config::color_at};
+use crate::temporary_folder::TemporaryFolder;
+use gpui::{Rgba, TestAppContext, VisualTestContext};
+
+/// Opens with your `shortcuts.json`, the shipped layout and these mods of yours: the
+/// kind, name and code of each.
+fn open_with_shortcuts<'a>(
+    shortcuts: &str,
+    mods: &[(&str, &str, &str)],
+    cx: &'a mut TestAppContext,
+) -> (Setup, &'a mut VisualTestContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/shortcuts.json", shortcuts);
+    for (kind, name, code) in mods {
+        write_mod_of_kind(&folder, kind, name, code);
+    }
+    open_in(folder, cx)
+}
+
+fn save_shortcuts(setup: &Setup, shortcuts: &str, cx: &mut VisualTestContext) -> String {
+    setup.folder.write("setup/shortcuts.json", shortcuts);
+    setup.ask_for_problems(cx).0
+}
+
+#[track_caller]
+fn assert_has(text: &str, expected: &str) {
+    assert!(text.contains(expected), "{expected}: {text}");
+}
+
+/// What mods have said with `console.log` since the last time.
+fn take_said(setup: &Setup) -> Vec<String> {
+    let said = setup.take_problems().into_iter();
+    said.filter_map(|said| Some(said.split_once(" info: ")?.1.to_string()))
+        .collect()
+}
+
+/// A view mod that offers these actions.
+fn view_with(actions: &str) -> String {
+    format!(
+        r#"import {{ View, div }} from "gpui-kit";
+export default class Mine extends View {{
+  actions = {{ {actions} }};
+  init() {{ this.count = 0; }}
+  render() {{ return div().id("area").size_full().child(`${{this.count}}`); }}
+}}"#
+    )
+}
+
+#[gpui::test]
+fn the_shipped_shortcuts_of_the_browser_work(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let tab = setup.web.open_tabs()[0];
+    press_keys("cmd-[ cmd-] cmd-r", cx);
+    assert_eq!(setup.web.calls(tab)[1..], ["back", "forward", "reload"]);
+
+    // Without a tab, these do nothing.
+    press_keys("cmd-w cmd-w cmd-r cmd-[ ctrl-tab", cx);
+    assert!(setup.web.open_tabs().is_empty());
+    press_keys("cmd-shift-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    press_keys("cmd-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn shortcuts_work_without_an_area_for_pages(cx: &mut TestAppContext) {
+    for layout in [
+        r#"{ "mod": "vertical-tabs" }"#,
+        r#"{ "row": [{ "mod": "vertical-tabs" }, { "pages": true, "hidden": true }] }"#,
+    ] {
+        let mut cx = cx.new_app();
+        let (setup, cx) = open_with(Some(layout), &[], &mut cx);
+        press_keys("cmd-t", cx);
+        assert_eq!(setup.web.open_tabs().len(), 2);
+        press_keys("cmd-w cmd-w cmd-t", cx);
+        assert_eq!(setup.web.open_tabs().len(), 1);
+    }
+}
+
+#[gpui::test]
+fn shortcuts_win_while_you_type(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let tab = setup.web.open_tabs()[0];
+    press_keys("cmd-l", cx);
+    cx.simulate_input("half an addr");
+    // A text field would move the line with this.
+    press_keys("cmd-[", cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), "back");
+}
+
+#[gpui::test]
+fn an_action_can_be_told_something(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts(
+        r#"{ "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "github.com" } },
+             "cmd-2": "tab-opener.openTypedText",
+             "cmd-3": "history.forget" }"#,
+        &[],
+        cx,
+    );
+    press_keys("cmd-1", cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://github.com");
+    let (text, _) = setup.ask_for_problems(cx);
+    assert_has(
+        &text,
+        "\"cmd-2\": tab-opener.openTypedText must be told something.",
+    );
+    // Everything it can be told has a default.
+    assert!(!text.contains("cmd-3"), "{text}");
+}
+
+#[gpui::test]
+fn a_wrong_line_leaves_the_shipped_one(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts(
+        r#"{ "cmd-t": "tab-opener.nothing", "cmd-r": "nobody.reload", "cmd-w": "hide.it",
+             "cmd-[": "browser.quit", "cmd-]": 5, "cmd-1": "browser.reloadPage" }"#,
+        &[],
+        cx,
+    );
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    for expected in [
+        "\"cmd-t\": the mod \"tab-opener\" has no action \"nothing\". It has: openNewTab",
+        "\"cmd-r\": there is no mod \"nobody\". Installed: address-bar, ",
+        "\"cmd-[\": the browser has no action \"quit\". It has: closeShownTab, goBack,",
+        "\"cmd-]\": write an action",
+    ] {
+        assert_has(&text, expected);
+    }
+    let tab = setup.web.open_tabs()[0];
+    press_keys("cmd-[ cmd-] cmd-r cmd-1", cx);
+    let expected = ["back", "forward", "reload", "reload"];
+    assert_eq!(setup.web.calls(tab)[1..], expected);
+    press_keys("cmd-t cmd-w", cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+}
+
+#[gpui::test]
+fn a_file_that_is_not_json_changes_nothing(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts("broken", &[], cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert_has(&text, "setup/shortcuts.json: expected value at line 1");
+    assert_has(&text, "Using the shipped shortcuts.");
+    press_keys("cmd-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+
+    let text = save_shortcuts(&setup, r#"{ "cmd-1": "tab-opener.openNewTab" }"#, cx);
+    assert!(!text.contains("shortcuts.json: "), "{text}");
+    let text = save_shortcuts(&setup, r#"{ "cmd-1": "#, cx);
+    assert_has(&text, "the shortcuts from before still work");
+    press_keys("cmd-1 cmd-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 4);
+}
+
+#[gpui::test]
+fn actions_are_checked_again_when_a_mod_changes(cx: &mut TestAppContext) {
+    let shortcuts = r#"{ "cmd-1": "mine.hello" }"#;
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[], cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert_has(&text, "\"cmd-1\": there is no mod \"mine\"");
+
+    let hello = "export default { actions: { hello() { console.log('hello'); } } };";
+    write_mod_of_kind(&setup.folder, "data", "mine", hello);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    press_keys("cmd-1", cx);
+    assert_eq!(take_said(&setup), ["hello"]);
+
+    write_mod_of_kind(&setup.folder, "data", "mine", "export default {};");
+    let (text, _) = setup.ask_for_problems(cx);
+    assert_has(
+        &text,
+        "\"cmd-1\": the mod \"mine\" has no action \"hello\". It has: none",
+    );
+}
+
+#[gpui::test]
+fn a_failing_action_is_told_until_it_works(cx: &mut TestAppContext) {
+    let code = "let times = 0;
+export default { actions: { twice() { if (++times < 3) throw new Error(`no ${times}`); } } };";
+    let shortcuts = r#"{ "cmd-1": "mine.twice" }"#;
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", code)], cx);
+    for times in 1..3 {
+        press_keys("cmd-1", cx);
+        assert!(cx.debug_bounds("shortcuts-problems").is_some());
+        let (text, _) = setup.ask_for_problems(cx);
+        assert_has(&text, "The shortcut cmd-1 failed: mine.twice() failed: ");
+        assert_has(&text, &format!("no {times}"));
+        assert_eq!(text.matches("The shortcut").count(), 1, "{text}");
+    }
+    press_keys("cmd-1", cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(cx.debug_bounds("shortcuts-problems").is_none());
+}
+
+#[gpui::test]
+fn a_failure_goes_away_with_its_action(cx: &mut TestAppContext) {
+    let code = "export default { actions: { fail() { throw new Error('oh no'); } } };";
+    let shortcuts = r#"{ "cmd-1": "mine.fail" }"#;
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", code)], cx);
+    press_keys("cmd-1", cx);
+    assert_has(&setup.ask_for_problems(cx).0, "The shortcut cmd-1 failed");
+    write_mod_of_kind(&setup.folder, "data", "mine", "export default {};");
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(!text.contains("The shortcut cmd-1 failed"), "{text}");
+    assert_has(&text, "has no action \"fail\"");
+}
+
+#[gpui::test]
+fn an_action_that_never_ends_does_not_stop_other_shortcuts(cx: &mut TestAppContext) {
+    let code = "export default { actions: { wait: () => new Promise(() => {}) } };";
+    let shortcuts = r#"{ "cmd-1": "mine.wait" }"#;
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", code)], cx);
+    press_keys("cmd-1 cmd-1 cmd-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    press_keys("cmd-w", cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+}
+
+#[gpui::test]
+fn no_mod_can_have_the_name_of_the_browser(cx: &mut TestAppContext) {
+    let code = "export default { actions: { reloadPage() {} } };";
+    let (setup, cx) = open_with_shortcuts("{}", &[("data", "browser", code)], cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert_has(&text, "no mod can be called \"browser\"");
+    assert!(setup.find_shown_tab(cx).is_some());
+}
+
+#[gpui::test]
+fn a_view_mod_of_yours_can_have_shortcuts(cx: &mut TestAppContext) {
+    let actions = r#"
+        count: async ({ by = 1 } = {}) => {
+          await null;
+          this.count += by;
+          console.log(this.count);
+        },
+        add: ({ by }) => {},
+        fail: () => { throw new Error("oh no"); }"#;
+    let shortcuts = r#"{ "cmd-1": "vertical-tabs.count",
+        "cmd-2": { "action": "vertical-tabs.count", "arguments": { "by": 5 } },
+        "cmd-3": "vertical-tabs.fail", "cmd-4": "vertical-tabs.add",
+        "cmd-5": "vertical-tabs.cuont" }"#;
+    let view = view_with(actions);
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[("view", "vertical-tabs", &view)], cx);
+    press_keys("cmd-1 cmd-2 cmd-1", cx);
+    assert_eq!(take_said(&setup), ["1", "6", "7"]);
+    press_keys("cmd-3", cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    for expected in [
+        "The shortcut cmd-3 failed: vertical-tabs.fail failed: oh no",
+        // Your file, and not the copy that runs.
+        "setup/mods/vertical-tabs/main.js:10",
+        "\"cmd-4\": vertical-tabs.add must be told something.",
+        "\"cmd-5\": the mod \"vertical-tabs\" has no action \"cuont\". It has: count, add, fail",
+    ] {
+        assert_has(&text, expected);
+    }
+    assert!(!text.contains("change-browse-mods-"), "{text}");
+}
+
+#[gpui::test]
+fn only_the_version_on_screen_is_asked(cx: &mut TestAppContext) {
+    let version = |name: &str| view_with(&format!("say: () => console.log('{name}')"));
+    let shortcuts = r#"{ "cmd-1": "vertical-tabs.say" }"#;
+    let view = version("first");
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[("view", "vertical-tabs", &view)], cx);
+    press_keys("cmd-1", cx);
+    assert_eq!(take_said(&setup), ["first"]);
+
+    setup.write_mod("vertical-tabs", &version("second"));
+    setup.ask_for_problems(cx);
+    press_keys("cmd-1 cmd-1", cx);
+    assert_eq!(take_said(&setup), ["second", "second"]);
+
+    // One that can't be drawn never takes over.
+    let broken = version("third").replace("return div()", "return oh_no()");
+    setup.write_mod("vertical-tabs", &broken);
+    setup.ask_for_problems(cx);
+    take_said(&setup);
+    press_keys("cmd-1", cx);
+    assert_eq!(take_said(&setup), ["second"]);
+}
+
+#[gpui::test]
+fn a_view_that_is_not_on_screen_is_explained(cx: &mut TestAppContext) {
+    let hidden = r#"{ "row": [{ "mod": "address-bar", "hidden": true }, { "pages": true }] }"#;
+    for layout in [hidden, r#"{ "pages": true }"#] {
+        let mut cx = cx.new_app();
+        let (setup, cx) = open_with(Some(layout), &[], &mut cx);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+        press_keys("cmd-l", cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert_has(
+            &text,
+            "The shortcut cmd-l failed: address-bar.focusAddressField can't run, because \
+             \"address-bar\" isn't on screen",
+        );
+    }
+}
+
+#[gpui::test]
+fn of_two_panels_the_first_is_asked_and_drawn_again(cx: &mut TestAppContext) {
+    let view = r##"import { View, div } from "gpui-kit";
+export default class Mine extends View {
+  actions = { paint: () => { this.color = "#ff0000"; } };
+  init() { this.color = "#0000ff"; }
+  render() { return div().id("area").size_full().bg(this.color); }
+}"##;
+    let layout = r#"{ "row": [
+        { "mod": "mine", "id": "hidden", "hidden": true },
+        { "mod": "mine", "id": "first" }, { "mod": "mine", "id": "second" }, { "pages": true }
+    ] }"#;
+    let folder = TemporaryFolder::new();
+    write_mod_in(&folder, "mine", view);
+    folder.write("setup/layout.json", layout);
+    folder.write("setup/shortcuts.json", r#"{ "cmd-1": "mine.paint" }"#);
+    let (_setup, cx) = open_in(folder, cx);
+    press_keys("cmd-1", cx);
+    let is_red = |panel, cx: &mut VisualTestContext| {
+        let color = Rgba::from(color_at(panel, 20., 200., cx));
+        color.r > 0.9 && color.b < 0.1
+    };
+    assert!(is_red("panel first", cx));
+    assert!(!is_red("panel second", cx));
+}
+
+#[gpui::test]
+fn wrong_actions_of_a_view_are_refused(cx: &mut TestAppContext) {
+    let view = view_with("say: 5");
+    let (setup, cx) = open_with_shortcuts("{}", &[("view", "vertical-tabs", &view)], cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert_has(&text, "\"say\" in \"actions\" must be a function");
+}

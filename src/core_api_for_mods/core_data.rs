@@ -402,6 +402,7 @@ pub(super) fn make_run_data_mod(
                     actions: read_names(arguments.value(1)?),
                     events: read_names(arguments.value(2)?),
                     decisions: read_names(arguments.value(3)?),
+                    actions_that_need_arguments: read_names(arguments.value(4)?),
                 };
                 with_data_mods(&data_mods, |data_mods, _| {
                     data_mods.set_offered_functions(&id, &version, offered);

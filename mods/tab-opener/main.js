@@ -4,7 +4,6 @@
 
 import { getOpenTabs, navigateTab, openTab } from "core/tabs";
 
-/** Cmd+T doesn't use this yet. See "Later: shortcuts" in docs/12-hooks-plan.md. */
 const START_URL = "https://duckduckgo.com/";
 /** What you search for replaces `WORDS`. */
 const SEARCH_URL = "https://duckduckgo.com/?q=WORDS";

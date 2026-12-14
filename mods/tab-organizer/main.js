@@ -3,7 +3,7 @@
 // docs/07-core-mods.md.
 
 import { deleteItem, getAllItems, saveItem } from "core/data";
-import { getOpenTabs } from "core/tabs";
+import { getOpenTabs, getShownTab, showTab } from "core/tabs";
 import {
   arrange, dissolveFolder, findChanges, listItems, moveItem, pinTab, placeBelowOpener,
 } from "./arrangement.js";
@@ -25,6 +25,10 @@ const dataMod = {
   },
 
   actions: {
+    /** The one below in the order you see, also if its folder is closed. After the last comes the first. */
+    showNextTab: () => showTabAfterSteps(1),
+    showPreviousTab: () => showTabAfterSteps(-1),
+
     /**
      * Puts a tab or folder straight after another, or first if there is no `after`.
      * With a `folder`, the tab goes in there.
@@ -107,6 +111,14 @@ async function changeArrangement(change) {
   const closed = saved.filter((item) => item.type === "tab" && !isOpen.has(item.tabId));
   // The ones that were first arranged longest ago go first.
   await deleteItem(closed.slice(0, -MOST_CLOSED_TABS).map((item) => item.id));
+}
+
+/** @param {number} steps */
+async function showTabAfterSteps(steps) {
+  const items = listItems(arrange(await getAllItems(), getIdsOfOpenTabs()));
+  const tabs = items.filter((item) => item.type === "tab");
+  const index = tabs.findIndex((tab) => tab.id === getShownTab()?.id);
+  if (index !== -1) showTab(tabs[(index + steps + tabs.length) % tabs.length].id);
 }
 
 function getIdsOfOpenTabs() {

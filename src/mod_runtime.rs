@@ -4,12 +4,17 @@
 //! A view mod runs once for each panel. A data mod runs once, in no panel, and
 //! never draws.
 
-mod copy_of_data_mod;
+mod actions_of_views;
+mod copy_of_mod;
 mod messages_from_mods;
 
-use crate::mod_finder::{FoundMod, ModFailure, ModKind};
+use crate::{
+    actions::OfferedAction,
+    mod_finder::{FoundMod, ModFailure, ModKind},
+};
+use actions_of_views::{ActionsOfView, WhenDone};
 use anyhow::{Context as _, Result, bail, ensure};
-use copy_of_data_mod::{CopyOfDataMod, FileNames, FolderForCopies};
+use copy_of_mod::{CopyOfMod, FileNames, FolderForCopies};
 use futures::StreamExt;
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, AsyncApp, AvailableSpace, Bounds, Context, Element,
@@ -43,8 +48,8 @@ pub struct CoreApi {
     /// What to write types for: everything that any kind of mod can import.
     pub make_modules_for_types: Box<dyn Fn(CallingMod) -> Vec<HostModule>>,
     /// Gives a data mod's functions their requests, with functions from
-    /// `make_modules_for`. It imports the mod from `"ENTRY_OF_THE_DATA_MOD"`, and
-    /// exports a class whose `init()` starts it.
+    /// `make_modules_for`. It imports the mod from `"ENTRY_OF_THE_MOD"`, and exports
+    /// a class whose `init()` starts it.
     pub code_that_starts_data_mods: &'static str,
 }
 
@@ -114,8 +119,8 @@ impl CallingMod {
             .then(|| Rc::downgrade(&self.drawing.borrow()))
     }
 
-    /// Changes an error from this mod's code so that it names your files. A data mod
-    /// runs from a copy.
+    /// Changes an error from this mod's code so that it names your files. Mods run
+    /// from a copy.
     pub fn use_original_file_names(&self, error: &str) -> String {
         self.file_names.use_original_names(error)
     }
@@ -187,6 +192,9 @@ pub enum ModEvent {
 }
 
 type TellNews = Rc<dyn Fn(ModNews, &mut App)>;
+
+/// Hands a view mod's actions their requests. See [`actions_of_views`].
+const CODE_THAT_STARTS_VIEW_MODS: &str = include_str!("mod_runtime/start_view_mod.js");
 
 /// What gpui-shell says when it stops code that ran for too long, whatever the code
 /// was doing.
@@ -508,6 +516,35 @@ impl ModRuntime {
         panel.is_some_and(|panel| panel.read_with(cx, |panel, _| panel.shown.is_some()))
     }
 
+    /// What the mod in this panel can do when asked. `None` if no mod runs there.
+    pub fn offered_actions_of_view(&self, panel_id: &str, cx: &App) -> Option<Vec<OfferedAction>> {
+        let panel = self.panels.borrow().get(panel_id)?.upgrade()?;
+        let shown = panel.read(cx).shown.as_ref()?;
+        Some(shown.actions.offered())
+    }
+
+    /// Asks the mod in this panel to run one of its actions, and then draws it again. A new
+    /// version that is still on trial is never asked. `when_done` is dropped if the mod
+    /// stops first. It mustn't call the runtime.
+    pub fn run_action_of_view(
+        &self,
+        panel_id: &str,
+        action: &str,
+        arguments: serde_json::Value,
+        when_done: WhenDone,
+        cx: &App,
+    ) {
+        let panel = self.panels.borrow().get(panel_id).cloned();
+        let panel = panel.and_then(|panel| panel.upgrade());
+        match panel
+            .as_ref()
+            .and_then(|panel| panel.read(cx).shown.as_ref())
+        {
+            Some(shown) => shown.actions.run(action, arguments, when_done),
+            None => when_done(Err("it can't run, because its mod doesn't work".into())),
+        }
+    }
+
     /// Makes every mod describe itself again in the next frame. Calling this
     /// many times before then costs no more than calling it once.
     pub fn redraw_every_mod(&self, cx: &mut App) {
@@ -605,14 +642,18 @@ impl ModRuntime {
         if found_mod.folder.join(MANIFEST_FILE).exists() {
             bail!("{MANIFEST_FILE} is not supported; a mod can only use its own files");
         }
-        let copy = match (found_mod.kind, &version.panel_id) {
-            (ModKind::View, Some(_)) => None,
-            (ModKind::Data, None) => Some(CopyOfDataMod::make(
+        let make_copy = |start_code, may_draw| {
+            CopyOfMod::make(
                 &found_mod.folder,
                 &code.entry_file,
-                self.core_api.code_that_starts_data_mods,
+                start_code,
+                may_draw,
                 &self.folder_for_copies,
-            )?),
+            )
+        };
+        let copy = match (found_mod.kind, &version.panel_id) {
+            (ModKind::View, Some(_)) => make_copy(CODE_THAT_STARTS_VIEW_MODS, true)?,
+            (ModKind::Data, None) => make_copy(self.core_api.code_that_starts_data_mods, false)?,
             (ModKind::Data, Some(_)) => bail!(
                 "it is a data mod, which never draws. It runs by itself, so it can't be in the \
                  layout"
@@ -620,18 +661,18 @@ impl ModRuntime {
             (ModKind::View, None) => bail!("it is a view mod, so it can't run as a data mod"),
             (ModKind::Site, _) => bail!("a site mod has no code for this engine"),
         };
-        let (folder, entry_file) = match &copy {
-            Some(copy) => {
-                version.file_names = copy.names().clone();
-                (copy.folder(), copy.start_file())
-            }
-            None => (found_mod.folder.as_path(), code.entry_file.as_str()),
-        };
+        version.file_names = copy.names().clone();
         let calling_mod = CallingMod::new(&found_mod.id, found_mod.kind, version);
         self.versions.borrow_mut().push(version.clone());
-        let modules = (self.core_api.make_modules_for)(calling_mod.clone());
+        let mut modules = (self.core_api.make_modules_for)(calling_mod.clone());
+        let actions = Rc::new(ActionsOfView::default());
+        if found_mod.kind == ModKind::View {
+            modules.push(actions.make_module_for(&calling_mod));
+        }
         let script_view = self.with_policy_for(version, modules, || {
-            let application = self.shell_runtime.load_application(folder, entry_file)?;
+            let application = self
+                .shell_runtime
+                .load_application(copy.folder(), copy.start_file())?;
             self.shell_runtime
                 .mount_application(&application, window, cx)
         })?;
@@ -643,6 +684,7 @@ impl ModRuntime {
                 is_fallback: false,
             },
             script_view,
+            actions,
             other_problems: Vec::new(),
             _copy: copy,
         })
@@ -786,8 +828,8 @@ impl ScriptViews {
         }
     }
 
-    /// Why views of this version of a mod can't be drawn.
-    fn draw_problems(&self, version: &str, cx: &App) -> Vec<String> {
+    /// Why views of this mod can't be drawn.
+    fn draw_problems(&self, running_mod: &RunningMod, cx: &App) -> Vec<String> {
         let mut problems = Vec::new();
         self.0.borrow_mut().retain(|script_view| {
             let Some(script_view) = script_view.upgrade() else {
@@ -795,8 +837,9 @@ impl ScriptViews {
             };
             let script_view = script_view.read(cx);
             if let Some(error) = script_view.build_error()
-                && script_view.policy().application() == version
+                && script_view.policy().application() == running_mod.version
             {
+                let error = running_mod.calling_mod.use_original_file_names(error);
                 let problem = format!("could not draw: {error}");
                 if !problems.contains(&problem) {
                     problems.push(problem);
@@ -814,10 +857,12 @@ struct RunningMod {
     calling_mod: CallingMod,
     source: RunningFrom,
     script_view: Entity<ScriptView>,
+    /// Empty for a data mod, which has a box for that.
+    actions: Rc<ActionsOfView>,
     /// What went wrong outside `render()` while it was on trial.
     other_problems: Vec<String>,
-    /// What a data mod runs from. Last, so that it is deleted after the mod stops.
-    _copy: Option<CopyOfDataMod>,
+    /// What it runs from. Last, so that it is deleted after the mod stops.
+    _copy: CopyOfMod,
 }
 
 /// The view given to the window: a mod, and perhaps a new version on trial.
@@ -845,7 +890,7 @@ impl ModPanel {
         let trial = self.trial.take();
         let mut drawing_problems = Vec::new();
         if let Some(trial) = &trial {
-            drawing_problems = self.script_views.draw_problems(&trial.version, cx);
+            drawing_problems = self.script_views.draw_problems(trial, cx);
             drawing_problems.extend(trial.other_problems.iter().cloned());
         }
         if self.has_something_to_show(cx) {
@@ -906,7 +951,7 @@ impl ModPanel {
         let Some(shown) = &self.shown else {
             return;
         };
-        let mut problems = self.script_views.draw_problems(&shown.version, cx);
+        let mut problems = self.script_views.draw_problems(shown, cx);
         if let Some(problem) = problems.iter().find(|problem| says_that_it_froze(problem)) {
             let event = ModEvent::Froze {
                 version: shown.version.clone(),
@@ -1163,7 +1208,7 @@ mod tests {
                     vec![module.function("note", |_| Ok(HostValue::Null))]
                 }),
                 // Enough to see a data mod start.
-                code_that_starts_data_mods: r#"import start from "ENTRY_OF_THE_DATA_MOD";
+                code_that_starts_data_mods: r#"import start from "ENTRY_OF_THE_MOD";
 export default class { init() { start(); } }"#,
             };
             let told = Rc::new(RefCell::new(Told::default()));
@@ -1765,12 +1810,12 @@ export default () => { note(text); console.log(text); };"#,
             "it is a view mod",
         ]) {
             assert!(problem.contains(expected), "{problem}");
-            assert!(!problem.contains("data-mods"), "{problem}");
+            assert!(!problem.contains("change-browse-mods-"), "{problem}");
         }
         assert_eq!(problems.len(), 3);
 
-        let copy = running.as_ref().unwrap().running_mod._copy.as_ref();
-        let copied_to = copy.unwrap().folder().to_path_buf();
+        let copy = &running.as_ref().unwrap().running_mod._copy;
+        let copied_to = copy.folder().to_path_buf();
         assert!(copied_to.exists());
         let script_view = running
             .as_ref()

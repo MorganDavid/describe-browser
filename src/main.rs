@@ -1,3 +1,4 @@
+mod actions;
 mod browser;
 mod causes;
 mod commands_for_agents;
@@ -13,6 +14,7 @@ mod mod_runtime;
 mod problem_list;
 mod reactivity;
 mod restart;
+mod shortcuts;
 mod site_mods;
 mod storage;
 mod styled_components_for_mods;

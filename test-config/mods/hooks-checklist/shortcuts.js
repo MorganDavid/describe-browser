@@ -1,0 +1,30 @@
+// The shortcuts that come from a file, and what you should see. Mods can't ask the browser
+// for these yet, so this is written by hand. The test `the_listed_shortcuts_work` fails if
+// it doesn't match the two files.
+
+/** @typedef {{ key: string, name: string, does: string }} Shortcut */
+
+/** @type {{ from: string, shortcuts: Shortcut[] }[]} */
+export const SHORTCUTS = [
+  {
+    from: "test-config/shortcuts.json",
+    shortcuts: [
+      { key: "cmd-1", name: "Cmd+1", does: "Opens example.com in a new tab" },
+      { key: "cmd-2", name: "Cmd+2", does: "Opens the test page, like the button above" },
+      { key: "cmd-]", name: "Cmd+]", does: "Doesn't go forward, because it is turned off here" },
+    ],
+  },
+  {
+    from: "shortcuts.json of the browser",
+    shortcuts: [
+      { key: "cmd-t", name: "Cmd+T", does: "Opens a new tab" },
+      { key: "cmd-shift-t", name: "Cmd+Shift+T", does: "Reopens the last closed tab" },
+      { key: "cmd-w", name: "Cmd+W", does: "Closes the tab on screen" },
+      { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },
+      { key: "ctrl-shift-tab", name: "Ctrl+Shift+Tab", does: "Shows the previous tab in the list" },
+      { key: "cmd-l", name: "Cmd+L", does: "Selects the address, so that you can type another" },
+      { key: "cmd-r", name: "Cmd+R", does: "Reloads the page" },
+      { key: "cmd-[", name: "Cmd+[", does: "Goes back" },
+    ],
+  },
+];

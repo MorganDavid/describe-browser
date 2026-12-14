@@ -1,6 +1,6 @@
 //! Finds what is in your setup folder and what the app ships with: the folders
-//! of a mod, and the text of `layout.json`, `settings.json` and themes. Yours come first. Nothing else knows
-//! where they live, or how `mod.json` is read.
+//! of a mod, and the text of `layout.json`, `shortcuts.json`, `settings.json` and themes. Yours
+//! come first. Nothing else knows where they live, or how `mod.json` is read.
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
@@ -52,8 +52,12 @@ const MOST_WATCHED_FILES: usize = 2000;
 const MOST_WATCHED_FILES_OF_A_SITE_MOD: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
-/// Both folders are arranged the same way: `mods/`, `themes/` and `layout.json`. Only
-/// yours can have a `settings.json`.
+/// The browser's own actions start with this, such as in `shortcuts.json`. So no mod can
+/// have it as its name.
+pub const NAME_OF_THE_BROWSER: &str = "browser";
+
+/// Both folders are arranged the same way: `mods/`, `themes/`, `layout.json` and
+/// `shortcuts.json`. Only yours can have a `settings.json`.
 #[derive(Clone)]
 pub struct ModFinder {
     setup_folder: PathBuf,
@@ -78,12 +82,22 @@ pub struct ThemeFiles {
     pub themes: BTreeMap<String, Vec<TextFile>>,
 }
 
+/// Both matter, because yours only says what is different.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShortcutFiles {
+    /// Your `shortcuts.json`, if you have one.
+    pub yours: Option<TextFile>,
+    pub shipped: TextFile,
+}
+
 /// What files looked like at one moment, without what is in them. If two of
 /// these differ, something was saved in between.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FilesSeen {
     /// Every copy of `layout.json`.
     pub layout: FileStamps,
+    /// Every copy of `shortcuts.json`.
+    pub shortcuts: FileStamps,
     /// `settings.json`, and every copy of every theme.
     pub themes: FileStamps,
     /// Every copy of each mod that was asked about, by its ID.
@@ -225,18 +239,28 @@ impl ModFinder {
 
     /// Every copy of `layout.json`, in the order to try them. You may have none.
     pub fn read_layout_files(&self) -> Vec<TextFile> {
-        let yours = self.setup_folder.join("layout.json");
-        let shipped = self.shipped_folder.join("layout.json");
+        let shipped = read_text_file(self.shipped_folder.join("layout.json"));
+        let yours = self.read_your_file("layout.json").into_iter();
+        yours.chain([shipped]).collect()
+    }
+
+    pub fn read_shortcut_files(&self) -> ShortcutFiles {
+        ShortcutFiles {
+            yours: self.read_your_file("shortcuts.json"),
+            shipped: read_text_file(self.shipped_folder.join("shortcuts.json")),
+        }
+    }
+
+    /// `None` if you have none, or if yours are ignored.
+    fn read_your_file(&self, name: &str) -> Option<TextFile> {
+        let path = self.setup_folder.join(name);
         // Checked without following links, so that a broken link is reported.
-        let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&yours).is_ok();
-        let paths = you_have_one.then_some(yours).into_iter().chain([shipped]);
-        paths.map(read_text_file).collect()
+        let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&path).is_ok();
+        you_have_one.then(|| read_text_file(path))
     }
 
     /// Your `settings.json`, and every theme, yours and the shipped ones.
     pub fn read_theme_files(&self) -> ThemeFiles {
-        let settings = self.setup_folder.join("settings.json");
-        let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&settings).is_ok();
         let mut themes: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for folder in self.folders_to_search() {
             let entries = fs::read_dir(folder.join("themes")).into_iter().flatten();
@@ -252,7 +276,7 @@ impl ModFinder {
             }
         }
         ThemeFiles {
-            settings: you_have_one.then(|| read_text_file(settings)),
+            settings: self.read_your_file("settings.json"),
             themes,
         }
     }
@@ -289,6 +313,15 @@ impl ModFinder {
             return vec![Err(ModFailure {
                 mod_id: mod_id.into(),
                 message: "not a mod's name. It should be the name of a folder in \"mods\"".into(),
+            })];
+        }
+        if mod_id == NAME_OF_THE_BROWSER {
+            return vec![Err(ModFailure {
+                mod_id: mod_id.into(),
+                message: format!(
+                    "no mod can be called \"{mod_id}\", because the browser's own actions start \
+                     with that. Give its folder another name"
+                ),
             })];
         }
         let folders_to_search = self.folders_with_mods();
@@ -332,12 +365,13 @@ impl ModFinder {
             .flatten()
     }
 
-    /// Notes what the layout, the themes and these mods look like now, yours and the shipped
+    /// Notes what the layout, the shortcuts, the themes and these mods look like now, yours and the shipped
     /// ones. Look before reading them, so that a save in between isn't missed.
     pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
         let mut seen = FilesSeen::default();
         for folder in self.folders_to_search() {
             seen.layout.add_file(folder.join("layout.json"));
+            seen.shortcuts.add_file(folder.join("shortcuts.json"));
             seen.themes.add_folder(&folder.join("themes"), 0);
         }
         if !self.ignores_your_files {

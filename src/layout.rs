@@ -1,25 +1,20 @@
 //! Decides where everything in the window sits, and draws it there. It knows
 //! that a mod has a panel, but not what the mod is for. See docs/05-ui.md.
-//!
-//! It also has the shortcuts, until mods can have those. See docs/12-hooks-plan.md.
 
 mod layout_file;
 
 pub use layout_file::{ChosenLayout, Panel, choose_layout};
 
 use crate::{
-    browser::{self, Browser},
-    causes::Cause,
+    browser::Browser,
     problem_list::{About, ProblemList},
     reactivity::when_something_changes,
-    tabs::TabId,
     theme::{Theme, size_of_one_rem},
 };
-use anyhow::Result;
 use gpui::{
-    Action, Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NativeView, Pixels, Point, Render,
-    SharedString, Window, actions, canvas, deferred, div, prelude::*, px, relative, rgb,
+    Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, SharedString, Window,
+    canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, LayoutTree, Shows};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
@@ -29,43 +24,10 @@ const REACH_OF_LINE: Pixels = px(3.);
 /// Dragging leaves at least this much, unless the layout says otherwise, so that
 /// nothing gets lost.
 const USUAL_MIN: Pixels = px(40.);
-const START_URL: &str = "https://duckduckgo.com/";
-actions!(
-    change_browse,
-    [
-        NewTab,
-        CloseTab,
-        NextTab,
-        PreviousTab,
-        Back,
-        Forward,
-        Reload
-    ]
-);
 
+/// Redraws every window when something that one shows has changed.
 pub fn init(cx: &mut App) {
-    cx.bind_keys([
-        KeyBinding::new("cmd-t", NewTab, None),
-        KeyBinding::new("cmd-w", CloseTab, None),
-        KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
-        KeyBinding::new("cmd-[", Back, None),
-        KeyBinding::new("cmd-]", Forward, None),
-        KeyBinding::new("cmd-r", Reload, None),
-    ]);
     when_something_changes(|_, cx| cx.refresh_windows(), cx);
-}
-
-/// For [`Browser::new`]. Pages see keys first, so without this a page could keep
-/// our shortcuts.
-pub fn reserve_shortcuts(view: &NativeView) {
-    view.reserve_action::<NewTab>();
-    view.reserve_action::<CloseTab>();
-    view.reserve_action::<NextTab>();
-    view.reserve_action::<PreviousTab>();
-    view.reserve_action::<Back>();
-    view.reserve_action::<Forward>();
-    view.reserve_action::<Reload>();
 }
 
 pub struct WindowLayout {
@@ -136,6 +98,11 @@ impl WindowLayout {
         self.tree.panels()
     }
 
+    /// Those that you can see, in the order of the layout.
+    pub fn panels_on_screen(&self) -> Vec<&Panel> {
+        self.tree.panels_on_screen()
+    }
+
     /// The file that the layout on screen came from, if any could be used.
     pub fn file_in_use(&self) -> Option<&Path> {
         self.file_in_use.as_deref()
@@ -169,43 +136,6 @@ impl WindowLayout {
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
         cx.notify();
-    }
-
-    fn open_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.update(cx, |browser, cx| {
-            let new_tab = browser::NewTab::with_url(START_URL);
-            report(browser.open(new_tab, Cause::browser(), window, cx));
-        });
-    }
-
-    /// Shows the tab `step` places after this one, in the order they opened.
-    fn switch_tab(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.update(cx, |browser, cx| {
-            browser.stop_waiting_for_next_tab(window, cx);
-            let tabs = browser.read_tab_store().tabs();
-            let shown = browser.read_tab_store().shown();
-            let Some(index) = tabs.iter().position(|tab| Some(tab.id) == shown) else {
-                return;
-            };
-            let next = (index as isize + step).rem_euclid(tabs.len() as isize);
-            let next = tabs[next as usize].id;
-            browser.show(next, true, Cause::browser(), window, cx);
-        });
-    }
-
-    /// Handles a shortcut that acts on the tab that is showing.
-    fn on_shown_tab<A: Action>(
-        cx: &mut Context<Self>,
-        act: impl Fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) + 'static,
-    ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
-        cx.listener(move |this, _: &A, window, cx| {
-            this.browser.update(cx, |browser, cx| {
-                browser.stop_waiting_for_next_tab(window, cx);
-                if let Some(tab) = browser.read_tab_store().shown() {
-                    act(browser, tab, window, cx);
-                }
-            });
-        })
     }
 
     /// Gives the keyboard to the page.
@@ -548,31 +478,6 @@ impl Render for WindowLayout {
             .text_color(foreground)
             .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| {
-                this.open_tab(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.switch_tab(1, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.switch_tab(-1, window, cx);
-            }))
-            .on_action(Self::on_shown_tab::<CloseTab>(
-                cx,
-                |browser, tab, window, cx| browser.close(tab, Cause::browser(), window, cx),
-            ))
-            .on_action(Self::on_shown_tab::<Back>(cx, |browser, tab, _, cx| {
-                browser.back(tab, Cause::browser(), cx)
-            }))
-            .on_action(Self::on_shown_tab::<Forward>(cx, |browser, tab, _, cx| {
-                browser.forward(tab, Cause::browser(), cx)
-            }))
-            .on_action(Self::on_shown_tab::<Reload>(
-                cx,
-                |browser, tab, window, cx| {
-                    report(browser.reload(tab, Cause::browser(), window, cx))
-                },
-            ))
             .children(notice.map(|notice| {
                 render_problem_text(notice, "notice")
                     .text_color(rgb(0x1e3a8a))
@@ -580,6 +485,7 @@ impl Render for WindowLayout {
             }))
             .children(self.render_problems(&About::Storage, "storage-problems", cx))
             .children(self.render_problems(&About::Theme, "theme-problems", cx))
+            .children(self.render_problems(&About::Shortcuts, "shortcuts-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
             .child(div().flex_1().min_h_0().w_full().child(entry))
@@ -587,18 +493,19 @@ impl Render for WindowLayout {
     }
 }
 
-fn report(result: Result<()>) {
-    if let Err(error) = result {
-        eprintln!("{error:#}");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{browser::PageEvent, fake_web_engine::FakeWeb, mod_finder::TextFile};
+    use crate::{
+        browser::{NewTab, PageEvent},
+        causes::Cause,
+        fake_web_engine::FakeWeb,
+        mod_finder::TextFile,
+        tabs::TabId,
+    };
     use gpui::{Bounds, Focusable, Modifiers, TestAppContext, VisualTestContext, point};
 
+    const ADDRESS: &str = "https://example.com/";
     const PANEL_AND_PAGES: &str =
         r#"{ "row": [{ "mod": "panel", "size": 240 }, { "pages": true }] }"#;
 
@@ -630,16 +537,42 @@ mod tests {
         let (web, events) = FakeWeb::new();
         let engine = Box::new(web.clone());
         let (view, cx) = cx.add_window_view(|window, cx| {
-            let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
+            let browser = cx.new(|cx| Browser::new(engine, events, |_| {}, window, cx));
             let problems = cx.new(|_| ProblemList::new(|_| {}));
             let theme = cx.new(|cx| Theme::new(cx));
             let mut view = WindowLayout::new(browser, problems, theme, window, cx);
             show_layout(&mut view, layout, cx);
-            view.open_tab(window, cx);
+            open_tab(&mut view, window, cx);
             view
         });
         cx.run_until_parked();
         (view, web, cx)
+    }
+
+    fn open_tab(view: &mut WindowLayout, window: &mut Window, cx: &mut Context<WindowLayout>) {
+        view.browser.update(cx, |browser, cx| {
+            let new_tab = NewTab::with_url(ADDRESS);
+            browser.open(new_tab, Cause::browser(), window, cx).unwrap();
+        });
+    }
+
+    fn show_tab(view: &Entity<WindowLayout>, tab: TabId, cx: &mut VisualTestContext) {
+        view.update_in(cx, |view, window, cx| {
+            view.browser.update(cx, |browser, cx| {
+                browser.show(tab, true, Cause::browser(), window, cx);
+            });
+        });
+        cx.run_until_parked();
+    }
+
+    fn close_shown_tab(view: &Entity<WindowLayout>, cx: &mut VisualTestContext) {
+        let tab = shown(view, cx).unwrap();
+        view.update_in(cx, |view, window, cx| {
+            view.browser.update(cx, |browser, cx| {
+                browser.close(tab, Cause::browser(), window, cx);
+            });
+        });
+        cx.run_until_parked();
     }
 
     /// Returns how many panels needed a new view.
@@ -690,60 +623,50 @@ mod tests {
     #[gpui::test]
     fn switching_tabs_keeps_every_page_and_loads_nothing(cx: &mut TestAppContext) {
         let (view, web, cx) = open(cx);
-        cx.simulate_keystrokes("cmd-t cmd-t");
+        view.update_in(cx, open_tab);
+        view.update_in(cx, open_tab);
+        cx.run_until_parked();
         let tabs = tab_ids(&view, cx);
         assert_eq!(tabs.len(), 3);
         assert_eq!(shown(&view, cx), Some(tabs[2]));
 
-        for (keys, expected) in [
-            ("ctrl-tab", tabs[0]),
-            ("ctrl-tab", tabs[1]),
-            ("ctrl-shift-tab", tabs[0]),
-            ("ctrl-shift-tab", tabs[2]),
-        ] {
-            cx.simulate_keystrokes(keys);
-            assert_eq!(shown(&view, cx), Some(expected));
+        for tab in [tabs[0], tabs[1], tabs[0], tabs[2]] {
+            show_tab(&view, tab, cx);
+            assert_eq!(shown(&view, cx), Some(tab));
             assert!(page_is_focused(&view, cx));
         }
         for tab in tabs {
-            assert_eq!(web.calls(tab), [format!("load {START_URL}")]);
+            assert_eq!(web.calls(tab), [format!("load {ADDRESS}")]);
         }
     }
 
     #[gpui::test]
     fn closing_a_tab_shows_the_most_recently_viewed_one(cx: &mut TestAppContext) {
         let (view, web, cx) = open(cx);
-        cx.simulate_keystrokes("cmd-t cmd-t");
+        view.update_in(cx, open_tab);
+        view.update_in(cx, open_tab);
+        cx.run_until_parked();
         let tabs = tab_ids(&view, cx);
-        cx.simulate_keystrokes("ctrl-tab"); // Viewed in the order 1, 2, 3, 1.
+        show_tab(&view, tabs[0], cx); // Viewed in the order 1, 2, 3, 1.
 
-        cx.simulate_keystrokes("cmd-w");
+        close_shown_tab(&view, cx);
         assert_eq!(shown(&view, cx), Some(tabs[2]));
         assert!(page_is_focused(&view, cx));
         assert!(!web.is_open(tabs[0]));
     }
 
     #[gpui::test]
-    fn shortcuts_still_work_after_the_last_tab_closes(cx: &mut TestAppContext) {
+    fn a_page_gets_the_keyboard_also_after_there_was_none(cx: &mut TestAppContext) {
         let (view, web, cx) = open(cx);
         let tab = shown(&view, cx).unwrap();
-        cx.simulate_keystrokes("cmd-w");
+        close_shown_tab(&view, cx);
         assert_eq!(shown(&view, cx), None);
         assert!(!web.is_open(tab));
 
-        // With nothing open, these do nothing.
-        cx.simulate_keystrokes("cmd-w cmd-r ctrl-tab");
-        cx.simulate_keystrokes("cmd-t");
+        view.update_in(cx, open_tab);
+        cx.run_until_parked();
         assert_eq!(tab_ids(&view, cx).len(), 1);
         assert!(page_is_focused(&view, cx));
-    }
-
-    #[gpui::test]
-    fn shortcuts_reach_the_shown_page(cx: &mut TestAppContext) {
-        let (view, web, cx) = open(cx);
-        let tab = shown(&view, cx).unwrap();
-        cx.simulate_keystrokes("cmd-[ cmd-] cmd-r");
-        assert_eq!(web.calls(tab)[1..], ["back", "forward", "reload"]);
     }
 
     #[gpui::test]
@@ -1018,18 +941,19 @@ mod tests {
     }
 
     #[gpui::test]
-    fn shortcuts_work_when_the_layout_has_no_pages(cx: &mut TestAppContext) {
-        for layout in [
-            r#"{ "mod": "panel" }"#,
-            r#"{ "row": [{ "mod": "panel" }, { "pages": true, "hidden": true }] }"#,
-        ] {
-            let mut cx = cx.new_app();
-            let (view, _, cx) = open_with_layout(layout, &mut cx);
-            assert!(cx.debug_bounds("pages").is_none());
-            cx.simulate_keystrokes("cmd-t");
-            assert_eq!(tab_ids(&view, cx).len(), 2);
-            cx.simulate_keystrokes("cmd-w cmd-w cmd-t");
-            assert_eq!(tab_ids(&view, cx).len(), 1);
-        }
+    fn only_what_is_not_hidden_is_on_screen(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "hidden", "hidden": true },
+            { "column": [{ "mod": "inside" }], "hidden": true },
+            { "column": [{ "mod": "first" }, { "pages": true }] },
+            { "mod": "second" }
+        ] }"#;
+        let (view, _, cx) = open_with_layout(layout, cx);
+        view.read_with(cx, |view, _| {
+            let on_screen = view.panels_on_screen().into_iter();
+            let on_screen: Vec<_> = on_screen.map(|panel| panel.mod_id.as_str()).collect();
+            assert_eq!(on_screen, ["first", "second"]);
+            assert_eq!(view.panels().count(), 4);
+        });
     }
 }

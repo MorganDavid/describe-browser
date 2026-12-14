@@ -22,6 +22,7 @@ cp macos/Info.plist "$app/Contents/Info.plist"
 cp "target/$profile/change-browse" "$app/Contents/MacOS/change-browse"
 cp -R mods "$app/Contents/Resources/mods"
 cp layout.json "$app/Contents/Resources/layout.json"
+cp shortcuts.json "$app/Contents/Resources/shortcuts.json"
 cp -R themes "$app/Contents/Resources/themes"
 # Of the icons and the font, which are inside the program.
 cp -R licenses "$app/Contents/Resources/licenses"

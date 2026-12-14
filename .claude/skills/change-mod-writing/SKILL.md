@@ -1,6 +1,6 @@
 ---
 name: change-mod-writing
-description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to change or hide something on a website, to move or resize parts of the window, or to create, edit or debug a mod.
+description: How to write or change a mod for the change-browse browser, and where it goes in the window. Use when asked to change how the browser looks or behaves, such as its tab list, to add, change or turn off a keyboard shortcut, to change or hide something on a website, to move or resize parts of the window, or to create, edit or debug a mod.
 ---
 
 # Writing a change-browse mod
@@ -12,13 +12,14 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - The browser loads every mod named in `layout.json`. The shipped layout has two: `vertical-tabs`, the list of tabs on the left, and `address-bar`, above the page. Keep `address-bar` in a layout of your own, or there is nowhere to type an address.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
 - The shipped data mod `history` remembers the pages you visited and the tabs you closed. Its query `visits({ search, limit })` finds pages, and its actions are `reopenLastClosedTab()` and `forget({ url })`.
-- The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. Cmd+T doesn't use it yet.
-- Saving a mod or `layout.json` updates the window within a second. No page reloads.
+- The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. Cmd+T uses it too.
+- Every keyboard shortcut is a line in [`shortcuts.json`](#shortcuts), and can run any action of a mod.
+- Saving a mod, `layout.json` or `shortcuts.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.
 - Tabs, logins and what data mods save are still there after a restart. What a view keeps on `this` isn't.
 
-Not built yet: `props`, splitting the page area, and replacing the shortcuts. If a request needs one of these, say so. Don't work around it in Rust.
+Not built yet: `props`, and splitting the page area. If a request needs one of these, say so. Don't work around it in Rust.
 
 ## Change a mod
 
@@ -33,7 +34,7 @@ You don't need the browser's Rust source to write a mod. If this guide and `type
 
 ## Check every change
 
-Run this after every change to a mod or to `layout.json`, without being asked:
+Run this after every change to a mod, `layout.json` or `shortcuts.json`, without being asked:
 
 ```sh
 browser=$(ps -axo comm= | grep -m1 'change-browse.app/Contents/MacOS/change-browse$')
@@ -91,6 +92,7 @@ init(props, cx) {
 |---|---|
 | Move, resize, hide or add a panel | `layout.json` |
 | Change what is inside a panel | The mod |
+| Make a key do something, or nothing | [`shortcuts.json`](#shortcuts) |
 
 A mod can't choose its own panel. Never set a panel's position or width in its code.
 
@@ -122,9 +124,35 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 - The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
 
+## Shortcuts
+
+"When I press Cmd+Shift+T, open the last closed tab" is one line in `shortcuts.json`, in the setup folder beside `layout.json`. It works as soon as you save it, also while a page has the keyboard:
+
+```json
+{
+  "cmd-shift-t": "history.reopenLastClosedTab",
+  "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "github.com" } },
+  "cmd-r": null
+}
+```
+
+- **Only write what should change.** The shipped lines stay, so never copy them. They are in `shortcuts.json` in this repository, or in the app's `Contents/Resources/`. Look there first, because the key may do this already.
+- An action is the name of a mod's folder, a dot, and one of its `actions`. [Data mods](#data-mods) and [view mods](#actions-of-a-view-mod) can have them, yours and the shipped ones.
+- The browser itself has only `browser.closeShownTab`, `browser.goBack`, `browser.goForward` and `browser.reloadPage`.
+- Use the longer form if an action must be told something. `check` says when it must.
+- `null` turns a key off, and then the page gets it.
+- A key needs `cmd` or `ctrl`, or is `f1` or higher. Hold down more with `alt` and `shift`: `cmd-alt-left`. Other keys are a character, or `tab`, `enter`, `space`, `escape`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup` or `pagedown`.
+- With Shift, only letters and keys with a name work. For any other, write the character that Shift gives: `cmd-{`, not `cmd-shift-[`.
+- Cmd+Q, and cut, copy, paste and select all can't be changed. Two keys in a row don't work either.
+- A wrong line is skipped, and [`check`](#check-every-change) says why. It lists the actions that the mod does have.
+
+If no mod has the action, add it to one. Copy a shipped mod for that only if you must, because your copy gets no updates.
+
+**A mod never names a key, and never calls `cx.bind_keys`.** Pages could then get the user's shortcuts. When you write an action for others to use, tell the user its name, or add the line if they asked for a key.
+
 ## Add a mod
 
-1. Create `mods/<name>/` in the setup folder, with the two files below.
+1. Create `mods/<name>/` in the setup folder, with the two files below. The name can't be `browser`.
 2. For a view mod, add `{ "mod": "<name>", "size": 200 }` to `layout.json`. After `pages` in a `row` is on the right. A [data mod](#data-mods) or a [site mod](#site-mods) doesn't go in there.
 3. [Run `check`](#check-every-change).
 
@@ -227,6 +255,7 @@ export default class AddressField extends View {
 - Make `TextFieldState` in `init()`, never in `render()`. Keep it on `this`.
 - `set_value()` is allowed in `render()`, and sends no event. Call it only when the value has changed, or it overwrites what is being typed.
 - Events are `change`, `submit` (Enter), `focus` and `blur`. Read the text with `this.field.value()`.
+- `focus()` gives the field the keyboard, and `select_all()` selects its text. Not in `render()`.
 - Typing doesn't draw the mod again. If `render()` uses the text, call `cx.notify()` on `change`.
 - To tell whether someone has typed, compare `value()` with what you last set. Don't count `change` events.
 - For other keys, such as Escape, put `.on_key_down((event, cx) => …)` on an element around the `TextField`.
@@ -236,6 +265,26 @@ export default class AddressField extends View {
 - For a menu, use `Popover.new(id).trigger(row).open(isOpen).on_open_change(…).content(menu)`. It may be larger than the panel: it is drawn above everything, also the page. Fill `content` only while it is open. `.mouse_button("right")` makes it a right-click menu. `renderWithMenu` in `vertical-tabs` is an example.
 - For a list that scrolls below something that stays, use `.flex_1().min_h_0().overflow_y_scroll()` in a `v_flex().size_full()`.
 - To look up a function in `types/core.d.ts`, search for its name with `<` or `(` after it, such as `grep -nE '\btruncate[<(]'`.
+
+## Actions of a view mod
+
+Something that belongs to what is on screen, such as putting the cursor in a field, can be an action that [a key](#shortcuts) runs:
+
+```js
+export default class AddressBar extends View {
+  actions = {
+    focusAddressField: () => {
+      this.field.focus();
+      this.field.select_all();
+    },
+  };
+```
+
+- Use arrow functions, so that `this` is the view. The view is drawn again afterwards, so you don't need `cx.notify()`.
+- An action gets one object with its arguments, or nothing. With `({ by }) => …`, the shortcut must give them. With `({ by = 1 } = {}) => …`, it can leave them out.
+- It can be `async`. What it returns is ignored, and an error is shown with the key.
+- It runs only while the view is on screen. If the mod is in two panels, the first in `layout.json` gets it.
+- Put anything that isn't about the screen in a [data mod](#data-mods), because that works without a panel.
 
 ## Tabs: `core/tabs`
 
@@ -352,7 +401,7 @@ const dataMod = {
 | `page.onLoad` | A page has finished loading | `{ tabId, url, title, milliseconds }` |
 | `page.onLoadFail` | A page couldn't load | `{ tabId, url, problem }` |
 
-- `openedBy` and `closedBy` are the name of a mod, `"page"` or `"browser"`.
+- `openedBy` and `closedBy` are the name of a mod, `"page"` or `"browser"`. A new tab from Cmd+T was opened by `tab-opener`.
 - `tab` is a copy from that moment, so it still has the title of a tab that has closed.
 - An event may save, and change tabs, like an action. They take turns. What it returns is ignored.
 - `await` everything. Once the event has finished, nothing can be saved or changed.

@@ -1,4 +1,5 @@
 // Shows the steps of `hooks-checklist`: what to do, what should happen, and what did.
+// Above them is which shortcuts come from a file.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -26,7 +27,23 @@ export default class ChecklistPanel extends View {
           .child(this.renderButton("Start again", () => runDataModAction("hooks-checklist", "startAgain")))))
       .when(Boolean(error), (panel) => panel.child(div().px(12).whitespace_normal().child(error ?? "")))
       .child(v_flex().id("steps").flex_1().min_h_0().overflow_y_scroll().px(12).pb(12).gap(8)
+        .child(this.renderShortcuts())
         .children(steps.map((step, index) => this.renderStep(step, index + 1))));
+  }
+
+  renderShortcuts() {
+    const { data } = readFromDataMod("hooks-checklist", "shortcuts");
+    const theme = getTheme();
+    return v_flex().id("shortcuts").flex_none().p(10).gap(4).rounded(6)
+      .bg(theme.background).border_1().border_color(theme.border)
+      .child(div().font_bold().child("Shortcuts that come from a file"))
+      .children((data ?? []).map(({ from, shortcuts }) => v_flex().gap(4)
+        .child(div().pt(4).text_color(theme.muted_foreground).child(`From ${from}`))
+        .children(shortcuts.map(({ name, does }) => h_flex().items_start().gap(8)
+          .child(div().w(112).flex_none().child(name))
+          .child(div().flex_1().min_w_0().whitespace_normal().child(does))))))
+      .child(div().pt(4).text_color(theme.muted_foreground).whitespace_normal()
+        .child("Cmd+Q, Cmd+X, Cmd+C, Cmd+V and Cmd+A are fixed. No file can change them."));
   }
 
   renderButton(label, onClick) {

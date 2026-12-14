@@ -162,11 +162,13 @@ flowchart LR
 change-browse.app/Contents/Resources/
     mods/                                       shipped mods, read-only
     layout.json                                 the shipped layout
-    defaults.json                               default settings and shortcuts
+    shortcuts.json                              the shipped shortcuts
+    defaults.json                               default settings
 ~/.config/change-browse/
     mods/<id>/                                  your mods and edited copies
     layout.json                                 where each mod goes
-    settings.json                               your changes: chosen data mods, shortcuts, limits
+    shortcuts.json                              the shortcuts you changed
+    settings.json                               your changes: chosen data mods, limits
     AGENTS.md, jsconfig.json, types/            regenerated on every start, ignored by Git
 ~/Library/Application Support/<bundle id>/
     core.db                                     tabs, closed tabs, panes and their arrangement, windows, mods already seen

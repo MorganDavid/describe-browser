@@ -7,6 +7,7 @@
 //! changing this. See docs/11-data-mods-plan.md.
 
 use crate::{
+    actions::OfferedAction,
     causes::Chain,
     reactivity::{Key, publish, read},
 };
@@ -29,6 +30,8 @@ pub struct OfferedFunctions {
     pub events: Vec<String>,
     /// What it has an opinion about.
     pub decisions: Vec<String>,
+    /// Those of `actions` that can't run without any.
+    pub actions_that_need_arguments: Vec<String>,
 }
 
 /// Something for a data mod to do. It must answer with the same ID.
@@ -430,6 +433,23 @@ impl DataMods {
     pub fn is_running(&self, data_mod: &str) -> bool {
         let data_mod = self.data_mods.get(data_mod);
         data_mod.is_some_and(|data_mod| matches!(data_mod.state, State::Running(_)))
+    }
+
+    /// `None` unless it runs, because only then anybody knows.
+    pub fn offered_actions(&self, data_mod: &str) -> Option<Vec<OfferedAction>> {
+        let State::Running(version) = &self.data_mods.get(data_mod)?.state else {
+            return None;
+        };
+        let OfferedFunctions {
+            actions,
+            actions_that_need_arguments,
+            ..
+        } = &version.offered;
+        let actions = actions.iter().map(|name| OfferedAction {
+            name: name.clone(),
+            needs_arguments: actions_that_need_arguments.contains(name),
+        });
+        Some(actions.collect())
     }
 
     /// Every data mod that is installed, whether or not it works.
