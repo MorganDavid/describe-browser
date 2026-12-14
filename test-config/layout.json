@@ -12,7 +12,7 @@
     ] }
   ],
   "floating": [
-    { "mod": "installed-mods-list", "width": 440, "height": 520 },
+    { "mod": "installed-mods-list", "width": 480, "height": 640 },
     { "mod": "pretend-search-box", "width": 640, "height": 104 },
     { "mod": "theme-toggle-panel", "width": 280, "height": 100 }
   ],

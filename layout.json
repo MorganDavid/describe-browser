@@ -7,7 +7,7 @@
     ] }
   ],
   "floating": [
-    { "mod": "installed-mods-list", "width": 440, "height": 520 }
+    { "mod": "installed-mods-list", "width": 480, "height": 640 }
   ],
   "menu": {
     "tabs": [
