@@ -1,0 +1,7 @@
+{
+  "title": "New tab",
+  "description": "A box over the page. Type an address, or words to search for, and press Enter to open it in a new tab.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

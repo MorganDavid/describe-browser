@@ -1,7 +1,7 @@
 //! What data mods hear about, and what they decide. Like the tests beside this, these
 //! go all the way round, with only the web engine faked.
 
-use super::tests::*;
+use super::{tests::*, tests_of_floating_panels::choose_menu_item};
 use crate::{
     browser::{LinkPress, PageEvent},
     tabs::TabId,
@@ -95,7 +95,7 @@ fn one_that_fails_does_not_stop_another(cx: &mut TestAppContext) {
     let mods = [("a-fails", fails), ("ears", &listener(&["tab.onOpen"]))];
     let (setup, cx) = open_with_data_mods(&mods, cx);
     setup.take_problems();
-    press_keys("cmd-t cmd-t", cx);
+    press_keys("cmd-n cmd-n", cx);
     cx.run_until_parked();
     assert_eq!(take_heard(&setup).len(), 2);
     let (text, exit_code) = setup.ask_for_problems(cx);
@@ -109,7 +109,7 @@ fn one_that_fails_does_not_stop_another(cx: &mut TestAppContext) {
 fn events_during_a_reload_reach_the_new_version(cx: &mut TestAppContext) {
     let slow = r#"export default { events: { "tab.onClose": () => new Promise(() => {}) } };"#;
     let (setup, cx) = open_with_data_mods(&[("ears", slow)], cx);
-    press_keys("cmd-t cmd-t cmd-w cmd-w cmd-w", cx);
+    press_keys("cmd-n cmd-n cmd-w cmd-w cmd-w", cx);
     setup.take_problems();
     write_mod_of_kind(&setup.folder, "data", "ears", &listener(&["tab.onClose"]));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -122,7 +122,7 @@ fn tabs_that_come_back_are_no_news(cx: &mut TestAppContext) {
     let mut first = cx.new_app();
     let (setup, window) = open_with_data_mods(&[("ears", &listener(&TAB_EVENTS))], &mut first);
     for _ in 0..9 {
-        press_keys("cmd-t", window);
+        press_keys("cmd-n", window);
     }
     wait_a_second(window);
     let (setup, cx) = open_again(setup, cx);
@@ -143,7 +143,7 @@ export default { events: { "tab.onOpen"() {
 } } };"#;
     let (setup, cx) = open_with_data_mods(&[("looper", code)], cx);
     let before = setup.web.open_tabs().len();
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     cx.run_until_parked();
     // The shortcut's action is the first step. Each step but the last opens one.
     assert_eq!(setup.web.open_tabs().len(), before + 15);
@@ -156,7 +156,7 @@ export default { events: { "tab.onOpen"() {
         assert!(text.contains(expected), "{expected}: {text}");
     }
     // Another beginning has its own limit, so the mod still works.
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     cx.run_until_parked();
     assert_eq!(setup.web.open_tabs().len(), before + 30);
 }
@@ -172,7 +172,7 @@ async function later() {
   openTab("https://late.example/");
 }"#;
     let (setup, cx) = open_with_data_mods(&[("late", code)], cx);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     cx.run_until_parked();
     let said = setup.take_problems().join("\n");
     assert!(
@@ -195,7 +195,7 @@ fn closed_tabs_can_be_reopened_also_after_a_restart(cx: &mut TestAppContext) {
     let (setup, window) = open_with_data_mods(&[], &mut first);
     click_reopen(window); // Nothing was closed yet.
     assert_eq!(setup.web.open_tabs().len(), 1);
-    press_keys("cmd-t cmd-w", window);
+    press_keys("cmd-n cmd-w", window);
     window.run_until_parked();
     click_reopen(window);
     let opened = "load https://example.com/";
@@ -217,7 +217,7 @@ fn closed_tabs_can_be_reopened_also_after_a_restart(cx: &mut TestAppContext) {
 #[gpui::test]
 fn without_history_there_is_no_button_to_reopen(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_data_mods(&[("history", "export default {};")], cx);
-    press_keys("cmd-t cmd-w", cx);
+    press_keys("cmd-n cmd-w", cx);
     click_reopen(cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
     // The shipped view asks for a query that this one doesn't have.
@@ -250,10 +250,10 @@ fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
     let mut third = cx.new_app();
     let (setup, cx) = open_with_data_mods(&[("tab-opener", "export default {};")], &mut third);
     assert!(setup.web.open_tabs().is_empty());
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     assert!(setup.web.open_tabs().is_empty());
     let (text, _) = setup.ask_for_problems(cx);
-    let expected = r#""cmd-t": the mod "tab-opener" has no action "openNewTab""#;
+    let expected = r#""cmd-n": the mod "tab-opener" has no action "openNewTab""#;
     assert!(text.contains(expected), "{text}");
 }
 
@@ -313,7 +313,7 @@ export default class Field extends View {
   render() { return Input.new(this.field).size_full(); }
 }"#;
     let (setup, cx) = open_with(None, &[("vertical-tabs", code)], cx);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     let tabs = setup.web.open_tabs();
     click_panel(100., cx);
     cx.simulate_input("ab");
@@ -377,7 +377,7 @@ fn read_order(setup: &Setup, cx: &mut VisualTestContext) -> String {
 #[gpui::test]
 fn a_tab_opened_from_another_goes_below_it(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_data_mods(&[], cx);
-    press_keys("cmd-t cmd-t", cx);
+    press_keys("cmd-n cmd-n", cx);
     let tabs = setup.web.open_tabs();
     // Two from the first, then one from the first of those.
     let mut opened = Vec::new();
@@ -438,9 +438,9 @@ fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_data_mods(&names.map(|name| (name, STUCK)), cx);
     assert!(setup.web.open_tabs().is_empty());
     // The browser works meanwhile.
-    press_keys("cmd-t cmd-w", cx);
+    press_keys("cmd-n cmd-w", cx);
     let_mods_freeze(2, cx);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     let_mods_freeze(2, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
@@ -457,7 +457,7 @@ fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
         assert!(!text.contains(&format!("setup/mods/{name}\n")), "{text}");
     }
     assert!(cx.debug_bounds("data-mod-problems").is_some());
-    press_keys("cmd-t cmd-w", cx);
+    press_keys("cmd-n cmd-w", cx);
     let before = setup.web.open_tabs().len();
     click_reopen(cx);
     assert_eq!(setup.web.open_tabs().len(), before + 1);
@@ -485,7 +485,7 @@ fn the_shipped_view_takes_over_when_yours_freezes(cx: &mut TestAppContext) {
     assert!(text.contains("The shipped copy runs instead"), "{text}");
     assert!(!text.contains("vertical-tabs: nothing"), "{text}");
     assert!(cx.debug_bounds("mod-problems").is_some());
-    press_keys("cmd-t cmd-w", cx);
+    press_keys("cmd-n cmd-w", cx);
     click_reopen(cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
 
@@ -517,7 +517,8 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     );
     assert!(!text.contains("setup/"), "{text}");
     assert!(cx.debug_bounds("notice").is_some());
-    press_keys("cmd-t cmd-w", cx);
+    choose_menu_item("Tabs", "New Tab", cx);
+    press_keys("cmd-w", cx);
     click_reopen(cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(std::fs::read_to_string(layout).unwrap(), "broken");
@@ -671,7 +672,7 @@ export default {{ events: {{
 }} }};"#
         );
         let (setup, cx) = open_with_data_mods(&[("ears", &code)], &mut cx);
-        cx.simulate_keystrokes(&vec!["cmd-t"; count].join(" "));
+        cx.simulate_keystrokes(&vec!["cmd-n"; count].join(" "));
         cx.run_until_parked();
         let heard = take_heard(&setup);
         assert_eq!(heard.len(), count);
@@ -888,8 +889,8 @@ fn a_decision_passes_an_event_that_still_runs(cx: &mut TestAppContext) {
 
 /// Opens three tabs, so that the first is neither the newest nor viewed last.
 fn open_three_tabs(setup: &Setup, cx: &mut VisualTestContext) -> Vec<TabId> {
-    press_keys("cmd-t", cx);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
+    press_keys("cmd-n", cx);
     cx.run_until_parked();
     setup.web.open_tabs()
 }
@@ -950,17 +951,17 @@ fn a_closed_page_stays_until_the_next_tab_is_known(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
 
     // A second press that comes too soon still closes the next one.
-    press_keys("cmd-t cmd-w cmd-w", cx);
+    press_keys("cmd-n cmd-w cmd-w", cx);
     cx.executor().advance_clock(Duration::from_millis(160));
     cx.run_until_parked();
     assert!(!setup.web.is_open(tabs[1]));
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
 
     // What you do meanwhile comes first.
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     let closed = *setup.web.open_tabs().last().unwrap();
     press_keys("cmd-w", cx);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     cx.run_until_parked();
     let newest = *setup.web.open_tabs().last().unwrap();
     assert!(!setup.web.is_open(closed));

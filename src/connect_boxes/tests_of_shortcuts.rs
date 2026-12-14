@@ -1,7 +1,7 @@
 //! What keys do, from `shortcuts.json` to the browser and mods. Like the tests beside
 //! this, these go all the way round, with only the web engine faked.
 
-use super::{tests::*, tests_of_test_config::color_at};
+use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::color_at};
 use crate::temporary_folder::TemporaryFolder;
 use gpui::{Rgba, TestAppContext, VisualTestContext};
 
@@ -51,7 +51,7 @@ export default class Mine extends View {{
 
 #[gpui::test]
 fn the_shipped_shortcuts_of_the_browser_work(cx: &mut TestAppContext) {
-    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let (setup, cx) = open_with_shortcuts(CMD_N_OPENS_A_TAB, &[], cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     let tab = setup.web.open_tabs()[0];
@@ -63,9 +63,47 @@ fn the_shipped_shortcuts_of_the_browser_work(cx: &mut TestAppContext) {
     assert!(setup.web.open_tabs().is_empty());
     press_keys("cmd-shift-t", cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn cmd_t_asks_what_to_open(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    for (typed, expected) in [
+        ("typed.example/page", "load https://typed.example/page"),
+        ("two words", "load https://duckduckgo.com/?q=two%20words"),
+    ] {
+        let before = setup.web.open_tabs().len();
+        press_keys("cmd-t", cx);
+        // Nothing opens until there is something to open.
+        press_keys("enter space enter", cx);
+        assert!(is_floating_panel_open(cx));
+        assert_eq!(setup.web.open_tabs().len(), before);
+        cx.simulate_input(typed);
+        press_keys("enter", cx);
+        assert!(!is_floating_panel_open(cx));
+        assert_eq!(setup.web.open_tabs().len(), before + 1);
+        assert_eq!(address_of_newest_tab(&setup), expected);
+        let newest = setup.web.open_tabs().pop();
+        assert_eq!(setup.find_shown_tab(cx), newest);
+    }
+    // Escape opens nothing.
+    let before = setup.web.open_tabs().len();
+    press_keys("cmd-t", cx);
+    cx.simulate_input("never.example");
+    press_keys("escape", cx);
+    assert_eq!(setup.web.open_tabs().len(), before);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    // Your layout has only what is in it, so without the box this says what to add.
+    setup
+        .folder
+        .write("setup/layout.json", r#"{ "pages": true }"#);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert_has(&text, "\"cmd-t\": \"search-box\" can't float yet. Add {");
 }
 
 #[gpui::test]
@@ -76,9 +114,9 @@ fn shortcuts_work_without_an_area_for_pages(cx: &mut TestAppContext) {
     ] {
         let mut cx = cx.new_app();
         let (setup, cx) = open_with(Some(layout), &[], &mut cx);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
-        press_keys("cmd-w cmd-w cmd-t", cx);
+        press_keys("cmd-w cmd-w cmd-n", cx);
         assert_eq!(setup.web.open_tabs().len(), 1);
     }
 }
@@ -146,8 +184,10 @@ fn a_wrong_line_leaves_the_shipped_one(cx: &mut TestAppContext) {
     press_keys("cmd-[ cmd-] cmd-r cmd-1", cx);
     let expected = ["back", "forward", "reload", "reload"];
     assert_eq!(setup.web.calls(tab)[1..], expected);
-    press_keys("cmd-t cmd-w", cx);
-    assert_eq!(setup.web.open_tabs().len(), 1);
+    press_keys("cmd-t", cx);
+    assert!(is_floating_panel_open(cx));
+    press_keys("escape cmd-w", cx);
+    assert!(setup.web.open_tabs().is_empty());
 }
 
 #[gpui::test]
@@ -156,15 +196,15 @@ fn a_file_that_is_not_json_changes_nothing(cx: &mut TestAppContext) {
     let (text, _) = setup.ask_for_problems(cx);
     assert_has(&text, "setup/shortcuts.json: expected value at line 1");
     assert_has(&text, "Using the shipped shortcuts.");
-    press_keys("cmd-t", cx);
-    assert_eq!(setup.web.open_tabs().len(), 2);
+    press_keys("cmd-w", cx);
+    assert!(setup.web.open_tabs().is_empty());
 
     let text = save_shortcuts(&setup, r#"{ "cmd-1": "tab-opener.openNewTab" }"#, cx);
     assert!(!text.contains("shortcuts.json: "), "{text}");
     let text = save_shortcuts(&setup, r#"{ "cmd-1": "#, cx);
     assert_has(&text, "the shortcuts from before still work");
-    press_keys("cmd-1 cmd-t", cx);
-    assert_eq!(setup.web.open_tabs().len(), 4);
+    press_keys("cmd-1 cmd-1 cmd-w", cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
 }
 
 #[gpui::test]
@@ -224,9 +264,9 @@ fn a_failure_goes_away_with_its_action(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_action_that_never_ends_does_not_stop_other_shortcuts(cx: &mut TestAppContext) {
     let code = "export default { actions: { wait: () => new Promise(() => {}) } };";
-    let shortcuts = r#"{ "cmd-1": "mine.wait" }"#;
+    let shortcuts = r#"{ "cmd-1": "mine.wait", "cmd-n": "tab-opener.openNewTab" }"#;
     let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", code)], cx);
-    press_keys("cmd-1 cmd-1 cmd-t", cx);
+    press_keys("cmd-1 cmd-1 cmd-n", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     press_keys("cmd-w", cx);
     assert_eq!(setup.web.open_tabs().len(), 1);

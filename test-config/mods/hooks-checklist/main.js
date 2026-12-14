@@ -41,7 +41,7 @@ const STEPS = [
   {
     id: "a_closed_tab_is_heard",
     hook: "tab.onClose",
-    todo: "Press Cmd+T, then Cmd+W.",
+    todo: "Press “New tab”, above the tabs on the left. Then press Cmd+W.",
     expected: "A new tab opens, and closes again.",
   },
   {
@@ -219,6 +219,48 @@ const STEPS = [
     expected: "The whole address was selected, so what you type replaces it.",
   },
   {
+    id: "download_a_file",
+    title: "Download a file",
+    todo: "On the test page, click “Download a file”, twice. Then open any project on github.com, press “Code” and then “Download ZIP”.",
+    expected: "Your Downloads folder has “change-browse test.txt”, “change-browse test 2.txt” and the ZIP. Each page stays as it was.",
+  },
+  {
+    id: "choose_files_for_a_website",
+    title: "Choose files for a website",
+    todo: "On the test page, press the button beside “Files” and choose two files. Press it again, and cancel.",
+    expected: "The dialog of macOS opens, and the page says that it has two files.",
+  },
+  {
+    id: "a_website_shows_a_message",
+    title: "See a message of a website",
+    todo: "On the test page, press “Show a message”.",
+    expected: "A dialog has the message, and says which page it is from. The page goes on after OK.",
+  },
+  {
+    id: "a_website_asks_you_to_agree",
+    title: "Answer a website",
+    todo: "On the test page, press “Ask me” and then OK. Press the button again, and then Cancel.",
+    expected: "The button says “You agreed”, and then “You canceled”.",
+  },
+  {
+    id: "a_website_asks_for_camera_and_microphone",
+    title: "Let a website use your camera",
+    todo: "Open webcamtests.com and press “Test my cam”. Choose “Don't Allow”. Load the page again, and choose “Allow”.",
+    expected: "First the website says that it may not. Then macOS may ask too, and you see yourself.",
+  },
+  {
+    id: "a_page_fills_the_screen",
+    title: "Fill the screen",
+    todo: "On the test page, press “Fill the screen”. Press Escape. Do the same with a video on youtube.com.",
+    expected: "The page fills the screen, and comes back in the same place. You can click and type in it afterwards.",
+  },
+  {
+    id: "zoom_only_the_page",
+    title: "Make a page larger",
+    todo: "Click in a page. Press Cmd and + twice, Cmd and - once, and then Cmd+0. Do it in another tab too.",
+    expected: "Only the page on screen changes its size, not the tabs around it. Cmd+0 brings back the first size.",
+  },
+  {
     id: "add_a_menu_item_of_your_own",
     title: "Add a menu item of your own",
     todo: "Add { \"title\": \"Bring It Back\", \"action\": \"history.reopenLastClosedTab\" } to \"tabs\" in test-config/layout.json. Close a tab, and choose “Bring It Back” in the menu Tabs.",
@@ -241,6 +283,12 @@ const STEPS = [
     title: "Type in a box over the page",
     todo: "Click in a page, choose “Show the Search Box…” in the menu Mods, type example.com and press Enter. Then choose it again.",
     expected: "You can type at once. The page opens in a new tab and the box is gone. The next time, the box is empty.",
+  },
+  {
+    id: "search_or_open_an_address_in_a_new_tab",
+    title: "Search from a new tab",
+    todo: "Click in a page, press Cmd+T, type example.com and press Enter. Then do it again with two words.",
+    expected: "Each time, a box opens over the page and you can type at once. example.com opens in a new tab, and the words are searched for in another.",
   },
   {
     id: "the_floating_header_fits_the_theme",

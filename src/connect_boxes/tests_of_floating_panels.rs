@@ -244,7 +244,7 @@ fn a_tab_that_the_mod_shows_gets_the_keyboard_afterwards(cx: &mut TestAppContext
     for (typed, closes_itself) in [("open", false), ("open close", true), ("show", false)] {
         let mut cx = cx.new_app();
         let (setup, cx) = open_floating_field(&mut cx);
-        press_keys("cmd-t cmd-l", cx);
+        press_keys("cmd-n cmd-l", cx);
         let tabs = setup.web.open_tabs();
         choose_menu_item("Mods", "Field", cx);
         cx.simulate_input(typed);
@@ -299,14 +299,14 @@ fn one_floating_panel_at_a_time_and_never_larger_than_the_window(cx: &mut TestAp
     setup.folder.write("setup/layout.json", without);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert!(!is_floating_panel_open(cx));
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
 }
 
 #[gpui::test]
 fn a_click_outside_only_closes_the_panel(cx: &mut TestAppContext) {
     let (setup, cx) = open_floating_field(cx);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-n", cx);
     let tabs = setup.web.open_tabs();
     choose_menu_item("Mods", "Field", cx);
     // Inside, nothing closes.

@@ -145,6 +145,8 @@ It follows the panes in the ["changr" design](https://claude.ai/artifact/VRBY2E5
 
 ### Arc's Cmd+T
 
+**Built since then**, as [`mods/search-box`](../mods/search-box/main.js). It has no suggestions while you type.
+
 This plan makes the search box possible, and tests it with a small one in `test-config/`. With that, Cmd+T is one line in `shortcuts.json`: `"cmd-t": "search-box.openFloatingPanel"`. What is missing for a real one is the mod itself.
 
 ## The list of mods

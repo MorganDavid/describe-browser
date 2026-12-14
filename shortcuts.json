@@ -1,11 +1,15 @@
 {
-  "cmd-t": "tab-opener.openNewTab",
+  "cmd-t": "search-box.openFloatingPanel",
   "ctrl-tab": "tab-organizer.showNextTab",
   "ctrl-shift-tab": "tab-organizer.showPreviousTab",
   "cmd-w": "browser.closeShownTab",
   "cmd-[": "browser.goBack",
   "cmd-]": "browser.goForward",
   "cmd-r": "browser.reloadPage",
+  "cmd-=": "browser.zoomIn",
+  "cmd-+": "browser.zoomIn",
+  "cmd--": "browser.zoomOut",
+  "cmd-0": "browser.resetZoom",
   "cmd-shift-t": "history.reopenLastClosedTab",
   "cmd-l": "address-bar.focusAddressField"
 }

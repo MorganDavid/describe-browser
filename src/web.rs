@@ -1,35 +1,44 @@
 //! Everything that touches WebKit. No WebKit type leaves this box.
 
+mod downloads;
 mod icon_links;
+mod questions_of_page;
 mod site_mods_in_webkit;
 
 use crate::{
     browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    page_questions::PageQuestion,
     site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
     tabs::{Live, TabId},
 };
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
+use downloads::{Downloads, decide_about_response};
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{Modifiers, MouseButton};
 use icon_links::{IconLinksOfPage, let_script_into_pages_of};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
-    runtime::{AnyObject, ProtocolObject},
+    runtime::{AnyObject, Bool, ProtocolObject},
 };
 use objc2_app_kit::{NSEventModifierFlags, NSWorkspace};
 use objc2_foundation::{
-    NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
+    NSArray, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
     NSURLConnection, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
     NSURLRequest, ns_string,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
+    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
+    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKPermissionDecision,
+    WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
     WKWindowFeatures,
+};
+use questions_of_page::{
+    describe_choice_of_files, describe_message, describe_wish_for_devices, describe_yes_or_no,
 };
 use site_mods_in_webkit::{EngineForSiteMods, SiteModsInWebKit, TabOfPage};
 use std::{
@@ -45,11 +54,19 @@ use uuid::Uuid;
 /// Library folder, under the app's bundle ID. We never read them.
 pub struct WebKit {
     data_store: Retained<WKWebsiteDataStore>,
-    events: UnboundedSender<PageEvent>,
-    icon_events: UnboundedSender<PageIconEvent>,
+    for_every_page: ForEveryPage,
     main_thread: MainThreadMarker,
     /// The pages it made. They may have closed.
     pages: RefCell<Vec<Weak<WKWebView>>>,
+}
+
+/// What each page needs, also one that another page opens.
+#[derive(Clone)]
+struct ForEveryPage {
+    events: UnboundedSender<PageEvent>,
+    icon_events: UnboundedSender<PageIconEvent>,
+    questions: UnboundedSender<PageQuestion>,
+    downloads: Retained<Downloads>,
     /// `None` if macOS is too old.
     site_mods: Option<Rc<SiteModsInWebKit>>,
 }
@@ -59,6 +76,7 @@ impl WebKit {
     pub fn new(
         events: UnboundedSender<PageEvent>,
         icon_events: UnboundedSender<PageIconEvent>,
+        questions: UnboundedSender<PageQuestion>,
         site_mod_events: UnboundedSender<SiteModEvent>,
         id_of_setup: Uuid,
     ) -> Self {
@@ -67,17 +85,21 @@ impl WebKit {
         let data_store = unsafe { WKWebsiteDataStore::defaultDataStore(main_thread) };
         Self {
             data_store,
-            events,
-            icon_events,
+            for_every_page: ForEveryPage {
+                events,
+                icon_events,
+                questions,
+                downloads: Downloads::new(main_thread),
+                site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
+            },
             main_thread,
             pages: RefCell::default(),
-            site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
         }
     }
 
     /// Runs mods in the pages that this makes.
     pub fn site_mod_engine(&self) -> impl SiteModEngine + use<> {
-        EngineForSiteMods(self.site_mods.clone())
+        EngineForSiteMods(self.for_every_page.site_mods.clone())
     }
 
     /// A page that loads in the background should be as large as it will be on screen,
@@ -99,22 +121,21 @@ impl WebEngine for WebKit {
             let configuration = WKWebViewConfiguration::new(self.main_thread);
             configuration.setWebsiteDataStore(&self.data_store);
             // Only a click or a key press may open a tab.
-            configuration
-                .preferences()
-                .setJavaScriptCanOpenWindowsAutomatically(false);
+            let preferences = configuration.preferences();
+            preferences.setJavaScriptCanOpenWindowsAutomatically(false);
+            // WebKit doesn't let pages fill the screen by itself.
+            preferences.setElementFullscreenEnabled(true);
             configuration
         };
         let_script_into_pages_of(&configuration, self.main_thread);
-        if let Some(site_mods) = &self.site_mods {
+        if let Some(site_mods) = &self.for_every_page.site_mods {
             site_mods.let_into_pages_of(&configuration);
         }
         let page = WebKitPage::new(
             tab,
             self.frame_for_new_page(),
             &configuration,
-            self.events.clone(),
-            self.icon_events.clone(),
-            self.site_mods.clone(),
+            self.for_every_page.clone(),
             self.main_thread,
         );
         let made = Weak::from_retained(&page.web_view);
@@ -137,12 +158,11 @@ impl WebKitPage {
         tab: TabId,
         frame: NSRect,
         configuration: &WKWebViewConfiguration,
-        events: UnboundedSender<PageEvent>,
-        icon_events: UnboundedSender<PageIconEvent>,
-        site_mods: Option<Rc<SiteModsInWebKit>>,
+        for_every_page: ForEveryPage,
         main_thread: MainThreadMarker,
     ) -> Self {
-        let observer = PageObserver::new(tab, events, icon_events, site_mods.clone(), main_thread);
+        let site_mods = for_every_page.site_mods.clone();
+        let observer = PageObserver::new(tab, for_every_page, main_thread);
         // SAFETY: We are on the main thread, and `drop` removes the observer
         // before either object goes away.
         let web_view = unsafe {
@@ -247,6 +267,14 @@ impl WebPage for WebKitPage {
     fn reload(&self) {
         unsafe { self.web_view.reload() };
     }
+
+    fn zoom(&self) -> f64 {
+        unsafe { self.web_view.pageZoom() }
+    }
+
+    fn set_zoom(&self, zoom: f64) {
+        unsafe { self.web_view.setPageZoom(zoom) };
+    }
 }
 
 fn address(url: &NSURL) -> Option<String> {
@@ -304,11 +332,9 @@ fn understand_mouse_button(number: isize) -> Option<MouseButton> {
 
 struct ObserverState {
     tab: TabId,
-    events: UnboundedSender<PageEvent>,
-    icon_events: UnboundedSender<PageIconEvent>,
+    /// Also for the pages that this page opens.
+    for_every_page: ForEveryPage,
     icon_links: IconLinksOfPage,
-    /// For the pages that this page opens.
-    site_mods: Option<Rc<SiteModsInWebKit>>,
     /// When the page began to load.
     loading_since: Cell<Option<Instant>>,
 }
@@ -404,9 +430,11 @@ define_class!(
                 }
                 return;
             }
+            if unsafe { action.shouldPerformDownload() } {
+                return link.answer(WKNavigationActionPolicy::Download);
+            }
             let is_link = unsafe {
                 action.navigationType() == WKNavigationType::LinkActivated
-                    && !action.shouldPerformDownload()
             };
             match request.URL().and_then(|url| address(&url)).filter(|_| is_link) {
                 Some(url) => self.send(PageEvent::LinkPressed {
@@ -421,6 +449,36 @@ define_class!(
                 }),
                 None => link.answer(WKNavigationActionPolicy::Allow),
             }
+        }
+
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn webView_decidePolicyForNavigationResponse_decisionHandler(
+            &self,
+            _web_view: &WKWebView,
+            response: &WKNavigationResponse,
+            decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            decision_handler.call((decide_about_response(response),));
+        }
+
+        #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
+        fn webView_navigationAction_didBecomeDownload(
+            &self,
+            web_view: &WKWebView,
+            _action: &WKNavigationAction,
+            download: &WKDownload,
+        ) {
+            self.save(download, web_view);
+        }
+
+        #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
+        fn webView_navigationResponse_didBecomeDownload(
+            &self,
+            web_view: &WKWebView,
+            _response: &WKNavigationResponse,
+            download: &WKDownload,
+        ) {
+            self.save(download, web_view);
         }
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
@@ -502,9 +560,7 @@ define_class!(
                 tab,
                 web_view.frame(),
                 configuration,
-                self.ivars().events.clone(),
-                self.ivars().icon_events.clone(),
-                self.ivars().site_mods.clone(),
+                self.ivars().for_every_page.clone(),
                 self.mtm(),
             );
             let new_web_view = page.web_view.clone();
@@ -519,6 +575,51 @@ define_class!(
             Some(new_web_view)
         }
 
+        #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn webView_runJavaScriptAlertPanelWithMessage_initiatedByFrame_completionHandler(
+            &self,
+            _web_view: &WKWebView,
+            message: &NSString,
+            frame: &WKFrameInfo,
+            completion_handler: &DynBlock<dyn Fn()>,
+        ) {
+            self.ask(describe_message(frame, message, completion_handler));
+        }
+
+        #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        fn webView_runJavaScriptConfirmPanelWithMessage_initiatedByFrame_completionHandler(
+            &self,
+            _web_view: &WKWebView,
+            message: &NSString,
+            frame: &WKFrameInfo,
+            completion_handler: &DynBlock<dyn Fn(Bool)>,
+        ) {
+            self.ask(describe_yes_or_no(frame, message, completion_handler));
+        }
+
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler(
+            &self,
+            _web_view: &WKWebView,
+            wanted: &WKOpenPanelParameters,
+            frame: &WKFrameInfo,
+            completion_handler: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>,
+        ) {
+            self.ask(describe_choice_of_files(frame, wanted, completion_handler));
+        }
+
+        #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
+        fn webView_requestMediaCapturePermissionForOrigin_initiatedByFrame_type_decisionHandler(
+            &self,
+            _web_view: &WKWebView,
+            origin: &WKSecurityOrigin,
+            _frame: &WKFrameInfo,
+            wanted: WKMediaCaptureType,
+            decision_handler: &DynBlock<dyn Fn(WKPermissionDecision)>,
+        ) {
+            self.ask(describe_wish_for_devices(origin, wanted, decision_handler));
+        }
+
         #[unsafe(method(webViewDidClose:))]
         fn webViewDidClose(&self, _web_view: &WKWebView) {
             self.send(PageEvent::Closed(self.ivars().tab));
@@ -529,17 +630,13 @@ define_class!(
 impl PageObserver {
     fn new(
         tab: TabId,
-        events: UnboundedSender<PageEvent>,
-        icon_events: UnboundedSender<PageIconEvent>,
-        site_mods: Option<Rc<SiteModsInWebKit>>,
+        for_every_page: ForEveryPage,
         main_thread: MainThreadMarker,
     ) -> Retained<Self> {
         let observer = Self::alloc(main_thread).set_ivars(ObserverState {
             tab,
-            events,
-            icon_links: IconLinksOfPage::new(tab, icon_events.clone()),
-            icon_events,
-            site_mods,
+            icon_links: IconLinksOfPage::new(tab, for_every_page.icon_events.clone()),
+            for_every_page,
             loading_since: Cell::default(),
         });
         // SAFETY: This is NSObject's initializer.
@@ -568,6 +665,26 @@ impl PageObserver {
 
     fn send(&self, event: PageEvent) {
         // This fails only while the window is closing.
-        self.ivars().events.unbounded_send(event).ok();
+        self.ivars()
+            .for_every_page
+            .events
+            .unbounded_send(event)
+            .ok();
+    }
+
+    /// If nobody hears it, the question is dropped, and that answers it.
+    fn ask(&self, question: PageQuestion) {
+        let questions = &self.ivars().for_every_page.questions;
+        questions.unbounded_send(question).ok();
+    }
+
+    fn save(&self, download: &WKDownload, page: &WKWebView) {
+        self.ivars().for_every_page.downloads.take_care_of(download);
+        // SAFETY: We are on the main thread.
+        let has_shown_something = unsafe { page.backForwardList().currentItem() }.is_some();
+        if !has_shown_something {
+            // The tab was only opened for this, and would stay empty.
+            self.send(PageEvent::Closed(self.ivars().tab));
+        }
     }
 }

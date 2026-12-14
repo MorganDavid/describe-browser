@@ -6,6 +6,7 @@ use super::{tests::*, tests_of_floating_panels::*};
 use crate::{
     browser::{LinkPress, PageEvent},
     fake_web_engine::make_icon_file,
+    page_questions::{Asks, Devices, PageQuestion, WaitingAnswer},
     site_icons::PageIconEvent,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
@@ -14,7 +15,15 @@ use gpui::{
     Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px, size,
 };
 use serde_json::Value;
-use std::{collections::BTreeSet, fs, path::Path, process::Command, time::Duration};
+use std::{
+    cell::RefCell,
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    rc::Rc,
+    time::Duration,
+};
 
 const CHECKLIST: &str = "panel checklist-panel";
 
@@ -47,6 +56,13 @@ fn press_open_test_page(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
 
 fn press_open_two_tabs(cx: &mut VisualTestContext) {
     click_in(CHECKLIST, 190., 52., cx);
+}
+
+/// With the start page, like the row “New tab” in the list. Cmd+T asks what to open.
+fn open_new_tabs(count: usize, cx: &mut VisualTestContext) {
+    for _ in 0..count {
+        choose_menu_item("Tabs", "New Tab", cx);
+    }
 }
 
 fn newest_tab(setup: &Setup) -> TabId {
@@ -145,7 +161,8 @@ fn a_shown_tab_is_heard(cx: &mut TestAppContext) {
 fn a_closed_tab_is_heard(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let before = setup.web.open_tabs();
-    press_keys("cmd-t cmd-w", cx);
+    open_new_tabs(1, cx);
+    press_keys("cmd-w", cx);
     cx.run_until_parked();
     assert_eq!(setup.web.open_tabs(), before);
     assert_ticked(&["a_closed_tab_is_heard"], &setup, cx);
@@ -367,7 +384,7 @@ fn a_broken_theme_at_the_start_is_replaced(cx: &mut TestAppContext) {
 
 /// Opens a tab for this page in the list, and says that the page is loading.
 fn open_page(setup: &Setup, url: &str, cx: &mut VisualTestContext) -> TabId {
-    press_keys("cmd-t", cx);
+    open_new_tabs(1, cx);
     let tab = newest_tab(setup);
     setup.web.set_url(tab, url, cx);
     tell_about_icon(
@@ -524,7 +541,7 @@ fn open_a_tab_from_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn close_a_tab_in_the_list(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    press_keys("cmd-t", cx);
+    open_new_tabs(1, cx);
     let shown = setup.find_shown_tab(cx).unwrap();
     click_in(TABS, LAST_BUTTON, middle_of_row(0), cx);
     assert_eq!(setup.web.open_tabs(), [shown]);
@@ -534,7 +551,7 @@ fn close_a_tab_in_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    press_keys("cmd-t cmd-t", cx);
+    open_new_tabs(2, cx);
     let tabs = setup.web.open_tabs();
     let pin = 2;
     choose_in_menu(pin, 60., middle_of_row(0) + 18., cx);
@@ -551,7 +568,7 @@ fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
 #[gpui::test]
 fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    press_keys("cmd-t", cx);
+    open_new_tabs(1, cx);
     let tabs = setup.web.open_tabs();
     let bottom_bar = middle_of_bottom_bar(cx);
     click_in(TABS, 28., bottom_bar, cx);
@@ -576,7 +593,8 @@ fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reopen_a_closed_tab(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    press_keys("cmd-t cmd-w", cx);
+    open_new_tabs(1, cx);
+    press_keys("cmd-w", cx);
     wait_a_second(cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
     let bottom_bar = middle_of_bottom_bar(cx);
@@ -681,7 +699,10 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
         "cmd-1" => assert_eq!(opened(), "load https://example.com"),
         "cmd-2" => assert!(opened().contains("Ordinary%20link")),
         "cmd-]" => assert!(asked_of_page().is_empty()),
-        "cmd-t" => assert_eq!(opened(), "load https://duckduckgo.com/"),
+        "cmd-t" => {
+            assert!(is_floating_panel_open(cx));
+            assert_eq!(after, before);
+        }
         "cmd-w" => {
             assert!(!after.contains(&shown));
             assert_eq!(after.len(), before.len() - 1);
@@ -709,6 +730,9 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
                 "load https://typed.example"
             );
         }
+        "cmd-=" | "cmd-+" => assert_eq!(asked_of_page(), ["zoom 1.1"]),
+        "cmd--" => assert_eq!(asked_of_page(), ["zoom 0.9"]),
+        "cmd-0" => assert_eq!(asked_of_page(), ["zoom 1"]),
         "cmd-r" => assert_eq!(asked_of_page(), ["reload"]),
         "cmd-[" => assert_eq!(asked_of_page(), ["back"]),
         _ => panic!("{key} is in the list, but this test doesn't know what it should do"),
@@ -723,7 +747,7 @@ fn the_listed_shortcuts_work(cx: &mut TestAppContext) {
         let mut cx = cx.new_app();
         let (setup, cx) = open_test_config(&mut cx);
         // So that the next tab and the previous one are different.
-        press_keys("cmd-t cmd-t", cx);
+        open_new_tabs(2, cx);
         press_listed_shortcut(key, &setup, cx);
         assert_eq!(setup.ask_for_problems(cx).1, 0);
     }
@@ -759,7 +783,7 @@ fn add_a_shortcut_of_your_own(cx: &mut TestAppContext) {
     press_keys("cmd-3", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     // The shipped ones still work.
-    press_keys("cmd-t", cx);
+    open_new_tabs(1, cx);
     assert_eq!(setup.web.open_tabs().len(), 3);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -791,7 +815,7 @@ fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
-    press_keys("cmd-t", cx);
+    open_new_tabs(1, cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     setup.folder.write("setup/shortcuts.json", &before);
     wait_a_second(cx);
@@ -801,7 +825,7 @@ fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
 #[gpui::test]
 fn switch_tabs_in_the_order_you_see(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    press_keys("cmd-t cmd-t", cx);
+    open_new_tabs(2, cx);
     wait_a_second(cx);
     let tabs = setup.web.open_tabs();
     let (first, below_second) = (middle_of_row(0), middle_of_row(1) + 7.);
@@ -843,6 +867,156 @@ fn jump_to_the_address_bar(cx: &mut TestAppContext) {
     }
 }
 
+/// An answer that the test can read once it was given.
+fn wait_for_answer<Answer: Default + 'static>() -> (WaitingAnswer<Answer>, Rc<RefCell<Vec<Answer>>>)
+{
+    let given: Rc<RefCell<Vec<Answer>>> = Rc::default();
+    let heard = given.clone();
+    let answer = WaitingAnswer::new(move |answer| heard.borrow_mut().push(answer));
+    (answer, given)
+}
+
+fn ask(setup: &Setup, site: &str, asks: Asks, cx: &mut VisualTestContext) {
+    let site = site.into();
+    setup.web.ask(PageQuestion { site, asks }, cx);
+}
+
+#[track_caller]
+fn assert_dialog(title: &str, message: &str, cx: &VisualTestContext) {
+    assert_eq!(cx.pending_prompt(), Some((title.into(), message.into())));
+}
+
+fn press_in_dialog(button: &str, cx: &mut VisualTestContext) {
+    cx.simulate_prompt_answer(button);
+    cx.run_until_parked();
+}
+
+/// The files themselves are tested in tests/site_mods_in_webkit.rs, with a real browser.
+#[gpui::test]
+fn download_a_file(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    assert!(address_of_newest_tab(&setup).contains("download%3D%22change-browse%20test.txt%22"));
+}
+
+#[gpui::test]
+fn choose_files_for_a_website(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let files = [PathBuf::from("/a.txt"), PathBuf::from("/b.txt")];
+    for chosen in [Some(files.to_vec()), None] {
+        let (answer, given) = wait_for_answer();
+        let asks = Asks::ChooseFiles {
+            can_be_several: true,
+            can_be_folders: false,
+            answer,
+        };
+        ask(&setup, "example.com", asks, cx);
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.files && options.multiple && !options.directories);
+            chosen.clone()
+        });
+        cx.run_until_parked();
+        assert_eq!(*given.borrow(), [chosen.unwrap_or_default()]);
+    }
+}
+
+#[gpui::test]
+fn a_website_shows_a_message(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    // A page that a mod wrote has no address to name.
+    for (site, title) in [("example.com", "example.com says"), ("", "This page says")] {
+        let (answer, given) = wait_for_answer();
+        let message = "This is a message.".into();
+        ask(&setup, site, Asks::ReadMessage { message, answer }, cx);
+        assert_dialog(title, "This is a message.", cx);
+        assert!(given.borrow().is_empty(), "the page didn't wait");
+        press_in_dialog("OK", cx);
+        assert_eq!(given.borrow().len(), 1);
+    }
+}
+
+#[gpui::test]
+fn a_website_asks_you_to_agree(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    // Both ask at once, and the second one waits for its turn.
+    let ask_for = |message: &str, cx: &mut VisualTestContext| {
+        let (answer, given) = wait_for_answer();
+        let message = message.into();
+        ask(&setup, "example.com", Asks::Agree { message, answer }, cx);
+        given
+    };
+    let (first, second) = (ask_for("First?", cx), ask_for("Second?", cx));
+    assert_dialog("example.com asks", "First?", cx);
+    press_in_dialog("OK", cx);
+    assert_eq!(*first.borrow(), [true]);
+    assert!(second.borrow().is_empty());
+    assert_dialog("example.com asks", "Second?", cx);
+    press_in_dialog("Cancel", cx);
+    assert_eq!(*second.borrow(), [false]);
+    assert!(!cx.has_pending_prompt());
+}
+
+#[gpui::test]
+fn a_website_asks_for_camera_and_microphone(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    for (devices, name, button, may) in [
+        (Devices::Camera, "camera", "Don't Allow", false),
+        (Devices::Microphone, "microphone", "Allow", true),
+        (
+            Devices::CameraAndMicrophone,
+            "camera and microphone",
+            "Allow",
+            true,
+        ),
+    ] {
+        let (answer, given) = wait_for_answer();
+        ask(
+            &setup,
+            "meet.example",
+            Asks::UseDevices { devices, answer },
+            cx,
+        );
+        let title = format!("meet.example wants to use your {name}");
+        assert_dialog(&title, "", cx);
+        press_in_dialog(button, cx);
+        assert_eq!(*given.borrow(), [may]);
+    }
+}
+
+/// That WebKit allows it is tested in tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn a_page_fills_the_screen(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    assert!(address_of_newest_tab(&setup).contains("requestFullscreen"));
+}
+
+#[gpui::test]
+fn zoom_only_the_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    open_new_tabs(1, cx);
+    let tabs = setup.web.open_tabs();
+    let rows = cx.debug_bounds("panel vertical-tabs");
+    let before = setup.web.calls(tabs[1]).len();
+    press_keys("cmd-+ cmd-= cmd-- cmd-0", cx);
+    assert_eq!(
+        setup.web.calls(tabs[1])[before..],
+        ["zoom 1.1", "zoom 1.25", "zoom 1.1", "zoom 1"]
+    );
+    assert_eq!(cx.debug_bounds("panel vertical-tabs"), rows);
+    // It stops at the ends.
+    let press_often = |key: &str, cx: &mut VisualTestContext| {
+        press_keys(&[key; 20].join(" "), cx);
+        setup.web.calls(tabs[1]).last().unwrap().clone()
+    };
+    assert_eq!(press_often("cmd-+", cx), "zoom 3");
+    assert_eq!(press_often("cmd--", cx), "zoom 0.5");
+    // The other tab never changed.
+    let calls = setup.web.calls(tabs[0]);
+    assert!(!calls.iter().any(|call| call.starts_with("zoom")));
+}
+
 /// Returns what was in the file before.
 fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
     let before = setup.folder.read("setup/layout.json");
@@ -858,7 +1032,8 @@ fn add_a_menu_item_of_your_own(cx: &mut TestAppContext) {
     let item = r#"{ "title": "Bring It Back", "action": "history.reopenLastClosedTab" },"#;
     change_layout(&setup, "\"tabs\": [", &format!("\"tabs\": [{item}"));
     wait_a_second(cx);
-    press_keys("cmd-t cmd-w", cx);
+    open_new_tabs(1, cx);
+    press_keys("cmd-w", cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
     choose_menu_item("Tabs", "Bring It Back", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
@@ -922,6 +1097,29 @@ fn type_in_a_floating_panel(cx: &mut TestAppContext) {
         // Only what was typed now, so it was empty.
         let loaded = address_of_newest_tab(&setup);
         assert_eq!(loaded, format!("load https://{address}"));
+        assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn search_or_open_an_address_in_a_new_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    for (typed, expected) in [
+        ("example.com", "load https://example.com"),
+        (
+            "tallest mountain",
+            "load https://duckduckgo.com/?q=tallest%20mountain",
+        ),
+    ] {
+        let before = setup.web.open_tabs().len();
+        press_keys("cmd-t", cx);
+        assert!(cx.debug_bounds("panel floating search-box").is_some());
+        cx.simulate_input(typed);
+        press_keys("enter", cx);
+        assert!(!is_floating_panel_open(cx));
+        assert_eq!(setup.web.open_tabs().len(), before + 1);
+        assert_eq!(address_of_newest_tab(&setup), expected);
         assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
     }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -1027,7 +1225,8 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_log_lists_what_happened(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    press_keys("cmd-t cmd-w", cx);
+    open_new_tabs(1, cx);
+    press_keys("cmd-w", cx);
     cx.run_until_parked();
     let lines = read_from("hook-log", "list", &setup, cx);
     let names = lines.as_array().unwrap().iter().rev();

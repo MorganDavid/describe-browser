@@ -13,6 +13,7 @@ mod live_reload;
 mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
+mod page_questions;
 mod problem_list;
 mod reactivity;
 mod restart;
@@ -104,13 +105,21 @@ fn main() -> ExitCode {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let (site_mod_sender, site_mod_events) = futures::channel::mpsc::unbounded();
                 let (icon_sender, icon_events) = futures::channel::mpsc::unbounded();
-                let engine = WebKit::new(sender, icon_sender, site_mod_sender, id_of_setup);
+                let (question_sender, page_questions) = futures::channel::mpsc::unbounded();
+                let engine = WebKit::new(
+                    sender,
+                    icon_sender,
+                    question_sender,
+                    site_mod_sender,
+                    id_of_setup,
+                );
                 let outside_world = OutsideWorld {
                     site_mod_engine: Box::new(engine.site_mod_engine()),
                     site_mod_events,
                     engine: Box::new(engine),
                     page_events,
                     icon_events,
+                    page_questions,
                     icon_downloader: Rc::new(DownloadWithoutCookies),
                     questions,
                     mod_finder,
