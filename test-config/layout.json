@@ -2,7 +2,7 @@
   "row": [
     { "mod": "vertical-tabs", "size": 240 },
     { "column": [
-      { "mod": "address-bar", "size": 44 },
+      { "mod": "address-bar", "size": 44, "resizable": false },
       { "pages": true }
     ] },
     { "size": 420, "column": [

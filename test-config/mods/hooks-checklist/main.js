@@ -249,6 +249,12 @@ const STEPS = [
     expected: "The window says: loop detected: run-actions-panel is behaving badly and keeps repeating calls. Everything still works, also that panel.",
   },
   {
+    id: "the_address_bar_keeps_its_height",
+    title: "Try to resize the address bar",
+    todo: "Drag the line between the address bar and the page. Then drag the line between the list of tabs and the page.",
+    expected: "The pointer doesn't change at the first line, and the address bar keeps its height. The second line moves.",
+  },
+  {
     id: "download_a_file",
     title: "Download a file",
     todo: "On the test page, click “Download a file”, twice. Then open any project on github.com, press “Code” and then “Download ZIP”.",
