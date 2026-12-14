@@ -225,6 +225,18 @@ const STEPS = [
     expected: "The whole address was selected, so what you type replaces it.",
   },
   {
+    id: "hide_and_show_the_list_of_tabs",
+    title: "Hide the list of tabs",
+    todo: "Scroll the list of tabs, or close a folder in it. Click in a page, and press Cmd+S a few times.",
+    expected: "The list goes away and comes back, as you left it. The page takes its space at once, and doesn't reload.",
+  },
+  {
+    id: "a_hidden_address_bar_comes_back_when_you_need_it",
+    title: "Use a hidden address bar",
+    todo: "Press Cmd+Shift+B, so that the address bar goes away. Press Cmd+L and type an address.",
+    expected: "The page grows to the top. Then the address bar is back, and you can type in it at once.",
+  },
+  {
     id: "download_a_file",
     title: "Download a file",
     todo: "On the test page, click “Download a file”, twice. Then open any project on github.com, press “Code” and then “Download ZIP”.",

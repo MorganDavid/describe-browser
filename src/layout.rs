@@ -172,6 +172,33 @@ impl WindowLayout {
         panels
     }
 
+    /// Whether this mod has a panel in a row or column, hidden or not.
+    pub fn has_docked_panel(&self, mod_id: &str) -> bool {
+        self.tree.has_docked_panel(mod_id)
+    }
+
+    /// Hides the docked panel with this mod, or shows it if it is hidden. Everything else
+    /// takes the space at once. Its view is kept, and so is its size. This lasts until
+    /// [`Self::set_layout`]. Returns whether there is one.
+    pub fn show_or_hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
+        let is_there = self.tree.show_or_hide_docked_panel(mod_id);
+        self.draw_after_showing_or_hiding(cx);
+        is_there
+    }
+
+    /// Shows the docked panel with this mod, if it is hidden. Returns whether there is one.
+    pub fn show_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
+        let is_there = self.tree.show_docked_panel(mod_id);
+        self.draw_after_showing_or_hiding(cx);
+        is_there
+    }
+
+    fn draw_after_showing_or_hiding(&mut self, cx: &mut Context<Self>) {
+        // The line may be beside something else now.
+        self.line_drag = None;
+        cx.notify();
+    }
+
     /// Whether the layout has a floating panel with this mod.
     pub fn can_float(&self, mod_id: &str) -> bool {
         self.find_floating_panel(mod_id).is_some()
@@ -839,7 +866,11 @@ impl Render for WindowLayout {
         let font_family = SharedString::from(theme.font().family.clone());
         // Text sizes such as `text_xs()` follow it, here and in mods.
         window.set_rem_size(px(size_of_one_rem(theme.font())));
-        let entry = self.render_entry(self.tree.root, cx);
+        let root = self.tree.root;
+        let entry = self
+            .tree
+            .takes_space(root)
+            .then(|| self.render_entry(root, cx));
         let drag_listeners = self.render_drag_listeners(cx);
         // Noted again if they are drawn.
         self.area_of_pages.set(None);
@@ -875,7 +906,7 @@ impl Render for WindowLayout {
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .children(self.render_problems(&About::Menu, "menu-problems", cx))
             .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
-            .child(div().flex_1().min_h_0().w_full().child(entry))
+            .child(div().flex_1().min_h_0().w_full().children(entry))
             .child(drag_listeners)
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
             // later still, so one that opens in it is above it.
@@ -1285,6 +1316,102 @@ mod tests {
         assert_eq!(bounds_of("panel panel", cx).left(), px(0.));
         // But its mod is kept.
         assert!(view.read_with(cx, |view, _| view.mod_views.contains_key("hidden")));
+    }
+
+    fn show_or_hide(view: &Entity<WindowLayout>, mod_id: &str, cx: &mut VisualTestContext) {
+        assert!(view.update(cx, |view, cx| view.show_or_hide_docked_panel(mod_id, cx)));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_rest_takes_the_space_of_a_panel_that_hides(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "left", "size": 200 },
+            { "column": [
+                { "mod": "top", "size": 40 }, { "pages": true }, { "mod": "bottom", "size": 100 }
+            ] },
+            { "size": 150, "column": [{ "mod": "upper" }, { "mod": "lower", "size": 60 }] }
+        ] }"#;
+        let (view, _, cx) = open_with_layout(layout, cx);
+        // A size that you dragged comes back too.
+        drag(
+            edge_of("pages", Axis::Horizontal, cx),
+            point(px(30.), px(0.)),
+            cx,
+        );
+        let before = bounds_of("pages", cx);
+        assert_eq!(before.left(), px(230.));
+        let view_of_left = view.read_with(cx, |view, _| {
+            view.mod_views.get("left").unwrap().entity_id()
+        });
+        for _ in 0..3 {
+            show_or_hide(&view, "left", cx);
+            assert!(cx.debug_bounds("panel left").is_none());
+            let pages = bounds_of("pages", cx);
+            assert_eq!((pages.left(), pages.right()), (px(0.), before.right()));
+            show_or_hide(&view, "left", cx);
+            assert_eq!(bounds_of("pages", cx), before);
+        }
+        for (mod_id, wider, higher) in [("top", 0., 40.), ("bottom", 0., 100.), ("upper", 0., 0.)] {
+            show_or_hide(&view, mod_id, cx);
+            let size = bounds_of("pages", cx).size;
+            assert_eq!(size.width, before.size.width + px(wider), "{mod_id}");
+            assert_eq!(size.height, before.size.height + px(higher), "{mod_id}");
+            show_or_hide(&view, mod_id, cx);
+            assert_eq!(bounds_of("pages", cx), before);
+        }
+        // Once everything in a column is hidden, the column takes no space either.
+        show_or_hide(&view, "upper", cx);
+        assert_eq!(
+            height_of("panel lower", cx),
+            height_of("panel left", cx),
+            "what is left in the column fills it"
+        );
+        show_or_hide(&view, "lower", cx);
+        assert_eq!(bounds_of("pages", cx).right(), before.right() + px(150.));
+        show_or_hide(&view, "lower", cx);
+        show_or_hide(&view, "upper", cx);
+        assert_eq!(bounds_of("pages", cx), before);
+
+        view.update(cx, |view, cx| {
+            assert_eq!(
+                view.mod_views.get("left").unwrap().entity_id(),
+                view_of_left
+            );
+            assert!(!view.show_or_hide_docked_panel("not there", cx));
+            assert!(!view.show_docked_panel("not there", cx));
+        });
+    }
+
+    #[gpui::test]
+    fn a_panel_in_something_hidden_can_be_shown(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "hidden": true, "size": 200, "column": [{ "mod": "first" }, { "mod": "second" }] },
+            { "pages": true }
+        ] }"#;
+        let (view, _, cx) = open_with_layout(layout, cx);
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+        show_or_hide(&view, "second", cx);
+        assert_eq!(width_of("panel second", cx), 200.);
+        show_or_hide(&view, "second", cx);
+        assert!(cx.debug_bounds("panel second").is_none());
+        assert!(cx.debug_bounds("panel first").is_some());
+        // Showing one that is on screen changes nothing.
+        view.update(cx, |view, cx| assert!(view.show_docked_panel("first", cx)));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("panel first").is_some());
+    }
+
+    #[gpui::test]
+    fn hiding_a_panel_ends_a_drag(cx: &mut TestAppContext) {
+        let (view, _, cx) = open(cx);
+        press(edge_of("pages", Axis::Horizontal, cx), cx);
+        move_to(ON_PAGE, cx);
+        show_or_hide(&view, "panel", cx);
+        release(ON_PAGE, cx);
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+        show_or_hide(&view, "panel", cx);
+        assert_eq!(width_of("panel panel", cx), 240.);
     }
 
     #[gpui::test]

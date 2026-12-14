@@ -186,9 +186,79 @@ impl LayoutTree {
     /// The entries of a row or column that take up space.
     pub fn visible_among(&self, children: &[EntryIndex]) -> Vec<EntryIndex> {
         let visible = children.iter().copied();
-        visible
-            .filter(|&child| !self.entries[child].hidden)
-            .collect()
+        visible.filter(|&child| self.takes_space(child)).collect()
+    }
+
+    /// A row or column in which everything is hidden takes none either.
+    pub fn takes_space(&self, entry: EntryIndex) -> bool {
+        let entry = &self.entries[entry];
+        !entry.hidden
+            && match &entry.shows {
+                Shows::Mod(_) | Shows::Pages => true,
+                Shows::Split { children, .. } => {
+                    children.iter().any(|&child| self.takes_space(child))
+                }
+            }
+    }
+
+    /// Hides the panel with this mod, or shows it if it is hidden. Of several, the first in
+    /// the file. Returns whether there is one that doesn't float.
+    pub fn show_or_hide_docked_panel(&mut self, mod_id: &str) -> bool {
+        let Some(path) = self.find_path_to_docked_panel(mod_id) else {
+            return false;
+        };
+        let is_on_screen = path.iter().all(|&entry| !self.entries[entry].hidden);
+        match path.last() {
+            Some(&panel) if is_on_screen => self.entries[panel].hidden = true,
+            _ => self.show_entries(&path),
+        }
+        true
+    }
+
+    /// Shows the panel with this mod, if it is hidden. Returns whether there is one that
+    /// doesn't float.
+    pub fn show_docked_panel(&mut self, mod_id: &str) -> bool {
+        let path = self.find_path_to_docked_panel(mod_id);
+        self.show_entries(path.as_deref().unwrap_or_default());
+        path.is_some()
+    }
+
+    fn show_entries(&mut self, entries: &[EntryIndex]) {
+        for &entry in entries {
+            self.entries[entry].hidden = false;
+        }
+    }
+
+    /// The panel is last, after every row and column that it is in.
+    fn find_path_to_docked_panel(&self, mod_id: &str) -> Option<Vec<EntryIndex>> {
+        let mut path = Vec::new();
+        self.add_path_to_docked_panel(mod_id, self.root, &mut path)
+            .then_some(path)
+    }
+
+    fn add_path_to_docked_panel(
+        &self,
+        mod_id: &str,
+        entry: EntryIndex,
+        path: &mut Vec<EntryIndex>,
+    ) -> bool {
+        path.push(entry);
+        let is_found = match &self.entries[entry].shows {
+            Shows::Mod(panel) => panel.mod_id == mod_id,
+            Shows::Pages => false,
+            Shows::Split { children, .. } => children
+                .iter()
+                .any(|&child| self.add_path_to_docked_panel(mod_id, child, path)),
+        };
+        if !is_found {
+            path.pop();
+        }
+        is_found
+    }
+
+    /// Whether a panel with this mod is in a row or column, hidden or not.
+    pub fn has_docked_panel(&self, mod_id: &str) -> bool {
+        self.find_path_to_docked_panel(mod_id).is_some()
     }
 
     /// Whether web pages have an area on screen.

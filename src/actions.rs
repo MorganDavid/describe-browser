@@ -51,6 +51,9 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 7] = [
 /// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
 /// can't have it itself, because its own run only while it is on screen.
 pub const OPEN_FLOATING_PANEL: &str = "openFloatingPanel";
+/// The browser gives this one to every view mod in a row or column in `layout.json`, for the
+/// same reason.
+pub const SHOW_OR_HIDE_PANEL: &str = "showOrHidePanel";
 
 type ActOnTab = fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) -> anyhow::Result<()>;
 
@@ -87,7 +90,7 @@ type Outcome = Result<(), WhyItDidNotRun>;
 /// Its text is a whole sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WhyItDidNotRun {
-    /// Its view mod is in the layout, but closed now. That isn't a mistake.
+    /// Its view mod only floats, and is closed now. That isn't a mistake.
     NotOnScreen {
         action: String,
         mod_id: String,
@@ -174,6 +177,17 @@ impl Actions {
             return Ok(FoundAction::Exists {
                 needs_arguments: false,
             });
+        }
+        if action == SHOW_OR_HIDE_PANEL {
+            let layout = self.window_layout.read(cx);
+            if layout.has_docked_panel(mod_id) {
+                return Ok(FoundAction::Exists {
+                    needs_arguments: false,
+                });
+            }
+            if layout.can_float(mod_id) {
+                return Err(say_it_only_floats(mod_id));
+            }
         }
         let offered = match is_data_mod {
             true => data_mods.offered_actions(mod_id),
@@ -270,7 +284,8 @@ impl Actions {
             sender.send(outcome).ok();
         };
         let is_closed = split_name(name).is_ok_and(|(mod_id, action)| {
-            action != OPEN_FLOATING_PANEL && self.find_panel_on_screen(mod_id, cx).is_none() && {
+            let is_about_its_panel = [OPEN_FLOATING_PANEL, SHOW_OR_HIDE_PANEL].contains(&action);
+            !is_about_its_panel && !self.bring_on_screen(mod_id, cx) && {
                 let mut panels = self.window_layout.read(cx).panels();
                 panels.any(|panel| panel.mod_id == mod_id)
             }
@@ -310,10 +325,20 @@ impl Actions {
                 false => Err(say_it_does_not_float(mod_id)),
             });
         }
+        let say_it_is_nowhere = || {
+            format!("{name} can't run, because \"{mod_id}\" isn't on screen. Add it to layout.json")
+        };
+        if action == SHOW_OR_HIDE_PANEL {
+            let is_there = self.window_layout.update(cx, |layout, cx| {
+                layout.show_or_hide_docked_panel(mod_id, cx)
+            });
+            return tell(match is_there {
+                true => Ok(()),
+                false => Err(say_it_is_nowhere()),
+            });
+        }
         let Some(panel) = self.find_panel_on_screen(mod_id, cx) else {
-            return tell(Err(format!(
-                "{name} can't run, because \"{mod_id}\" isn't on screen. Add it to layout.json"
-            )));
+            return tell(Err(say_it_is_nowhere()));
         };
         let name = name.to_string();
         let when_done = move |answer: Result<(), String>| {
@@ -341,6 +366,15 @@ impl Actions {
         acted.map_err(|error| format!("{NAME_OF_THE_BROWSER}.{action} failed: {error:#}"))
     }
 
+    /// An action of a view is about what you see, so a hidden panel is shown first. Returns
+    /// whether the mod is on screen now. A floating panel stays closed.
+    fn bring_on_screen(&self, mod_id: &str, cx: &mut App) -> bool {
+        self.find_panel_on_screen(mod_id, cx).is_some()
+            || self
+                .window_layout
+                .update(cx, |layout, cx| layout.show_docked_panel(mod_id, cx))
+    }
+
     /// If it is in several panels, the first in `layout.json`.
     fn find_panel_on_screen(&self, mod_id: &str, cx: &App) -> Option<String> {
         let mut panels = self.window_layout.read(cx).panels_on_screen().into_iter();
@@ -364,6 +398,14 @@ fn say_it_does_not_float(mod_id: &str) -> String {
     format!(
         "\"{mod_id}\" can't float yet. Add {{ \"mod\": \"{mod_id}\", \"width\": 440, \"height\": \
          520 }} to \"floating\" in layout.json"
+    )
+}
+
+fn say_it_only_floats(mod_id: &str) -> String {
+    format!(
+        "\"{mod_id}\" only floats, and {SHOW_OR_HIDE_PANEL} is for a panel in a row or column. Use \
+         {mod_id}.{OPEN_FLOATING_PANEL}, or add {{ \"mod\": \"{mod_id}\", \"size\": 240 }} to a row \
+         in layout.json"
     )
 }
 

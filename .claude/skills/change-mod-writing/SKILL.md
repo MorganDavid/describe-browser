@@ -98,6 +98,7 @@ init(props, cx) {
 | Change what is inside a panel | The mod |
 | Show a panel in a box over the page | [`floating`](#floating-panels) in `layout.json` |
 | Add, change or remove a menu item | [`menu`](#menu-items) in `layout.json` |
+| Show or hide a panel with a key | [`showOrHidePanel`](#show-or-hide-a-panel) in `shortcuts.json` |
 | Make a key do something, or nothing | [`shortcuts.json`](#shortcuts) |
 
 A mod can't choose its own panel. Never set a panel's position or width in its code.
@@ -130,6 +131,17 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 - The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
 - **Your file replaces all of the shipped one**, also its `floating` and `menu`. Keep those lines when you copy it, or the menu Tabs, **Show All Mods…**, the search box of Cmd+T and the find box of Cmd+F are gone.
+
+### Show or hide a panel
+
+**The browser gives every mod in a `row` or `column` the action `showOrHidePanel`.** Cmd+S runs it for the list of tabs. For another panel, add a [key](#shortcuts) or a [menu item](#menu-items): `"cmd-shift-b": "address-bar.showOrHidePanel"`.
+
+- The rest of the window takes the space at once, and no page reloads.
+- The mod keeps running while its panel is hidden, with everything on `this`. It comes back with the same size.
+- Running another [action of the mod](#actions-of-a-view-mod) shows the panel first. So Cmd+L also works while the address bar is hidden.
+- To start with a hidden panel, give it `"hidden": true`. After a restart, or when you save `layout.json`, the file decides again.
+- If the mod is in two panels, it is about the first in `layout.json`.
+- Never write an action with that name yourself.
 
 ### Floating panels
 
@@ -194,7 +206,7 @@ Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.jso
 
 - **Only write what should change.** The shipped lines stay, so never copy them. They are in `shortcuts.json` in this repository, or in the app's `Contents/Resources/`. Look there first, because the key may do this already.
 - An action is the name of a mod's folder, a dot, and one of its `actions`. [Data mods](#data-mods) and [view mods](#actions-of-a-view-mod) can have them, yours and the shipped ones.
-- Every mod in [`floating`](#floating-panels) also has `openFloatingPanel`.
+- Every mod in [`floating`](#floating-panels) also has `openFloatingPanel`, and every mod in a `row` or `column` has [`showOrHidePanel`](#show-or-hide-a-panel).
 - The browser itself has only `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut` and `browser.resetZoom`.
 - Use the longer form if an action must be told something. `check` says when it must.
 - `null` turns a key off, and then the page gets it.
@@ -202,7 +214,7 @@ Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.jso
 - `mouse-back` and `mouse-forward` are the buttons on the side of a mouse. They go back and forward unless you change them. No key can be held down with them, and no other mouse button works.
 - With Shift, only letters and keys with a name work. For any other, write the character that Shift gives: `cmd-{`, not `cmd-shift-[`.
 - Cmd+Q, and cut, copy, paste and select all can't be changed. Two keys in a row don't work either.
-- A key for a view mod that is in `layout.json` but not on screen, such as Cmd+G while the find box is closed, does nothing. Only the terminal says so.
+- A key for a mod whose floating panel is closed, such as Cmd+G while the find box is closed, does nothing. Only the terminal says so.
 - A wrong line is skipped, and [`check`](#check-every-change) says why. It lists the actions that the mod does have.
 
 If no mod has the action, add it to one. Copy a shipped mod for that only if you must, because your copy gets no updates.
@@ -366,7 +378,7 @@ export default class AddressBar extends View {
 - Use arrow functions, so that `this` is the view. The view is drawn again afterwards, so you don't need `cx.notify()`.
 - An action gets one object with its arguments, or nothing. With `({ by }) => …`, the shortcut must give them. With `({ by = 1 } = {}) => …`, it can leave them out.
 - It can be `async`. What it returns is ignored, and an error is shown with the key.
-- It runs only while the view is on screen. If the mod is in two panels, the first in `layout.json` gets it.
+- If its panel is [hidden](#show-or-hide-a-panel), that is shown first. While its floating panel is closed, the action doesn't run. If the mod is in two panels, the first in `layout.json` gets it.
 - Put anything that isn't about the screen in a [data mod](#data-mods), because that works without a panel.
 
 ## Tabs: `core/tabs`
