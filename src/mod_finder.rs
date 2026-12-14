@@ -259,6 +259,11 @@ impl ModFinder {
         you_have_one.then(|| read_text_file(path))
     }
 
+    /// `None` if you don't have one.
+    pub fn read_settings_file(&self) -> Option<TextFile> {
+        self.read_your_file("settings.json")
+    }
+
     /// Your `settings.json`, and every theme, yours and the shipped ones.
     pub fn read_theme_files(&self) -> ThemeFiles {
         let mut themes: BTreeMap<_, Vec<_>> = BTreeMap::new();
@@ -276,7 +281,7 @@ impl ModFinder {
             }
         }
         ThemeFiles {
-            settings: self.read_your_file("settings.json"),
+            settings: self.read_settings_file(),
             themes,
         }
     }

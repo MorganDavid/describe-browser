@@ -103,9 +103,11 @@ impl LiveReload {
         });
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
         // They start in the background, so the sooner the better.
+        this.read_settings_of_site_mods(cx);
         for mod_id in this.mod_finder.list_mods() {
             this.load_if_site_mod(&mod_id, cx);
         }
+        SiteMods::let_pages_load_when_ready(&this.site_mods, cx);
         this.load_themes(true, cx);
         let layout = choose_layout(this.mod_finder.read_layout_files());
         let panels = this.window_layout.read(cx).panels_to_fill(&layout);
@@ -124,6 +126,14 @@ impl LiveReload {
         let watching = this.clone();
         cx.spawn(async move |cx| watching.watch(cx).await).detach();
         this
+    }
+
+    /// Always before the mods, because it says where they must never run.
+    fn read_settings_of_site_mods(&self, cx: &mut App) {
+        let settings = self.mod_finder.read_settings_file();
+        self.site_mods.update(cx, |site_mods, cx| {
+            site_mods.read_settings(settings.as_ref(), cx);
+        });
     }
 
     /// With a mistake in any of the files, what was shown before stays. `at_start`
@@ -416,7 +426,10 @@ impl LiveReload {
                 .collect()
         };
         if seen.themes != before.themes {
-            cx.update(|cx| self.load_themes(false, cx));
+            cx.update(|cx| {
+                self.load_themes(false, cx);
+                self.read_settings_of_site_mods(cx);
+            });
         }
         cx.update(|cx| {
             for mod_id in &have_changed {

@@ -31,6 +31,9 @@ pub struct ChosenThemes {
 struct SettingsFile {
     #[serde(default)]
     theme: NamesOfThemes,
+    /// For the site mods box, which checks it.
+    #[serde(default, rename = "siteMods")]
+    _site_mods: serde::de::IgnoredAny,
     /// From a newer browser, or misspelled.
     #[serde(flatten)]
     unknown: BTreeMap<String, serde_json::Value>,

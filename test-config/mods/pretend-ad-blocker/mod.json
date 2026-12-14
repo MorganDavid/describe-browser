@@ -1,0 +1,6 @@
+{
+  "title": "Pretend ad blocker",
+  "description": "Blocks the pretend ad on the test page.",
+  "type": "site",
+  "permissions": ["site:access:all"]
+}

@@ -38,6 +38,10 @@ pub struct FakeSiteMods {
     pub running: RefCell<BTreeMap<String, SiteModToRun>>,
     /// Once set, the engine refuses every mod for this reason.
     pub refuses_because: RefCell<Option<String>>,
+    /// Whether mods run, but never say that they are ready.
+    pub are_never_ready: Cell<bool>,
+    pub pages_may_load: Cell<bool>,
+    pub sites_left_alone: RefCell<Vec<String>>,
     /// Whether macOS is too old for site mods.
     pub is_too_old: Cell<bool>,
     events: RefCell<Option<UnboundedSender<SiteModEvent>>>,
@@ -165,11 +169,21 @@ impl SiteModEngine for Rc<FakeSiteMods> {
         let mod_id = site_mod.mod_id.clone();
         self.running.borrow_mut().insert(mod_id, site_mod);
         self.tell(version, SiteModNews::Runs);
-        self.tell(version, SiteModNews::IsReady);
+        if !self.are_never_ready.get() {
+            self.tell(version, SiteModNews::IsReady);
+        }
     }
 
     fn stop_site_mod(&self, mod_id: &str) {
         self.running.borrow_mut().remove(mod_id);
+    }
+
+    fn let_pages_load(&self) {
+        self.pages_may_load.set(true);
+    }
+
+    fn leave_sites_alone(&self, sites: &[String]) {
+        self.sites_left_alone.replace(sites.to_vec());
     }
 }
 

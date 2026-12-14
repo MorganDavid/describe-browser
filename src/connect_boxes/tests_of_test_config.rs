@@ -473,6 +473,41 @@ fn a_site_mod_hides_and_shows_a_heading(cx: &mut TestAppContext) {
     assert!(site_mod.permissions.is_empty());
 }
 
+/// That it does block is also tested in tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn a_site_mod_blocks_an_ad(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    assert!(address_of_newest_tab(&setup).contains("example.com%2F%3Fpretend-ad"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    let find_blocker = || {
+        let running = setup.web.site_mods.running.borrow();
+        running.get("pretend-ad-blocker").cloned()
+    };
+    let blocker = find_blocker().unwrap();
+    assert_eq!(blocker.permissions, ["declarativeNetRequest"]);
+    let folder = setup.folder.path().join("setup/mods/pretend-ad-blocker");
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(find_blocker().is_none());
+}
+
+/// That they do stay away is also tested in tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn site_mods_stay_away_from_a_site(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let left_alone = || setup.web.site_mods.sites_left_alone.borrow().clone();
+    assert!(left_alone().is_empty());
+    let settings = r#"{ "siteMods": { "neverOn": ["example.com"] } }"#;
+    setup.folder.write("setup/settings.json", settings);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert_eq!(left_alone(), ["example.com"]);
+    fs::remove_file(setup.folder.path().join("setup/settings.json")).unwrap();
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(left_alone().is_empty());
+}
+
 /// The keys in a `shortcuts.json`, also those that are turned off.
 fn read_keys(file: &str) -> BTreeSet<String> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);

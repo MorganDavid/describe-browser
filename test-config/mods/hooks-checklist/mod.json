@@ -1,1 +1,7 @@
-{ "type": "data", "entry": "main.js", "core": "1" }
+{
+  "title": "Checklist steps",
+  "description": "Keeps the steps of the checklist, and notices which ones worked.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

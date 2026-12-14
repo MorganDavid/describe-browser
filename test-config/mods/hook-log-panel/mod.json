@@ -1,1 +1,7 @@
-{ "type": "view", "entry": "main.js", "core": "1" }
+{
+  "title": "Event log",
+  "description": "Lists everything the browser told mods, the newest first.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}
