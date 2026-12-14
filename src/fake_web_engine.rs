@@ -5,6 +5,7 @@ use crate::{
         FoundText, HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState,
         TextHighlight, TextMatch, TextRange, TextSearch, WebEngine, WebPage,
     },
+    downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
     site_icons::{IconDownloader, IconLink, PageIconEvent},
     site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
@@ -24,6 +25,9 @@ use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
     ffi::c_void,
+    fs::File,
+    os::unix::fs::FileExt as _,
+    path::{Path, PathBuf},
     ptr::NonNull,
     rc::Rc,
 };
@@ -42,6 +46,7 @@ pub struct FakeWeb {
     pub pages_keep_loading: Rc<Cell<bool>>,
     pub site_mods: Rc<FakeSiteMods>,
     pub icons: Rc<FakeIcons>,
+    pub files: Rc<FakeFiles>,
     questions: Rc<RefCell<Option<UnboundedSender<PageQuestion>>>>,
 }
 
@@ -54,6 +59,28 @@ pub struct FakeIcons {
     /// The addresses, in the order they were asked for.
     asked: RefCell<Vec<String>>,
     unanswered: RefCell<Vec<(String, oneshot::Sender<FileOrProblem>)>>,
+}
+
+/// The files that websites send.
+#[derive(Default)]
+pub struct FakeFiles {
+    events: RefCell<Option<UnboundedSender<FileEvent>>>,
+    transfers: RefCell<BTreeMap<Uuid, FakeTransfer>>,
+}
+
+#[derive(Clone, Default)]
+pub struct FakeTransfer {
+    /// `None` until the browser has said where it goes.
+    pub saved_to: Option<PathBuf>,
+    /// Like WebKit, it keeps the file open, so it doesn't notice a new name.
+    file: Option<Rc<File>>,
+    pub received_bytes: u64,
+    pub is_stopped: bool,
+}
+
+struct FakeTransferOfFile {
+    id: Uuid,
+    files: Rc<FakeFiles>,
 }
 
 /// What the web engine was told about site mods.
@@ -101,6 +128,7 @@ impl FakeWeb {
             pages_keep_loading: Rc::default(),
             site_mods: Rc::default(),
             icons: Rc::default(),
+            files: Rc::default(),
             questions: Rc::default(),
         };
         (web, receiver)
@@ -251,6 +279,89 @@ impl FakeIcons {
         let place = unanswered.iter().position(|(address, _)| address == icon);
         let (_, sender) = unanswered.remove(place.expect("nobody asked for this icon"));
         sender.send(answer).is_ok()
+    }
+}
+
+impl FakeFiles {
+    pub fn listen(&self) -> UnboundedReceiver<FileEvent> {
+        let (events, receiver) = unbounded();
+        self.events.replace(Some(events));
+        receiver
+    }
+
+    /// A website sends a file.
+    pub fn send(
+        self: &Rc<Self>,
+        tab: TabId,
+        url: &str,
+        name: &str,
+        bytes: Option<u64>,
+        cx: &mut VisualTestContext,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        let transfers = &self.transfers;
+        transfers.borrow_mut().insert(id, FakeTransfer::default());
+        let files = self.clone();
+        let coming = ComingFile {
+            id,
+            tab,
+            url: url.into(),
+            suggested_name: name.into(),
+            bytes,
+            transfer: Box::new(FakeTransferOfFile { id, files }),
+        };
+        self.tell(FileEvent::Coming(coming), cx);
+        id
+    }
+
+    pub fn receive(&self, id: Uuid, contents: &str) {
+        let mut transfers = self.transfers.borrow_mut();
+        let transfer = transfers.get_mut(&id).unwrap();
+        transfer.received_bytes = contents.len() as u64;
+        let file = transfer.file.as_ref().expect("it has no place yet");
+        file.set_len(0).unwrap();
+        file.write_all_at(contents.as_bytes(), 0).unwrap();
+    }
+
+    pub fn finish(&self, id: Uuid, contents: &str, cx: &mut VisualTestContext) {
+        self.receive(id, contents);
+        self.tell(FileEvent::Complete { id }, cx);
+    }
+
+    pub fn fail(&self, id: Uuid, problem: &str, cx: &mut VisualTestContext) {
+        let problem = problem.into();
+        self.tell(FileEvent::Broken { id, problem }, cx);
+    }
+
+    pub fn look_at(&self, id: Uuid) -> FakeTransfer {
+        self.transfers.borrow()[&id].clone()
+    }
+
+    fn tell(&self, event: FileEvent, cx: &mut VisualTestContext) {
+        let events = self.events.borrow();
+        events.as_ref().unwrap().unbounded_send(event).ok();
+        cx.run_until_parked();
+    }
+}
+
+impl FileTransfer for FakeTransferOfFile {
+    fn save_to(&self, file: &Path) {
+        let mut transfers = self.files.transfers.borrow_mut();
+        let transfer = transfers.get_mut(&self.id).unwrap();
+        assert!(transfer.saved_to.is_none());
+        transfer.file = Some(Rc::new(File::create_new(file).unwrap()));
+        transfer.saved_to = Some(file.into());
+    }
+
+    fn received_bytes(&self) -> u64 {
+        self.files.transfers.borrow()[&self.id].received_bytes
+    }
+}
+
+impl Drop for FakeTransferOfFile {
+    fn drop(&mut self) {
+        let mut transfers = self.files.transfers.borrow_mut();
+        transfers.get_mut(&self.id).unwrap().is_stopped = true;
     }
 }
 

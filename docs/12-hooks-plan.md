@@ -580,6 +580,8 @@ gpui-shell's `fetch` was switched on for the websites that a mod's `mod.json` na
 
 ## Later: downloads
 
+> **Replaced by [the downloads plan](20-downloads-plan.md)** on 14 December 2026. Since this was written, the browser saves files in `~/Downloads`, so "What happens today" below is out of date.
+
 **Put off on 13 December 2026, because it is a large piece of work.** No code for it exists. Until then, the `download` row of step 7, its two events, the `downloads` mod, and "Show my downloads beside the page" in step 8 wait too.
 
 **What happens today:** the browser never tells WebKit to download anything. A link with the `download` attribute loads as a page (tried on real WebKit). From the code, a file that WebKit can't show shouldn't be saved either, but that wasn't tried.

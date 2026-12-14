@@ -607,7 +607,8 @@ fn the_address_bar_has_buttons(cx: &mut TestAppContext) {
     }
     assert_eq!(setup.web.calls(tab)[1..], ["back", "forward", "reload"]);
     let right = f32::from(bounds_of(bar, cx).size.width);
-    click_in(bar, right - 22., 22., cx);
+    // The last one is for downloads.
+    click_in(bar, right - 54., 22., cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(
         address_of_newest_tab(&setup),

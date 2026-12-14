@@ -278,6 +278,11 @@ impl ModFinder {
         Ok(id.unwrap_or_else(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, BUNDLE_ID.as_bytes())))
     }
 
+    /// The mods, themes and settings that come with the app.
+    pub fn shipped_folder(&self) -> &Path {
+        &self.shipped_folder
+    }
+
     /// Where the checker for types is, if the app came with it.
     pub fn typescript_folder(&self) -> PathBuf {
         self.shipped_folder.join("typescript")

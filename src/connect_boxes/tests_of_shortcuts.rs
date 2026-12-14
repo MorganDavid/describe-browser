@@ -402,7 +402,7 @@ fn a_hidden_view_keeps_its_state_and_its_actions_show_it(cx: &mut TestAppContext
     write_mod_in(&folder, "mine", &view);
     write_mod_in(&folder, "floats", &view);
     folder.write("setup/layout.json", layout);
-    let shortcuts = r#"{ "cmd-t": null, "cmd-f": null, "cmd-1": "mine.add",
+    let shortcuts = r#"{ "cmd-t": null, "cmd-f": null, "cmd-shift-j": null, "cmd-1": "mine.add",
         "cmd-2": "mine.showOrHidePanel" }"#;
     folder.write("setup/shortcuts.json", shortcuts);
     let (setup, cx) = open_in(folder, cx);
@@ -420,7 +420,8 @@ fn a_hidden_view_keeps_its_state_and_its_actions_show_it(cx: &mut TestAppContext
 
     // Not for a mod that only floats, and the mod can't have one of its own.
     setup.write_mod("mine", &view_with("showOrHidePanel: () => {}"));
-    let wrong = r#"{ "cmd-t": null, "cmd-f": null, "cmd-2": "floats.showOrHidePanel" }"#;
+    let wrong = r#"{ "cmd-t": null, "cmd-f": null, "cmd-shift-j": null,
+        "cmd-2": "floats.showOrHidePanel" }"#;
     let text = save_shortcuts(&setup, wrong, cx);
     assert_has(&text, "\"cmd-2\": \"floats\" only floats");
     assert_has(&text, "its action \"showOrHidePanel\" never runs");

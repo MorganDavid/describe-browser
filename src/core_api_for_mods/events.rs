@@ -2,19 +2,21 @@
 //! that comes with each. See docs/12-hooks-plan.md#all-events.
 
 use super::{
+    core_downloads::describe_download,
     decisions::{describe_link_press, plain_place},
     plain_tab,
 };
 use crate::{
     browser::{BrowserEvent, Happened, LinkDecision},
     causes::Asker,
+    downloads::DownloadEvent,
     tabs::TabId,
 };
 use gpui_shell::{HostObject, HostValue};
 
 /// A data mod that lists any other name is refused. Keep this in step with
 /// [`TYPES_OF_EVENTS`].
-pub(super) const NAMES_OF_EVENTS: [&str; 8] = [
+pub(super) const NAMES_OF_EVENTS: [&str; 10] = [
     BROWSER_STARTED,
     "tab.onOpen",
     "tab.onShow",
@@ -23,8 +25,12 @@ pub(super) const NAMES_OF_EVENTS: [&str; 8] = [
     "page.onNavigate",
     "page.onLoad",
     "page.onLoadFail",
+    DOWNLOAD_FINISHED,
+    DOWNLOAD_FAILED,
 ];
 pub(super) const BROWSER_STARTED: &str = "browser.onStart";
+const DOWNLOAD_FINISHED: &str = "download.onFinish";
+const DOWNLOAD_FAILED: &str = "download.onFail";
 
 /// Without a catch-all, so that `check` finds misspelled names.
 pub(super) const TYPES_OF_EVENTS: &str = include_str!("../../types/core-data-events.d.ts");
@@ -86,6 +92,25 @@ pub(super) fn describe_event(event: &BrowserEvent) -> (&'static str, HostValue) 
         ),
     };
     (name, plain.into())
+}
+
+/// The same for what happened to a download.
+pub(super) fn describe_download_event(event: &DownloadEvent) -> (&'static str, HostValue) {
+    match event {
+        DownloadEvent::Finished(download) => (
+            DOWNLOAD_FINISHED,
+            HostObject::new()
+                .field("download", describe_download(download))
+                .into(),
+        ),
+        DownloadEvent::Failed { download, problem } => (
+            DOWNLOAD_FAILED,
+            HostObject::new()
+                .field("download", describe_download(download))
+                .field("problem", problem.as_str())
+                .into(),
+        ),
+    }
 }
 
 fn plain_page(tab: TabId, url: &str) -> HostObject {

@@ -27,5 +27,18 @@ declare module "core/data" {
      * Default: the most recently viewed one. Not asked if it was the last tab.
      */
     "tab.onCloseDecision"?(question: { closingTab: Tab }): Answer<string>;
+    /**
+     * A file is coming. Where does it go? `ask` shows you the save dialog, for as long as
+     * you need. `folder` saves it there at once, and never replaces a file: it is a full path
+     * or starts with `~/`, and is made if it isn't there. Not allowed are hidden folders,
+     * `~/Library`, and the folders of the browser and your setup. `nowhere` doesn't download
+     * it. `bytes` is `null` if the website doesn't say. Default: `ask`.
+     */
+    "download.onStartDecision"?(question: {
+      tabId: string,
+      url: string,
+      fileName: string,
+      bytes: number | null,
+    }): Answer<{ where: "ask" } | { where: "folder", folder: string } | { where: "nowhere" }>;
   }
 }

@@ -30,7 +30,7 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 ] }
 ```
 
-A layout without `address-bar` has nowhere to type an address, so keep it if you want one.
+A layout without `address-bar` has nowhere to type an address, so keep it if you want one. Yours replaces the shipped [`layout.json`](layout.json) completely. So also copy the line of `downloads-list` from there, if you want to see your downloads.
 
 Drag the line between two panels to resize them, unless one of them has `"resizable": false`, like the address bar. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 

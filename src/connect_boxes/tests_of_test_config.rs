@@ -25,6 +25,7 @@ use std::{
     rc::Rc,
     time::Duration,
 };
+use uuid::Uuid;
 
 const CHECKLIST: &str = "panel checklist-panel";
 
@@ -81,7 +82,12 @@ fn press_link(setup: &Setup, tab: TabId, url: &str, cx: &mut VisualTestContext) 
 }
 
 /// Reads from a data mod, by putting a view of ours in the place of the tabs. So do this last.
-fn read_from(data_mod: &str, query: &str, setup: &Setup, cx: &mut VisualTestContext) -> Value {
+pub(super) fn read_from(
+    data_mod: &str,
+    query: &str,
+    setup: &Setup,
+    cx: &mut VisualTestContext,
+) -> Value {
     let view = format!(
         "import {{ readFromDataMod }} from \"core/data\";\n{}",
         test_mod(
@@ -719,6 +725,7 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
             assert_eq!(after, before);
         }
         "cmd-f" => assert!(cx.debug_bounds(FIND_BOX).is_some()),
+        "cmd-shift-j" => assert!(cx.debug_bounds(DOWNLOADS).is_some()),
         "cmd-g" | "cmd-shift-g" => {
             // The last of the three, or the second.
             let expected = if key == "cmd-g" { 8 } else { 16 };
@@ -930,12 +937,281 @@ fn press_in_dialog(button: &str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// The files themselves are tested in tests/site_mods_in_webkit.rs, with a real browser.
+pub(super) const DOWNLOADS: &str = "panel floating downloads-list";
+const FILE_URL: &str = "https://example.com/files/report.txt";
+
+/// Starts a download. Returns its ID in the web engine.
+fn send_file(setup: &Setup, name: &str, cx: &mut VisualTestContext) -> Uuid {
+    let tab = newest_tab(setup);
+    setup.web.files.send(tab, FILE_URL, name, Some(20), cx)
+}
+
+/// Answers the save dialog, which must have opened in the Downloads folder.
+fn save_as(file: Option<&Path>, setup: &Setup, cx: &mut VisualTestContext) {
+    assert!(cx.did_prompt_for_new_path());
+    let usual = setup.folder.path().join("home/Downloads");
+    cx.simulate_new_path_selection(|folder| {
+        assert_eq!(folder, usual);
+        file.map(Into::into)
+    });
+    cx.run_until_parked();
+}
+
+/// What is in the folder for files that aren't complete, and in Downloads.
+fn list_files(setup: &Setup) -> [Vec<String>; 2] {
+    ["data/unfinished-downloads", "home/Downloads"].map(|folder| {
+        let files = fs::read_dir(setup.folder.path().join(folder));
+        let files = files.into_iter().flatten().map(|file| file.unwrap());
+        let mut names: Vec<_> = files
+            .map(|file| file.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    })
+}
+
+/// The middle of the only row of the list, if that is a file that has ended.
+const ONLY_ROW: f32 = 40.;
+
+/// Presses a button at the right end of the only row, counted from the right.
+fn press_in_only_row(number: usize, cx: &mut VisualTestContext) {
+    let list = bounds_of(DOWNLOADS, cx);
+    let from_right = 32. + 30. * number as f32;
+    click_in(
+        DOWNLOADS,
+        f32::from(list.size.width) - from_right,
+        ONLY_ROW,
+        cx,
+    );
+    wait_a_second(cx);
+}
+
+fn read_ended_downloads(setup: &Setup, cx: &mut VisualTestContext) -> Vec<Value> {
+    let ended = read_from("downloads", "endedDownloads", setup, cx);
+    ended.as_array().unwrap().clone()
+}
+
+/// Real files are tested in tests/site_mods_in_webkit.rs, with a real browser.
 #[gpui::test]
 fn download_a_file(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     press_open_test_page(&setup, cx);
     assert!(address_of_newest_tab(&setup).contains("download%3D%22change-browse%20test.txt%22"));
+    let elsewhere = setup.folder.path().join("home/Documents");
+    fs::create_dir_all(&elsewhere).unwrap();
+    for (folder, name) in [("home/Downloads", "a.txt"), ("home/Documents", "b.txt")] {
+        let id = send_file(&setup, name, cx);
+        // It arrives while you choose, however long that takes, but nowhere you can see.
+        setup.web.files.receive(id, "It");
+        let before = list_files(&setup)[1].clone();
+        cx.executor().advance_clock(Duration::from_secs(600));
+        cx.run_until_parked();
+        assert!(!setup.web.files.look_at(id).is_stopped);
+        assert_eq!(list_files(&setup)[1], before);
+        let file = setup.folder.path().join(folder).join(name);
+        save_as(Some(&file), &setup, cx);
+        // Then you see that it isn't complete.
+        let unfinished = setup
+            .folder
+            .path()
+            .join(folder)
+            .join(format!("{name}.download"));
+        setup.web.files.receive(id, "It wo");
+        wait_a_second(cx);
+        assert_eq!(fs::read_to_string(&unfinished).unwrap(), "It wo");
+        assert!(!file.exists());
+        setup.web.files.finish(id, "It works.", cx);
+        wait_a_second(cx);
+        assert!(!unfinished.exists());
+        assert_eq!(fs::read_to_string(file).unwrap(), "It works.");
+    }
+    assert_eq!(list_files(&setup), [vec![], vec!["a.txt".to_string()]]);
+    let ended = read_ended_downloads(&setup, cx);
+    assert_eq!(ended.len(), 2);
+    assert_eq!(ended[0]["fileName"], "b.txt");
+    assert_eq!(ended[0]["url"], FILE_URL);
+    assert_eq!(
+        (&ended[0]["bytes"], &ended[0]["state"]),
+        (&9.into(), &"finished".into())
+    );
+}
+
+#[gpui::test]
+fn replace_a_file(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    setup.folder.write("home/Downloads/a.txt", "old");
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    let id = send_file(&setup, "a.txt", cx);
+    save_as(Some(&file), &setup, cx);
+    setup.web.files.receive(id, "ne");
+    wait_a_second(cx);
+    // The old one stays until the new one is complete.
+    assert_eq!(setup.folder.read("home/Downloads/a.txt"), "old");
+    setup.web.files.finish(id, "new", cx);
+    wait_a_second(cx);
+    assert_eq!(setup.folder.read("home/Downloads/a.txt"), "new");
+    assert_eq!(list_files(&setup), [vec![], vec!["a.txt".to_string()]]);
+}
+
+#[gpui::test]
+fn cancel_the_save_dialog(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let id = send_file(&setup, "a.txt", cx);
+    setup.web.files.receive(id, "It");
+    save_as(None, &setup, cx);
+    wait_a_second(cx);
+    assert!(setup.web.files.look_at(id).is_stopped);
+    assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
+    assert!(cx.debug_bounds(DOWNLOADS).is_none());
+    assert_eq!(read_ended_downloads(&setup, cx).len(), 0);
+    assert_ticked(&[], &setup, cx);
+}
+
+#[gpui::test]
+fn the_list_opens_when_a_download_starts(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let save = |name: &str, cx: &mut VisualTestContext| {
+        let id = send_file(&setup, name, cx);
+        let file = setup.folder.path().join("home/Downloads").join(name);
+        save_as(Some(&file), &setup, cx);
+        id
+    };
+    let first = send_file(&setup, "first.txt", cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_none());
+    let file = setup.folder.path().join("home/Downloads/first.txt");
+    save_as(Some(&file), &setup, cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_some());
+    press_keys("escape", cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_none());
+    // It stays closed, whatever the first one does.
+    setup.web.files.receive(first, "half");
+    wait_a_second(cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_none());
+    save("second.txt", cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_some());
+    press_keys("escape", cx);
+    setup.web.files.finish(first, "whole", cx);
+    wait_a_second(cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn cancel_a_running_download(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let id = send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    setup.web.files.receive(id, "half");
+    wait_a_second(cx);
+    press_in_only_row(0, cx);
+    assert!(setup.web.files.look_at(id).is_stopped);
+    assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
+    assert_eq!(read_ended_downloads(&setup, cx).len(), 0);
+    assert_ticked(&[], &setup, cx);
+}
+
+#[gpui::test]
+fn open_the_list_with_its_button(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let id = send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    setup.web.files.finish(id, "whole", cx);
+    wait_a_second(cx);
+    press_keys("escape", cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_none());
+    let bar = bounds_of("panel address-bar", cx);
+    click(point(bar.right() - px(20.), bar.center().y), cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_some());
+
+    press_in_only_row(1, cx);
+    assert_eq!(*setup.shown_files.borrow(), std::slice::from_ref(&file));
+    // One that has gone isn't a mistake of the mod.
+    fs::remove_file(&file).unwrap();
+    press_in_only_row(1, cx);
+    assert_eq!(setup.shown_files.borrow().len(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    fs::write(&file, "whole").unwrap();
+    // The row is taller now, because it says that the file has gone.
+    press_in_only_row(0, cx);
+    assert!(file.exists());
+    assert_eq!(read_ended_downloads(&setup, cx).len(), 0);
+}
+
+#[gpui::test]
+fn find_a_download_after_a_restart(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    let id = send_file(&setup, "a.txt", window);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, window);
+    setup.web.files.finish(id, "whole", window);
+    wait_a_second(window);
+    // What a crash would leave.
+    setup.folder.write("data/unfinished-downloads/left", "half");
+    let (setup, cx) = open_again(setup, cx);
+    assert!(list_files(&setup)[0].is_empty());
+    press_keys("cmd-shift-j", cx);
+    press_in_only_row(1, cx);
+    assert_eq!(*setup.shown_files.borrow(), [file]);
+    let ended = read_ended_downloads(&setup, cx);
+    assert_eq!(ended.len(), 1);
+    assert_eq!(ended[0]["fileName"], "a.txt");
+}
+
+const FILE_FOR_A_FOLDER: &str = "change-browse folder test.txt";
+
+#[gpui::test]
+fn a_mod_chooses_the_folder_of_a_file(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    assert!(address_of_newest_tab(&setup).contains("change-browse%20folder%20test.txt"));
+    for contents in ["first", "second"] {
+        let id = send_file(&setup, FILE_FOR_A_FOLDER, cx);
+        assert!(!cx.did_prompt_for_new_path());
+        assert!(cx.debug_bounds(DOWNLOADS).is_some());
+        setup.web.files.finish(id, contents, cx);
+        wait_a_second(cx);
+    }
+    let folder = "home/Downloads/change-browse test";
+    for (name, contents) in [("", "first"), (" 2", "second")] {
+        let file = format!("{folder}/change-browse folder test{name}.txt");
+        assert_eq!(setup.folder.read(&file), contents);
+    }
+    let steps = [
+        TEST_PAGE,
+        "a_mod_chooses_the_folder_of_a_file",
+        "a_finished_download_is_heard",
+    ];
+    assert_ticked(&steps, &setup, cx);
+}
+
+#[gpui::test]
+fn a_finished_download_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let id = send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    setup.web.files.finish(id, "whole", cx);
+    wait_a_second(cx);
+    assert_ticked(&["a_finished_download_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_failed_download_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let id = send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    setup.web.files.receive(id, "half");
+    setup.web.files.fail(id, "The connection was lost.", cx);
+    wait_a_second(cx);
+    assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
+    let ended = read_ended_downloads(&setup, cx);
+    assert_eq!(ended[0]["state"], "failed");
+    assert_eq!(ended[0]["problem"], "The connection was lost.");
+    assert_ticked(&["a_failed_download_is_heard"], &setup, cx);
 }
 
 #[gpui::test]

@@ -114,7 +114,12 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
         ("Edit", items(&["Cut", "Copy", "Paste", "Select All"])),
         (
             "Tabs",
-            items(&["New Tab", "Close Tab", "Reopen Closed Tab"]),
+            items(&[
+                "New Tab",
+                "Close Tab",
+                "Reopen Closed Tab",
+                "Show Downloads…",
+            ]),
         ),
         (
             "Mods",

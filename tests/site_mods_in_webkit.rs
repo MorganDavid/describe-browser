@@ -52,6 +52,10 @@ const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// with a doctype and no style at all.
 const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" type="image/svg+xml" href="icon.svg"><style>h1 { color: black }</style><h1 id="target">Hello</h1>CONTENT
 <a id="download" href="/report.txt?clicked" download></a>
+<a id="refused" href="/report.txt?refused" download></a>
+<a id="cut" href="/cut.bin" download></a>
+<a id="slow" href="/slow.bin" download></a>
+<a id="late" href="/late.txt" download></a>
 <button id="move" onclick="history.pushState(null, '', '/elsewhere/page')"></button>
 <script>
 document.cookie = "who=you; path=/";
@@ -106,6 +110,8 @@ struct Website {
     /// Only this page gets orders. Others may be in another tab, or in a browser that
     /// has quit.
     newest_page: String,
+    /// Of a file that comes in two parts.
+    may_send_the_rest: bool,
     /// Every address that was asked for, with its host.
     requests: Vec<String>,
     /// The address of each request that came with a cookie.
@@ -192,6 +198,8 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
             headers = "Content-Disposition: attachment\r\n".into();
             REPORT.into()
         }
+        "/cut.bin" | "/slow.bin" => return send_half_a_file(stream, page == "/slow.bin"),
+        "/late.txt" => return send_a_file_in_two_parts(stream, website),
         "/favicon.ico" => String::new(),
         _ if page.ends_with(".svg") => {
             kind = "image/svg+xml";
@@ -244,6 +252,33 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
         content.len()
     )
     .ok()
+}
+
+/// Closes the connection then, or leaves it to the browser to do that.
+fn send_half_a_file(mut stream: TcpStream, waits: bool) -> Option<()> {
+    let half = vec![b'a'; 500_000];
+    let headers = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+         Content-Length: 1000000\r\n\r\n";
+    stream.write_all(headers.as_bytes()).ok()?;
+    stream.write_all(&half).ok()?;
+    if waits {
+        stream.read_exact(&mut [0]).ok()?;
+    }
+    Some(())
+}
+
+/// The second part only when the test says so.
+fn send_a_file_in_two_parts(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
+    let (first, second) = REPORT.split_at(3);
+    let headers = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n";
+    let length = REPORT.len();
+    write!(stream, "{headers}Content-Length: {length}\r\n\r\n{first}").ok()?;
+    let (state, news) = &**website;
+    let state = state.lock().ok()?;
+    let is_early = |state: &mut Website| !state.may_send_the_rest;
+    let waited = news.wait_timeout_while(state, LONGEST_WAIT, is_early);
+    drop(waited.ok()?);
+    stream.write_all(second.as_bytes()).ok()
 }
 
 /// An empty one means that the page should ask again.
@@ -328,7 +363,8 @@ impl Browser {
         }
     }
 
-    /// What every start opens, each in a tab. The last one is on screen.
+    /// What every start opens, each in a tab. The last one is on screen. Nobody can press
+    /// Save in a test, so this mod also says where downloads go.
     fn open_first(&self, addresses: &[&str]) {
         let opener = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
         self.write("mods/opener/mod.json", opener);
@@ -336,7 +372,16 @@ impl Browser {
             "mods/opener/main.js",
             &format!(
                 r#"import {{ openTab }} from "core/tabs";
-export default {{ events: {{ "browser.onStart": () => {{ {}.forEach((page) => openTab(page)); }} }} }};"#,
+export default {{
+  events: {{
+    "browser.onStart": () => {{ {}.forEach((page) => openTab(page)); }},
+    "download.onFail": ({{ download }}) => console.log(`${{download.fileName}} failed`),
+  }},
+  decisions: {{
+    "download.onStartDecision": ({{ url }}) => url.endsWith("?refused")
+      ? {{ where: "nowhere" }} : {{ where: "folder", folder: "~/Downloads" }},
+  }},
+}};"#,
                 json!(addresses)
             ),
         );
@@ -530,6 +575,15 @@ export default {{ events: {{ "browser.onStart": () => {{ {}.forEach((page) => op
         }
     }
 
+    fn wait_for_log(&self, text: &str) {
+        let began = Instant::now();
+        while !self.log().contains(text) {
+            let log = self.log();
+            assert!(began.elapsed() < LONGEST_WAIT, "no {text:?} in {log}");
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// What `change-browse config-problems` prints, and its exit code.
     fn ask_for_problems(&self) -> (String, i32) {
         let output = self.command().arg("config-problems").output().unwrap();
@@ -661,6 +715,26 @@ fn site_mods_work_in_webkit() {
     browser.assert_no_problems();
 }
 
+/// In the place of the shipped address bar. It stops one download when a part has arrived.
+const CANCELER: &str = r#"import { View, div } from "gpui-kit";
+import { cancelDownload, getRunningDownloads } from "core/downloads";
+
+export default class Canceler extends View {
+  actions = { focusAddressField: () => {} }; // For Cmd+L.
+  render(cx) {
+    const slow = getRunningDownloads().find((it) => it.fileName === "slow.bin");
+    if (slow?.receivedBytes > 0 && slow.bytes === 1000000) {
+      cx.spawn(async (cx) => {
+        await cx.sleep(0);
+        cancelDownload(slow.id);
+        console.log("canceled slow.bin");
+      });
+    }
+    return div();
+  }
+}
+"#;
+
 /// Not a site mod either. The first one was saved by a tab that had nothing else to show.
 fn files_are_downloaded(browser: &Browser) {
     browser.wait_for_file("home/Downloads/report.txt");
@@ -670,6 +744,57 @@ fn files_are_downloaded(browser: &Browser) {
     let after = browser.click("#download");
     assert_eq!(after["id"], page["id"]);
     browser.wait_for_file("home/Downloads/report 2.txt");
+
+    // It is seen in its folder while it arrives. WebKit goes on writing to it there, which
+    // Apple doesn't promise.
+    browser.click("#late");
+    let unfinished = browser
+        .folder
+        .path()
+        .join("home/Downloads/late.txt.download");
+    let began = Instant::now();
+    while fs::read_to_string(&unfinished).ok().as_deref() != Some(&REPORT[..3]) {
+        assert!(began.elapsed() < LONGEST_WAIT, "{}", browser.log());
+        thread::sleep(Duration::from_millis(50));
+    }
+    let (state, news) = &*browser.website;
+    state.lock().unwrap().may_send_the_rest = true;
+    news.notify_all();
+    browser.wait_for_file("home/Downloads/late.txt");
+    assert!(!unfinished.exists());
+
+    browser.write(
+        "mods/address-bar/mod.json",
+        r#"{ "type": "view", "entry": "main.js", "core": "1" }"#,
+    );
+    browser.write("mods/address-bar/main.js", CANCELER);
+    browser.assert_no_problems();
+    for link in ["#refused", "#cut", "#slow"] {
+        assert_eq!(browser.click(link)["id"], page["id"]);
+    }
+    browser.wait_for_log("cut.bin failed");
+    browser.wait_for_log("canceled slow.bin");
+    // Nothing is left of these three, anywhere.
+    let list = |folder: &str| {
+        let files = fs::read_dir(browser.folder.path().join(folder)).unwrap();
+        let mut names: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    // The name of the data folder depends on where the setup folder is.
+    let setups = "home/Library/Application Support/dev.changebrowse.browser/other-setups";
+    let unfinished: Vec<_> = fs::read_dir(browser.folder.path().join(setups))
+        .unwrap()
+        .map(|folder| folder.unwrap().path().join("unfinished-downloads"))
+        .filter(|folder| folder.is_dir())
+        .collect();
+    assert_eq!(unfinished.len(), 1);
+    assert_eq!(fs::read_dir(&unfinished[0]).unwrap().count(), 0);
+    assert_eq!(
+        list("home/Downloads"),
+        ["late.txt", "report 2.txt", "report.txt"]
+    );
+    assert!(!browser.log().contains("slow.bin failed"));
 }
 
 /// Says what it found, and colours it. It is a data mod, so the colours stay.
