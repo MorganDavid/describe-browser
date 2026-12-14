@@ -144,9 +144,9 @@ A floating panel is always in the middle today. It blocks the page, and a click 
     ] }
   ],
   "floating": [
-    { "mod": "search-box", "position": "center", "frameless": true, "width": 640 },
+    { "mod": "search-box", "position": "center", "frameless": true },
     { "mod": "installed-mods-list", "position": "center", "width": 480, "height": 640 },
-    { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false, "width": 360 }
+    { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false }
   ],
   "menu": {
     "tabs": [
@@ -189,10 +189,11 @@ Today the browser draws a frame around every floating panel: a bar with the titl
 | | With a frame, as today | `"frameless": true` |
 |---|---|---|
 | **Title, ×, border, shadow, background** | The browser | The mod, or nobody |
+| **Width and height** | `layout.json`, as today | [The mod](#the-size) |
 | **Closing it** | ×, Escape, or the mod | Escape, or the mod, with `closeFloatingPanel()` |
 | **Good for** | Lists and settings, which then all look the same | `search-box`, which has no × in Arc, and `find-in-page` |
 
-- **A broken mod can't trap you.** If a frameless mod has an error, the browser draws the usual frame around the panel, with the error and a ×.
+- **A broken mod can't trap you.** If a frameless mod has an error, the browser draws the usual frame around the panel, with the error and a ×, 440 wide.
 - **A click outside** does the same with and without a frame.
 - `find-in-page` and `search-box` draw a box with round corners and a shadow themselves, in theme colours. The shadow may go beyond the panel's edge.
 
@@ -206,19 +207,39 @@ Today the browser draws a frame around every floating panel: a bar with the titl
 
 ### The size
 
-A fixed height breaks as soon as a theme has a larger font. **So `height` can be left out, and then the panel is as high as what the mod draws.**
+**A frameless panel has no size of its own. It is exactly as large as what the mod draws.** So the two can't differ, and a click beside the box is always a click outside. `layout.json` has no `width` or `height` for it, and `check` says so if it does.
 
-| In `layout.json` | The panel |
+```js
+render() {
+  return h_flex().id("find").w("24rem").p(10).gap(4)   // This is the panel.
+    .bg(theme.background).rounded(12).shadow_xl()
+    .child(TextField.new(this.field).flex_1())
+    .child(`${this.current + 1}/${this.count}`);
+}
+```
+
+**Tried on 14 December 2026**, in a copy of the browser, with real clicks of macOS on a real page:
+
+| Question | Answer |
 |---|---|
-| `width` | Always needed. A text field has no width of its own, and the box would jump when "9 of 12" becomes "10 of 12" |
-| No `height` | As high as the mod, and never higher than the page. For small boxes, such as `find-in-page` and `search-box` |
-| `height` | Fixed, as today. For lists that scroll, such as `installed-mods-list` |
+| Is the panel as large as the box you see? | Yes, exactly, also when it grows or has no width. Two ways to write a mod went wrong, see below |
+| A box in a corner that stays: who gets a click beside it? | The page, from the first pixel beside it |
+| And a click in the box? | Only the mod |
+| `closeOnClickOutside`: what does a click beside it do? | It closes the box, and the page doesn't hear it |
 
-- **`width` is for the normal font size, and grows with the font of the theme.** So does `height`, if there is one.
-- **There is no invisible rest.** The panel ends where the mod ends, and clicks beside it go to the page.
-- A mod without a `height` doesn't use `size_full()` or `flex_1()` from top to bottom, because there is no height to fill. `search-box` needs a small change for that.
+**What went wrong:** one mod had an invisible margin of 50 around its box. The panel was then 50 larger on each side, and a click there did nothing. The other was larger than the window, see the end of this section.
 
-**To test first:** whether a mod's view can tell the panel its height, and whether clicks beside the panel reach the page, since the page is a view of macOS below ours.
+**Why not a fixed size in `layout.json`, which the mod fills?** It was tried too. Two lines of text needed 77, but the file said 60, so they were cut off. With a larger font they needed 99. The file can't know that, and whoever changes the mod would have to change the file as well.
+
+**What the skill has to say**, because it is all that an agent can get wrong:
+
+1. What `render()` returns is the box. Don't put anything around it, such as a margin or a `div` to place it in the middle. The browser places it.
+2. Give it a width, in `rem`, so that it grows with the font. Without one, it is as wide as its text, and a text field is tiny. Leave the height out.
+3. A long list gets a `max_h` and scrolls.
+
+**`check` also warns** if the outermost element of a frameless mod has no background, because that is how the mistake with the margin looks. gpui-shell can describe what a mod draws, but this warning hasn't been tried.
+
+**Still to solve in step 3:** a box that is wider than the window. The panel stops at the window, but the mod's box went on.
 
 ## Steps
 
@@ -226,7 +247,7 @@ A fixed height breaks as soon as a theme has a larger font. **So `height` can be
 |---|---|---|
 | 1. `core/page`, with its three functions and theme colours, for the main page | M | A test in real WebKit finds, highlights and returns the matches, also with strict rules for styles |
 | 2. Frames, and pages that change | M | A match in a frame of another site is counted |
-| 3. `position`, `frameless`, `closeOnClickOutside`, and a `height` that can be left out, for floating panels | M | You can click a link while a panel is open in a corner, nothing is cut off with a font twice as large, and a broken frameless mod can be closed. `search-box` is frameless too |
+| 3. `position`, `frameless` and `closeOnClickOutside` for floating panels, also in the skill | M | You can click a link while a panel is open in a corner, nothing is cut off with a font twice as large, and a broken frameless mod can be closed. `search-box` is frameless too |
 | 4. The mod `find-in-page`, and Cmd+F, Cmd+G and Cmd+Shift+G | S | The steps in `test-config/` work, and typing a word quickly searches once |
 
 Steps 1, 3 and 4 give a useful Cmd+F. Step 2 can follow.
