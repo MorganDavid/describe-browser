@@ -12,7 +12,8 @@ use crate::{
     temporary_folder::TemporaryFolder,
 };
 use gpui::{
-    Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px, size,
+    Hsla, Modifiers, MouseButton, NavigationDirection, Pixels, Point, Rgba, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 use serde_json::Value;
 use std::{
@@ -675,6 +676,16 @@ fn site_mods_stay_away_from_a_site(cx: &mut TestAppContext) {
     assert!(left_alone().is_empty());
 }
 
+const ON_PAGE: Point<Pixels> = point(px(700.), px(400.));
+const ON_LIST_OF_TABS: Point<Pixels> = point(px(60.), px(300.));
+const NONE_HELD: Modifiers = Modifiers {
+    control: false,
+    alt: false,
+    shift: false,
+    platform: false,
+    function: false,
+};
+
 /// The keys in a `shortcuts.json`, also those that are turned off.
 fn read_keys(file: &str) -> BTreeSet<String> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
@@ -687,7 +698,11 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
     let shown = setup.find_shown_tab(cx).unwrap();
     let before = setup.web.open_tabs();
     let calls_before = setup.web.calls(shown).len();
-    press_keys(key, cx);
+    match key {
+        "mouse-back" => press_side_button(NavigationDirection::Back, ON_PAGE, NONE_HELD, cx),
+        "mouse-forward" => press_side_button(NavigationDirection::Forward, ON_PAGE, NONE_HELD, cx),
+        _ => press_keys(key, cx),
+    }
     let after = setup.web.open_tabs();
     let opened = || {
         assert_eq!(after.len(), before.len() + 1, "{key}");
@@ -745,7 +760,8 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
         "cmd--" => assert_eq!(asked_of_page(), ["zoom 0.9"]),
         "cmd-0" => assert_eq!(asked_of_page(), ["zoom 1"]),
         "cmd-r" => assert_eq!(asked_of_page(), ["reload"]),
-        "cmd-[" => assert_eq!(asked_of_page(), ["back"]),
+        "cmd-[" | "mouse-back" => assert_eq!(asked_of_page(), ["back"]),
+        "mouse-forward" => assert_eq!(asked_of_page(), ["forward"]),
         _ => panic!("{key} is in the list, but this test doesn't know what it should do"),
     }
 }
@@ -774,6 +790,16 @@ fn the_listed_shortcuts_work(cx: &mut TestAppContext) {
     assert_eq!(keys_of(0), ours);
     // Those that the test config changes are only in its own list.
     assert_eq!(keys_of(1), shipped.difference(&ours).cloned().collect());
+}
+
+#[gpui::test]
+fn go_back_with_the_side_of_the_mouse(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    let before = setup.web.calls(tab).len();
+    press_side_button(NavigationDirection::Back, ON_PAGE, NONE_HELD, cx);
+    press_side_button(NavigationDirection::Forward, ON_LIST_OF_TABS, NONE_HELD, cx);
+    assert_eq!(setup.web.calls(tab)[before..], ["back", "forward"]);
 }
 
 /// Returns what was in the file before.

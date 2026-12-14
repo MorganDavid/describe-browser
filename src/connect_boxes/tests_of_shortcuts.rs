@@ -3,7 +3,7 @@
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::color_at};
 use crate::temporary_folder::TemporaryFolder;
-use gpui::{Rgba, TestAppContext, VisualTestContext};
+use gpui::{Modifiers, NavigationDirection, Rgba, TestAppContext, VisualTestContext, point, px};
 
 /// Opens with your `shortcuts.json`, the shipped layout and these mods of yours: the
 /// kind, name and code of each.
@@ -140,6 +140,32 @@ fn enter_in_the_address_bar_loads_a_page_once(cx: &mut TestAppContext) {
     cx.simulate_input("typed.example");
     press_keys("enter", cx);
     assert_eq!(setup.web.calls(tab)[1..], ["load https://typed.example"]);
+}
+
+#[gpui::test]
+fn the_side_buttons_of_the_mouse_are_like_keys(cx: &mut TestAppContext) {
+    use NavigationDirection::{Back, Forward};
+    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let tab = setup.web.open_tabs()[0];
+    let on_page = point(px(700.), px(400.));
+    let none = Modifiers::default();
+    press_side_button(Back, on_page, none, cx);
+    press_side_button(Forward, on_page, none, cx);
+    // The press is for the page, because no shortcut has a key held down.
+    press_side_button(Back, on_page, Modifiers::command(), cx);
+    // Also while a box over the page has the keyboard.
+    press_keys("cmd-t", cx);
+    press_side_button(Back, on_page, none, cx);
+    assert!(is_floating_panel_open(cx));
+    assert_eq!(setup.web.calls(tab)[1..], ["back", "forward", "back"]);
+    press_keys("escape", cx);
+
+    let yours = r#"{ "mouse-back": null, "mouse-forward": "browser.reloadPage" }"#;
+    let text = save_shortcuts(&setup, yours, cx);
+    assert!(!text.contains("shortcuts.json: "), "{text}");
+    press_side_button(Back, on_page, none, cx);
+    press_side_button(Forward, on_page, none, cx);
+    assert_eq!(setup.web.calls(tab)[4..], ["reload"]);
 }
 
 #[gpui::test]

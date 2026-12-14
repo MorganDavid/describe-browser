@@ -39,6 +39,7 @@ The example needs no new code in a mod: `history` already remembers the last 100
 | Ctrl+Tab, Ctrl+Shift+Tab | `tab-organizer.showNextTab`, `showPreviousTab` | Mod, **new**. In the order you see, not the order of opening |
 | Cmd+W | `browser.closeShownTab` | Browser |
 | Cmd+[, Cmd+] | `browser.goBack`, `browser.goForward` | Browser |
+| The back and forward buttons on the side of a mouse, `mouse-back` and `mouse-forward` | `browser.goBack`, `browser.goForward` | Browser |
 | Cmd+R | `browser.reloadPage` | Browser |
 | Cmd+=, Cmd++, Cmd+-, Cmd+0 | `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom` | Browser. They change only the page, and only in that tab |
 | Cmd+Shift+T | `history.reopenLastClosedTab` | Mod. [To decide](#decisions): ship it, or leave it out |
@@ -99,6 +100,7 @@ flowchart LR
 |---|---|
 | **Pages** | A page never sees a key that has a shortcut |
 | **Text fields** | A shortcut also wins while you type in the address bar. So it needs Cmd or Ctrl, or is a key from F1 up. Plain letters, and Option with a letter, are for typing |
+| **The side buttons of a mouse** | `mouse-back` and `mouse-forward` work like keys, wherever the pointer is. With a key held down, the page gets the press. Other mouse buttons can't have a shortcut |
 | **Keys you can't use** | Cmd+Q, and cut, copy, paste and select all |
 | **Not now** | Two keys in a row, such as Cmd+K then S, and shortcuts that work in other apps or only in one place |
 | **A wrong line** | Is skipped, and the others work. The shipped line for that key stays |

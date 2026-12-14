@@ -244,6 +244,15 @@ pub fn connect_boxes(
     );
     let menu_bar = MenuBar::new(actions.clone(), problems.clone(), &mod_finder, cx);
     let shortcuts = Shortcuts::new(actions, problems.clone(), cx);
+    let told = shortcuts.downgrade();
+    window_layout.update(cx, |layout, _| {
+        layout.when_side_button_of_mouse_is_pressed(move |button, cx| {
+            told.update(cx, |shortcuts, cx| {
+                shortcuts.press_side_button_of_mouse(button, cx)
+            })
+            .unwrap_or(false)
+        });
+    });
     let told = data_mods.clone();
     let started = LiveReload::start(
         mod_finder,
@@ -432,7 +441,8 @@ mod tests {
     };
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use gpui::{
-        Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
+        Bounds, Modifiers, MouseButton, NavigationDirection, Pixels, Point, TestAppContext,
+        VisualTestContext, point, px,
     };
     use std::{cell::RefCell, path::Path};
 
@@ -675,6 +685,19 @@ export default class TestMod extends View {{
             cx.simulate_keystrokes(key);
             cx.run_until_parked();
         }
+    }
+
+    /// Presses a button on the side of the mouse, and lets it go.
+    pub(super) fn press_side_button(
+        button: NavigationDirection,
+        at: Point<Pixels>,
+        held: Modifiers,
+        cx: &mut VisualTestContext,
+    ) {
+        let button = MouseButton::Navigate(button);
+        cx.simulate_mouse_down(at, button, held);
+        cx.simulate_mouse_up(at, button, held);
+        cx.run_until_parked();
     }
 
     pub(super) fn click_panel(y: f32, cx: &mut VisualTestContext) {

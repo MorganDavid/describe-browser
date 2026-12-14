@@ -12,6 +12,8 @@ export const SHORTCUTS = [
       { key: "cmd-1", name: "Cmd+1", does: "Opens example.com in a new tab" },
       { key: "cmd-2", name: "Cmd+2", does: "Opens the test page, like the button above" },
       { key: "cmd-]", name: "Cmd+]", does: "Doesn't go forward, because it is turned off here" },
+      { key: "mouse-back", name: "Mouse: back", does: "Goes back. It is a button on the side of some mice" },
+      { key: "mouse-forward", name: "Mouse: forward", does: "Goes forward" },
     ],
   },
   {
