@@ -1351,7 +1351,7 @@ fn the_list_opens_without_the_address_bar(cx: &mut TestAppContext) {
 
 /// Lets this much time pass, and draws every frame that was asked for meanwhile. Returns
 /// whether something still moves.
-fn watch_for(milliseconds: u64, cx: &mut VisualTestContext) -> bool {
+pub(super) fn watch_for(milliseconds: u64, cx: &mut VisualTestContext) -> bool {
     let mut still_moves = false;
     for _ in 0..milliseconds / 16 {
         cx.executor().advance_clock(Duration::from_millis(16));
@@ -1721,6 +1721,40 @@ fn swipe_and_pinch_a_page(cx: &mut TestAppContext) {
         click_in("panel address-bar", x, 22., cx);
     }
     assert_eq!(setup.web.calls(tab)[before..], ["forward"]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn only_what_changed_is_redrawn(cx: &mut TestAppContext) {
+    const COUNTER: &str = "redraw-counter-panel info: The code of this panel ran ";
+    let (setup, cx) = open_test_config(cx);
+    let count_runs = |setup: &Setup| {
+        let said = setup.take_problems();
+        said.iter().filter(|said| said.starts_with(COUNTER)).count()
+    };
+    assert!(count_runs(&setup) > 0);
+    let tab = setup.web.open_tabs()[0];
+    // What WebKit says after Back and Forward.
+    for (url, title, ways_to_go) in [
+        ("https://example.com/first", "First", (false, true)),
+        ("https://example.org/second", "Second", (true, false)),
+        ("https://example.com/first", "First", (false, true)),
+    ] {
+        setup.web.set_url(tab, url, cx);
+        setup.web.set_ways_to_go(tab, ways_to_go, cx);
+        setup.web.set_title(tab, title, cx);
+        // The icon beside the title in the list of tabs.
+        let icon = cx.debug_bounds(match title {
+            "First" => "letter of https://example.com/first",
+            _ => "letter of https://example.org/second",
+        });
+        let tabs = bounds_of("panel vertical-tabs", cx);
+        assert!(icon.is_some_and(|icon| tabs.contains(&icon.center())));
+    }
+    assert_eq!(count_runs(&setup), 0);
+    // It isn't stuck: this changes how everything looks.
+    click_in("panel theme-toggle-panel", 40., 24., cx);
+    assert!(count_runs(&setup) > 0);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

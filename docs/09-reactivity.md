@@ -1,6 +1,8 @@
 # 9. Reactivity
 
 > **Stage 1 is built, also for data mods** (13 December 2026). The functions are called `readFromDataMod` and `runAction`, not `useDatamod` and `datamod`. See the [build plan](11-data-mods-plan.md#what-mods-look-like).
+>
+> **Views are now selective too** (15 December 2026). A change runs only the mods that read it, by the exact key, and only their panels are drawn again. That replaces stage 2. See [Redraw only what changed](23-redraw-only-what-changed-plan.md). Queries of data mods still all run again when a tab changes, as in stage 1.
 
 How a change anywhere reaches the screen. One model covers core facts, saved settings and data mods.
 
@@ -33,9 +35,11 @@ flowchart LR
 
 **The gap we leave for later** is two functions in the core, `read(key)` and `publish(key)`. From day one, every read and every change passes its detailed key, such as `tab:<id>`. Stage 1 ignores the key, stage 2 uses only the first part, and stage 3 uses all of it. Moving up a stage changes those two functions and no mods.
 
+**What was built instead of stage 2.** Views already passed exact keys to `read(key)`, so the rougher names weren't needed. The core keeps one set of keys for each running mod, not for each view in it, and there are no version numbers: a key is only published after a real change.
+
 **Stage 2 may be enough for good.** "Redraw all the tabs when any tab changes" is perfectly acceptable if it takes a millisecond or two. Herdr works at about this level.
 
-**Stage 1 has one known weakness.** Loading pages report progress many times a second, which would redraw everything each time. Grouping to once per frame limits it, and it is fine for a prototype, but it would waste battery in daily use.
+**Stage 1 had one known weakness.** Loading pages report progress many times a second, which redrew everything each time. Swiping back on a website stuttered because of it.
 
 The rest of this document describes the full design, stage 3. Stages 1 and 2 are the same with less precise keys.
 
@@ -264,12 +268,14 @@ All pass. Number 4 was tested with a data mod that isn't installed, because noth
 7. A view that doesn't read bookmarks isn't redrawn.
 8. Measure test 6 again. If it fits comfortably within a frame, don't build stage 3.
 
+Number 7 passes, and no mod was edited for it. Number 8 wasn't measured again. Swipes were: see [the numbers](23-redraw-only-what-changed-plan.md#what-was-measured).
+
 ## Requirements
 
 | ID | Requirement | Level |
 |---|---|---|
 | RX-1 | A view redraws when anything it read changes, with no subscribing | Must |
-| RX-2 | A view is not redrawn by sources it didn't read (stage 2) | Must for the first real version |
+| RX-2 | A view is not redrawn by sources it didn't read (stage 2). Built, for each mod and not for each view in it | Must for the first real version |
 | RX-3 | Core facts, settings and data mods all follow the same model | Must |
 | RX-4 | Each view redraws at most once per frame | Must |
 | RX-5 | An unchanged result stops the update (stage 3) | Later, if measured as needed |
