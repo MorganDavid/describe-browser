@@ -91,7 +91,7 @@ pub fn choose_layout(files: Vec<TextFile>) -> ChosenLayout {
                     file: Some(file),
                 };
             }
-            Err(error) => errors.push(format!("{path}: {error}")),
+            Err(error) => errors.push(format!("Layout error in {path}: {error}")),
         }
     }
     ChosenLayout {
@@ -720,7 +720,7 @@ mod tests {
             let (panels, layout) = choose(yours);
             assert_eq!(panels, [("shipped".into(), "shipped".into())], "{yours}");
             assert_eq!(layout.errors.len(), 1, "{yours}");
-            assert!(layout.errors[0].starts_with("yours: "));
+            assert!(layout.errors[0].starts_with("Layout error in yours: "));
             assert!(layout.errors[0].contains(expected), "{}", layout.errors[0]);
             assert_eq!(layout.file, Some("shipped".into()));
         }

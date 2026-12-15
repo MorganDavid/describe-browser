@@ -371,7 +371,7 @@ fn choose_themes_in_the_config(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     assert!(
-        text.contains("no theme \"drak\". There are: default-dark, default-light"),
+        text.contains("no theme \"drak\". Available themes: default-dark, default-light"),
         "{text}"
     );
 }
@@ -401,11 +401,16 @@ fn choosing_another_config_offers_a_restart(cx: &mut TestAppContext) {
     setup.folder.write("setup/settings.json", OTHER_CONFIG);
     wait_until_saves_are_noticed(cx);
     assert!(is_restart_offered(cx));
-    assert!(cx.debug_bounds("notice").is_some());
+    let (notice, pages) = (bounds_of("notice", cx), bounds_of("pages", cx));
+    assert_eq!(
+        (notice.left(), notice.right()),
+        (pages.left(), pages.right())
+    );
+    assert_eq!(notice.bottom(), pages.top());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
-    let notice =
-        "You chose Checklist Other. To use it, choose Mods → Restart to Use Checklist Other.";
+    let notice = "Config switch detected: looks like you switched to Checklist Other. You need to \
+                  restart the browser when switching to a new config.";
     assert!(text.contains(notice), "{text}");
     // Only after the restart.
     assert!(
@@ -567,7 +572,7 @@ fn a_broken_theme_at_the_start_is_replaced(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     assert!(
-        text.contains("Using default-light and default-dark."),
+        text.contains("Using default-light and default-dark until this is fixed."),
         "{text}"
     );
 }
@@ -1963,8 +1968,12 @@ fn a_wrong_menu_item_is_explained(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("menu-problems").is_some());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
-    let expected = "the menu item \"Reopen Closed Tab\": the mod \"history\" has no action";
-    assert!(text.contains(expected), "{text}");
+    for expected in [
+        "Broken menu item \"Reopen Closed Tab\" in ",
+        "layout.json: the mod \"history\" has no action",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
     setup
         .folder
         .write("setup/configs/checklist/layout.json", &before);

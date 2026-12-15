@@ -181,9 +181,12 @@ impl MenuBar {
         let mut unavailable = Vec::new();
         for item in self.items.tabs.iter().chain(&self.items.mods) {
             if let Err(error) = self.actions.check(&item.runs, cx) {
-                let file = self.file.iter().map(|file| format!("{}: ", file.display()));
+                let file = self
+                    .file
+                    .iter()
+                    .map(|file| format!(" in {}", file.display()));
                 let file: String = file.collect();
-                problems.push(format!("{file}the menu item {:?}: {error}", item.title));
+                problems.push(format!("Broken menu item {:?}{file}: {error}", item.title));
                 unavailable.push(item.clone());
             }
         }
@@ -289,7 +292,7 @@ impl MenuBar {
     fn tell_failures(&self, cx: &mut Context<Self>) {
         let failed = self.failed.iter();
         let failed = failed
-            .map(|(item, error)| format!("The menu item {:?} failed: {error}", item.title))
+            .map(|(item, error)| format!("Menu item {:?} failed: {error}", item.title))
             .collect();
         self.problems.update(cx, |problems, cx| {
             problems.set_current_problems(About::Menu, failed, cx);

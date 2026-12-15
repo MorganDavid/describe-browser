@@ -546,7 +546,7 @@ impl Databases {
             Some((connection, backup)) => {
                 let day = backup.file_stem().unwrap_or_default().to_string_lossy();
                 let instead = format!(
-                    "The backup from the start of {day} is used instead, so later changes are missing"
+                    "Restored the backup from the start of {day}. Anything saved after that is missing"
                 );
                 (connection, instead)
             }
@@ -556,7 +556,7 @@ impl Databases {
             }
         };
         self.tell(format!(
-            "{} was damaged. {instead}. The damaged file is {}",
+            "Damaged file: could not read {}. {instead}. The damaged file was kept at {}",
             owner.describe(),
             damaged.display()
         ));
@@ -580,7 +580,7 @@ impl Databases {
         {
             // What is being saved now matters more.
             self.tell(format!(
-                "could not back up {}: {}",
+                "Backup failed for {}: {}",
                 owner.describe(),
                 describe_error(&error)
             ));
@@ -1177,7 +1177,7 @@ mod tests {
         let news = news(&mut heard);
         assert_eq!(news.len(), 1);
         assert!(
-            news[0].contains("the data of notes was damaged"),
+            news[0].contains("Damaged file: could not read the data of notes."),
             "{news:?}"
         );
         assert!(news[0].contains("2020-01-01"), "{news:?}");

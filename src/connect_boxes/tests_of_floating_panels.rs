@@ -179,9 +179,10 @@ fn a_menu_item_is_grey_until_its_action_exists(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     for expected in [
-        "setup/configs/test/layout.json: the menu item \"Hello\": there is no mod \"mine\"",
-        "the menu item \"Needs\": tab-opener.openTypedText must be told something.",
-        "the menu item \"Float\": \"vertical-tabs\" can't float yet. Add { \"mod\": \"vertical-tabs\"",
+        "Broken menu item \"Hello\" in ",
+        "setup/configs/test/layout.json: there is no mod \"mine\"",
+        "layout.json: tab-opener.openTypedText must be told something.",
+        "layout.json: \"vertical-tabs\" can't float yet. Add { \"mod\": \"vertical-tabs\"",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
@@ -195,7 +196,7 @@ fn a_menu_item_is_grey_until_its_action_exists(cx: &mut TestAppContext) {
     // A failure is told until it works.
     choose_menu_item("Mods", "Hello", cx);
     let (text, _) = setup.ask_for_problems(cx);
-    let expected = "The menu item \"Hello\" failed: mine.hello() failed: ";
+    let expected = "Menu item \"Hello\" failed: mine.hello() failed: ";
     assert!(text.contains(expected), "{text}");
     choose_menu_item("Mods", "Hello", cx);
     let (text, _) = setup.ask_for_problems(cx);

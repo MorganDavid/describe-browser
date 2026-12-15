@@ -89,7 +89,7 @@ fn the_web_engine_runs_a_copy_until_the_folder_is_loaded_again(cx: &mut TestAppC
 fn a_mistake_leaves_the_version_before_it_running(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_site_mod(ORDINARY, "https://example.com/*", cx);
     let before = find_running(&setup);
-    let still_running = "previous version is still running";
+    let still_running = "The previous version keeps running";
     setup
         .folder
         .write("setup/configs/test/mods/hide/manifest.json", "{");
@@ -329,7 +329,7 @@ fn block_rules_follow_the_settings(cx: &mut TestAppContext) {
 
     // The version that runs doesn't know the new site, and the new one has a mistake.
     write_blocker(&setup.folder, "{");
-    assert_problem(&["ads.json", "still running"], &setup, cx);
+    assert_problem(&["ads.json", "keeps running"], &setup, cx);
     assert!(find_running(&setup).is_some());
     let another = NEVER_ON_MY_BANK.replace("mybank", "another");
     setup.folder.write(SETTINGS, &another);

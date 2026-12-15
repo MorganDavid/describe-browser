@@ -1576,7 +1576,10 @@ mod tests {
         let paths =
             |files: Vec<TextFile>| -> Vec<_> { files.into_iter().map(|it| it.path).collect() };
         let default_layout = default.join("layout.json");
-        assert_eq!(paths(finder.read_layout_files()), std::slice::from_ref(&default_layout));
+        assert_eq!(
+            paths(finder.read_layout_files()),
+            std::slice::from_ref(&default_layout)
+        );
         // Its mods are in the app, so they aren't yours.
         assert!(!finder.is_in_your_folder(&default.join("mods/tabs")));
 

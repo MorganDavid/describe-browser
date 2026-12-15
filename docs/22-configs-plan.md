@@ -100,7 +100,7 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 **You switch by changing `config` in `settings.json`, and then restarting.** Every start reads one config from scratch, so nothing of the old one is left running.
 
 - **The browser notices the change.** It already watches `settings.json` for `neverOn`. When the file changes, it reads `config` and compares it with the config it started with. Only if they differ does anything happen.
-- **A notice at the top of the window:** "You chose Custom. To use it, choose Mods → Restart to Use Custom." It goes away if `config` is set back.
+- **A notice above the page:** "Config switch detected: looks like you switched to Custom. You need to restart the browser when switching to a new config." It goes away if `config` is set back.
 - **A menu item, Mods → Restart to Use Custom,** only while a change is waiting. It uses the restart code that "Restart Without Your Mods" uses (`src/restart.rs`).
 - **Running downloads:** before restarting, a macOS dialog says how many will stop, and asks.
 - **Tabs come back after the restart,** as after any restart.

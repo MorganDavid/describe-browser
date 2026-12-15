@@ -62,8 +62,8 @@ impl TabSaver {
             Err(error) => {
                 this.is_off.set(true);
                 let problem = format!(
-                    "your tabs could not be read, so they are left alone, and tabs that you open \
-                     now are not saved: {error}"
+                    "Could not read your saved tabs: {error}. Your saved tabs are unchanged, but \
+                     tabs that you open now are not saved"
                 );
                 (this.tell_problem)(Some(problem), cx);
             }
@@ -124,7 +124,7 @@ impl TabSaver {
             let problem = result.err().map(|error| {
                 // So that the next change tries again, even if it undoes this one.
                 this.saved.replace(before);
-                format!("your tabs could not be saved: {error}")
+                format!("Could not save your tabs: {error}")
             });
             cx.update(|cx| (this.tell_problem)(problem, cx));
         })

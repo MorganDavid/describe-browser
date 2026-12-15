@@ -1134,7 +1134,8 @@ fn describe_request(given: &GivenRequest) -> String {
 /// Short, because the window shows it. The problem list has the details.
 pub fn say_it_froze(data_mod: &str) -> String {
     format!(
-        "{data_mod} froze, so it was stopped. Ask your agent to run `change-browse config-problems`."
+        "Mod frozen: {data_mod} stopped responding and was shut down. For details, ask your agent \
+         to run `change-browse config-problems`."
     )
 }
 

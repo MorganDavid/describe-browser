@@ -102,7 +102,7 @@ pub fn choose_themes(files: &ThemeFiles) -> ChosenThemes {
         if copies.is_empty() && name != standard.0 {
             let installed: Vec<_> = files.themes.keys().map(String::as_str).collect();
             errors.push(format!(
-                "{settings_path}: there is no theme \"{name}\". There are: {}",
+                "Theme error in {settings_path}: there is no theme \"{name}\". Available themes: {}",
                 installed.join(", ")
             ));
         }
@@ -110,7 +110,7 @@ pub fn choose_themes(files: &ThemeFiles) -> ChosenThemes {
             let text = text.as_ref().map_err(String::clone);
             match text.and_then(|text| LoadedTheme::understand(&name, text)) {
                 Ok(theme) => return theme,
-                Err(error) => errors.push(format!("{}: {error}", path.display())),
+                Err(error) => errors.push(format!("Theme error in {}: {error}", path.display())),
             }
         }
         read_standard_theme(standard)
@@ -132,7 +132,7 @@ fn read_config(TextFile { path, text }: &TextFile) -> Result<ConfigFile, String>
     let settings = text.as_ref().map_err(String::clone);
     let settings =
         settings.and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()));
-    settings.map_err(|error| format!("{}: {error}", path.display()))
+    settings.map_err(|error| format!("Config error in {}: {error}", path.display()))
 }
 
 fn read_standard_theme((name, text): (&str, &str)) -> LoadedTheme {
@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(chosen.light.colors.background.to_string(), "#ff0000");
         assert_eq!(chosen.errors.len(), 1);
         assert!(
-            chosen.errors[0].starts_with("0/red.json: "),
+            chosen.errors[0].starts_with("Theme error in 0/red.json: "),
             "{:?}",
             chosen.errors
         );
@@ -207,7 +207,7 @@ mod tests {
             (files(both, &[("red", &["{"])]), "0/red.json: "),
             (
                 files(both, &[("blue", &[RED])]),
-                "config.json: there is no theme \"red\". There are: blue",
+                "config.json: there is no theme \"red\". Available themes: blue",
             ),
             (files("{", &[]), "config.json: "),
             (

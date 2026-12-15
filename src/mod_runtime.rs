@@ -868,8 +868,11 @@ fn describe_loading(
 ) -> ModEvent {
     let because_of_problems = running.filter(|_| !problems.is_empty());
     let used_instead = because_of_problems.map(|source| match source.is_fallback {
-        true => format!("Using the copy in {} instead.", source.folder.display()),
-        false => "Your change failed, so the previous version is still running.".into(),
+        true => format!(
+            "Using the copy in {} until this is fixed.",
+            source.folder.display()
+        ),
+        false => "The previous version keeps running until this is fixed.".into(),
     });
     ModEvent::Loaded {
         problems,

@@ -576,7 +576,7 @@ impl WindowLayout {
             Shows::Mod(panel) => self
                 .render_panel(panel, left_of_problems, cx)
                 .into_any_element(),
-            Shows::Pages => self.render_pages(cx).into_any_element(),
+            Shows::Pages => self.render_pages_below_messages(cx).into_any_element(),
         };
         // The same colour as a panel, so that you can't see where the room is.
         let area = div().size_full().bg(self.theme.read(cx).colors().surface);
@@ -903,6 +903,46 @@ impl WindowLayout {
         div().absolute().child(listener)
     }
 
+    /// Messages about the whole browser are only above the page, so that they never move or
+    /// cover a panel.
+    fn render_pages_below_messages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(self.render_messages_about_the_browser(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.render_pages(cx)),
+            )
+    }
+
+    /// What is special about this run, and what is wrong with anything but a panel.
+    fn render_messages_about_the_browser(&self, cx: &App) -> Vec<Stateful<Div>> {
+        let problems = self.problems.read(cx);
+        let notice = problems.notice().map(|notice| {
+            render_problem_text(notice.to_string(), "notice")
+                .text_color(rgb(0x1e3a8a))
+                .bg(rgb(0xdbeafe))
+        });
+        let frozen = problems.text_about_frozen_data_mods();
+        let messages = [
+            notice,
+            self.render_problems(&About::Storage, "storage-problems", cx),
+            self.render_problems(&About::Theme, "theme-problems", cx),
+            self.render_problems(&About::Shortcuts, "shortcuts-problems", cx),
+            self.render_problems(&About::Layout, "layout-problems", cx),
+            self.render_problems(&About::Menu, "menu-problems", cx),
+            frozen.map(|text| render_problem_text(text, "data-mod-problems")),
+        ];
+        // Higher than those of a panel, which may have to fit in a thin bar.
+        let messages = messages.into_iter().flatten();
+        messages.map(|text| text.px_3().py_2()).collect()
+    }
+
     /// The page or the mod of the tab on screen.
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // A page that resizes shows this beside it until it has drawn its new size. Black
@@ -1026,7 +1066,10 @@ fn room_to_resize(tree: &LayoutTree, drag: &LineDrag, index: EntryIndex) -> (Pix
 }
 
 fn length_at_start(drag: &LineDrag, index: EntryIndex) -> Pixels {
-    drag.lengths_at_start.get(&index).copied().unwrap_or_default()
+    drag.lengths_at_start
+        .get(&index)
+        .copied()
+        .unwrap_or_default()
 }
 
 /// Only the two entries beside the line change.
@@ -1079,31 +1122,18 @@ impl Render for WindowLayout {
         // Noted again if they are drawn.
         self.area_of_pages.set(None);
         let floating_panels = self.render_floating_panels(window, cx);
-        let problems = self.problems.read(cx);
-        let notice = problems.notice().map(str::to_string);
-        let frozen = problems.text_about_frozen_data_mods();
-        let notice = notice.map(|notice| {
-            render_problem_text(notice, "notice")
-                .text_color(rgb(0x1e3a8a))
-                .bg(rgb(0xdbeafe))
-        });
-        let at_the_top = [
-            notice,
-            self.render_problems(&About::Storage, "storage-problems", cx),
-            self.render_problems(&About::Theme, "theme-problems", cx),
-            self.render_problems(&About::Shortcuts, "shortcuts-problems", cx),
-            self.render_problems(&About::Layout, "layout-problems", cx),
-            self.render_problems(&About::Menu, "menu-problems", cx),
-            frozen.map(|text| render_problem_text(text, "data-mod-problems")),
-        ];
+        // Without an area for pages, they are at the top of the window.
+        let messages_without_pages = match self.tree.shows_pages() {
+            true => Vec::new(),
+            false => self.render_messages_about_the_browser(cx),
+        };
         let left = match has_window_buttons {
             true => CORNER.width,
             false => px(0.),
         };
-        let at_the_top = at_the_top.into_iter().flatten();
-        let at_the_top: Vec<_> = at_the_top
-            .map(|text| leave_room_at_the_left(text, left))
-            .collect();
+        let messages_without_pages = messages_without_pages
+            .into_iter()
+            .map(|text| leave_room_at_the_left(text, left));
         // Shortcuts go to whatever has the keyboard. Without an area for pages,
         // the page that has it isn't drawn, so the window takes its place.
         let focus_without_pages = (!self.tree.shows_pages()).then(|| {
@@ -1121,7 +1151,7 @@ impl Render for WindowLayout {
             .text_color(foreground)
             .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
-            .children(at_the_top)
+            .children(messages_without_pages)
             .child(div().flex_1().min_h_0().w_full().children(entry))
             .child(drag_listeners)
             .when(has_window_buttons, |area| area.child(render_corner()))
@@ -1763,5 +1793,36 @@ mod tests {
         assert_eq!(bounds_of("pages", cx).origin, point(px(0.), px(0.)));
         show_or_hide(&view, "bar", cx);
         assert_eq!(bounds_of("panel bar", cx).left(), px(0.));
+    }
+
+    #[gpui::test]
+    fn messages_about_the_browser_are_only_above_the_page(cx: &mut TestAppContext) {
+        let (view, _, cx) = open(cx);
+        let panel = bounds_of("panel panel", cx);
+        let pages = bounds_of("pages", cx);
+        let problems = view.read_with(cx, |view, _| view.problems.clone());
+        problems.update(cx, |problems, cx| {
+            problems.set_notice("Something is special".into(), cx);
+        });
+        cx.run_until_parked();
+        let notice = bounds_of("notice", cx);
+        assert_eq!(notice.origin, pages.origin);
+        assert_eq!(notice.size.width, pages.size.width);
+        assert!(notice.size.height >= px(32.), "{notice:?}");
+        assert_eq!(bounds_of("panel panel", cx), panel);
+        // The page is below it, so nothing of a website is hidden.
+        let pages_below = bounds_of("pages", cx);
+        assert_eq!(pages_below.top(), notice.bottom());
+        assert_eq!(pages_below.bottom(), pages.bottom());
+
+        // Without pages, it must still be seen.
+        view.update(cx, |view, cx| {
+            show_layout(view, understand(r#"{ "mod": "panel" }"#), cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let notice = bounds_of("notice", cx);
+        assert_eq!(notice.origin, point(px(0.), px(0.)));
+        assert_eq!(bounds_of("panel panel", cx).top(), notice.bottom());
     }
 }

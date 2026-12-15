@@ -226,14 +226,17 @@ fn a_file_that_is_not_json_changes_nothing(cx: &mut TestAppContext) {
         &text,
         "setup/configs/test/shortcuts.json: expected value at line 1",
     );
-    assert_has(&text, "Using the shipped shortcuts.");
+    assert_has(
+        &text,
+        "The default shortcuts are active until this is fixed.",
+    );
     press_keys("cmd-w", cx);
     assert!(setup.web.open_tabs().is_empty());
 
     let text = save_shortcuts(&setup, r#"{ "cmd-1": "tab-opener.openNewTab" }"#, cx);
     assert!(!text.contains("shortcuts.json: "), "{text}");
     let text = save_shortcuts(&setup, r#"{ "cmd-1": "#, cx);
-    assert_has(&text, "the shortcuts from before still work");
+    assert_has(&text, "Your previous shortcuts stay active");
     press_keys("cmd-1 cmd-1 cmd-w", cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
 }
@@ -270,9 +273,9 @@ export default { actions: { twice() { if (++times < 3) throw new Error(`no ${tim
         press_keys("cmd-1", cx);
         assert!(cx.debug_bounds("shortcuts-problems").is_some());
         let (text, _) = setup.ask_for_problems(cx);
-        assert_has(&text, "The shortcut cmd-1 failed: mine.twice() failed: ");
+        assert_has(&text, "Shortcut cmd-1 failed: mine.twice() failed: ");
         assert_has(&text, &format!("no {times}"));
-        assert_eq!(text.matches("The shortcut").count(), 1, "{text}");
+        assert_eq!(text.matches("Shortcut cmd-1").count(), 1, "{text}");
     }
     press_keys("cmd-1", cx);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -285,10 +288,10 @@ fn a_failure_goes_away_with_its_action(cx: &mut TestAppContext) {
     let shortcuts = r#"{ "cmd-1": "mine.fail" }"#;
     let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", code)], cx);
     press_keys("cmd-1", cx);
-    assert_has(&setup.ask_for_problems(cx).0, "The shortcut cmd-1 failed");
+    assert_has(&setup.ask_for_problems(cx).0, "Shortcut cmd-1 failed");
     write_mod_of_kind(&setup.folder, "data", "mine", "export default {};");
     let (text, _) = setup.ask_for_problems(cx);
-    assert!(!text.contains("The shortcut cmd-1 failed"), "{text}");
+    assert!(!text.contains("Shortcut cmd-1 failed"), "{text}");
     assert_has(&text, "has no action \"fail\"");
 }
 
@@ -334,7 +337,7 @@ fn a_view_mod_of_yours_can_have_shortcuts(cx: &mut TestAppContext) {
     press_keys("cmd-3", cx);
     let (text, _) = setup.ask_for_problems(cx);
     for expected in [
-        "The shortcut cmd-3 failed: vertical-tabs.fail failed: oh no",
+        "Shortcut cmd-3 failed: vertical-tabs.fail failed: oh no",
         // Your file, and not the copy that runs.
         "setup/configs/test/mods/vertical-tabs/main.js:10",
         "\"cmd-4\": vertical-tabs.add must be told something.",
@@ -382,7 +385,7 @@ fn a_view_that_is_not_on_screen_is_explained(cx: &mut TestAppContext) {
         (
             nowhere,
             1,
-            "The shortcut cmd-l failed: address-bar.focusAddressField can't run, because \
+            "Shortcut cmd-l failed: address-bar.focusAddressField can't run, because \
              \"address-bar\" isn't on screen. Add it to layout.json",
         ),
     ] {

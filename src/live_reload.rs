@@ -294,7 +294,10 @@ impl LiveReload {
         self.offered_restart_into.replace(config.clone());
         self.problems.update(cx, |problems, cx| match &config {
             Some(config) => problems.set_notice(
-                format!("You chose {config}. To use it, choose Mods → Restart to Use {config}."),
+                format!(
+                    "Config switch detected: looks like you switched to {config}. You need to \
+                     restart the browser when switching to a new config."
+                ),
                 cx,
             ),
             None => problems.clear_notice(cx),
@@ -322,8 +325,8 @@ impl LiveReload {
         let result = LoadResult {
             problems: themes.errors.clone(),
             used_instead: Some(match is_used {
-                true => format!("Using {names}."),
-                false => "Your change failed, so the previous themes are still used.".into(),
+                true => format!("Using {names} until this is fixed."),
+                false => "Your previous themes stay active until this is fixed.".into(),
             }),
             warnings,
             is_new_version: is_used,
@@ -760,7 +763,7 @@ impl LiveReload {
     fn keep_layout(&self, refused: ChosenLayout, your_file: Option<PathBuf>, cx: &mut App) {
         let in_use = self.window_layout.read(cx).file_in_use();
         let used_instead = if in_use.is_some() && in_use == your_file.as_deref() {
-            "Your change failed, so the previous layout is still showing.".into()
+            "Your previous layout stays active until this is fixed.".into()
         } else {
             say_which_layout_is_used(in_use)
         };
@@ -848,19 +851,18 @@ fn look_at_every_mod(mod_finder: &ModFinder, mut mod_ids: BTreeSet<String>) -> F
 }
 
 fn say_the_shipped_copy_runs(mod_id: &str, whose: &str) -> String {
-    let mut whose = whose.to_string();
-    if let Some(first) = whose.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
     format!(
-        "{whose} of {mod_id} froze, so the built-in one runs until it is saved. Ask your \
-         agent to run `change-browse config-problems`."
+        "Mod frozen: {whose} of {mod_id} stopped responding. The built-in version runs until you \
+         save a fix. For details, ask your agent to run `change-browse config-problems`."
     )
 }
 
 fn say_which_layout_is_used(file: Option<&Path>) -> String {
     match file {
-        Some(file) => format!("Using the layout in {} instead.", file.display()),
-        None => "No layout could be used, so only the page is shown.".into(),
+        Some(file) => format!(
+            "Using the layout in {} until this is fixed.",
+            file.display()
+        ),
+        None => "No working layout found: only the page is shown.".into(),
     }
 }

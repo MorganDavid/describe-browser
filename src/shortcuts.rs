@@ -135,7 +135,7 @@ impl Shortcuts {
             let path = &file.path;
             let unreadable = file.unreadable.iter();
             let errors = unreadable.chain(&file.understood.errors);
-            problems.extend(errors.map(|error| format!("{path}: {error}")));
+            problems.extend(errors.map(|error| format!("Shortcut error in {path}: {error}")));
             for (key, line) in &file.understood.lines {
                 if decided.contains_key(key) {
                     continue;
@@ -148,7 +148,10 @@ impl Shortcuts {
                     Ok(()) => {
                         decided.insert(key.clone(), line.runs.clone());
                     }
-                    Err(error) => problems.push(format!("{path}: {:?}: {error}", line.written_key)),
+                    Err(error) => problems.push(format!(
+                        "Shortcut error in {path}: {:?}: {error}",
+                        line.written_key
+                    )),
                 }
             }
         }
@@ -162,8 +165,8 @@ impl Shortcuts {
 
         let used_instead = self.yours.unreadable.as_ref().map(|_| {
             match self.yours.was_understood {
-                true => "Your change failed, so the shortcuts from before still work.",
-                false => "Using the shipped shortcuts.",
+                true => "Your previous shortcuts stay active until this is fixed.",
+                false => "The default shortcuts are active until this is fixed.",
             }
             .to_string()
         });
@@ -244,7 +247,7 @@ impl Shortcuts {
 
     fn tell_failures(&self, cx: &mut Context<Self>) {
         let failed = self.failed.iter();
-        let failed = failed.map(|(key, error)| format!("The shortcut {key} failed: {error}"));
+        let failed = failed.map(|(key, error)| format!("Shortcut {key} failed: {error}"));
         let failed = failed.collect();
         self.problems.update(cx, |problems, cx| {
             problems.set_current_problems(About::Shortcuts, failed, cx);
