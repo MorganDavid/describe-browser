@@ -1155,7 +1155,10 @@ fn saving_changes_what_runs(browser: &Browser) {
     let (text, exit_code) = browser.ask_for_problems();
     assert_eq!(exit_code, 1);
     assert!(text.contains("mods/hide/manifest.json: "), "{text}");
-    assert!(text.contains("previous version is still running"), "{text}");
+    assert!(
+        text.contains("The previous version keeps running"),
+        "{text}"
+    );
     assert!(is_changed(&browser.visit(SITE, "/page?broken")));
 
     browser.write_site_mod("hide", ORDINARY, manifest);
@@ -1284,8 +1287,18 @@ fn a_site_mod_hides_and_shows_text(browser: &Browser) {
     let code = browser
         .folder
         .read("setup/configs/test/mods/hide-text/content.js");
-    browser.write("mods/hide-text/content.js", &format!("{code}\n// Saved."));
+    // WebKit puts it in an open page a moment after the browser says that it runs. So it says
+    // so itself, once its style is there too.
+    let say_so = r##"
+const sayWhenSaved = () => {
+  const { position } = getComputedStyle(document.querySelector("#hide-text-button"));
+  if (position === "fixed") document.documentElement.dataset.isSaved = "yes";
+  else setTimeout(sayWhenSaved, 10);
+};
+sayWhenSaved();"##;
+    browser.write("mods/hide-text/content.js", &format!("{code}{say_so}"));
     browser.assert_no_problems();
+    browser.wait_until_page(|page| page["marks"]["isSaved"] == "yes");
     assert_eq!(browser.click(button)["isHidden"], true);
     assert_eq!(browser.click(button)["isHidden"], false);
 
