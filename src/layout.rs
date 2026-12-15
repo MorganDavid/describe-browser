@@ -3,8 +3,10 @@
 
 mod layout_file;
 mod place_over_pages;
+mod room_for_window_buttons;
 
 pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
+pub use room_for_window_buttons::{describe_title_bar, find_window_buttons};
 
 use crate::{
     browser::Browser,
@@ -17,11 +19,12 @@ use crate::{
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, Render, SharedString, Size, Window, canvas, deferred, div,
-    prelude::*, px, relative, rgb,
+    NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, Window, canvas,
+    deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use place_over_pages::{AreaOfPages, PlacedOverPages};
+use room_for_window_buttons::{CORNER, Room, make_room, move_window_with, render_corner};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -64,6 +67,9 @@ pub struct WindowLayout {
     /// Those that stay come first, because the other kind is drawn over them.
     open_floating_panels: Vec<OpenFloatingPanel>,
     area_of_pages: AreaOfPages,
+    /// For the entries that would be under the buttons of the window. Found again each time
+    /// the window is drawn.
+    rooms: HashMap<EntryIndex, Room>,
     /// `None` until someone wants those presses.
     use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
 }
@@ -143,6 +149,7 @@ impl WindowLayout {
             line_drag: None,
             open_floating_panels: Vec::new(),
             area_of_pages: Rc::default(),
+            rooms: HashMap::new(),
             use_side_button_of_mouse: None,
         };
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
@@ -457,24 +464,51 @@ impl WindowLayout {
     }
 
     fn render_entry(&self, index: EntryIndex, cx: &mut Context<Self>) -> AnyElement {
-        match &self.tree.entries[index].shows {
+        let room = self.rooms.get(&index).copied();
+        let left_of_problems = match room {
+            Some(Room::OnlyForProblems(width)) => width,
+            _ => px(0.),
+        };
+        let entry = match &self.tree.entries[index].shows {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
             }
-            Shows::Mod(panel) => self.render_panel(panel, cx).into_any_element(),
+            Shows::Mod(panel) => self
+                .render_panel(panel, left_of_problems, cx)
+                .into_any_element(),
             Shows::Pages => self.render_pages(cx).into_any_element(),
+        };
+        // The same colour as a panel, so that you can't see where the room is.
+        let area = div().size_full().bg(self.theme.read(cx).colors().surface);
+        match room {
+            None | Some(Room::OnlyForProblems(_)) => entry,
+            Some(Room::AtTheLeft(width)) => area.pl(width).child(entry).into_any_element(),
+            Some(Room::RowAbove) => {
+                let row = div().flex_none().w_full().h(CORNER.height);
+                area.flex()
+                    .flex_col()
+                    .child(move_window_with(row, "row above the page"))
+                    .child(div().flex_1().min_h_0().child(entry))
+                    .into_any_element()
+            }
         }
     }
 
-    /// A mod, and above it what is wrong with it.
-    fn render_panel(&self, panel: &Panel, cx: &App) -> impl IntoElement + use<> {
+    /// A mod, and above it what is wrong with it, with this much room at the left.
+    fn render_panel(
+        &self,
+        panel: &Panel,
+        left_of_problems: Pixels,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let problems = self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx);
         div()
             .size_full()
             .flex()
             .flex_col()
             .debug_selector(|| format!("panel {}", panel.id))
             .bg(self.theme.read(cx).colors().surface)
-            .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
+            .children(problems.map(|text| leave_room_at_the_left(text, left_of_problems)))
             .child(
                 div()
                     .flex_1()
@@ -588,9 +622,12 @@ impl WindowLayout {
             draw_floating_panel(title, contents, on_close, cx).flex_none()
         };
         let panel = match size {
-            Some(size) => draw_frame(self.render_panel(&open.panel, cx).into_any_element())
-                .w(size.width)
-                .h(size.height),
+            Some(size) => draw_frame(
+                self.render_panel(&open.panel, px(0.), cx)
+                    .into_any_element(),
+            )
+            .w(size.width)
+            .h(size.height),
             None if is_broken => {
                 let contents = self.render_frameless_contents(&open.panel, cx);
                 draw_frame(contents.into_any_element()).w(WIDTH_OF_BROKEN_FRAMELESS_PANEL)
@@ -813,7 +850,7 @@ impl WindowLayout {
         about: &About,
         name: &'static str,
         cx: &App,
-    ) -> Option<impl IntoElement + use<>> {
+    ) -> Option<Stateful<Div>> {
         let text = self.problems.read(cx).text_about(about)?;
         Some(render_problem_text(text, name))
     }
@@ -835,7 +872,12 @@ fn focus_first_text_field_in(panel: &FocusHandle, window: &mut Window, cx: &mut 
     window.focus(panel, cx);
 }
 
-fn render_problem_text(text: String, name: &'static str) -> gpui::Stateful<Div> {
+/// For text that would be under the buttons of the window.
+fn leave_room_at_the_left(text: Stateful<Div>, width: Pixels) -> Stateful<Div> {
+    text.when(width > px(0.), |text| text.pl(width))
+}
+
+fn render_problem_text(text: String, name: &'static str) -> Stateful<Div> {
     div()
         .id(name)
         .debug_selector(|| name.into())
@@ -874,6 +916,11 @@ impl Render for WindowLayout {
         let font_family = SharedString::from(theme.font().family.clone());
         // Text sizes such as `text_xs()` follow it, here and in mods.
         window.set_rem_size(px(size_of_one_rem(theme.font())));
+        let has_window_buttons = !window.is_fullscreen();
+        self.rooms = match has_window_buttons {
+            true => make_room(&self.tree),
+            false => HashMap::new(),
+        };
         let root = self.tree.root;
         let entry = self
             .tree
@@ -886,6 +933,28 @@ impl Render for WindowLayout {
         let problems = self.problems.read(cx);
         let notice = problems.notice().map(str::to_string);
         let frozen = problems.text_about_frozen_data_mods();
+        let notice = notice.map(|notice| {
+            render_problem_text(notice, "notice")
+                .text_color(rgb(0x1e3a8a))
+                .bg(rgb(0xdbeafe))
+        });
+        let at_the_top = [
+            notice,
+            self.render_problems(&About::Storage, "storage-problems", cx),
+            self.render_problems(&About::Theme, "theme-problems", cx),
+            self.render_problems(&About::Shortcuts, "shortcuts-problems", cx),
+            self.render_problems(&About::Layout, "layout-problems", cx),
+            self.render_problems(&About::Menu, "menu-problems", cx),
+            frozen.map(|text| render_problem_text(text, "data-mod-problems")),
+        ];
+        let left = match has_window_buttons {
+            true => CORNER.width,
+            false => px(0.),
+        };
+        let at_the_top = at_the_top.into_iter().flatten();
+        let at_the_top: Vec<_> = at_the_top
+            .map(|text| leave_room_at_the_left(text, left))
+            .collect();
         // Shortcuts go to whatever has the keyboard. Without an area for pages,
         // the page that has it isn't drawn, so the window takes its place.
         let focus_without_pages = (!self.tree.shows_pages()).then(|| {
@@ -903,19 +972,10 @@ impl Render for WindowLayout {
             .text_color(foreground)
             .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
-            .children(notice.map(|notice| {
-                render_problem_text(notice, "notice")
-                    .text_color(rgb(0x1e3a8a))
-                    .bg(rgb(0xdbeafe))
-            }))
-            .children(self.render_problems(&About::Storage, "storage-problems", cx))
-            .children(self.render_problems(&About::Theme, "theme-problems", cx))
-            .children(self.render_problems(&About::Shortcuts, "shortcuts-problems", cx))
-            .children(self.render_problems(&About::Layout, "layout-problems", cx))
-            .children(self.render_problems(&About::Menu, "menu-problems", cx))
-            .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
+            .children(at_the_top)
             .child(div().flex_1().min_h_0().w_full().children(entry))
             .child(drag_listeners)
+            .when(has_window_buttons, |area| area.child(render_corner()))
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
             // later still, so one that opens in it is above it.
             .children(floating_panels)
@@ -1490,5 +1550,72 @@ mod tests {
             assert_eq!(on_screen, ["first", "second"]);
             assert_eq!(view.panels().count(), 4);
         });
+    }
+
+    fn count_moves() -> usize {
+        room_for_window_buttons::tests::MOVES.with(|moves| moves.take())
+    }
+
+    #[gpui::test]
+    fn the_corner_of_the_window_buttons_moves_the_window(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(cx);
+        let corner = bounds_of("window buttons", cx);
+        assert_eq!(corner, Bounds::new(point(px(0.), px(0.)), CORNER));
+        drag(corner.center(), point(px(50.), px(50.)), cx);
+        assert_eq!(count_moves(), 1);
+        // Something that is dragged over it doesn't.
+        for from in [ON_PAGE, IN_PANEL] {
+            drag(from, corner.center() - from, cx);
+        }
+        // Nor does a press just outside it.
+        drag(
+            point(corner.right() + px(1.), px(10.)),
+            point(px(0.), px(9.)),
+            cx,
+        );
+        assert_eq!(count_moves(), 0);
+        // A double-click is something else, after the first press.
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: corner.center(),
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            release(corner.center(), cx);
+        }
+        assert_eq!(count_moves(), 1);
+    }
+
+    #[gpui::test]
+    fn what_is_in_the_corner_makes_room_except_in_full_screen(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "tabs", "size": 240 },
+            { "column": [{ "mod": "bar", "size": 44 }, { "pages": true }] }
+        ] }"#;
+        let (view, _, cx) = open_with_layout(layout, cx);
+        assert_eq!(bounds_of("panel tabs", cx).origin, point(px(0.), px(0.)));
+        assert_eq!(bounds_of("panel bar", cx).left(), px(240.));
+        show_or_hide(&view, "tabs", cx);
+        let bar = bounds_of("panel bar", cx);
+        assert_eq!((bar.left(), bar.top()), (CORNER.width, px(0.)));
+        let right = bar.right();
+        show_or_hide(&view, "bar", cx);
+        let pages = bounds_of("pages", cx);
+        assert_eq!(pages.origin, point(px(0.), CORNER.height));
+        // The whole row above it moves the window.
+        drag(point(right - px(20.), px(20.)), point(px(5.), px(5.)), cx);
+        assert_eq!(count_moves(), 1);
+
+        cx.update(|window, _| {
+            window.toggle_fullscreen();
+            window.refresh();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("window buttons").is_none());
+        assert_eq!(bounds_of("pages", cx).origin, point(px(0.), px(0.)));
+        show_or_hide(&view, "bar", cx);
+        assert_eq!(bounds_of("panel bar", cx).left(), px(0.));
     }
 }

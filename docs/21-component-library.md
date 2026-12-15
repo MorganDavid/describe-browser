@@ -6,7 +6,7 @@ Built on 14 December 2026.
 
 ## What there is
 
-`core/component-library` has parts that any view mod can import: `renderBackAndForwardButtons`, `renderReloadButton`, `renderNewTabButton`, `renderDownloadsButton` and `AddressField`. The address bar itself is made of them. To move one, an agent writes an import and a line.
+`core/component-library` has parts that any view mod can import: `renderBackAndForwardButtons`, `renderReloadButton`, `renderNewTabButton`, `renderDownloadsButton` and `AddressField`. The address bar itself is made of them. `renderWindowDragArea` is for the top of the window: see [Interface](05-ui.md#the-top-of-the-window). To move one, an agent writes an import and a line.
 
 - **They need nothing from the mod.** Each reads the tab on screen itself.
 - **To change one, an agent copies its file into a mod.** So they are JavaScript, and each file uses only what every mod can, and not the other files. A test checks that.

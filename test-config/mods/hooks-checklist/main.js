@@ -249,6 +249,12 @@ const STEPS = [
     expected: "The page grows to the top. Then the address bar is back, and you can type in it at once.",
   },
   {
+    id: "drag_the_window_by_its_blank_parts",
+    title: "Move the window",
+    todo: "Drag the blank part beside the red, yellow and green buttons, and double-click it. Select text in the address bar, and go on to the left over that blank part. Drag a tab up to it. Press Cmd+S, and drag the window between the buttons.",
+    expected: "Only the first and the last move the window. The double-click makes it larger. Nothing is ever under the buttons, and there is no bar above the tabs.",
+  },
+  {
     id: "a_mod_runs_any_action",
     title: "Let a mod run any action",
     todo: "Press “All mods” at the right, and then Escape. Press “Zoom in”, and then Cmd+0. Press “Hide this”, and then choose “Show the Action Buttons” in the menu Mods, twice.",

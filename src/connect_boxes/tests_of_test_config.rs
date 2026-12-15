@@ -577,7 +577,7 @@ fn middle_of_bottom_bar(cx: &mut VisualTestContext) -> f32 {
 #[gpui::test]
 fn open_a_tab_from_the_list(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    click_in(TABS, 60., 30., cx);
+    click_in(TABS, 60., 62., cx);
     wait_a_second(cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
@@ -603,7 +603,7 @@ fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
     choose_in_menu(pin, 60., middle_of_row(0) + 18., cx);
     let height_of_tiles = 73.;
     choose_in_menu(pin, 60., height_of_tiles + middle_of_row(0) + 18., cx);
-    let in_tile = |x| point(px(x), px(36.));
+    let in_tile = |x| point(px(x), px(68.));
     // Onto the right half of the second.
     drag_to(in_tile(34.), in_tile(105.), cx);
     click(in_tile(34.), cx);
@@ -1550,6 +1550,67 @@ fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
         assert_eq!(calls.last().unwrap(), &format!("load https://{address}"));
     }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// In the blank part beside the buttons of the window.
+const BLANK_PART: Point<Pixels> = point(px(160.), px(20.));
+
+#[gpui::test]
+fn drag_the_window_by_its_blank_parts(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    // What begins elsewhere doesn't move the window. GPUI's window for tests would panic.
+    let address = bounds_of("panel address-bar", cx).center();
+    let tab = point(px(60.), px(middle_of_row(0)));
+    for from in [address, tab, ON_PAGE] {
+        drag_to(from, BLANK_PART, cx);
+    }
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of("panel address-bar", cx).left(), px(80.));
+    assert!(cx.debug_bounds("window buttons").is_some());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn a_press_on_the_blank_part_moves_the_window(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_test_config(cx);
+    drag_to(BLANK_PART, BLANK_PART + point(px(9.), px(9.)), cx);
+}
+
+/// What the guide for agents says about a panel that moves the window wherever it is blank.
+fn open_panel_that_is_mostly_blank(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    let (setup, cx) = open_test_config(cx);
+    let code = r#"import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { renderWindowDragArea } from "core/component-library";
+import { openTab } from "core/tabs";
+import { ListRow } from "core/ui";
+export default class extends View {
+  render() {
+    return v_flex().relative().size_full().pt(44).px(10)
+      .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
+      .child(div().on_mouse_down("left", (event, cx) => cx.stop_propagation())
+        .child(ListRow.new("row").label("Open").on_click(() => openTab("https://row.test/"))));
+  }
+}"#;
+    setup.write_mod("vertical-tabs", code);
+    wait_a_second(cx);
+    (setup, cx)
+}
+
+#[gpui::test]
+fn a_row_before_a_drag_area_still_works(cx: &mut TestAppContext) {
+    let (setup, cx) = open_panel_that_is_mostly_blank(cx);
+    click_in(TABS, 60., 62., cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://row.test/");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn the_margin_beside_that_row_moves_the_window(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_panel_that_is_mostly_blank(cx);
+    click_in(TABS, 4., 62., cx);
 }
 
 const RUN_ACTIONS_PANEL: &str = "panel run-actions-panel";

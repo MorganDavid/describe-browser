@@ -37,7 +37,7 @@ use commands_for_agents::{
 };
 use connect_boxes::{OutsideWorld, connect_boxes};
 use downloads::FoldersForDownloads;
-use gpui::{App, QuitMode, TitlebarOptions, WindowOptions};
+use gpui::{App, QuitMode, WindowOptions};
 use mod_finder::ModFinder;
 use site_icons::DownloadWithoutCookies;
 use std::{process::ExitCode, rc::Rc};
@@ -107,10 +107,10 @@ fn main() -> ExitCode {
             layout::init(cx);
 
             let options = WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some("change-browse".into()),
-                    ..Default::default()
-                }),
+                titlebar: Some(layout::describe_title_bar("change-browse")),
+                // Otherwise macOS moves the window when you drag something at the top, such as
+                // to select text in the address bar.
+                app_owns_titlebar_drag: true,
                 ..Default::default()
             };
             let window = cx.open_window(options, move |window, cx| {

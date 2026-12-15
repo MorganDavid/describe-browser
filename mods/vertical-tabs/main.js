@@ -6,6 +6,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, Popover, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
+import { renderWindowDragArea } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
@@ -37,7 +38,8 @@ export default class VerticalTabs extends View {
     const pinned = this.items.filter((item) => item.pinned);
     const others = this.items.filter((item) => !item.pinned && this.isVisible(item, shownId));
     return v_flex().size_full()
-      .child(v_flex().id("tabs").flex_1().min_h_0().overflow_y_scroll().px(10).pt(12).pb(10)
+      .child(this.renderTopRow())
+      .child(v_flex().id("tabs").flex_1().min_h_0().overflow_y_scroll().px(10).pb(10)
         .on_hover((isHovered, cx) => {
           if (!isHovered) this.letGo(cx);
         })
@@ -53,6 +55,11 @@ export default class VerticalTabs extends View {
       .when(this.problem !== "", (panel) => panel.child(
         div().flex_none().px(12).py(8).text_color(getTheme().destructive).child(this.problem)))
       .child(this.renderBottomBar(canArrange));
+  }
+
+  /** macOS draws the buttons of the window over the first 80 pixels. */
+  renderTopRow() {
+    return h_flex().flex_none().h(44).pl(80).child(renderWindowDragArea());
   }
 
   renderBottomBar(canArrange) {
