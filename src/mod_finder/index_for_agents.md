@@ -24,11 +24,12 @@ writes that file at every start. You can't build without finding it.
 A config is one folder that says how the whole browser looks and behaves. The user can have several. Only the one in use runs.
 
 - `settings.json` names the config in use, as `"config"`. Without it, the config is `default-modern`.
+- A new user has `configs/my-config/`, which began as a copy of `default-modern`. Edit it directly: changes load as soon as you save. Until its first change, the browser replaces it when a new version has a better default.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
 - `default-modern` runs from the app, and can't be edited. A copy is in `reference/configs/default-modern/`. Never edit anything in `reference/`.
-- While a default is in use, at the first change, without asking: copy it with `cp -R reference/configs/default-modern configs/custom`, change `name` in `configs/custom/config.json` to `Custom`, set `"config": "custom"` in `settings.json`, and edit there. If `configs/custom/` exists already, ask whether to use it or start a new one, such as `custom-2`.
-- You can't restart the browser. After you set `"config"`, ask the user to choose Mods → Restart to Use <its name>. Only once per new config: later edits load as soon as you save.
-- To undo everything, set `"config"` back to `default-modern`. The copy stays.
+- If `settings.json` names a default, or nothing, you need a config to edit. If `configs/my-config/` exists, ask whether to use it or start a new one. To start one: `cp -R reference/configs/default-modern configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
+- Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart to Use <its name>.
+- To undo everything, set `"config"` back to `default-modern`. The user's config stays.
 - Mods with the same name share their saved data in every config. See "Configs" in `SKILL.md`.
 
 ## To change something

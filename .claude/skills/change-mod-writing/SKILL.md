@@ -20,7 +20,7 @@ All changes go in the **setup folder**: the one given with `--config`, or `~/.co
 ## Always work like this
 
 1. Find the file to change in `AGENTS.md`, and read what it says to read first. For a JSON file, that is its schema. It has every setting, and an example.
-2. While `default-modern` is in use, copy it first, as "Configs" below says. To change a built-in mod, copy it into `configs/<config>/mods/` and edit the copy, which is then used instead: `mkdir -p configs/custom/mods && cp -R reference/built-in-mods/vertical-tabs configs/custom/mods/`. A config without a `layout.json` uses default-modern's: copy `reference/configs/default-modern/layout.json` to change it.
+2. If `settings.json` names `default-modern`, which can't be edited, do what `AGENTS.md` says under "Configs" first. To change a built-in mod, copy it into `configs/<config>/mods/` and edit the copy, which is then used instead: `mkdir -p configs/<config>/mods && cp -R reference/built-in-mods/vertical-tabs configs/<config>/mods/`. If the config has a copy already, edit that. A config without a `layout.json` uses default-modern's: copy `reference/configs/default-modern/layout.json` to change it.
 3. Before you use a `core/…` module, read all of `reference/api/core-<module>.d.ts`. It is short. For `core/component-library`, read the files in `reference/component-library/`.
 4. Save, run `check`, and fix what it reports until it exits with 0. Do this after every change, without being asked.
 5. If you changed how something looks, take a picture with `shot` and look at it.
@@ -68,11 +68,11 @@ init(props, cx) {
 
 ## Configs
 
-A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. `AGENTS.md` says how to copy `default-modern` and switch to the copy.
+A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. A new user has `my-config`, which began as a copy of `default-modern`. `AGENTS.md` says how to start another one.
 
 - **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. The built-in mods run in every config, unless a config has its own copy with the same name.
 - **Not shared:** the code of mods, the layout, the shortcuts and the themes.
-- A config switches only when the browser starts again. The user chooses Mods → Restart to Use <name>. You can't restart it.
+- Edits to the config in use load as soon as you save. Only choosing another config needs a restart: the user chooses Mods → Restart to Use <name>. You can't restart it.
 
 Data that a data mod saves is read by mods with its name in every config. So:
 
@@ -333,7 +333,7 @@ If a site mod breaks a website, such as the ad blocker on a bank, turn them all 
 4. If an action moved, change its key in `shortcuts.json`: `"cmd-l": "vertical-tabs.focusAddressField"`.
 5. Tell the user where everything went, and what is gone.
 
-To go back to a built-in mod, theme or `shortcuts.json`, remove the config's copy. Without a `layout.json`, the config uses default-modern's. Ask first, because the user's changes are lost. To go back to the default for everything, set `"config"` in `settings.json` to `default-modern`: the copy stays.
+To go back to a built-in mod, theme or `shortcuts.json`, remove the config's copy. Without a `layout.json`, the config uses default-modern's. Ask first, because the user's changes are lost. To go back to the default for everything, set `"config"` in `settings.json` to `default-modern`: the user's config stays.
 
 ## When something goes wrong
 

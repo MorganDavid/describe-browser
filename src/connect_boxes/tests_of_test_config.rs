@@ -517,7 +517,7 @@ fn edits_to_a_default_config_are_explained(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 0, "{text}");
     for expected in [
         "default-modern/layout.json: an edit in reference/ never runs",
-        "cp -R reference/configs/default-modern configs/custom",
+        "Edit configs/checklist instead",
     ] {
         assert!(text.contains(expected), "{text}");
     }
@@ -2578,37 +2578,37 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_new_setup_folder_runs_default_modern(cx: &mut TestAppContext) {
+fn a_new_user_gets_a_config_of_their_own(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
-    // So that the test harness gives it nothing.
-    folder.write("setup/settings.json", "{}");
+    folder.write(NEW_USER, "");
     let (setup, cx) = open_in(folder, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert!(
-        text.starts_with("Config in use: Default modern (default-modern, from the app)"),
+        text.starts_with("Config in use: My config (configs/my-config)"),
         "{text}"
     );
-    let default = Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/default-modern");
-    assert!(
-        text.contains(&default.join("layout.json").display().to_string()),
-        "{text}"
-    );
-    assert!(
-        text.contains(&default.join("mods/vertical-tabs").display().to_string()),
-        "{text}"
-    );
+    let folder = setup.folder.path().join("setup");
+    let mine = folder.join("configs/my-config");
+    for file in ["layout.json", "mods/vertical-tabs"] {
+        let file = mine.join(file).display().to_string();
+        assert!(text.contains(&file), "{file}: {text}");
+    }
     assert!(cx.debug_bounds("panel address-bar").is_none());
     assert!(cx.debug_bounds("panel vertical-tabs").is_some());
-    let folder = setup.folder.path().join("setup");
-    assert!(
-        folder
-            .join("reference/configs/default-modern/layout.json")
-            .is_file()
-    );
-    for nothing in ["configs", "layout.json", "mods"] {
+    for nothing in ["layout.json", "mods"] {
         assert!(!folder.join(nothing).exists(), "{nothing}");
     }
+
+    // The first change is used at once, without a restart.
+    setup.folder.write(
+        "setup/configs/my-config/layout.json",
+        r#"{ "pages": true }"#,
+    );
+    wait_until_saves_are_noticed(cx);
+    assert!(cx.debug_bounds("panel vertical-tabs").is_none());
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(text.starts_with("Config in use: My config"), "{text}");
 }
 
 /// Every JSON file names its schema by a path that leads there.

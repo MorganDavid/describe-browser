@@ -588,13 +588,13 @@ const STEPS = [
     id: "edits_to_a_default_config_are_explained",
     title: "Edit a copy of a default",
     todo: "Add a space to test-config/reference/configs/default-modern/layout.json, and run the same check.",
-    expected: "It warns at once that an edit in reference/ never runs, and says how to copy default-modern into configs/. The next start of the browser writes the file again.",
+    expected: "It warns at once that an edit in reference/ never runs, and says to edit configs/checklist instead. The next start of the browser writes the file again.",
   },
   {
-    id: "a_new_setup_folder_runs_default_modern",
-    title: "Start with default-modern",
-    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Look in that folder.",
-    expected: "The tabs are on the left, with the address above them. The folder has reference/configs/default-modern/, and no configs/, layout.json or settings.json.",
+    id: "a_new_user_gets_a_config_of_their_own",
+    title: "Start as a new user",
+    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
+    expected: "The tabs are on the left, with the address above them. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
   },
   {
     id: "an_editor_explains_the_files",

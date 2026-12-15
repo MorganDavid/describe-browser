@@ -225,7 +225,7 @@ fn list_folder(folder: &Path) -> Result<Vec<PathBuf>> {
 
 /// A file, or a folder with everything in it. That a shipped file is missing is reported
 /// by whoever needs it.
-fn copy_if_there(from: &Path, to: &Path) -> Result<()> {
+pub(super) fn copy_if_there(from: &Path, to: &Path) -> Result<()> {
     if from.is_dir() {
         fs::create_dir(to).with_context(|| format!("could not create {}", to.display()))?;
         for path in list_folder(from)? {
