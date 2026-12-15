@@ -108,12 +108,24 @@ struct Line {
     all: Vec<EntryIndex>,
 }
 
-/// Only the line moves during a drag. The entries are resized once, at the end,
-/// because heavy pages can't keep up. See docs/research/two-page-test.md.
+/// Everything beside the line, pages too, resizes as the pointer moves. A heavy page
+/// draws its new size less often than the panels, so the gap behind it has the colour
+/// of the theme. See docs/research/live-resize-test.md.
 struct LineDrag {
     line: Line,
     started_at: Pixels,
     moved_by: Pixels,
+    /// How long each entry was when the drag began. Every move resizes from these.
+    lengths_at_start: HashMap<EntryIndex, Pixels>,
+    /// `size` and `share` of each entry beside the line when the drag began, so that a
+    /// cancelled drag changes nothing.
+    sizes_at_start: Vec<SizeAtStart>,
+}
+
+struct SizeAtStart {
+    index: EntryIndex,
+    size: Option<Pixels>,
+    share: f32,
 }
 
 impl WindowLayout {
@@ -210,7 +222,7 @@ impl WindowLayout {
 
     fn draw_after_showing_or_hiding(&mut self, cx: &mut Context<Self>) {
         // The line may be beside something else now.
-        self.line_drag = None;
+        self.cancel_line_drag();
         cx.notify();
     }
 
@@ -382,9 +394,23 @@ impl WindowLayout {
     }
 
     fn start_dragging_line(&mut self, line: Line, pointer: Point<Pixels>, cx: &mut Context<Self>) {
+        let sizes_at_start = line
+            .all
+            .iter()
+            .map(|&index| {
+                let entry = &self.tree.entries[index];
+                SizeAtStart {
+                    index,
+                    size: entry.size,
+                    share: entry.share,
+                }
+            })
+            .collect();
         self.line_drag = Some(LineDrag {
             started_at: pointer.along(line.axis),
             moved_by: px(0.),
+            lengths_at_start: self.drawn_lengths.borrow().clone(),
+            sizes_at_start,
             line,
         });
         cx.notify();
@@ -396,70 +422,43 @@ impl WindowLayout {
         };
         if event.pressed_button != Some(MouseButton::Left) {
             // We missed the release, so we can't tell where it was.
-            self.line_drag = None;
+            self.cancel_line_drag();
             cx.notify();
             return;
         }
         let moved_by = event.position.along(drag.line.axis) - drag.started_at;
-        let moved_by = self.limit_movement(&drag.line, moved_by);
-        if let Some(drag) = &mut self.line_drag
-            && drag.moved_by != moved_by
-        {
+        let moved_by = limit_movement(&self.tree, drag, moved_by);
+        if moved_by == drag.moved_by {
+            return;
+        }
+        if let Some(mut drag) = self.line_drag.take() {
             drag.moved_by = moved_by;
+            self.put_back_sizes_from(&drag);
+            resize_beside_line(&mut self.tree, &drag);
+            self.line_drag = Some(drag);
             cx.notify();
         }
     }
 
+    /// Everything is already where the pointer left it.
     fn stop_dragging_line(&mut self, cx: &mut Context<Self>) {
-        if let Some(LineDrag { line, moved_by, .. }) = self.line_drag.take() {
-            if moved_by != px(0.) {
-                self.resize_beside_line(&line, moved_by);
-            }
+        if self.line_drag.take().is_some() {
             cx.notify();
         }
     }
 
-    /// Keeps the entries on both sides of a line within their limits.
-    fn limit_movement(&self, line: &Line, moved_by: Pixels) -> Pixels {
-        let (can_shrink_before, can_grow_before) = self.room_to_resize(line.before);
-        let (can_shrink_after, can_grow_after) = self.room_to_resize(line.after);
-        moved_by
-            .max(-can_shrink_before.min(can_grow_after))
-            .min(can_grow_before.min(can_shrink_after))
+    /// Puts back the sizes from before the drag.
+    fn cancel_line_drag(&mut self) {
+        if let Some(drag) = self.line_drag.take() {
+            self.put_back_sizes_from(&drag);
+        }
     }
 
-    /// How much shorter and how much longer an entry can become.
-    fn room_to_resize(&self, index: EntryIndex) -> (Pixels, Pixels) {
-        let entry = &self.tree.entries[index];
-        let length = self.drawn_length(index);
-        let min = entry.min.unwrap_or(USUAL_MIN);
-        let max = entry.max.unwrap_or(Pixels::MAX);
-        ((length - min).max(px(0.)), (max - length).max(px(0.)))
-    }
-
-    fn drawn_length(&self, index: EntryIndex) -> Pixels {
-        let lengths = self.drawn_lengths.borrow();
-        lengths.get(&index).copied().unwrap_or_default()
-    }
-
-    /// Only the two entries beside the line change.
-    fn resize_beside_line(&mut self, line: &Line, moved_by: Pixels) {
-        for &index in &line.all {
-            let drawn_length = self.drawn_length(index);
-            let (length, is_beside_line) = if index == line.before {
-                (drawn_length + moved_by, true)
-            } else if index == line.after {
-                (drawn_length - moved_by, true)
-            } else {
-                (drawn_length, false)
-            };
-            let entry = &mut self.tree.entries[index];
-            match &mut entry.size {
-                Some(size) if is_beside_line => *size = length,
-                Some(_) => {}
-                // Sharing by length keeps the others exactly as they were.
-                None => entry.share = f32::from(length).max(1.),
-            }
+    fn put_back_sizes_from(&mut self, drag: &LineDrag) {
+        for at_start in &drag.sizes_at_start {
+            let entry = &mut self.tree.entries[at_start.index];
+            entry.size = at_start.size;
+            entry.share = at_start.share;
         }
     }
 
@@ -724,22 +723,14 @@ impl WindowLayout {
         let entries = &self.tree.entries;
         let can_drag = entries[line.before].resizable && entries[line.after].resizable;
         let axis = line.axis;
-        let is_this_line = |drag: &&LineDrag| drag.line.after == line.after;
-        let drag = self.line_drag.as_ref().filter(is_this_line);
         let name = format!("line {}", line.after);
-        let colors = self.theme.read(cx).colors();
-        let (line_color, dragged_line_color) = (colors.border, colors.ring);
+        let line_color = self.theme.read(cx).colors().border;
         div()
             .absolute()
             .size_full()
             .top_0()
             .left_0()
             .child(place_along(axis, px(0.), px(1.)).bg(line_color))
-            .children(drag.map(|drag| {
-                place_along(axis, drag.moved_by - px(1.), px(3.))
-                    .debug_selector(|| "dragged line".into())
-                    .bg(dragged_line_color)
-            }))
             .when(can_drag, |area| {
                 area.child(
                     place_along(axis, -REACH_OF_LINE, REACH_OF_LINE * 2.)
@@ -812,6 +803,14 @@ impl WindowLayout {
     }
 
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        // A page that resizes shows this beside it until it has drawn its new size. Black
+        // otherwise.
+        let behind_pages = self.theme.read(cx).colors().background;
+        let browser = self.browser.read(cx);
+        let views = [browser.shown_view(), browser.leaving_view()];
+        for view in views.into_iter().flatten() {
+            view.set_background(behind_pages, cx);
+        }
         let browser = self.browser.read(cx);
         let area_of_pages = self.area_of_pages.clone();
         let note_area = canvas(
@@ -899,6 +898,51 @@ fn place_along(axis: Axis, start: Pixels, length: Pixels) -> Div {
     match axis {
         Axis::Horizontal => strip.top_0().h_full().left(start).w(length),
         Axis::Vertical => strip.left_0().w_full().top(start).h(length),
+    }
+}
+
+/// Keeps the entries on both sides of the line within their limits.
+fn limit_movement(tree: &LayoutTree, drag: &LineDrag, moved_by: Pixels) -> Pixels {
+    let room = |index| room_to_resize(tree, drag, index);
+    let (can_shrink_before, can_grow_before) = room(drag.line.before);
+    let (can_shrink_after, can_grow_after) = room(drag.line.after);
+    moved_by
+        .max(-can_shrink_before.min(can_grow_after))
+        .min(can_grow_before.min(can_shrink_after))
+}
+
+/// How much shorter and how much longer an entry can become than at the start of the drag.
+fn room_to_resize(tree: &LayoutTree, drag: &LineDrag, index: EntryIndex) -> (Pixels, Pixels) {
+    let entry = &tree.entries[index];
+    let length = length_at_start(drag, index);
+    let min = entry.min.unwrap_or(USUAL_MIN);
+    let max = entry.max.unwrap_or(Pixels::MAX);
+    ((length - min).max(px(0.)), (max - length).max(px(0.)))
+}
+
+fn length_at_start(drag: &LineDrag, index: EntryIndex) -> Pixels {
+    drag.lengths_at_start.get(&index).copied().unwrap_or_default()
+}
+
+/// Only the two entries beside the line change.
+fn resize_beside_line(tree: &mut LayoutTree, drag: &LineDrag) {
+    let (line, moved_by) = (&drag.line, drag.moved_by);
+    for &index in &line.all {
+        let drawn_length = length_at_start(drag, index);
+        let (length, is_beside_line) = if index == line.before {
+            (drawn_length + moved_by, true)
+        } else if index == line.after {
+            (drawn_length - moved_by, true)
+        } else {
+            (drawn_length, false)
+        };
+        let entry = &mut tree.entries[index];
+        match &mut entry.size {
+            Some(size) if is_beside_line => *size = length,
+            Some(_) => {}
+            // Sharing by length keeps the others exactly as they were.
+            None => entry.share = f32::from(length).max(1.),
+        }
     }
 }
 
@@ -1237,7 +1281,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn only_the_line_moves_until_you_let_go(cx: &mut TestAppContext) {
+    fn everything_beside_the_line_follows_the_pointer(cx: &mut TestAppContext) {
         let (view, _, cx) = open(cx);
         let before = bounds_of("pages", cx);
         let edge = edge_of("pages", Axis::Horizontal, cx);
@@ -1245,13 +1289,12 @@ mod tests {
         // Over the page, then back over the panel.
         for x in [100., 300., -50.] {
             move_to(edge + point(px(x), px(20.)), cx);
-            let line = bounds_of("dragged line", cx);
-            assert_eq!(line.center().x, edge.x + px(x + 0.5));
-            assert_eq!(bounds_of("pages", cx), before);
+            assert_eq!(bounds_of("pages", cx).left(), edge.x + px(x));
+            assert_eq!(bounds_of("pages", cx).right(), before.right());
+            assert_eq!(bounds_of("panel panel", cx).right(), edge.x + px(x));
         }
         move_to(ON_PAGE, cx);
         release(ON_PAGE, cx);
-        assert!(cx.debug_bounds("dragged line").is_none());
         assert_eq!(bounds_of("pages", cx).left(), ON_PAGE.x);
         assert_eq!(bounds_of("pages", cx).right(), before.right());
         assert_eq!(bounds_of("panel panel", cx).right(), ON_PAGE.x);
@@ -1269,7 +1312,6 @@ mod tests {
         press(edge, cx);
         move_to(ON_PAGE, cx);
         cx.simulate_mouse_move(IN_PANEL, None, Modifiers::default());
-        assert!(cx.debug_bounds("dragged line").is_none());
         release(IN_PANEL, cx);
         assert_eq!(width_of("panel panel", cx), 240.);
     }
@@ -1515,7 +1557,6 @@ mod tests {
         // Not even in the middle of a drag.
         press(edge + point(px(50.), px(0.)), cx);
         assert_eq!(change_to(moved, cx), 1);
-        assert!(cx.debug_bounds("dragged line").is_none());
         assert_eq!(bounds_of("pages", cx).left(), px(0.));
         assert_eq!(
             bounds_of("panel panel", cx).left(),

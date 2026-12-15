@@ -1684,6 +1684,28 @@ fn the_address_bar_keeps_its_height(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+#[gpui::test]
+fn the_panes_follow_the_pointer(cx: &mut TestAppContext) {
+    const TABS: &str = "panel vertical-tabs";
+    let (setup, cx) = open_test_config(cx);
+    let pages = bounds_of("pages", cx);
+    let line = point(pages.left(), pages.center().y);
+    let (none, left) = (Modifiers::default(), MouseButton::Left);
+    cx.simulate_mouse_move(line, None, none);
+    cx.simulate_mouse_down(line, left, none);
+    // Over the page, then back a little.
+    for by in [80., 50.] {
+        cx.simulate_mouse_move(line + point(px(by), px(0.)), left, none);
+        assert_eq!(bounds_of("pages", cx).left(), pages.left() + px(by));
+        assert_eq!(bounds_of(TABS, cx).right(), pages.left() + px(by));
+        assert_eq!(bounds_of("pages", cx).right(), pages.right());
+    }
+    cx.simulate_mouse_up(line + point(px(50.), px(0.)), left, none);
+    cx.run_until_parked();
+    assert_eq!(bounds_of("pages", cx).left(), pages.left() + px(50.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// Returns what was in the file before.
 fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
     let before = setup.folder.read("setup/layout.json");
