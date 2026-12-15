@@ -417,6 +417,12 @@ const STEPS = [
     expected: "Only the page on screen changes its size, not the tabs around it. Cmd+0 brings back the first size.",
   },
   {
+    id: "swipe_and_pinch_a_page",
+    title: "Swipe and pinch a page",
+    todo: "Open en.wikipedia.org and click a link. Swipe right with two fingers on the trackpad, and then left. Then pinch with two fingers, and tap twice with two fingers.",
+    expected: "The page slides away and the one before it comes back, and then the other way. The address and the arrows follow. Pinching and tapping twice make the page larger and smaller, but not the tabs around it.",
+  },
+  {
     id: "add_a_menu_item_of_your_own",
     title: "Add a menu item of your own",
     todo: "Add { \"title\": \"Bring It Back\", \"action\": \"history.reopenLastClosedTab\" } to \"tabs\" in test-config/configs/checklist/layout.json. Close a tab, and choose “Bring It Back” in the menu Tabs.",

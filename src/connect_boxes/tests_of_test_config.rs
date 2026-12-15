@@ -1697,6 +1697,28 @@ fn zoom_only_the_page(cx: &mut TestAppContext) {
     assert!(!calls.iter().any(|call| call.starts_with("zoom")));
 }
 
+/// WebKit does both by itself. A swipe is only heard of afterwards, and nobody asked for it.
+#[gpui::test]
+fn swipe_and_pinch_a_page(cx: &mut TestAppContext) {
+    const BACK: f32 = 22.;
+    const FORWARD: f32 = 54.;
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.web.open_tabs()[0];
+    setup.web.set_url(tab, ORDINARY_LINK, cx);
+    setup.web.set_ways_to_go(tab, (true, false), cx);
+    let before = setup.web.calls(tab).len();
+    // What WebKit says after a swipe to the right.
+    let earlier = "https://example.com/?earlier";
+    setup.web.set_url(tab, earlier, cx);
+    setup.web.set_ways_to_go(tab, (false, true), cx);
+    assert_eq!(setup.web.calls(tab).len(), before);
+    for x in [BACK, FORWARD] {
+        click_in("panel address-bar", x, 22., cx);
+    }
+    assert_eq!(setup.web.calls(tab)[before..], ["forward"]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 #[gpui::test]
 fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
