@@ -825,7 +825,7 @@ export default class TestMod extends View {{
     pub(super) fn choose_in_menu(number: usize, x: f32, bottom: f32, cx: &mut VisualTestContext) {
         right_click(point(px(x), px(bottom - 10.)), cx);
         click_panel(bottom + 23. + 36. * number as f32, cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
     }
 
     pub(super) fn right_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
@@ -1168,7 +1168,7 @@ export default class TestMod extends View {{
             "background": "#ffffff", "foreground": "#000000", "primary": "#00ff00"
         } }"##;
         setup.folder.write("setup/themes/default-light.json", theme);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(are_close(colors(cx), [gpui::rgb(0x00ff00), red]));
     }
 
@@ -1250,10 +1250,12 @@ export default class TestMod extends View {{
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
     }
 
-    /// Waits as long as a save may take to be noticed.
-    pub(super) fn wait_a_second(cx: &mut VisualTestContext) {
-        for _ in 0..10 {
-            cx.executor().advance_clock(Duration::from_millis(100));
+    /// Waits as long as a save may take to be noticed: the files must look the same in two
+    /// looks in a row, and the first may come just before the save. The clock is pretend,
+    /// so this takes no time.
+    pub(super) fn wait_until_saves_are_noticed(cx: &mut VisualTestContext) {
+        for _ in 0..3 {
+            cx.executor().advance_clock(crate::live_reload::TIME_BETWEEN_LOOKS);
             cx.run_until_parked();
         }
     }
@@ -1268,7 +1270,7 @@ export default class TestMod extends View {{
     fn saving_a_mod_updates_the_window_and_no_page_reloads(cx: &mut TestAppContext) {
         let (setup, cx) = open(Some(&opens("https://one.example/")), cx);
         setup.write_mod("vertical-tabs", &opens("https://two.example/"));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         click_panel(100., cx);
         assert_eq!(address_of_newest_tab(&setup), "load https://two.example/");
         assert_eq!(count_loads(&setup), 1);
@@ -1277,7 +1279,7 @@ export default class TestMod extends View {{
         // Your copy goes, so the shipped one is back.
         let yours = setup.folder.path().join("setup/mods/vertical-tabs");
         std::fs::remove_dir_all(yours).unwrap();
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         press_keys("ctrl-tab", cx);
         assert_eq!(click_every_row(&setup, cx), setup.web.open_tabs());
     }
@@ -1290,7 +1292,7 @@ export default class TestMod extends View {{
             test_mod(r#"throw new Error("oh no");"#, ""),
         ] {
             setup.write_mod("vertical-tabs", &broken);
-            wait_a_second(cx);
+            wait_until_saves_are_noticed(cx);
             let problems = setup.take_problems();
             assert_eq!(problems.len(), 2, "{problems:?}");
             assert!(problems[0].contains("setup/mods/vertical-tabs/main.js:"));
@@ -1300,7 +1302,7 @@ export default class TestMod extends View {{
             assert_eq!(address_of_newest_tab(&setup), "load https://one.example/");
         }
         setup.write_mod("vertical-tabs", &opens("https://two.example/"));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
         assert!(setup.take_problems().is_empty());
         click_panel(100., cx);
@@ -1323,10 +1325,10 @@ export default class TestMod extends View {{
             { "mod": "vertical-tabs", "size": 200 }
         ] }"#;
         setup.folder.write("setup/layout.json", layout);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(setup.take_problems()[0].contains("notes: not installed"));
         setup.write_mod("notes", &opens("https://notes.example/"));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
         click(bounds_of("panel notes", cx).center(), cx);
         assert_eq!(address_of_newest_tab(&setup), "load https://notes.example/");
@@ -1338,7 +1340,7 @@ export default class TestMod extends View {{
         setup
             .folder
             .write("setup/layout.json", "{ \"row\": [\n oops");
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         let problems = setup.take_problems();
         assert!(problems[0].contains("line 2"), "{problems:?}");
         assert!(problems[1].contains("previous layout"));
@@ -1348,7 +1350,7 @@ export default class TestMod extends View {{
         setup
             .folder
             .write("setup/layout.json", r#"{ "pages": true }"#);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("layout-problems").is_none());
         assert!(cx.debug_bounds("panel notes").is_none());
         assert_eq!(count_loads(&setup), 1);
@@ -1418,7 +1420,7 @@ export default class Field extends View {
         // Beside the buttons of the window.
         click(point(px(100.), px(20.)), cx);
         setup.write_mod("vertical-tabs", &test_mod("", ""));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         press_keys("cmd-n", cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
     }
@@ -1954,7 +1956,7 @@ export default { queries: { open }, actions: { open } };"#;
     ) -> (Setup, &'a mut VisualTestContext) {
         let (setup, cx) = open_with_data_mod(data_mod, "", "", cx);
         setup.write_mod("user", VIEW_OF_COUNTER);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         setup.take_problems();
         (setup, cx)
     }
@@ -2008,7 +2010,7 @@ export default class Counter extends View {
         let (setup, cx) = open_counter(COUNTER, cx);
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
         write_numbers(&setup, &COUNTER.replace("count = 0", "count = 100"));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         let report = read_counter(&setup, cx);
         let seen = report["seen"].as_array().unwrap();
         assert_eq!(seen.last().unwrap(), &serde_json::json!(["ready", 100]));
@@ -2048,14 +2050,14 @@ export default class Counter extends View {
         let (setup, cx) = open_counter(COUNTER, cx);
         let folder = setup.folder.path().join("setup/mods/numbers");
         std::fs::remove_dir_all(&folder).unwrap();
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["missing", null]));
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0, "{text}");
         assert!(!text.contains("numbers"), "{text}");
 
         write_numbers(&setup, COUNTER);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0, "{text}");
@@ -2220,7 +2222,7 @@ export default class Counter extends View {
         assert_eq!(setup.web.open_tabs().len(), 3);
 
         setup.write_mod("mine", &test_mod("", ""));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
         assert_eq!(setup.ask_for_problems(cx).1, 0);
     }
@@ -2447,7 +2449,7 @@ export default {
             setup.web.set_title(*tab, title, window);
         }
         press_keys("ctrl-shift-tab", window);
-        wait_a_second(window);
+        wait_until_saves_are_noticed(window);
         let before = read_tabs(&setup, window);
         assert_eq!(before[0]["title"], "two");
 
@@ -2477,7 +2479,7 @@ export default {
         // Closing that one shows the one before, and nothing is left of it.
         press_keys("cmd-w", cx);
         assert_eq!(setup.web.open_tabs(), [tabs[1]]);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 2);
     }
 
@@ -2486,7 +2488,7 @@ export default {
         let mut first = cx.new_app();
         let (setup, window) = open(None, &mut first);
         press_keys("cmd-n", window);
-        wait_a_second(window);
+        wait_until_saves_are_noticed(window);
         let tabs = setup.web.open_tabs();
         let (setup, cx) = open_again(setup, cx);
         press_keys("cmd-w", cx);
@@ -2495,7 +2497,7 @@ export default {
 
         // Without any tab, there is a start page again.
         press_keys("cmd-w", cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(setup.web.open_tabs().is_empty());
         let mut cx = cx.new_app();
         let (setup, _) = open_again(setup, &mut cx);
@@ -2508,7 +2510,7 @@ export default {
         let mut first = cx.new_app();
         let (setup, window) = open(None, &mut first);
         press_keys("cmd-n cmd-n cmd-n", window);
-        wait_a_second(window);
+        wait_until_saves_are_noticed(window);
         let tabs = setup.web.open_tabs();
         let code = test_mod(
             "",
@@ -2536,7 +2538,7 @@ export default {
         let (setup, window) = open(Some(&test_mod("", REPORT_TABS)), &mut first);
         let tab = setup.web.open_tabs()[0];
         setup.web.set_title(tab, "saved", window);
-        wait_a_second(window);
+        wait_until_saves_are_noticed(window);
 
         let (web, page_events) = FakeWeb::new();
         web.pages_keep_loading.set(true);
@@ -2568,7 +2570,7 @@ export default {
         let (setup, cx) = open_in(folder, cx);
         assert!(cx.debug_bounds("storage-problems").is_some());
         press_keys("cmd-n", cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
@@ -2582,17 +2584,17 @@ export default {
     #[gpui::test]
     fn the_window_says_that_tabs_are_not_saved_until_they_are(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         setup.storage.fail_every_change(true);
         press_keys("cmd-n", cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("storage-problems").is_some());
         let (text, _) = setup.ask_for_problems(cx);
         assert!(text.contains("your tabs could not be saved: "), "{text}");
 
         setup.storage.fail_every_change(false);
         press_keys("cmd-n", cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("storage-problems").is_none());
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 3);
     }
@@ -2601,7 +2603,7 @@ export default {
     fn quitting_saves_what_changed_just_before(cx: &mut TestAppContext) {
         let mut first = cx.new_app();
         let (setup, window) = open(None, &mut first);
-        wait_a_second(window);
+        wait_until_saves_are_noticed(window);
         press_keys("cmd-n", window);
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 1);
         first.quit();
@@ -2669,7 +2671,7 @@ export default class HorizontalTabs extends View {{
     /// Runs `work` in the horizontal view, and returns what it shows then.
     fn rearrange(work: &str, setup: &Setup, cx: &mut VisualTestContext) -> String {
         setup.write_mod("horizontal", &horizontal_tabs(work));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         let panel = bounds_of("panel horizontal", cx);
         click(panel.center() - point(px(50.), px(0.)), cx);
         arrangement(setup, cx)
@@ -2744,7 +2746,7 @@ export default class HorizontalTabs extends View {{
             assert_eq!(rearrange(work, &setup, window), expected, "{work}");
             assert!(setup.take_problems().is_empty(), "{work}");
         }
-        wait_a_second(window);
+        wait_until_saves_are_noticed(window);
 
         let (setup, cx) = open_again(setup, cx);
         assert_eq!(arrangement(&setup, cx), "0 3 Home/ Home/2 Home/1");
@@ -2841,7 +2843,7 @@ export default class HorizontalTabs extends View {{
         let shown = setup.find_shown_tab(cx);
         let click_at = |x: f32, y: f32, cx: &mut VisualTestContext| {
             click(point(px(x), px(y)), cx);
-            wait_a_second(cx);
+            wait_until_saves_are_noticed(cx);
         };
         let row = middle_of_row;
         let (rename, remove) = (184., 212.);

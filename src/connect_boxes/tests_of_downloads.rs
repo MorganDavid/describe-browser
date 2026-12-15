@@ -80,7 +80,7 @@ fn you_are_asked_if_no_mod_answers(cx: &mut TestAppContext) {
         write_mod_of_kind(&folder, "data", "downloads", &code);
         let (setup, cx) = open_in(folder, &mut cx);
         send(&setup, "a.txt", cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(cx.did_prompt_for_new_path(), "{silent}");
     }
 }
@@ -104,7 +104,7 @@ fn mods_hear_the_final_name_and_size(cx: &mut TestAppContext) {
     setup.folder.write("home/New/Folder/-.a.txt", "other");
     setup.take_problems();
     setup.web.files.finish(id, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let heard = heard(&setup);
     assert_eq!(heard.len(), 1, "{heard:?}");
     let event = heard[0].strip_prefix("chooses info: finish ").unwrap();
@@ -126,7 +126,7 @@ fn a_place_that_goes_away_is_a_failure(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(setup.folder.path().join("home/New")).unwrap();
     setup.take_problems();
     setup.web.files.finish(id, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let heard = heard(&setup);
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert!(heard[0].contains("info: fail "), "{heard:?}");
@@ -205,7 +205,7 @@ export default class Watcher extends View {
 }"#;
     let (setup, cx) = open_with_answers(&[("chooses", answer)], cx);
     setup.write_mod("vertical-tabs", view);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let id = send(&setup, "a.txt", cx);
     setup.take_problems();
     let mut contents = String::new();
@@ -221,9 +221,9 @@ export default class Watcher extends View {
     assert!(drawn.last().unwrap().ends_with("drawn [20]"), "{drawn:?}");
     // Nothing looks again once it has ended.
     setup.web.files.finish(id, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     setup.take_problems();
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(setup.take_problems().is_empty());
     assert!(Path::new(&setup.folder.path().join("home/New/a.txt")).exists());
 }
@@ -239,7 +239,7 @@ fn many_downloads_at_once_open_the_list_without_a_warning(cx: &mut TestAppContex
     for number in 0..10 {
         send(&setup, &format!("{number}.txt"), cx);
     }
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(
         cx.debug_bounds("panel floating downloads-list").is_some(),
         "the list is closed"
@@ -256,7 +256,7 @@ fn one_that_broke_before_you_chose_is_a_failure(cx: &mut TestAppContext) {
     setup.web.files.fail(id, "The connection was lost.", cx);
     let file = setup.folder.path().join("home/Downloads/a.txt");
     cx.simulate_new_path_selection(|_| Some(file.clone()));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(setup.web.files.look_at(id).is_stopped && !file.exists());
     let ended = read_from("downloads", "endedDownloads", &setup, cx);
     assert_eq!(ended[0]["problem"], "The connection was lost.");
@@ -275,7 +275,7 @@ fn unfinished_files_never_replace_anything(cx: &mut TestAppContext) {
     assert_eq!(setup.folder.read("home/New/a.txt 3.download"), "sec");
     setup.web.files.finish(second, "second", cx);
     setup.web.files.finish(first, "first", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let files = std::fs::read_dir(setup.folder.path().join("home/New")).unwrap();
     assert_eq!(files.count(), 3);
     assert_eq!(setup.folder.read("home/New/a.txt.download"), "yours");
@@ -288,11 +288,11 @@ fn a_file_can_be_complete_before_you_choose(cx: &mut TestAppContext) {
     let (setup, cx) = open(None, cx);
     let id = send(&setup, "a.txt", cx);
     setup.web.files.finish(id, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let file = setup.folder.path().join("home/Downloads/a.txt");
     assert!(!file.exists());
     cx.simulate_new_path_selection(|_| Some(file.clone()));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(std::fs::read_to_string(file).unwrap(), "whole");
     let left = setup.folder.path().join("home/Downloads");
     assert_eq!(std::fs::read_dir(left).unwrap().count(), 1);

@@ -153,7 +153,7 @@ fn two_tabs_with_one_mod_have_their_own_state(cx: &mut TestAppContext) {
     press_keys("cmd-1 cmd-5", cx);
     setup.write_mod("mine", &MINE.replace("clicked", "pressed"));
     setup.take_problems();
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(take_said(&setup), ["loaded", "loaded"]);
     press_keys("cmd-6", cx);
     assert_eq!(click_mod(&setup, cx), ["pressed 1"]);
@@ -193,7 +193,7 @@ fn its_own_actions_work_while_its_tab_is_on_screen(cx: &mut TestAppContext) {
     // Only now is it known which actions the mod has.
     let wrong = SHORTCUTS.replace("mine.count", "mine.cuont");
     setup.folder.write("setup/shortcuts.json", &wrong);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let (text, _) = setup.ask_for_problems(cx);
     assert!(text.contains("It has: count"), "{text}");
 }
@@ -224,7 +224,7 @@ fn a_tab_without_a_working_mod_says_why(cx: &mut TestAppContext) {
     setup.write_mod("later", MINE);
     let description = r#"{ "title": "Here now", "type": "view", "entry": "main.js", "core": "1" }"#;
     setup.folder.write("setup/mods/later/mod.json", description);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(click_mod(&setup, cx), ["clicked 1"]);
     assert_eq!(read_tabs(&setup, cx)["shown"]["title"], "Here now");
     assert_no_problems(&setup, cx);
@@ -274,20 +274,20 @@ export default {
     setup
         .folder
         .write("setup/layout.json", r#"{ "pages": true }"#);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(has_mod(cx));
     click_mod(&setup, cx);
     press_keys("cmd-w", cx);
     assert!(has_mod(cx));
     // It can't be used any more.
     assert!(click_mod(&setup, cx).is_empty());
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(!has_mod(cx));
     assert_eq!(setup.find_shown_tab(cx), Some(page));
 
     // The same if every other tab closes meanwhile, so that there is no next one.
     press_keys("cmd-1 cmd-w cmd-alt-1", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(!has_mod(cx));
     assert!(setup.web.open_tabs().is_empty());
     assert_no_problems(&setup, cx);
@@ -298,7 +298,7 @@ fn only_the_mod_on_screen_starts_after_a_restart(cx: &mut TestAppContext) {
     let mut first = cx.new_app();
     let (setup, window) = open_prepared(&mut first);
     press_keys("cmd-1 cmd-1", window);
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
     setup.take_problems();
     let (setup, cx) = open_again(setup, cx);
     let said = take_said(&setup);

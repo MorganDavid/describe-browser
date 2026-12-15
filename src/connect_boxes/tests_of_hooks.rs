@@ -124,7 +124,7 @@ fn tabs_that_come_back_are_no_news(cx: &mut TestAppContext) {
     for _ in 0..9 {
         press_keys("cmd-n", window);
     }
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
     let (setup, cx) = open_again(setup, cx);
     assert!(take_heard(&setup).is_empty());
     press_keys("cmd-w", cx);
@@ -202,7 +202,7 @@ fn closed_tabs_can_be_reopened_also_after_a_restart(cx: &mut TestAppContext) {
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(address_of_newest_tab(&setup), opened);
     press_keys("cmd-w", window);
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
 
     let (setup, cx) = open_again(setup, cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
@@ -238,7 +238,7 @@ fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
     let (setup, window) = open_with_data_mods(&[("tab-opener", &yours)], &mut first);
     assert_eq!(setup.web.open_tabs().len(), 1);
     assert_eq!(address_of_newest_tab(&setup), "load https://mine.example/");
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
 
     // Not when your tabs come back.
     let (setup, cx) = open_again(setup, cx);
@@ -278,7 +278,7 @@ fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
     assert_eq!(report[1]["openerId"], first.to_string());
     assert!(report[1].get("lastViewedAt").is_none());
     assert_eq!(setup.ask_for_problems(window).1, 0);
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
 
     // After a restart, only the page on screen is loaded.
     let code = test_mod("", "core.loadTab(core.getOpenTabs()[1].id);");
@@ -369,7 +369,7 @@ fn read_order(setup: &Setup, cx: &mut VisualTestContext) -> String {
         )
     );
     setup.write_mod("vertical-tabs", &code);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let report = setup.click_and_get_report(cx);
     report.as_str().unwrap().into()
 }
@@ -406,11 +406,15 @@ export default { events: { async "tab.onShow"() {
   await wait(20000).catch((error) => console.log(error.message));
 } } };"#;
     let (setup, cx) = open_with_data_mods(&[("sleeper", code)], cx);
-    wait_a_second(cx);
+    // Halfway through its wait of 2 seconds, and then past it.
+    let wait = |milliseconds, cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(std::time::Duration::from_millis(milliseconds));
+        cx.run_until_parked();
+    };
+    wait(1000, cx);
     let said = setup.take_problems().join("\n");
     assert!(said.contains("before") && !said.contains("after"), "{said}");
-    wait_a_second(cx);
-    wait_a_second(cx);
+    wait(1500, cx);
     let said = setup.take_problems().join("\n");
     assert!(said.contains("after"), "{said}");
     assert!(said.contains("from 0 to 9000, but got 20000"), "{said}");
@@ -1057,7 +1061,7 @@ fn history_remembers_visits_also_while_it_reloads(cx: &mut TestAppContext) {
     let code = std::fs::read_to_string("mods/history/main.js").unwrap();
     write_mod_of_kind(&setup.folder, "data", "history", &code);
     setup.web.reach(tab, "https://example.com/2", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     setup.web.reach(tab, "https://example.com/3", cx);
     assert_eq!(
         setup.click_and_get_report(cx),
@@ -1130,7 +1134,7 @@ export default dataMod;"#;
     let folder = TemporaryFolder::new();
     write_mod_of_kind(&folder, "data", "at-most-20", code);
     let (setup, cx) = open_in(folder, cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.open_tabs().len(), 20);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");

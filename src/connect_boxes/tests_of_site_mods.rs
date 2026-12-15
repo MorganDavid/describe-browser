@@ -75,7 +75,7 @@ fn the_web_engine_runs_a_copy_until_the_folder_is_loaded_again(cx: &mut TestAppC
     let read = |site_mod: &SiteModToRun| fs::read_to_string(site_mod.folder.join("hide.js"));
     setup.folder.write("setup/mods/hide/hide.js", "second one");
     assert_eq!(read(&first).unwrap(), "first");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let second = find_running(&setup).unwrap();
     assert_eq!(read(&second).unwrap(), "second one");
     assert_eq!(second.data_id, first.data_id);

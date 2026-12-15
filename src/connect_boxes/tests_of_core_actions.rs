@@ -55,7 +55,7 @@ fn take_said(setup: &Setup) -> Vec<String> {
 fn click_mine(setup: &Setup, cx: &mut VisualTestContext) -> Vec<String> {
     // Beside the buttons of the window.
     click_in(MINE, 90., 10., cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     take_said(setup)
 }
 
@@ -111,7 +111,7 @@ fn a_view_hides_itself_and_another_brings_it_back(cx: &mut TestAppContext) {
         assert_eq!(click_mine(&setup, cx), ["got null"]);
         assert!(cx.debug_bounds(MINE).is_none());
         click_in("panel other", 90., 10., cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(take_said(&setup), ["got null"]);
         assert!(cx.debug_bounds(MINE).is_some());
     }
@@ -216,7 +216,7 @@ fn a_loop_is_stopped_and_named(cx: &mut TestAppContext) {
             "mine",
             &view_that_runs("", r#"return runAction("browser.goBack");"#),
         );
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(click_mine(&setup, cx), ["got null"]);
     }
 }
@@ -231,7 +231,7 @@ fn the_browser_knows_which_mod_asked(cx: &mut TestAppContext) {
     said.sort();
     assert_eq!(said, ["closed by mine", "got null"]);
     press_keys("cmd-shift-t cmd-w", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(take_said(&setup), ["closed by browser"]);
 }
 
