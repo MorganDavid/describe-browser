@@ -27,7 +27,7 @@ Opening the list of downloads isn't drawing, so it moved to the data mod `downlo
 
 ## The turning icon
 
-`IconButton.turning(isBusy)` speeds up gently. When it should stop, it slows down and lands upright, in at most 1.1 seconds. So a page that loads at once still gives one whole, smooth turn. The frames run no JavaScript.
+`.rotates(isBusy)` turns the icon of an `IconButton`, or an `Icon`. It is at full speed at once. When it should stop, it slows down and lands upright, 0.4 to 2 seconds later. So a page that loads at once still gives one smooth turn. For one page, the address bar is drawn three times: when the icon starts, when it lands and when it is still. See [Animations](24-animations-plan.md).
 
 The reload button can be pressed while it turns, because a page that is stuck may need another try.
 

@@ -8,6 +8,6 @@ import { IconButton } from "core/ui";
 export function renderReloadButton() {
   const tab = getShownTab();
   return IconButton.new("reload", "rotate-cw").small().tooltip("Reload").disabled(!tab)
-    .turning(tab?.live === "loading")
+    .rotates(tab?.live === "loading")
     .on_click(() => reloadTab(tab.id));
 }

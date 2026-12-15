@@ -99,8 +99,53 @@ fn a_turning_reload_icon_does_not_draw_another_panel(cx: &mut TestAppContext) {
     setup.web.pages_keep_loading.set(true);
     press_keys("cmd-n", cx);
     take_said(&setup);
-    assert!(watch_for(1000, cx), "it doesn't turn");
+    watch_for(1000, cx);
+    let turning = cx.debug_bounds("turning icons/rotate-cw.svg");
+    assert!(turning.is_some(), "it doesn't turn");
     assert!(take_said(&setup).is_empty());
+}
+
+/// Drawing the panel around a turning icon in every frame made the browser stutter, just when a
+/// page changes. The real address bar, with a list in it that says when it is drawn, so that
+/// this also notices if something else in it starts to ask for frames.
+#[gpui::test]
+fn a_turning_icon_does_not_draw_its_own_panel(cx: &mut TestAppContext) {
+    let address_bar = include_str!("../../mods/address-bar/main.js")
+        .replace("{ View }", "{ View, uniform_list }")
+        .replace(
+            ".child(renderBackAndForwardButtons())",
+            r#".child(renderBackAndForwardButtons())
+              .child(uniform_list("drawn", 1, (index) => `${index}`, () => {
+                console.log("drawn");
+                return [];
+              }).w(1).h(20))"#,
+        );
+    let (setup, cx) = open_with(None, &[("address-bar", &address_bar)], cx);
+    // A list asks for its rows more than once for each draw, so this is compared below.
+    let count_asked = || {
+        let said = setup.take_problems();
+        let drawn = said.iter().filter(|said| said.ends_with("info: drawn"));
+        drawn.count()
+    };
+    let tab = setup.web.open_tabs()[0];
+    setup.web.set_title(tab, "One", cx);
+    watch_for(3000, cx);
+    count_asked();
+    setup.web.set_title(tab, "Two", cx);
+    let one_draw = count_asked();
+    assert!(one_draw > 0);
+
+    setup.web.start_to_load(tab, "https://next.example/", cx);
+    assert_eq!(count_asked(), one_draw);
+    assert!(cx.debug_bounds("turning icons/rotate-cw.svg").is_some());
+    watch_for(20_000, cx);
+    assert_eq!(count_asked(), 0);
+    setup.web.set_title(tab, "Next", cx);
+    assert!(cx.debug_bounds("landing icons/rotate-cw.svg").is_some());
+    assert_eq!(count_asked(), one_draw);
+    watch_for(3000, cx);
+    assert!(cx.debug_bounds("still icons/rotate-cw.svg").is_some());
+    assert_eq!(count_asked(), one_draw);
 }
 
 /// Every variant of [`Key`]. A new one doesn't compile until it has a name here. Then add it to

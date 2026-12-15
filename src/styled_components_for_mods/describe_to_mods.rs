@@ -56,11 +56,14 @@ pub fn describe_component_without_id<Made: Any + Send + Sync>(
     name: &'static str,
     description: &'static str,
     arguments: &'static [&'static str],
-    make: fn(&[String]) -> Made,
+    check_arguments: CheckArguments<Made>,
+    methods: Vec<MethodDescriptor>,
     draw: fn(MaterializeRequest<'_>) -> anyhow::Result<AnyElement>,
 ) -> ComponentDescriptor {
     let make = move |given: &[ComponentArgument]| {
-        Ok(ComponentPayload::new(make(&read_texts(name, given)?)))
+        let made = check_arguments(&read_texts(name, given)?);
+        let made = made.map_err(|error| format!("{name}.new(): {error}"))?;
+        Ok(ComponentPayload::new(made))
     };
     ComponentDescriptor::new(name, Arc::new(DrawWith(draw)))
         .with_constructors(vec![ConstructorDescriptor::new(
@@ -68,6 +71,7 @@ pub fn describe_component_without_id<Made: Any + Send + Sync>(
             expect_texts(arguments),
             make,
         )])
+        .with_methods(methods)
         .with_documentation(description)
 }
 
