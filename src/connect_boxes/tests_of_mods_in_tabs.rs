@@ -54,7 +54,7 @@ fn prepare() -> TemporaryFolder {
     let folder = TemporaryFolder::new();
     write_mod_of_kind(&folder, "data", "keys", KEYS);
     write_mod_in(&folder, "mine", MINE);
-    folder.write("setup/shortcuts.json", SHORTCUTS);
+    folder.write("setup/configs/test/shortcuts.json", SHORTCUTS);
     folder
 }
 
@@ -192,7 +192,9 @@ fn its_own_actions_work_while_its_tab_is_on_screen(cx: &mut TestAppContext) {
 
     // Only now is it known which actions the mod has.
     let wrong = SHORTCUTS.replace("mine.count", "mine.cuont");
-    setup.folder.write("setup/shortcuts.json", &wrong);
+    setup
+        .folder
+        .write("setup/configs/test/shortcuts.json", &wrong);
     wait_until_saves_are_noticed(cx);
     let (text, _) = setup.ask_for_problems(cx);
     assert!(text.contains("It has: count"), "{text}");
@@ -223,7 +225,9 @@ fn a_tab_without_a_working_mod_says_why(cx: &mut TestAppContext) {
     // The tab waits for it.
     setup.write_mod("later", MINE);
     let description = r#"{ "title": "Here now", "type": "view", "entry": "main.js", "core": "1" }"#;
-    setup.folder.write("setup/mods/later/mod.json", description);
+    setup
+        .folder
+        .write("setup/configs/test/mods/later/mod.json", description);
     wait_until_saves_are_noticed(cx);
     assert_eq!(click_mod(&setup, cx), ["clicked 1"]);
     assert_eq!(read_tabs(&setup, cx)["shown"]["title"], "Here now");
@@ -273,7 +277,7 @@ export default {
     // So that nothing else on screen has one.
     setup
         .folder
-        .write("setup/layout.json", r#"{ "pages": true }"#);
+        .write("setup/configs/test/layout.json", r#"{ "pages": true }"#);
     wait_until_saves_are_noticed(cx);
     assert!(has_mod(cx));
     click_mod(&setup, cx);

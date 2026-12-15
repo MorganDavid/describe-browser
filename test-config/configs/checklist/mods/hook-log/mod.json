@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Event recorder",
+  "description": "Writes down everything the browser tells mods.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

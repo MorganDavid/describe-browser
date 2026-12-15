@@ -1,0 +1,5 @@
+{
+  "$schema": "../../reference/schemas/config.schema.json",
+  "name": "Checklist Other",
+  "description": "Another config to switch to: tabs on the right, and no checklist. Set \"config\" back to \"checklist\" to return."
+}

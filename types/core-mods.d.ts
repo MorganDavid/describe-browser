@@ -1,7 +1,7 @@
 declare module "core/mods" {
   // For view mods only.
 
-  /** A mod that is in your setup folder or ships with the browser. It may not work. */
+  /** A mod that is in the config in use or built into the browser. It may not work. */
   export interface InstalledMod {
     /** The name of its folder. */
     readonly id: string;

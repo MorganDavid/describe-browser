@@ -13,7 +13,7 @@ fn open_with_shortcuts<'a>(
     cx: &'a mut TestAppContext,
 ) -> (Setup, &'a mut VisualTestContext) {
     let folder = TemporaryFolder::new();
-    folder.write("setup/shortcuts.json", shortcuts);
+    folder.write("setup/configs/test/shortcuts.json", shortcuts);
     for (kind, name, code) in mods {
         write_mod_of_kind(&folder, kind, name, code);
     }
@@ -21,7 +21,9 @@ fn open_with_shortcuts<'a>(
 }
 
 fn save_shortcuts(setup: &Setup, shortcuts: &str, cx: &mut VisualTestContext) -> String {
-    setup.folder.write("setup/shortcuts.json", shortcuts);
+    setup
+        .folder
+        .write("setup/configs/test/shortcuts.json", shortcuts);
     setup.ask_for_problems(cx).0
 }
 
@@ -100,7 +102,7 @@ fn cmd_t_asks_what_to_open(cx: &mut TestAppContext) {
     // Your layout has only what is in it, so without the box this says what to add.
     setup
         .folder
-        .write("setup/layout.json", r#"{ "pages": true }"#);
+        .write("setup/configs/test/layout.json", r#"{ "pages": true }"#);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     assert_has(&text, "\"cmd-t\": \"search-box\" can't float yet. Add {");
@@ -220,7 +222,10 @@ fn a_wrong_line_leaves_the_shipped_one(cx: &mut TestAppContext) {
 fn a_file_that_is_not_json_changes_nothing(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_shortcuts("broken", &[], cx);
     let (text, _) = setup.ask_for_problems(cx);
-    assert_has(&text, "setup/shortcuts.json: expected value at line 1");
+    assert_has(
+        &text,
+        "setup/configs/test/shortcuts.json: expected value at line 1",
+    );
     assert_has(&text, "Using the shipped shortcuts.");
     press_keys("cmd-w", cx);
     assert!(setup.web.open_tabs().is_empty());
@@ -331,7 +336,7 @@ fn a_view_mod_of_yours_can_have_shortcuts(cx: &mut TestAppContext) {
     for expected in [
         "The shortcut cmd-3 failed: vertical-tabs.fail failed: oh no",
         // Your file, and not the copy that runs.
-        "setup/mods/vertical-tabs/main.js:10",
+        "setup/configs/test/mods/vertical-tabs/main.js:10",
         "\"cmd-4\": vertical-tabs.add must be told something.",
         "\"cmd-5\": the mod \"vertical-tabs\" has no action \"cuont\". It has: count, add, fail",
     ] {
@@ -401,10 +406,10 @@ fn a_hidden_view_keeps_its_state_and_its_actions_show_it(cx: &mut TestAppContext
     let folder = TemporaryFolder::new();
     write_mod_in(&folder, "mine", &view);
     write_mod_in(&folder, "floats", &view);
-    folder.write("setup/layout.json", layout);
+    folder.write("setup/configs/test/layout.json", layout);
     let shortcuts = r#"{ "cmd-t": null, "cmd-f": null, "cmd-shift-j": null, "cmd-1": "mine.add",
         "cmd-2": "mine.showOrHidePanel" }"#;
-    folder.write("setup/shortcuts.json", shortcuts);
+    folder.write("setup/configs/test/shortcuts.json", shortcuts);
     let (setup, cx) = open_in(folder, cx);
     let is_on_screen = |cx: &mut VisualTestContext| cx.debug_bounds("panel mine").is_some();
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -441,8 +446,11 @@ export default class Mine extends View {
     ] }"#;
     let folder = TemporaryFolder::new();
     write_mod_in(&folder, "mine", view);
-    folder.write("setup/layout.json", layout);
-    folder.write("setup/shortcuts.json", r#"{ "cmd-1": "mine.paint" }"#);
+    folder.write("setup/configs/test/layout.json", layout);
+    folder.write(
+        "setup/configs/test/shortcuts.json",
+        r#"{ "cmd-1": "mine.paint" }"#,
+    );
     let (_setup, cx) = open_in(folder, cx);
     press_keys("cmd-1", cx);
     let is_red = |panel, cx: &mut VisualTestContext| {

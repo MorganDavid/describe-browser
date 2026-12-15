@@ -1,5 +1,5 @@
-//! Loads the themes, the layout with its menu items, the shortcuts and the mods: all of them at the start, and afterwards
-//! whatever you save. It decides when to load and in which order, and whether a mod
+//! Chooses the config at the start, and then loads its themes, layout with its menu items,
+//! shortcuts and mods: all of them at the start, and afterwards whatever you save. It decides when to load and in which order, and whether a mod
 //! that froze gets another chance. Whether a new version is good enough to be used is
 //! up to the boxes it asks.
 
@@ -69,9 +69,11 @@ pub struct LiveReload {
     frozen: RefCell<VecDeque<FrozenMod>>,
     /// When each mod froze lately, and was started again.
     restarts: RefCell<BTreeMap<About, Vec<Instant>>>,
-    /// Where your copy froze too often, so the shipped one is used until you save
-    /// yours.
+    /// Where the config's copy froze too often, so the built-in one is used until it is
+    /// saved.
     use_the_shipped_copy: RefCell<BTreeSet<About>>,
+    /// What the config is called that the window offers to restart into, if any.
+    offered_restart_into: RefCell<Option<String>>,
 }
 
 impl LiveReload {
@@ -110,9 +112,13 @@ impl LiveReload {
             frozen: RefCell::default(),
             restarts: RefCell::default(),
             use_the_shipped_copy: RefCell::default(),
+            offered_restart_into: RefCell::default(),
         });
-        // Before anything is read, because it may put a layout in your folder.
+        // Before anything is read, because everything is in it.
+        this.mod_finder.choose_config_from_settings();
         this.write_types(cx);
+        // After the types, because it compares the copies in `reference/` with the app's.
+        this.report_config(cx);
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
         this.describe_installed_mods(cx);
         // They start in the background, so the sooner the better.
@@ -242,6 +248,53 @@ impl LiveReload {
         self.menu_bar.update(cx, MenuBar::check_actions_again);
     }
 
+    /// Which config runs, and what is wrong with `settings.json` or the setup folder. A change
+    /// of the config in `settings.json` is only used at the next start.
+    fn report_config(&self, cx: &mut App) {
+        let in_use = self.mod_finder.choose_config_from_settings();
+        let named = self.mod_finder.read_config_named_in_settings();
+        let is_waiting = named.name != in_use.name && named.problems.is_empty();
+        let waiting = is_waiting.then(|| named.title.clone());
+        self.offer_restart(waiting, cx);
+        let mut warnings = named.warnings;
+        warnings.extend(self.mod_finder.find_files_that_never_run());
+        let place = match in_use.runs_from_the_app {
+            true => format!("{}, from the app", in_use.name),
+            false => format!("configs/{}", in_use.name),
+        };
+        let result = LoadResult {
+            problems: named.problems,
+            warnings,
+            is_new_version: true,
+            running_from: Some(format!(
+                "{} ({place}). `check` looks only at this config",
+                in_use.title
+            )),
+            ..Default::default()
+        };
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::Config, result, cx);
+        });
+    }
+
+    /// In the window and the menu bar, while another config waits for the next start. `config`
+    /// is what it is called.
+    fn offer_restart(&self, config: Option<String>, cx: &mut App) {
+        if *self.offered_restart_into.borrow() == config {
+            return;
+        }
+        self.offered_restart_into.replace(config.clone());
+        self.problems.update(cx, |problems, cx| match &config {
+            Some(config) => problems.set_notice(
+                format!("You chose {config}. To use it, choose Mods → Restart to Use {config}."),
+                cx,
+            ),
+            None => problems.clear_notice(cx),
+        });
+        self.menu_bar
+            .update(cx, |menu_bar, cx| menu_bar.offer_restart_into(config, cx));
+    }
+
     /// Always before the mods, because it says where they must never run.
     fn read_settings_of_site_mods(&self, cx: &mut App) {
         let settings = self.mod_finder.read_settings_file();
@@ -350,7 +403,10 @@ impl LiveReload {
     fn find_copies_to_try(&self, about: &About, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
         let use_the_shipped_copy = self.use_the_shipped_copy.borrow().contains(about);
         let shipped = use_the_shipped_copy
-            .then(|| self.mod_finder.find_shipped_copy_behind_yours(mod_id))
+            .then(|| {
+                self.mod_finder
+                    .find_built_in_copy_behind_the_configs(mod_id)
+            })
             .flatten();
         match shipped {
             Some(shipped) => vec![shipped],
@@ -431,13 +487,15 @@ impl LiveReload {
             Some(mod_id) if !runs_again => self.use_shipped_copy(&about, mod_id, cx)?,
             _ => false,
         };
+        let whose = self.say_whose_copy();
         if let Some(mod_id) = mod_id.filter(|_| shipped_runs) {
-            in_window = Some(say_the_shipped_copy_runs(&mod_id));
+            in_window = Some(say_the_shipped_copy_runs(&mod_id, &whose));
         }
+        let built_in_runs = format!(
+            "\nThe built-in copy runs instead, until {whose} is saved or the browser starts again."
+        );
         details.push_str(match (runs_again, start_again) {
-            _ if shipped_runs => {
-                "\nThe shipped copy runs instead, until yours is saved or the browser starts again."
-            }
+            _ if shipped_runs => &built_in_runs,
             (true, _) => "\nIt was started again. If it freezes again soon, it stays stopped.",
             (false, true) => "\nIt couldn't be started again.",
             (false, false) => {
@@ -456,10 +514,21 @@ impl LiveReload {
         Ok(())
     }
 
-    /// Runs the shipped copy instead of yours. Returns whether it runs now, which it
+    /// "your copy", or the copy in a default config, which isn't yours.
+    fn say_whose_copy(&self) -> String {
+        let config = self.mod_finder.choose_config_from_settings();
+        match config.runs_from_the_app {
+            true => format!("the copy in {}", config.name),
+            false => "your copy".into(),
+        }
+    }
+
+    /// Runs the built-in copy instead of the config's. Returns whether it runs now, which it
     /// can't if there is none, or if it is the one that froze.
     fn use_shipped_copy(&self, about: &About, mod_id: &str, cx: &mut AsyncApp) -> Result<bool> {
-        let shipped = self.mod_finder.find_shipped_copy_behind_yours(mod_id);
+        let shipped = self
+            .mod_finder
+            .find_built_in_copy_behind_the_configs(mod_id);
         if shipped.is_none() || !self.use_the_shipped_copy.borrow_mut().insert(about.clone()) {
             return Ok(false);
         }
@@ -540,11 +609,13 @@ impl LiveReload {
                 .collect()
         };
         if seen.themes != before.themes {
-            cx.update(|cx| {
-                self.load_themes(false, cx);
-                self.read_settings_of_site_mods(cx);
-            });
+            cx.update(|cx| self.load_themes(false, cx));
         }
+        if seen.settings != before.settings {
+            cx.update(|cx| self.read_settings_of_site_mods(cx));
+        }
+        // Also when nothing was saved, because an edit in `reference/` isn't watched.
+        cx.update(|cx| self.report_config(cx));
         cx.update(|cx| {
             if !have_changed.is_empty() {
                 self.describe_installed_mods(cx);
@@ -768,9 +839,13 @@ fn look_at_every_mod(mod_finder: &ModFinder, mut mod_ids: BTreeSet<String>) -> F
     mod_finder.look_at_files(mod_ids)
 }
 
-fn say_the_shipped_copy_runs(mod_id: &str) -> String {
+fn say_the_shipped_copy_runs(mod_id: &str, whose: &str) -> String {
+    let mut whose = whose.to_string();
+    if let Some(first) = whose.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
     format!(
-        "Your copy of {mod_id} froze, so the shipped one runs until you save yours. Ask your \
+        "{whose} of {mod_id} froze, so the built-in one runs until it is saved. Ask your \
          agent to run `change-browse config-problems`."
     )
 }

@@ -2,7 +2,7 @@
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](configs/default-modern/layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
@@ -13,9 +13,11 @@ A macOS browser where almost everything around the web page is a mod. You ask an
 
 It blocks ads with [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home), which `run.sh` downloads the first time. After each start, pages can have ads for about 5 seconds. uBlock Origin Lite is made by Raymond Hill, under the GPL version 3.
 
-To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, and edit `main.js`. Your copy is used instead of the shipped one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
+Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. Without one, the browser uses `default-modern`, which is in the app and can't be edited. To change it, copy `reference/configs/default-modern` to `configs/custom`, set `"config": "custom"`, and choose Mods → Restart to Use. Saved data, tabs and logins are the same in every config.
 
-To move things, or to add a mod, edit the `layout.json` in your setup folder. The browser puts the shipped one there, and keeps it up to date until you change it. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
+To change the tab list, copy `mods/vertical-tabs` into your config's `mods` folder, and edit `main.js`. Your copy is used instead of the built-in one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
+
+To move things, or to add a mod, edit the `layout.json` in your config. Without one, the config uses default-modern's. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
 
 ```json
 { "row": [
@@ -30,7 +32,7 @@ To move things, or to add a mod, edit the `layout.json` in your setup folder. Th
 ] }
 ```
 
-The buttons and the address field of `address-bar` are in a [component library](component-library), so an agent can put them in any other mod. Yours replaces the shipped [`layout.json`](layout.json) completely. So also copy the line of `downloads-list` from there, if you want to see your downloads.
+The buttons and the address field of `address-bar` are in a [component library](component-library), so an agent can put them in any other mod. Yours replaces default-modern's [`layout.json`](configs/default-modern/layout.json) completely. So also copy the line of `downloads-list` from there, if you want to see your downloads.
 
 Drag the line between two panels to resize them, unless one of them has `"resizable": false`, like the address bar. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 

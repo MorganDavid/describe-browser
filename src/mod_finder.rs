@@ -1,6 +1,7 @@
-//! Finds what is in your setup folder and what the app ships with: the folders
-//! of a mod, and the text of `layout.json`, `shortcuts.json`, `settings.json` and themes. Yours
-//! come first. Nothing else knows where they live, or how `mod.json` is read.
+//! Finds the config in use, and in it the folders of a mod, and the text of `layout.json`,
+//! `shortcuts.json`, `config.json` and themes, then the built-in ones in the app. Also reads
+//! `settings.json`, at the top of the setup folder. Nothing else knows where they live, or how
+//! `mod.json` is read. See docs/22-configs-plan.md.
 
 mod reference_folder;
 
@@ -13,6 +14,7 @@ use std::{
     fmt, fs,
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
+    sync::{Arc, OnceLock},
 };
 use uuid::Uuid;
 
@@ -35,7 +37,7 @@ const EDITOR_SETTINGS: &str = r#"{
     "noEmit": true,
     "paths": { "core/component-library": ["./reference/component-library/index.js"] }
   },
-  "include": ["reference/api", "mods"]
+  "include": ["reference/api"]
 }
 "#;
 const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
@@ -67,17 +69,56 @@ const MOST_WATCHED_FILES: usize = 2000;
 const MOST_WATCHED_FILES_OF_A_SITE_MOD: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
+/// The configs that run from the app, and can't be edited. A copy of each is in
+/// `reference/configs/`.
+pub const DEFAULT_CONFIGS: [&str; 1] = ["default-modern"];
+/// Used without a `config` in `settings.json`, and whenever the one named can't be.
+pub const DEFAULT_CONFIG: &str = DEFAULT_CONFIGS[0];
+/// No folder in `configs/` may start with this, so that it can't be taken for a default.
+const START_OF_DEFAULTS: &str = "default-";
+
 /// The browser's own actions start with this, such as in `shortcuts.json`. So no mod can
 /// have it as its name.
 pub const NAME_OF_THE_BROWSER: &str = "browser";
 
-/// Both folders are arranged the same way: `mods/`, `themes/`, `layout.json` and
-/// `shortcuts.json`. Only yours can have a `settings.json`.
+/// A config and the app's folder are arranged the same way: `mods/`, `themes/` and
+/// `shortcuts.json`. Only a config has a `layout.json` and a `config.json`. Every clone uses
+/// the same config, which is chosen once.
 #[derive(Clone)]
 pub struct ModFinder {
     setup_folder: PathBuf,
     shipped_folder: PathBuf,
     ignores_your_files: bool,
+    config_in_use: Arc<OnceLock<ConfigInUse>>,
+}
+
+/// The config that runs, chosen at the start from `settings.json`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfigInUse {
+    /// The name of its folder, which is what `settings.json` says.
+    pub name: String,
+    /// What people call it: the `name` in its `config.json`, or else the name of its folder.
+    pub title: String,
+    pub folder: PathBuf,
+    /// Whether it is a default, which runs from the app and can't be edited.
+    pub runs_from_the_app: bool,
+    /// Why the config that `settings.json` names isn't used, or why that file can't be read.
+    pub problems: Vec<String>,
+    /// About what `settings.json` has that is ignored.
+    pub warnings: Vec<String>,
+}
+
+/// Which config `settings.json` names now. Only the one chosen at the start runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfigNamedInSettings {
+    /// A default if the one named can't be used.
+    pub name: String,
+    /// What people call it.
+    pub title: String,
+    /// Why the one named can't be used.
+    pub problems: Vec<String>,
+    /// About what `settings.json` has that is ignored.
+    pub warnings: Vec<String>,
 }
 
 /// Such as one copy of `layout.json`. Whether it makes sense hasn't been looked at.
@@ -91,16 +132,16 @@ pub struct TextFile {
 /// What says how the window is coloured.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ThemeFiles {
-    /// Your `settings.json`, if you have one.
-    pub settings: Option<TextFile>,
+    /// The `config.json` of the config in use, if it has one.
+    pub config: Option<TextFile>,
     /// Every copy of each theme, by its name, in the order to try them.
     pub themes: BTreeMap<String, Vec<TextFile>>,
 }
 
-/// Both matter, because yours only says what is different.
+/// Both matter, because the config's only says what is different.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShortcutFiles {
-    /// Your `shortcuts.json`, if you have one.
+    /// The `shortcuts.json` of the config in use, if it has one.
     pub yours: Option<TextFile>,
     pub shipped: TextFile,
 }
@@ -113,8 +154,10 @@ pub struct FilesSeen {
     pub layout: FileStamps,
     /// Every copy of `shortcuts.json`.
     pub shortcuts: FileStamps,
-    /// `settings.json`, and every copy of every theme.
+    /// The config's `config.json`, and every copy of every theme.
     pub themes: FileStamps,
+    /// `settings.json`, at the top of the setup folder.
+    pub settings: FileStamps,
     /// Every copy of each mod that was asked about, by its ID.
     pub mods: BTreeMap<String, FileStamps>,
 }
@@ -218,14 +261,16 @@ impl ModFinder {
             setup_folder,
             shipped_folder,
             ignores_your_files: false,
+            config_in_use: Arc::default(),
         }
     }
 
-    /// Finds only what is shipped, for when your mods are broken. Your files stay as
-    /// they are, and your data is the same.
+    /// Finds only what is shipped, for when your mods are broken: the default config, and
+    /// no `settings.json`. Your files stay as they are, and your data is the same.
     pub fn ignoring_your_files(self) -> Self {
         Self {
             ignores_your_files: true,
+            config_in_use: Arc::default(),
             ..self
         }
     }
@@ -275,34 +320,143 @@ impl ModFinder {
         self.shipped_folder.join("typescript")
     }
 
-    /// Every copy of `layout.json`, in the order to try them. You may have none.
+    /// Chooses the config that `settings.json` names, the first time anything asks. After that
+    /// it stays the same, also in every clone, until the browser starts again.
+    pub fn choose_config_from_settings(&self) -> &ConfigInUse {
+        self.config_in_use.get_or_init(|| {
+            let named = self.read_config_named_in_settings();
+            let runs_from_the_app = DEFAULT_CONFIGS.contains(&named.name.as_str());
+            ConfigInUse {
+                folder: self.find_config_folder(&named.name),
+                name: named.name,
+                title: named.title,
+                runs_from_the_app,
+                problems: named.problems,
+                warnings: named.warnings,
+            }
+        })
+    }
+
+    /// Which config `settings.json` names now, whatever runs. Without your files, always the
+    /// default.
+    pub fn read_config_named_in_settings(&self) -> ConfigNamedInSettings {
+        let settings = self.read_settings_file();
+        let (name, mut problems, warnings) = match &settings {
+            None => (None, Vec::new(), Vec::new()),
+            Some(file) => read_config_in_settings(file),
+        };
+        // An agent may have copied a default into the wrong place.
+        for folder in self.list_your_configs() {
+            if folder.starts_with(START_OF_DEFAULTS) && name.as_deref() != Some(&folder) {
+                let folder = self.setup_folder.join("configs").join(folder);
+                problems.push(format!(
+                    "{}: {}",
+                    folder.display(),
+                    say_defaults_are_not_here()
+                ));
+            }
+        }
+        let name = match name {
+            Some(name) => match self.check_config_name(&name) {
+                Ok(()) => name,
+                Err(problem) => {
+                    let path = self.setup_folder.join("settings.json");
+                    problems.push(format!("{}: {problem}", path.display()));
+                    DEFAULT_CONFIG.into()
+                }
+            },
+            None => DEFAULT_CONFIG.into(),
+        };
+        ConfigNamedInSettings {
+            title: read_title_of_config(&self.find_config_folder(&name), &name),
+            name,
+            problems,
+            warnings,
+        }
+    }
+
+    fn check_config_name(&self, name: &str) -> Result<(), String> {
+        if DEFAULT_CONFIGS.contains(&name) {
+            return Ok(());
+        }
+        if !is_mod_name(name) {
+            return Err(format!(
+                "\"config\" must be the name of a folder in configs/, not {name:?}"
+            ));
+        }
+        let folder = self.setup_folder.join("configs").join(name);
+        if name.starts_with(START_OF_DEFAULTS) {
+            return Err(format!(
+                "{}: {}",
+                folder.display(),
+                say_defaults_are_not_here()
+            ));
+        }
+        if !folder.is_dir() {
+            let mut there_are = self.list_your_configs();
+            there_are.extend(DEFAULT_CONFIGS.map(String::from));
+            return Err(format!(
+                "there is no configs/{name}. There are: {}",
+                there_are.join(", ")
+            ));
+        }
+        Ok(())
+    }
+
+    /// The folders in `configs/`, by name.
+    pub fn list_your_configs(&self) -> Vec<String> {
+        let entries = fs::read_dir(self.setup_folder.join("configs"))
+            .into_iter()
+            .flatten();
+        let mut names: Vec<_> = entries
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| !name.starts_with('.'))
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn find_config_folder(&self, name: &str) -> PathBuf {
+        match DEFAULT_CONFIGS.contains(&name) {
+            true => self.shipped_folder.join("configs").join(name),
+            false => self.setup_folder.join("configs").join(name),
+        }
+    }
+
+    /// The folder of the config in use.
+    fn config_folder(&self) -> &Path {
+        &self.choose_config_from_settings().folder
+    }
+
+    /// Every copy of `layout.json`, in the order to try them: the config's, and then the
+    /// default's.
     pub fn read_layout_files(&self) -> Vec<TextFile> {
-        let shipped = read_text_file(self.shipped_folder.join("layout.json"));
-        let yours = self.read_your_file("layout.json").into_iter();
-        yours.chain([shipped]).collect()
+        let default = self.find_config_folder(DEFAULT_CONFIG).join("layout.json");
+        let config = self.config_folder().join("layout.json");
+        let has_one = config != default && fs::symlink_metadata(&config).is_ok();
+        let config = has_one.then(|| read_text_file(config));
+        config
+            .into_iter()
+            .chain([read_text_file(default)])
+            .collect()
     }
 
     pub fn read_shortcut_files(&self) -> ShortcutFiles {
         ShortcutFiles {
-            yours: self.read_your_file("shortcuts.json"),
+            yours: read_file_if_there(self.config_folder().join("shortcuts.json")),
             shipped: read_text_file(self.shipped_folder.join("shortcuts.json")),
         }
     }
 
-    /// `None` if you have none, or if yours are ignored.
-    fn read_your_file(&self, name: &str) -> Option<TextFile> {
-        let path = self.setup_folder.join(name);
-        // Checked without following links, so that a broken link is reported.
-        let you_have_one = !self.ignores_your_files && fs::symlink_metadata(&path).is_ok();
-        you_have_one.then(|| read_text_file(path))
-    }
-
-    /// `None` if you don't have one.
+    /// `None` if you don't have one, or if yours are ignored.
     pub fn read_settings_file(&self) -> Option<TextFile> {
-        self.read_your_file("settings.json")
+        let path = self.setup_folder.join("settings.json");
+        read_file_if_there(path).filter(|_| !self.ignores_your_files)
     }
 
-    /// Your `settings.json`, and every theme, yours and the shipped ones.
+    /// The config's `config.json`, and every theme, the config's and the built-in ones.
     pub fn read_theme_files(&self) -> ThemeFiles {
         let mut themes: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for folder in self.folders_to_search() {
@@ -319,9 +473,58 @@ impl ModFinder {
             }
         }
         ThemeFiles {
-            settings: self.read_settings_file(),
+            config: read_file_if_there(self.config_folder().join("config.json")),
             themes,
         }
+    }
+
+    /// What is in the setup folder but never runs, in words for people: files at the top,
+    /// where they were before there were configs, and edits to a default's copy in
+    /// `reference/`.
+    pub fn find_files_that_never_run(&self) -> Vec<String> {
+        let config = self.choose_config_from_settings();
+        let copy_a_default = |default: &str| {
+            format!(
+                "To change {default}, copy it with `cp -R reference/configs/{default} \
+                 configs/custom`, set \"config\": \"custom\" in settings.json, and have the \
+                 user choose Mods → Restart to Use"
+            )
+        };
+        let mut found = Vec::new();
+        for name in ["mods", "themes", "layout.json", "shortcuts.json"] {
+            let path = self.setup_folder.join(name);
+            if fs::symlink_metadata(&path).is_err() {
+                continue;
+            }
+            let instead = match config.runs_from_the_app {
+                false => format!("Move it into configs/{}/{name}", config.name),
+                true => format!(
+                    "{} is in use, which runs from the app. {} …. Then move this into \
+                     configs/custom/{name}",
+                    config.name,
+                    copy_a_default(&config.name)
+                ),
+            };
+            found.push(format!(
+                "{}: the browser no longer reads this at the top of the setup folder, only in \
+                 the config in use. {instead}",
+                path.display()
+            ));
+        }
+        for default in DEFAULT_CONFIGS {
+            let reference = self.reference_folder();
+            if let Some(edited) =
+                reference.find_edit_of_default_config(&self.shipped_folder, default)
+            {
+                found.push(format!(
+                    "{}: an edit in reference/ never runs. The browser writes that folder again at \
+                     every start, and runs {default} from the app. {} …. Then edit there",
+                    edited.display(),
+                    copy_a_default(default)
+                ));
+            }
+        }
+        found
     }
 
     /// Whether a folder of this mod looks like a site mod, even if its `mod.json` can't
@@ -410,37 +613,42 @@ impl ModFinder {
         copies
     }
 
-    /// Whether this folder of a mod is yours, and not shipped.
+    /// Whether this folder of a mod is in the config in use, and not run from the app.
     pub fn is_in_your_folder(&self, mod_folder: &Path) -> bool {
-        mod_folder.starts_with(&self.setup_folder)
+        let config = self.choose_config_from_settings();
+        !config.runs_from_the_app && mod_folder.starts_with(&config.folder)
     }
 
-    /// The shipped copy of a mod that you have a copy of too, or `None` if there
-    /// aren't both. For when yours loads, but doesn't work.
-    pub fn find_shipped_copy_behind_yours(
+    /// The built-in copy of a mod that the config has a copy of too, or `None` if there
+    /// aren't both. For when the config's loads, but doesn't work.
+    pub fn find_built_in_copy_behind_the_configs(
         &self,
         mod_id: &str,
     ) -> Option<Result<FoundMod, ModFailure>> {
         let mut copies = self.find_mod_folders(mod_id);
-        // At most one in each folder, yours first.
+        // At most one in each folder, the config's first.
         (copies.len() == self.folders_with_mods().len() && copies.len() > 1)
             .then(|| copies.pop())
             .flatten()
     }
 
-    /// Notes what the layout, the shortcuts, the themes and these mods look like now, yours and the shipped
-    /// ones. Look before reading them, so that a save in between isn't missed. A shipped
+    /// Notes what the layout, the shortcuts, the themes, `settings.json` and these mods look like
+    /// now, the config's and the built-in ones. Look before reading them, so that a save in between isn't missed. A shipped
     /// site mod can have a thousand files, which don't change while the app runs, so this
     /// only looks at two of them.
     pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
         let mut seen = FilesSeen::default();
+        for file in self.read_layout_files() {
+            seen.layout.add_file(file.path);
+        }
         for folder in self.folders_to_search() {
-            seen.layout.add_file(folder.join("layout.json"));
             seen.shortcuts.add_file(folder.join("shortcuts.json"));
             seen.themes.add_folder(&folder.join("themes"), 0);
         }
+        seen.themes
+            .add_file(self.config_folder().join("config.json"));
         if !self.ignores_your_files {
-            seen.themes
+            seen.settings
                 .add_file(self.setup_folder.join("settings.json"));
         }
         for mod_id in mod_ids {
@@ -463,10 +671,9 @@ impl ModFinder {
         seen
     }
 
-    /// Yours first.
+    /// The config's first, then the app's.
     fn folders_to_search(&self) -> Vec<&Path> {
-        let yours = (!self.ignores_your_files).then_some(&*self.setup_folder);
-        yours.into_iter().chain([&*self.shipped_folder]).collect()
+        vec![self.config_folder(), &self.shipped_folder]
     }
 
     fn folders_with_mods(&self) -> Vec<PathBuf> {
@@ -476,7 +683,6 @@ impl ModFinder {
 
     /// Writes `reference/` in your setup folder, for agents, editors and `check`, and the
     /// settings that make editors use the types in it. Replaces those from the last start.
-    /// Also puts the shipped layout in your folder, unless you have one of your own.
     /// Each file of `types` and `component_library` has a name and its text.
     pub fn write_reference_folder(
         &self,
@@ -485,10 +691,12 @@ impl ModFinder {
     ) -> Result<()> {
         fs::create_dir_all(&self.setup_folder)
             .with_context(|| format!("could not create {}", self.setup_folder.display()))?;
-        // First, because it looks at the default layout from the last start.
-        self.put_shipped_layout_in_your_folder()?;
-        self.reference_folder()
-            .write(types, component_library, &self.shipped_folder)?;
+        self.reference_folder().write(
+            types,
+            component_library,
+            &self.shipped_folder,
+            &DEFAULT_CONFIGS,
+        )?;
         remove_old_types(&self.setup_folder);
         write_file_if_different(
             &self.setup_folder.join("jsconfig.json"),
@@ -499,29 +707,6 @@ impl ModFinder {
             write_file(&git_ignore, GIT_IGNORE)?;
         }
         Ok(())
-    }
-
-    /// So that there is a whole layout to edit. One that you never changed follows the shipped
-    /// one, or you would miss the panels of later versions. One that you changed stays.
-    fn put_shipped_layout_in_your_folder(&self) -> Result<()> {
-        let Ok(shipped) = fs::read_to_string(self.shipped_folder.join("layout.json")) else {
-            return Ok(()); // Reported by whoever needs it.
-        };
-        let yours = self.setup_folder.join("layout.json");
-        // Checked without following links, so that a broken link stays.
-        let you_have_one = fs::symlink_metadata(&yours).is_ok();
-        let default_from_last_start = self.reference_folder().default_layout();
-        let is_unchanged = || match (
-            fs::read_to_string(&yours),
-            fs::read_to_string(default_from_last_start),
-        ) {
-            (Ok(yours), Ok(default)) => yours == default,
-            _ => false,
-        };
-        if you_have_one && !is_unchanged() {
-            return Ok(());
-        }
-        write_file_if_different(&yours, &shipped)
     }
 
     fn reference_folder(&self) -> ReferenceFolder {
@@ -556,9 +741,9 @@ impl ModFinder {
     /// again when a mod was added, removed or moved.
     pub fn describe_installed_mods_for_editors(&self) -> Result<()> {
         // Also yours while they are ignored, because `check` still looks at those.
-        let all = Self {
-            ignores_your_files: false,
-            ..self.clone()
+        let all = match self.ignores_your_files {
+            true => Self::new(self.setup_folder.clone(), self.shipped_folder.clone()),
+            false => self.clone(),
         };
         let api = self.reference_folder().api();
         write_file_if_different(&api.join("data-mods.d.ts"), &all.describe_data_mods())?;
@@ -571,10 +756,22 @@ impl ModFinder {
 
     fn describe_settings_for_editors(&self) -> Result<String> {
         let mut settings: serde_json::Value = serde_json::from_str(EDITOR_SETTINGS)?;
-        let site_mods = self.list_mods().into_iter();
-        let site_mods = site_mods.filter(|mod_id| self.looks_like_a_site_mod(mod_id));
-        let folders: Vec<_> = site_mods.map(|mod_id| format!("mods/{mod_id}")).collect();
-        settings["exclude"] = folders.into();
+        // Only the config in use is checked. A default isn't in the setup folder.
+        let config = self.choose_config_from_settings();
+        if !config.runs_from_the_app {
+            let mods = format!("configs/{}/mods", config.name);
+            let include = settings["include"]
+                .as_array_mut()
+                .context("no \"include\"")?;
+            include.push(mods.clone().into());
+            let site_mods = self.list_mods().into_iter();
+            let site_mods = site_mods
+                .filter(|mod_id| is_site_mod_folder(&config.folder.join("mods").join(mod_id)));
+            let folders: Vec<_> = site_mods.map(|mod_id| format!("{mods}/{mod_id}")).collect();
+            settings["exclude"] = folders.into();
+        } else {
+            settings["exclude"] = Vec::<String>::new().into();
+        }
         Ok(format!("{settings:#}\n"))
     }
 
@@ -619,13 +816,17 @@ impl ModFinder {
         let describe = |mod_id: String| {
             let copies = self.find_mod_folders(&mod_id).into_iter().flatten();
             let found_mod = copies.into_iter().next()?;
-            // Relative, so that the folder can be moved.
-            let mods = match self.is_in_your_folder(&found_mod.folder) {
-                true => "../../mods",
-                false => "../built-in-mods",
+            // Relative, so that the folder can be moved. A default's own mods are in the app,
+            // so the copy in `reference/` stands in for them.
+            let config = self.choose_config_from_settings();
+            let is_the_configs = found_mod.folder.starts_with(&config.folder);
+            let mods = match (is_the_configs, config.runs_from_the_app) {
+                (true, false) => format!("../../configs/{}/mods", config.name),
+                (true, true) => format!("../configs/{}/mods", config.name),
+                (false, _) => "../built-in-mods".into(),
             };
             let entry_file = &found_mod.code.as_ref()?.entry_file;
-            let entry = Path::new(mods).join(&found_mod.id).join(entry_file);
+            let entry = Path::new(&mods).join(&found_mod.id).join(entry_file);
             let entry = quote(&entry.to_string_lossy());
             let code = format!("typeof import({entry}).default");
             Some((quote(&mod_id), found_mod.kind, code))
@@ -707,6 +908,67 @@ impl FileStamps {
             }
         }
     }
+}
+
+/// What `settings.json` names, why it can't be read, and what in it is ignored.
+fn read_config_in_settings(file: &TextFile) -> (Option<String>, Vec<String>, Vec<String>) {
+    let path = file.path.display();
+    let settings = file.text.as_ref().map_err(String::clone).and_then(|text| {
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(text)
+            .map_err(|error| error.to_string())
+    });
+    let settings = match settings {
+        Ok(settings) => settings,
+        Err(error) => {
+            let problem = format!("{path}: {error}");
+            return (None, vec![problem], Vec::new());
+        }
+    };
+    let mut warnings = Vec::new();
+    for key in settings.keys() {
+        match key.as_str() {
+            "$schema" | "config" | "siteMods" => {}
+            "theme" => warnings.push(format!(
+                "{path}: \"theme\" is ignored here. It is in the config's config.json now"
+            )),
+            _ => warnings.push(format!("{path}: there is no setting {key:?}")),
+        }
+    }
+    match settings.get("config") {
+        None => (None, Vec::new(), warnings),
+        Some(serde_json::Value::String(name)) => (Some(name.clone()), Vec::new(), warnings),
+        Some(_) => {
+            let problem = format!(
+                "{path}: \"config\" must be the name of a config, such as \"{DEFAULT_CONFIG}\"."
+            );
+            (None, vec![problem], warnings)
+        }
+    }
+}
+
+fn say_defaults_are_not_here() -> String {
+    format!(
+        "no config in configs/ can have a name that starts with \"{START_OF_DEFAULTS}\", \
+         because the defaults run from the app. Rename the folder, such as to \"custom\", and \
+         set \"config\" in settings.json to that"
+    )
+}
+
+/// The `name` in its `config.json`, or else the name of its folder.
+fn read_title_of_config(folder: &Path, name: &str) -> String {
+    let text = fs::read_to_string(folder.join("config.json")).unwrap_or_default();
+    let config: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    match config["name"].as_str().map(str::trim) {
+        Some(title) if !title.is_empty() => title.into(),
+        _ => name.into(),
+    }
+}
+
+/// `None` if there is none. A broken link counts as one, so that it is reported.
+fn read_file_if_there(path: PathBuf) -> Option<TextFile> {
+    fs::symlink_metadata(&path)
+        .is_ok()
+        .then(|| read_text_file(path))
 }
 
 fn read_text_file(path: PathBuf) -> TextFile {
@@ -828,7 +1090,12 @@ mod tests {
 
     const GOOD: &str = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
 
+    /// Uses the config `test`, unless the test wrote another `settings.json` first.
     fn finder_in(folder: &TemporaryFolder) -> ModFinder {
+        if !folder.path().join("setup/settings.json").exists() {
+            folder.write("setup/settings.json", r#"{ "config": "test" }"#);
+        }
+        fs::create_dir_all(folder.path().join("setup/configs/test")).unwrap();
         ModFinder::new(folder.path().join("setup"), folder.path().join("shipped"))
     }
 
@@ -844,16 +1111,16 @@ mod tests {
             folder.write(&path, &describe("view", shipped));
         }
         let yours = describe("view", r#", "title": "Yours""#);
-        folder.write("setup/mods/yours/mod.json", &yours);
+        folder.write("setup/configs/test/mods/yours/mod.json", &yours);
         let wrong_title = describe("view", r#", "title": 5"#);
-        folder.write("setup/mods/broken/mod.json", &wrong_title);
-        folder.write("setup/mods/unreadable/mod.json", "{");
+        folder.write("setup/configs/test/mods/broken/mod.json", &wrong_title);
+        folder.write("setup/configs/test/mods/unreadable/mod.json", "{");
         folder.write(
-            "setup/mods/empty/mod.json",
+            "setup/configs/test/mods/empty/mod.json",
             &describe("data", r#", "title": " ""#),
         );
         let site = r#"{ "type": "site", "title": "Site", "description": "Blocks." }"#;
-        folder.write("setup/mods/site/mod.json", site);
+        folder.write("setup/configs/test/mods/site/mod.json", site);
 
         let described = |finder: &ModFinder| -> Vec<_> {
             let mods = finder.describe_installed_mods().into_iter();
@@ -910,7 +1177,7 @@ mod tests {
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(shipped.clone())]);
 
         folder.write(
-            "setup/mods/tabs/mod.json",
+            "setup/configs/test/mods/tabs/mod.json",
             r#"{ "type": "view", "entry": "src/mine.js", "core": "2", "version": "1.0.0" }"#,
         );
         let yours = FoundMod {
@@ -918,7 +1185,7 @@ mod tests {
             title: None,
             description: None,
             kind: ModKind::View,
-            folder: folder.path().join("setup/mods/tabs"),
+            folder: folder.path().join("setup/configs/test/mods/tabs"),
             code: Some(ModCode {
                 entry_file: "src/mine.js".into(),
                 core_version: "2".into(),
@@ -950,12 +1217,16 @@ mod tests {
                 "must be a list",
             ),
         ] {
-            folder.write("setup/mods/tabs/mod.json", description);
+            folder.write("setup/configs/test/mods/tabs/mod.json", description);
             let copies = finder.find_mod_folders("tabs");
             let failure = copies[0].as_ref().unwrap_err();
             assert_eq!(failure.mod_id, "tabs");
             assert!(failure.message.contains(expected), "{failure}");
-            assert!(failure.message.contains("setup/mods/tabs/mod.json"));
+            assert!(
+                failure
+                    .message
+                    .contains("setup/configs/test/mods/tabs/mod.json")
+            );
             assert!(copies[1].is_ok());
         }
     }
@@ -967,13 +1238,13 @@ mod tests {
         assert!(finder.list_mods().is_empty());
 
         folder.write("shipped/mods/tabs/mod.json", GOOD);
-        folder.write("setup/mods/tabs/mod.json", GOOD);
+        folder.write("setup/configs/test/mods/tabs/mod.json", GOOD);
         let data = GOOD.replace("view", "data");
-        folder.write("setup/mods/bookmarks/mod.json", &data);
+        folder.write("setup/configs/test/mods/bookmarks/mod.json", &data);
         // It may be a data mod, so whoever asks must be able to say what is wrong.
-        folder.write("setup/mods/broken/mod.json", "{");
+        folder.write("setup/configs/test/mods/broken/mod.json", "{");
         for not_a_mod in ["notes/main.js", ".hidden/mod.json", "file"] {
-            folder.write(&format!("setup/mods/{not_a_mod}"), GOOD);
+            folder.write(&format!("setup/configs/test/mods/{not_a_mod}"), GOOD);
         }
         let listed: Vec<_> = finder.list_mods().into_iter().collect();
         assert_eq!(listed, ["bookmarks", "broken", "tabs"]);
@@ -987,11 +1258,14 @@ mod tests {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
         let find = || finder.find_mod_folders("blocker").remove(0).unwrap();
-        folder.write("setup/mods/blocker/mod.json", r#"{ "type": "site" }"#);
+        folder.write(
+            "setup/configs/test/mods/blocker/mod.json",
+            r#"{ "type": "site" }"#,
+        );
         assert_eq!((find().kind, find().code), (ModKind::Site, None));
         assert!(find().permissions.is_empty());
         let description = r#"{ "type": "site", "permissions": ["site:access:all"] }"#;
-        folder.write("setup/mods/blocker/mod.json", description);
+        folder.write("setup/configs/test/mods/blocker/mod.json", description);
         assert_eq!(find().permissions, ["site:access:all"]);
     }
 
@@ -1000,18 +1274,18 @@ mod tests {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
         let look = || finder.look_at_files(["blocker".into()]);
-        folder.write("setup/mods/blocker/mod.json", "{");
+        folder.write("setup/configs/test/mods/blocker/mod.json", "{");
         assert!(!finder.looks_like_a_site_mod("blocker"));
-        folder.write("setup/mods/blocker/manifest.json", "{}");
+        folder.write("setup/configs/test/mods/blocker/manifest.json", "{}");
         assert!(finder.looks_like_a_site_mod("blocker"));
         let mut before = look();
         for file in ["style.css", "a/b/icon.png", "node_modules/x.js"] {
-            folder.write(&format!("setup/mods/blocker/{file}"), "");
+            folder.write(&format!("setup/configs/test/mods/blocker/{file}"), "");
             let after = look();
             assert_ne!(after, before, "{file}");
             before = after;
         }
-        folder.write("setup/mods/blocker/.DS_Store", "");
+        folder.write("setup/configs/test/mods/blocker/.DS_Store", "");
         assert_eq!(look(), before);
 
         // Of a shipped one, only what says which version it is.
@@ -1050,17 +1324,19 @@ mod tests {
     #[test]
     fn your_layout_comes_before_the_shipped_one() {
         let folder = TemporaryFolder::new();
-        folder.write("shipped/layout.json", "shipped");
+        folder.write("shipped/configs/default-modern/layout.json", "shipped");
         let finder = finder_in(&folder);
         let shipped = TextFile {
-            path: folder.path().join("shipped/layout.json"),
+            path: folder
+                .path()
+                .join("shipped/configs/default-modern/layout.json"),
             text: Ok("shipped".into()),
         };
         assert_eq!(finder.read_layout_files(), std::slice::from_ref(&shipped));
 
-        folder.write("setup/layout.json", "not even JSON");
+        folder.write("setup/configs/test/layout.json", "not even JSON");
         let yours = TextFile {
-            path: folder.path().join("setup/layout.json"),
+            path: folder.path().join("setup/configs/test/layout.json"),
             text: Ok("not even JSON".into()),
         };
         assert_eq!(finder.read_layout_files(), [yours, shipped]);
@@ -1070,7 +1346,7 @@ mod tests {
     fn a_layout_that_can_not_be_read_keeps_its_place() {
         let folder = TemporaryFolder::new();
         // A folder with the file's name.
-        folder.write("setup/layout.json/file", "");
+        folder.write("setup/configs/test/layout.json/file", "");
         let files = finder_in(&folder).read_layout_files();
         assert_eq!(files.len(), 2);
         for file in files {
@@ -1089,23 +1365,28 @@ mod tests {
         };
         let shipped = file("shipped/themes/dark.json", "shipped");
         let found = finder.read_theme_files();
-        assert_eq!(found.settings, None);
+        assert_eq!(found.config, None);
         assert_eq!(found.themes["dark"], std::slice::from_ref(&shipped));
 
         let before = finder.look_at_files([]);
-        folder.write("setup/settings.json", "{}");
+        folder.write("setup/configs/test/config.json", "{}");
+        let with_config = finder.look_at_files([]);
+        assert_ne!(with_config.themes, before.themes);
+        assert_eq!(with_config.settings, before.settings);
+        folder.write("setup/configs/test/themes/dark.json", "yours");
+        assert_ne!(finder.look_at_files([]).themes, with_config.themes);
+        folder.write("setup/settings.json", r#"{ "config": "test" } "#);
         let with_settings = finder.look_at_files([]);
-        assert_ne!(with_settings.themes, before.themes);
-        folder.write("setup/themes/dark.json", "yours");
-        assert_ne!(finder.look_at_files([]).themes, with_settings.themes);
+        assert_ne!(with_settings.settings, with_config.settings);
 
         let found = finder.read_theme_files();
-        assert_eq!(found.settings, Some(file("setup/settings.json", "{}")));
-        let yours = file("setup/themes/dark.json", "yours");
+        let config = file("setup/configs/test/config.json", "{}");
+        assert_eq!(found.config, Some(config));
+        let yours = file("setup/configs/test/themes/dark.json", "yours");
         assert_eq!(found.themes["dark"], [yours, shipped.clone()]);
 
         let found = finder.ignoring_your_files().read_theme_files();
-        assert_eq!(found.settings, None);
+        assert_eq!(found.config, None);
         assert_eq!(found.themes["dark"], [shipped]);
     }
 
@@ -1113,33 +1394,33 @@ mod tests {
     fn looking_again_shows_what_was_saved() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
-        folder.write("shipped/layout.json", "{}");
-        folder.write("setup/mods/tabs/main.js", "one");
-        folder.write("setup/mods/notes/main.js", "one");
+        folder.write("shipped/configs/default-modern/layout.json", "{}");
+        folder.write("setup/configs/test/mods/tabs/main.js", "one");
+        folder.write("setup/configs/test/mods/notes/main.js", "one");
         let look = || finder.look_at_files(["tabs".into(), "notes".into(), "../x".into()]);
         let first = look();
         assert_eq!(look(), first);
 
         // The same size, and as quickly as possible.
-        folder.write("setup/mods/tabs/main.js", "two");
+        folder.write("setup/configs/test/mods/tabs/main.js", "two");
         let second = look();
         assert_ne!(second.mods["tabs"], first.mods["tabs"]);
         assert_eq!(second.mods["notes"], first.mods["notes"]);
         assert_eq!(second.layout, first.layout);
 
-        folder.write("setup/mods/notes/parts/row.js", "");
-        folder.write("setup/layout.json", "{}");
+        folder.write("setup/configs/test/mods/notes/parts/row.js", "");
+        folder.write("setup/configs/test/layout.json", "{}");
         let third = look();
         assert_ne!(third.mods["notes"], second.mods["notes"]);
         assert_ne!(third.layout, second.layout);
 
         // None of these change what a mod does.
         for file in [".main.js.swp", "README.md", "node_modules/x/index.js"] {
-            folder.write(&format!("setup/mods/tabs/{file}"), "");
+            folder.write(&format!("setup/configs/test/mods/tabs/{file}"), "");
         }
         assert_eq!(look(), third);
 
-        fs::remove_dir_all(folder.path().join("setup/mods/tabs")).unwrap();
+        fs::remove_dir_all(folder.path().join("setup/configs/test/mods/tabs")).unwrap();
         assert_eq!(look().mods["tabs"], FileStamps::default());
         assert_eq!(look().mods["../x"], FileStamps::default());
     }
@@ -1186,9 +1467,11 @@ mod tests {
             let library = [("index.js", text)];
             finder.write_reference_folder(&types, &library).unwrap();
         };
-        folder.write("shipped/layout.json", "the layout");
+        folder.write("shipped/configs/default-modern/layout.json", "the layout");
+        folder.write("shipped/configs/default-modern/mods/tabs/mod.json", "a mod");
         folder.write("shipped/themes/light.json", "a theme");
-        folder.write("shipped/mods/tabs/mod.json", GOOD);
+        let in_the_app = r#"{ "$schema": "../../reference/schemas/mod.schema.json" }"#;
+        folder.write("shipped/mods/tabs/mod.json", in_the_app);
         folder.write("shipped/mods/tabs/parts/row.js", "a row");
         folder.write("shipped/mods/blocker/manifest.json", "{}");
         // From a version of the browser without this folder.
@@ -1206,9 +1489,24 @@ mod tests {
         let reference = |path: &str| folder.read(&format!("setup/reference/{path}"));
         assert_eq!(reference("api/core-tabs.d.ts"), "new");
         assert!(reference("component-library/index.js").ends_with("\nnew"));
-        assert_eq!(reference("defaults/layout.json"), "the layout");
+        assert!(
+            !folder
+                .path()
+                .join("setup/reference/defaults/layout.json")
+                .exists()
+        );
+        assert_eq!(
+            reference("configs/default-modern/layout.json"),
+            "the layout"
+        );
+        assert_eq!(
+            reference("configs/default-modern/mods/tabs/mod.json"),
+            "a mod"
+        );
+        assert!(reference("schemas/config.schema.json").contains("theme"));
         assert_eq!(reference("defaults/themes/light.json"), "a theme");
-        assert_eq!(reference("built-in-mods/tabs/mod.json"), GOOD);
+        let in_a_config = r#"{ "$schema": "../../../../reference/schemas/mod.schema.json" }"#;
+        assert_eq!(reference("built-in-mods/tabs/mod.json"), in_a_config);
         assert_eq!(reference("built-in-mods/tabs/parts/row.js"), "a row");
         assert!(reference("schemas/layout.schema.json").contains("floating"));
         // Git ignores all of it, also if your own file doesn't say so.
@@ -1223,31 +1521,133 @@ mod tests {
     }
 
     #[test]
-    fn your_layout_follows_the_shipped_one_until_you_change_it() {
+    fn settings_choose_the_config_and_a_default_runs_from_the_app() {
         let folder = TemporaryFolder::new();
+        folder.write("shipped/configs/default-modern/layout.json", "default");
+        folder.write(
+            "shipped/configs/default-modern/config.json",
+            r#"{ "name": "Modern" }"#,
+        );
+        folder.write("setup/settings.json", "{}");
         let finder = finder_in(&folder);
-        let start = |shipped: &str| {
-            folder.write("shipped/layout.json", shipped);
-            finder.write_reference_folder(&[], &[]).unwrap();
-            folder.read("setup/layout.json")
-        };
-        assert_eq!(start("first"), "first");
-        assert_eq!(start("second"), "second");
-        folder.write("setup/layout.json", "mine");
-        assert_eq!(start("second"), "mine");
-        assert_eq!(start("third"), "mine");
-        // To go back, you delete it.
-        fs::remove_file(folder.path().join("setup/layout.json")).unwrap();
-        assert_eq!(start("third"), "third");
+        let config = finder.choose_config_from_settings().clone();
+        assert_eq!(
+            (&*config.name, &*config.title),
+            ("default-modern", "Modern")
+        );
+        assert!(config.runs_from_the_app && config.problems.is_empty());
+        let default = folder.path().join("shipped/configs/default-modern");
+        assert_eq!(config.folder, default);
+        let paths =
+            |files: Vec<TextFile>| -> Vec<_> { files.into_iter().map(|it| it.path).collect() };
+        let default_layout = default.join("layout.json");
+        assert_eq!(paths(finder.read_layout_files()), std::slice::from_ref(&default_layout));
+        // Its mods are in the app, so they aren't yours.
+        assert!(!finder.is_in_your_folder(&default.join("mods/tabs")));
+
+        // It stays the same until the next start, also in clones.
+        folder.write("setup/configs/mine/layout.json", "mine");
+        folder.write(
+            "setup/configs/mine/config.json",
+            r#"{ "name": "My config" }"#,
+        );
+        folder.write(
+            "setup/settings.json",
+            r#"{ "config": "mine", "siteMods": {} }"#,
+        );
+        assert_eq!(
+            finder.clone().choose_config_from_settings().name,
+            "default-modern"
+        );
+        let named = finder.read_config_named_in_settings();
+        assert_eq!((&*named.name, &*named.title), ("mine", "My config"));
+
+        let finder = ModFinder::new(folder.path().join("setup"), folder.path().join("shipped"));
+        let config = finder.choose_config_from_settings().clone();
+        assert_eq!((&*config.name, &*config.title), ("mine", "My config"));
+        assert!(!config.runs_from_the_app && config.warnings.is_empty());
+        let mine = folder.path().join("setup/configs/mine");
+        let layouts = [mine.join("layout.json"), default_layout];
+        assert_eq!(paths(finder.read_layout_files()), layouts);
+        assert!(finder.is_in_your_folder(&mine.join("mods/tabs")));
+        let ignoring = finder.ignoring_your_files();
+        assert_eq!(
+            ignoring.choose_config_from_settings().name,
+            "default-modern"
+        );
     }
 
     #[test]
-    fn a_layout_from_before_there_were_defaults_stays() {
+    fn a_config_that_can_not_be_used_is_explained() {
         let folder = TemporaryFolder::new();
-        folder.write("shipped/layout.json", "shipped");
-        folder.write("setup/layout.json", "mine");
-        finder_in(&folder).write_reference_folder(&[], &[]).unwrap();
-        assert_eq!(folder.read("setup/layout.json"), "mine");
+        folder.write("setup/configs/one/layout.json", "");
+        folder.write("setup/configs/default-mine/layout.json", "");
+        let named = |settings: &str| {
+            folder.write("setup/settings.json", settings);
+            let finder = ModFinder::new(folder.path().join("setup"), folder.path().join("shipped"));
+            let named = finder.read_config_named_in_settings();
+            (
+                named.name,
+                named.problems.join("\n"),
+                named.warnings.join("\n"),
+            )
+        };
+        for (settings, expected) in [
+            (
+                r#"{ "config": "nowhere" }"#,
+                "there is no configs/nowhere. There are: default-mine, one, default-modern",
+            ),
+            (
+                r#"{ "config": "../one" }"#,
+                "must be the name of a folder in configs/",
+            ),
+            (
+                r#"{ "config": 1 }"#,
+                "\"config\" must be the name of a config",
+            ),
+            ("{", "settings.json: EOF while parsing"),
+            (
+                r#"{ "config": "default-mine" }"#,
+                "configs/default-mine: no config in configs/ can have a name that starts with",
+            ),
+        ] {
+            let (name, problems, _) = named(settings);
+            assert_eq!(name, "default-modern");
+            assert!(problems.contains(expected), "{problems}");
+            assert_eq!(problems.matches("default-mine:").count(), 1, "{problems}");
+        }
+        let (name, problems, warnings) = named(r#"{ "config": "one", "theme": {}, "colour": 1 }"#);
+        assert_eq!(name, "one");
+        assert!(problems.contains("default-mine: no config"), "{problems}");
+        let theme = "\"theme\" is ignored here. It is in the config's config.json now";
+        assert!(warnings.contains(theme), "{warnings}");
+        assert!(
+            warnings.contains("there is no setting \"colour\""),
+            "{warnings}"
+        );
+    }
+
+    #[test]
+    fn files_that_never_run_are_named() {
+        let folder = TemporaryFolder::new();
+        folder.write("shipped/configs/default-modern/layout.json", "default");
+        let finder = finder_in(&folder);
+        finder.write_reference_folder(&[], &[]).unwrap();
+        assert_eq!(finder.find_files_that_never_run(), [""; 0]);
+        folder.write("setup/mods/tabs/mod.json", GOOD);
+        folder.write(
+            "setup/reference/configs/default-modern/layout.json",
+            "edited",
+        );
+        let found = finder.find_files_that_never_run().join("\n");
+        for expected in [
+            "setup/mods: the browser no longer reads this",
+            "Move it into configs/test/mods",
+            "default-modern/layout.json: an edit in reference/ never runs",
+            "cp -R reference/configs/default-modern configs/custom",
+        ] {
+            assert!(found.contains(expected), "{found}");
+        }
     }
 
     #[test]
@@ -1280,21 +1680,21 @@ mod tests {
         finder.write_reference_folder(&[], &[]).unwrap();
         let describe =
             |kind: &str| format!(r#"{{"type": "{kind}", "entry": "main.js", "core": "1"}}"#);
-        folder.write("setup/mods/yours/mod.json", &describe("data"));
-        folder.write("setup/mods/panel/mod.json", &describe("view"));
-        folder.write("setup/mods/broken/mod.json", "{");
+        folder.write("setup/configs/test/mods/yours/mod.json", &describe("data"));
+        folder.write("setup/configs/test/mods/panel/mod.json", &describe("view"));
+        folder.write("setup/configs/test/mods/broken/mod.json", "{");
         folder.write("shipped/mods/broken/mod.json", &describe("data"));
         finder.describe_installed_mods_for_editors().unwrap();
         let types = folder.read("setup/reference/api/data-mods.d.ts");
         let shipped = r#""broken": typeof import("../built-in-mods/broken/main.js").default;"#;
         assert!(types.contains(shipped), "{types}");
-        let yours = r#""yours": typeof import("../../mods/yours/main.js").default;"#;
+        let yours = r#""yours": typeof import("../../configs/test/mods/yours/main.js").default;"#;
         assert!(types.contains(yours), "{types}");
         assert!(!types.contains("panel"), "{types}");
         let actions = folder.read("setup/reference/api/actions.d.ts");
         for expected in [
-            r#""yours": ActionsOfDataMod<typeof import("../../mods/yours/main.js").default>;"#,
-            r#""panel": ActionsOfViewMod<typeof import("../../mods/panel/main.js").default>;"#,
+            r#""yours": ActionsOfDataMod<typeof import("../../configs/test/mods/yours/main.js").default>;"#,
+            r#""panel": ActionsOfViewMod<typeof import("../../configs/test/mods/panel/main.js").default>;"#,
         ] {
             assert!(actions.contains(expected), "{actions}");
         }

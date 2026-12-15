@@ -1,5 +1,5 @@
-//! Reads `settings.json`, and chooses the two themes it asks for. See
-//! docs/14-themes-plan.md#choosing-one.
+//! Reads the `config.json` of the config in use, and chooses the two themes it asks for. See
+//! docs/14-themes-plan.md#choosing-one and docs/22-configs-plan.md.
 
 use super::theme_file::{LoadedTheme, USUAL_FONT};
 use crate::mod_finder::{TextFile, ThemeFiles};
@@ -28,15 +28,17 @@ pub struct ChosenThemes {
 }
 
 #[derive(Default, Deserialize)]
-struct SettingsFile {
+struct ConfigFile {
     /// For editors and agents.
     #[serde(default, rename = "$schema")]
     _schema: serde::de::IgnoredAny,
+    /// For people. The mod finder reads it.
+    #[serde(default, rename = "name")]
+    _name: serde::de::IgnoredAny,
+    #[serde(default, rename = "description")]
+    _description: serde::de::IgnoredAny,
     #[serde(default)]
     theme: NamesOfThemes,
-    /// For the site mods box, which checks it.
-    #[serde(default, rename = "siteMods")]
-    _site_mods: serde::de::IgnoredAny,
     /// From a newer browser, or misspelled.
     #[serde(flatten)]
     unknown: BTreeMap<String, serde_json::Value>,
@@ -82,13 +84,13 @@ impl ChosenThemes {
 /// anything else by the standard theme.
 pub fn choose_themes(files: &ThemeFiles) -> ChosenThemes {
     let mut errors = Vec::new();
-    let settings = files.settings.as_ref().map(read_settings);
-    let settings = settings.unwrap_or_else(|| Ok(SettingsFile::default()));
+    let settings = files.config.as_ref().map(read_config);
+    let settings = settings.unwrap_or_else(|| Ok(ConfigFile::default()));
     let settings = settings.unwrap_or_else(|error| {
         errors.push(error);
-        SettingsFile::default()
+        ConfigFile::default()
     });
-    let settings_path = match &files.settings {
+    let settings_path = match &files.config {
         Some(TextFile { path, .. }) => path.display().to_string(),
         None => String::new(),
     };
@@ -126,7 +128,7 @@ pub fn choose_themes(files: &ThemeFiles) -> ChosenThemes {
     }
 }
 
-fn read_settings(TextFile { path, text }: &TextFile) -> Result<SettingsFile, String> {
+fn read_config(TextFile { path, text }: &TextFile) -> Result<ConfigFile, String> {
     let settings = text.as_ref().map_err(String::clone);
     let settings =
         settings.and_then(|text| serde_json::from_str(text).map_err(|error| error.to_string()));
@@ -161,7 +163,7 @@ mod tests {
         };
         let themes = themes.iter();
         ThemeFiles {
-            settings: Some(file("settings.json", settings)),
+            config: Some(file("config.json", settings)),
             themes: themes
                 .map(|(name, texts)| (name.to_string(), copies(name, texts)))
                 .collect(),
@@ -205,9 +207,9 @@ mod tests {
             (files(both, &[("red", &["{"])]), "0/red.json: "),
             (
                 files(both, &[("blue", &[RED])]),
-                "settings.json: there is no theme \"red\". There are: blue",
+                "config.json: there is no theme \"red\". There are: blue",
             ),
-            (files("{", &[]), "settings.json: "),
+            (files("{", &[]), "config.json: "),
             (
                 files(r#"{ "theme": { "lite": "red" } }"#, &[]),
                 "unknown field `lite`",
@@ -225,7 +227,7 @@ mod tests {
         let settings = r#"{ "theme": { "light": "red" }, "shortcuts": {} }"#;
         let chosen = choose_themes(&files(settings, &[("red", &[RED])]));
         assert_eq!(chosen.errors, [""; 0]);
-        let expected = "settings.json: there is no setting \"shortcuts\"";
+        let expected = "config.json: there is no setting \"shortcuts\"";
         assert_eq!(chosen.warnings, [expected]);
         assert_eq!(chosen.light.name, "red");
     }

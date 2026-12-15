@@ -1,0 +1,5 @@
+{
+  "$schema": "../../reference/schemas/config.schema.json",
+  "name": "Checklist",
+  "description": "Panels with a checklist of features to try by hand."
+}

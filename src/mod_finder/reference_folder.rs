@@ -13,7 +13,7 @@ use std::{
 /// What the JSON files in a setup folder can have, for agents and editors. Our own code
 /// decides whether a file is right, because it can say more, such as that an action doesn't
 /// exist. A test checks that the two agree.
-const SCHEMAS: [(&str, &str); 5] = [
+const SCHEMAS: [(&str, &str); 6] = [
     (
         "layout.schema.json",
         include_str!("../../schemas/layout.schema.json"),
@@ -21,6 +21,10 @@ const SCHEMAS: [(&str, &str); 5] = [
     (
         "shortcuts.schema.json",
         include_str!("../../schemas/shortcuts.schema.json"),
+    ),
+    (
+        "config.schema.json",
+        include_str!("../../schemas/config.schema.json"),
     ),
     (
         "settings.schema.json",
@@ -68,17 +72,14 @@ impl ReferenceFolder {
         self.folder.join("api")
     }
 
-    /// The shipped layout, as it was at the last start.
-    pub fn default_layout(&self) -> PathBuf {
-        self.folder.join("defaults/layout.json")
-    }
-
-    /// Replaces everything from the last start. Each file has a name and its text.
+    /// Replaces everything from the last start. Each file has a name and its text. Each of
+    /// `default_configs` is copied from the app's `configs/`.
     pub fn write(
         &self,
         types: &[(String, String)],
         component_library: &[(&str, &str)],
         shipped_folder: &Path,
+        default_configs: &[&str],
     ) -> Result<()> {
         fs::create_dir_all(&self.folder)
             .with_context(|| format!("could not create {}", self.folder.display()))?;
@@ -99,19 +100,41 @@ impl ReferenceFolder {
             write_file(&schemas.join(name), schema)?;
         }
         let defaults = self.make_empty_folder("defaults")?;
-        for name in ["layout.json", "shortcuts.json"] {
-            copy_if_there(&shipped_folder.join(name), &defaults.join(name))?;
-        }
+        copy_if_there(
+            &shipped_folder.join("shortcuts.json"),
+            &defaults.join("shortcuts.json"),
+        )?;
         copy_if_there(&shipped_folder.join("themes"), &defaults.join("themes"))?;
         let built_in_mods = self.make_empty_folder("built-in-mods")?;
         for mod_folder in list_folder(&shipped_folder.join("mods"))? {
             // Those are large, and nobody should change the ad blocker.
             if !is_site_mod_folder(&mod_folder) {
                 let name = mod_folder.file_name().unwrap_or_default();
-                copy_if_there(&mod_folder, &built_in_mods.join(name))?;
+                let copy = built_in_mods.join(name);
+                copy_if_there(&mod_folder, &copy)?;
+                put_schema_of_a_mod_in_a_config(&copy.join("mod.json"))?;
             }
         }
+        // Their `$schema` paths are those of `configs/<name>/`, so that a copy works as it is.
+        let configs = self.make_empty_folder("configs")?;
+        for name in default_configs {
+            copy_if_there(
+                &shipped_folder.join("configs").join(name),
+                &configs.join(name),
+            )?;
+        }
         Ok(())
+    }
+
+    /// A file in `reference/configs/` that isn't the same as in the app, because someone
+    /// edited it, or `None`. Such edits never run.
+    pub fn find_edit_of_default_config(
+        &self,
+        shipped_folder: &Path,
+        name: &str,
+    ) -> Option<PathBuf> {
+        let copy = self.folder.join("configs").join(name);
+        find_difference(&shipped_folder.join("configs").join(name), &copy)
     }
 
     /// Another version of the browser may have had other files in it.
@@ -128,6 +151,50 @@ impl ReferenceFolder {
             .with_context(|| format!("could not create {}", folder.display()))?;
         Ok(folder)
     }
+}
+
+/// The built-in mods are at `mods/<name>/` in the app, and their copies should work in
+/// `configs/<config>/mods/<name>/`.
+fn put_schema_of_a_mod_in_a_config(description: &Path) -> Result<()> {
+    let Ok(text) = fs::read_to_string(description) else {
+        return Ok(());
+    };
+    let in_a_config = text.replace(
+        "\"../../reference/schemas/mod.schema.json\"",
+        "\"../../../../reference/schemas/mod.schema.json\"",
+    );
+    if in_a_config != text {
+        write_file(description, &in_a_config)?;
+    }
+    Ok(())
+}
+
+/// The first file in `copy` that is changed, or added, or else one that is missing from it.
+fn find_difference(original: &Path, copy: &Path) -> Option<PathBuf> {
+    let relative = |root: &Path| -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for path in list_folder(&folder).unwrap_or_default() {
+                if path.is_dir() {
+                    folders.push(path);
+                } else if let Ok(inside) = path.strip_prefix(root) {
+                    found.push(inside.to_path_buf());
+                }
+            }
+        }
+        found.sort();
+        found
+    };
+    let in_copy = relative(copy);
+    let in_original = relative(original);
+    for file in &in_copy {
+        if fs::read(original.join(file)).ok() != fs::read(copy.join(file)).ok() {
+            return Some(copy.join(file));
+        }
+    }
+    let missing = in_original.into_iter().find(|file| !in_copy.contains(file));
+    missing.map(|file| copy.join(file))
 }
 
 /// Removes what the browser wrote in `types/` before there was a `reference/`, so that no

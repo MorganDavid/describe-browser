@@ -102,7 +102,10 @@ fn one_that_fails_does_not_stop_another(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 1);
     let expected = "a-fails: it failed to handle tab.onOpen: oh no";
     assert!(text.contains(expected), "{text}");
-    assert!(text.contains("setup/mods/a-fails/main.js:3:"), "{text}");
+    assert!(
+        text.contains("setup/configs/test/mods/a-fails/main.js:3:"),
+        "{text}"
+    );
 }
 
 #[gpui::test]
@@ -151,7 +154,7 @@ export default { events: { "tab.onOpen"() {
     assert_eq!(exit_code, 1);
     for expected in [
         "mods set each other off again and again: tab-opener (openNewTab), looper (tab.onOpen).",
-        "setup/mods/looper/main.js:3:",
+        "setup/configs/test/mods/looper/main.js:3:",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
@@ -408,7 +411,8 @@ export default { events: { async "tab.onShow"() {
     let (setup, cx) = open_with_data_mods(&[("sleeper", code)], cx);
     // Halfway through its wait of 2 seconds, and then past it.
     let wait = |milliseconds, cx: &mut VisualTestContext| {
-        cx.executor().advance_clock(std::time::Duration::from_millis(milliseconds));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(milliseconds));
         cx.run_until_parked();
     };
     wait(1000, cx);
@@ -449,7 +453,7 @@ fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     assert_eq!(
-        text.matches("The shipped copy runs instead").count(),
+        text.matches("The built-in copy runs instead").count(),
         3,
         "{text}"
     );
@@ -458,7 +462,10 @@ fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
             !text.contains(&format!("{name} (data mod): nothing")),
             "{text}"
         );
-        assert!(!text.contains(&format!("setup/mods/{name}\n")), "{text}");
+        assert!(
+            !text.contains(&format!("setup/configs/test/mods/{name}\n")),
+            "{text}"
+        );
     }
     assert!(cx.debug_bounds("data-mod-problems").is_some());
     press_keys("cmd-n cmd-w", cx);
@@ -469,9 +476,9 @@ fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
     // Saving yours gives it another chance.
     write_mod_of_kind(&setup.folder, "data", "history", "export default {};");
     let (text, _) = setup.ask_for_problems(cx);
-    assert!(text.contains("setup/mods/history"), "{text}");
+    assert!(text.contains("setup/configs/test/mods/history"), "{text}");
     assert_eq!(
-        text.matches("The shipped copy runs instead").count(),
+        text.matches("The built-in copy runs instead").count(),
         2,
         "{text}"
     );
@@ -486,7 +493,7 @@ fn the_shipped_view_takes_over_when_yours_freezes(cx: &mut TestAppContext) {
     click_panel(100., cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
-    assert!(text.contains("The shipped copy runs instead"), "{text}");
+    assert!(text.contains("The built-in copy runs instead"), "{text}");
     assert!(!text.contains("vertical-tabs: nothing"), "{text}");
     assert!(cx.debug_bounds("mod-problems").is_some());
     press_keys("cmd-n cmd-w", cx);
@@ -504,18 +511,21 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     write_mod_of_kind(&folder, "data", "tab-organizer", STUCK);
     write_mod_of_kind(&folder, "data", "mine", STUCK);
     write_mod_in(&folder, "vertical-tabs", "broken(");
-    let layout = folder.path().join("setup/layout.json");
+    let layout = folder.path().join("setup/configs/test/layout.json");
     std::fs::write(&layout, "broken").unwrap();
-    folder.write("setup/settings.json", "broken");
-    folder.write("setup/shortcuts.json", "broken");
-    folder.write("setup/themes/default-light.json", "broken");
+    folder.write(
+        "setup/settings.json",
+        r#"{ "config": "test", "siteMods": 1 }"#,
+    );
+    folder.write("setup/configs/test/shortcuts.json", "broken");
+    folder.write("setup/configs/test/themes/default-light.json", "broken");
     std::fs::write(folder.path().join(IGNORE_YOUR_FILES), "").unwrap();
     let (setup, cx) = open_in(folder, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert!(
-        text.starts_with(
-            "Your mods, themes, settings.json, layout.json and shortcuts.json are ignored."
+        text.contains(
+            "\n\nYour configs and settings.json are ignored, and default-modern runs from the app."
         ),
         "{text}"
     );
@@ -523,7 +533,8 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("notice").is_some());
     choose_menu_item("Tabs", "New Tab", cx);
     press_keys("cmd-w", cx);
-    click_reopen(cx);
+    // The tabs of default-modern have no button for it.
+    choose_menu_item("Tabs", "Reopen Closed Tab", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(std::fs::read_to_string(layout).unwrap(), "broken");
     // `check` still looks at your mods, so it needs their types.

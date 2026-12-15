@@ -322,7 +322,7 @@ impl Browser {
         let contents = folder.path().join("change-browse.app/Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();
         fs::create_dir_all(contents.join("Resources")).unwrap();
-        for name in ["mods", "themes", "layout.json", "shortcuts.json"] {
+        for name in ["mods", "themes", "configs", "shortcuts.json"] {
             let resource = contents.join("Resources").join(name);
             std::os::unix::fs::symlink(repository.join(name), resource).unwrap();
         }
@@ -343,6 +343,12 @@ impl Browser {
             .arg(contents.parent().unwrap());
         assert!(sign.output().unwrap().status.success());
 
+        // A config of its own, with the address bar that some tests replace.
+        folder.write("setup/settings.json", r#"{ "config": "test" }"#);
+        folder.write(
+            "setup/configs/test/layout.json",
+            include_str!("layout-of-tests.json"),
+        );
         Self {
             folder,
             website,
@@ -400,7 +406,7 @@ export default {{
 
     /// Back to how it was before any site mod, without opening it again.
     fn remove_site_mods(&self) {
-        for site_mod in fs::read_dir(self.folder.path().join("setup/mods")).unwrap() {
+        for site_mod in fs::read_dir(self.folder.path().join("setup/configs/test/mods")).unwrap() {
             let site_mod = site_mod.unwrap();
             if site_mod.file_name() != "opener" {
                 fs::remove_dir_all(site_mod.path()).unwrap();
@@ -424,10 +430,19 @@ export default {{
         requests.any(|request| request.ends_with(address))
     }
 
+    /// Into the config `test`, except `settings.json`, which always names it.
     fn write(&self, file: &str, contents: &str) {
         let port = self.website.0.lock().unwrap().port.to_string();
         let contents = contents.replace("PORT", &port);
-        self.folder.write(&format!("setup/{file}"), &contents);
+        if file == "settings.json" {
+            let mut settings: Value = serde_json::from_str(&contents).unwrap();
+            settings["config"] = "test".into();
+            self.folder
+                .write("setup/settings.json", &settings.to_string());
+        } else {
+            self.folder
+                .write(&format!("setup/configs/test/{file}"), &contents);
+        }
     }
 
     fn write_site_mod(&self, name: &str, description: &str, manifest: Value) {
@@ -1069,15 +1084,12 @@ fn pages_are_as_dark_as_the_theme(browser: &Browser) {
     assert_eq!(page["isDark"], false);
     browser.wait_until_page(|_| browser.was_asked_for("/light.svg"));
     assert!(!browser.was_asked_for("/dark.svg"));
-    browser.write(
-        "settings.json",
-        r#"{ "theme": { "light": "default-dark" } }"#,
-    );
+    browser.write("config.json", r#"{ "theme": { "light": "default-dark" } }"#);
     browser.wait_until_page(|page| page["isDark"] == true);
     browser.wait_until_page(|_| browser.was_asked_for("/dark.svg"));
     // Also a page that loads later.
     assert_eq!(browser.visit(SITE, "/page?later")["isDark"], true);
-    browser.write("settings.json", "{}");
+    browser.write("config.json", "{}");
     browser.wait_until_page(|page| page["isDark"] == false);
 }
 
@@ -1149,7 +1161,7 @@ fn saving_changes_what_runs(browser: &Browser) {
     browser.write_site_mod("hide", ORDINARY, manifest);
     browser.assert_no_problems();
     assert!(is_changed(&browser.visit(SITE, "/page?repaired")));
-    fs::remove_dir_all(browser.folder.path().join("setup/mods/hide")).unwrap();
+    fs::remove_dir_all(browser.folder.path().join("setup/configs/test/mods/hide")).unwrap();
     browser.assert_no_problems();
     assert!(!is_changed(&browser.visit(SITE, "/page?removed")));
 }
@@ -1231,7 +1243,9 @@ browser.runtime.onMessage.addListener((message, { tab }, reply) => {
     assert_eq!(page["marks"], expected);
 
     // What it saved is still there for the next version.
-    let background = browser.folder.read("setup/mods/talk/background.js");
+    let background = browser
+        .folder
+        .read("setup/configs/test/mods/talk/background.js");
     browser.write(
         "mods/talk/background.js",
         &format!("{background}\n// Saved."),
@@ -1245,7 +1259,7 @@ browser.runtime.onMessage.addListener((message, { tab }, reply) => {
 
 /// Changed to run on our own test page. These tests never open example.com.
 fn copy_from_checklist(browser: &Browser, name: &str, old: &str, new: &str) {
-    let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config/mods");
+    let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config/configs/checklist/mods");
     let mut was_changed = false;
     for file in fs::read_dir(mods.join(name)).unwrap() {
         let file = file.unwrap();
@@ -1267,7 +1281,9 @@ fn a_site_mod_hides_and_shows_text(browser: &Browser) {
     assert_eq!(browser.click(button)["isHidden"], false);
 
     // Saving it runs it again in this page, and there is still one button that works.
-    let code = browser.folder.read("setup/mods/hide-text/content.js");
+    let code = browser
+        .folder
+        .read("setup/configs/test/mods/hide-text/content.js");
     browser.write("mods/hide-text/content.js", &format!("{code}\n// Saved."));
     browser.assert_no_problems();
     assert_eq!(browser.click(button)["isHidden"], true);
@@ -1317,7 +1333,9 @@ fn ads_are_blocked(browser: &Browser) {
         assert!(is_changed(&browser.visit_ads_until(site, is_blocked)));
     }
     // Another version, and then none.
-    let rules = browser.folder.read("setup/mods/blocker/ads.json");
+    let rules = browser
+        .folder
+        .read("setup/configs/test/mods/blocker/ads.json");
     let rules = rules.replace("/ad.js", "/no-ad.js");
     browser.write("mods/blocker/ads.json", &rules);
     browser.assert_no_problems();
@@ -1325,7 +1343,13 @@ fn ads_are_blocked(browser: &Browser) {
         let loaded = page["loaded"].as_array().unwrap();
         loaded.len() == 3 && loaded[2] == "swapped"
     });
-    fs::remove_dir_all(browser.folder.path().join("setup/mods/blocker")).unwrap();
+    fs::remove_dir_all(
+        browser
+            .folder
+            .path()
+            .join("setup/configs/test/mods/blocker"),
+    )
+    .unwrap();
     browser.assert_no_problems();
     let page = browser.visit(SITE, "/ads?removed");
     assert!(!is_blocked(&page) && !is_changed(&page));
@@ -1339,7 +1363,9 @@ fn a_site_on_the_never_list_is_untouched(browser: &Browser) {
     browser.write("settings.json", &never_on(OTHER_SITE));
     // Like a real one, it turns its own list on, and off what it doesn't know. The first is
     // needed: WebKit forgets which lists are on if only others were turned on or off.
-    let manifest = browser.folder.read("setup/mods/blocker/manifest.json");
+    let manifest = browser
+        .folder
+        .read("setup/configs/test/mods/blocker/manifest.json");
     let mut manifest: Value = serde_json::from_str(&manifest).unwrap();
     manifest["background"] = json!({ "scripts": ["main.js"], "persistent": false });
     browser.write("mods/blocker/manifest.json", &manifest.to_string());

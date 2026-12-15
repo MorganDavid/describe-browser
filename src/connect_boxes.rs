@@ -71,7 +71,7 @@ pub struct OutsideWorld {
     pub storage_news: UnboundedReceiver<String>,
 }
 
-const YOUR_MODS_ARE_OFF: &str = "Your mods, themes, settings.json, layout.json and shortcuts.json are ignored. They are still in your \
+const YOUR_MODS_ARE_OFF: &str = "Your configs and settings.json are ignored, and default-modern runs from the app. They are still in your \
      setup folder. To use them, choose \"Restart With Your Mods\" in the menu Mods.";
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
@@ -313,7 +313,17 @@ pub fn connect_boxes(
         window.window_handle(),
     ));
     actions_for_mods.set(Rc::downgrade(&actions)).ok();
-    let menu_bar = MenuBar::new(actions.clone(), problems.clone(), &mod_finder, cx);
+    let running_downloads = downloads.clone();
+    let count_running_downloads =
+        Box::new(move |cx: &App| running_downloads.read(cx).running().count());
+    let menu_bar = MenuBar::new(
+        actions.clone(),
+        problems.clone(),
+        &mod_finder,
+        count_running_downloads,
+        window.window_handle(),
+        cx,
+    );
     let shortcuts = Shortcuts::new(actions, problems.clone(), cx);
     let told = shortcuts.downgrade();
     window_layout.update(cx, |layout, _| {
@@ -571,7 +581,7 @@ mod tests {
     ) -> (Setup, &'a mut VisualTestContext) {
         let folder = TemporaryFolder::new();
         if let Some(layout) = your_layout {
-            folder.write("setup/layout.json", layout);
+            folder.write("setup/configs/test/layout.json", layout);
         }
         for (name, code) in your_mods {
             write_mod_in(&folder, name, code);
@@ -585,6 +595,11 @@ mod tests {
     /// The `shortcuts.json` of a test that has none. Cmd+N opens the start page at once.
     /// Cmd+T, Cmd+F and Cmd+Shift+J are off, because each needs a box that few layouts of tests have.
     pub(super) const CMD_N_OPENS_A_TAB: &str = r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null, "cmd-f": null, "cmd-shift-j": null }"#;
+    /// Chooses the config `test`, at `setup/configs/test/`.
+    pub(super) const SETTINGS_OF_TESTS: &str = r#"{ "config": "test" }"#;
+    /// The `layout.json` of a test that has none: the one that the browser had before
+    /// default-modern, with an address bar.
+    pub(super) const LAYOUT_OF_TESTS: &str = include_str!("../tests/layout-of-tests.json");
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
 
@@ -637,11 +652,22 @@ mod tests {
             shown_files: Rc::default(),
             storage: storage.clone(),
         };
-        let shortcuts = setup.folder.path().join("setup/shortcuts.json");
-        if !shortcuts.exists() {
-            setup
-                .folder
-                .write("setup/shortcuts.json", CMD_N_OPENS_A_TAB);
+        // Every test has a config of its own, unless it chose another.
+        if !setup.folder.path().join("setup/settings.json").exists() {
+            setup.folder.write("setup/settings.json", SETTINGS_OF_TESTS);
+        }
+        let files = [
+            ("shortcuts.json", CMD_N_OPENS_A_TAB),
+            ("layout.json", LAYOUT_OF_TESTS),
+        ];
+        for (file, contents) in files
+            .into_iter()
+            .filter(|_| uses_the_config_of_tests(&setup.folder))
+        {
+            let path = format!("setup/configs/test/{file}");
+            if !setup.folder.path().join(&path).exists() {
+                setup.folder.write(&path, contents);
+            }
         }
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
@@ -722,8 +748,30 @@ export default class TestMod extends View {{
 
     pub(super) fn write_mod_of_kind(folder: &TemporaryFolder, kind: &str, name: &str, code: &str) {
         let description = format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1" }}"#);
-        folder.write(&format!("setup/mods/{name}/mod.json"), &description);
-        folder.write(&format!("setup/mods/{name}/main.js"), code);
+        let config = name_config_in(folder);
+        folder.write(
+            &format!("setup/configs/{config}/mods/{name}/mod.json"),
+            &description,
+        );
+        folder.write(&format!("setup/configs/{config}/mods/{name}/main.js"), code);
+    }
+
+    /// The config that `setup/settings.json` names. Without that file it is `test`, which a
+    /// browser of a test uses unless the test says otherwise.
+    pub(super) fn name_config_in(folder: &TemporaryFolder) -> String {
+        let Ok(settings) = std::fs::read_to_string(folder.path().join("setup/settings.json"))
+        else {
+            return "test".into();
+        };
+        let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
+        settings["config"]
+            .as_str()
+            .unwrap_or("default-modern")
+            .into()
+    }
+
+    fn uses_the_config_of_tests(folder: &TemporaryFolder) -> bool {
+        name_config_in(folder) == "test"
     }
 
     impl Setup {
@@ -1050,7 +1098,8 @@ export default class TestMod extends View {{
         // `check` asks this first, so the types are there when it looks.
         setup.ask_for_problems(cx);
         assert!(listed(&setup));
-        std::fs::remove_dir_all(setup.folder.path().join("setup/mods/numbers")).unwrap();
+        std::fs::remove_dir_all(setup.folder.path().join("setup/configs/test/mods/numbers"))
+            .unwrap();
         setup.ask_for_problems(cx);
         assert!(!listed(&setup));
     }
@@ -1081,7 +1130,7 @@ export default class TestMod extends View {{
         for expected in [
             "vertical-tabs: ",
             "closeTab() can't be used while drawing",
-            "setup/mods/vertical-tabs/main.js:7:",
+            "setup/configs/test/mods/vertical-tabs/main.js:7:",
         ] {
             assert!(failure.contains(expected), "{failure}");
         }
@@ -1167,7 +1216,9 @@ export default class TestMod extends View {{
         let theme = r##"{ "colors": {
             "background": "#ffffff", "foreground": "#000000", "primary": "#00ff00"
         } }"##;
-        setup.folder.write("setup/themes/default-light.json", theme);
+        setup
+            .folder
+            .write("setup/configs/test/themes/default-light.json", theme);
         wait_until_saves_are_noticed(cx);
         assert!(are_close(colors(cx), [gpui::rgb(0x00ff00), red]));
     }
@@ -1199,7 +1250,7 @@ export default class TestMod extends View {{
             let (setup, cx) = open(Some(code), &mut cx);
             let failure = setup.only_problem();
             assert!(failure.starts_with("vertical-tabs: "), "{failure}");
-            assert!(failure.contains("setup/mods/vertical-tabs/main.js"));
+            assert!(failure.contains("setup/configs/test/mods/vertical-tabs/main.js"));
             let bounds = cx.debug_bounds("mod-problems").unwrap();
 
             press_keys("cmd-n", cx);
@@ -1255,7 +1306,8 @@ export default class TestMod extends View {{
     /// so this takes no time.
     pub(super) fn wait_until_saves_are_noticed(cx: &mut VisualTestContext) {
         for _ in 0..3 {
-            cx.executor().advance_clock(crate::live_reload::TIME_BETWEEN_LOOKS);
+            cx.executor()
+                .advance_clock(crate::live_reload::TIME_BETWEEN_LOOKS);
             cx.run_until_parked();
         }
     }
@@ -1277,7 +1329,10 @@ export default class TestMod extends View {{
         assert!(setup.take_problems().is_empty());
 
         // Your copy goes, so the shipped one is back.
-        let yours = setup.folder.path().join("setup/mods/vertical-tabs");
+        let yours = setup
+            .folder
+            .path()
+            .join("setup/configs/test/mods/vertical-tabs");
         std::fs::remove_dir_all(yours).unwrap();
         wait_until_saves_are_noticed(cx);
         press_keys("ctrl-tab", cx);
@@ -1295,7 +1350,7 @@ export default class TestMod extends View {{
             wait_until_saves_are_noticed(cx);
             let problems = setup.take_problems();
             assert_eq!(problems.len(), 2, "{problems:?}");
-            assert!(problems[0].contains("setup/mods/vertical-tabs/main.js:"));
+            assert!(problems[0].contains("setup/configs/test/mods/vertical-tabs/main.js:"));
             assert!(problems[1].contains("previous version"));
             let message = bounds_of("mod-problems", cx);
             click_panel(f32::from(message.bottom()) + 20., cx);
@@ -1324,7 +1379,7 @@ export default class TestMod extends View {{
             { "mod": "notes", "size": 100 },
             { "mod": "vertical-tabs", "size": 200 }
         ] }"#;
-        setup.folder.write("setup/layout.json", layout);
+        setup.folder.write("setup/configs/test/layout.json", layout);
         wait_until_saves_are_noticed(cx);
         assert!(setup.take_problems()[0].contains("notes: not installed"));
         setup.write_mod("notes", &opens("https://notes.example/"));
@@ -1339,7 +1394,7 @@ export default class TestMod extends View {{
         // A broken one changes nothing but says why.
         setup
             .folder
-            .write("setup/layout.json", "{ \"row\": [\n oops");
+            .write("setup/configs/test/layout.json", "{ \"row\": [\n oops");
         wait_until_saves_are_noticed(cx);
         let problems = setup.take_problems();
         assert!(problems[0].contains("line 2"), "{problems:?}");
@@ -1349,7 +1404,7 @@ export default class TestMod extends View {{
 
         setup
             .folder
-            .write("setup/layout.json", r#"{ "pages": true }"#);
+            .write("setup/configs/test/layout.json", r#"{ "pages": true }"#);
         wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("layout-problems").is_none());
         assert!(cx.debug_bounds("panel notes").is_none());
@@ -1361,7 +1416,7 @@ export default class TestMod extends View {{
         let (setup, cx) = open(None, cx);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0, "{text}");
-        assert!(text.starts_with("No problems.\n"), "{text}");
+        assert!(text.contains("config.\n\nNo problems.\n"), "{text}");
         assert!(text.contains("/mods/vertical-tabs"), "{text}");
 
         for (broken, expected) in [
@@ -1393,13 +1448,13 @@ export default class TestMod extends View {{
     fn errors_include_the_layout(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
         let twice = r#"{ "row": [{ "mod": "vertical-tabs" }, { "mod": "vertical-tabs" }] }"#;
-        setup.folder.write("setup/layout.json", twice);
+        setup.folder.write("setup/configs/test/layout.json", twice);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
         assert!(text.contains("the id \"vertical-tabs\""), "{text}");
 
         let odd = r#"{ "row": [{ "mod": "vertical-tabs", "colour": 1 }, { "pages": true }] }"#;
-        setup.folder.write("setup/layout.json", odd);
+        setup.folder.write("setup/configs/test/layout.json", odd);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0);
         assert!(
@@ -1559,14 +1614,15 @@ export default class Field extends View {
         {
             let problems = setup.problems.borrow();
             assert_eq!(problems.len(), 2, "{problems:?}");
-            assert!(problems[0].contains("setup/layout.json"));
+            assert!(problems[0].contains("setup/configs/test/layout.json"));
             assert!(problems[0].contains("line 2"));
             assert!(problems[1].starts_with("Using the layout in "));
         }
         let errors = bounds_of("layout-problems", cx);
         let tabs = bounds_of("panel vertical-tabs", cx);
         assert_eq!(tabs.top(), errors.bottom());
-        assert_eq!(tabs.size.width, px(240.));
+        // That of default-modern.
+        assert_eq!(tabs.size.width, px(250.));
         assert_eq!(bounds_of("pages", cx).left(), tabs.right());
     }
 
@@ -1603,8 +1659,9 @@ export default class Field extends View {
             "mods/bookmarks-panel/mod.json",
             "mods/bookmarks-panel/main.js",
         ] {
-            let contents = std::fs::read_to_string(example.join(file)).unwrap();
-            folder.write(&format!("setup/{file}"), &contents);
+            let contents =
+                std::fs::read_to_string(example.join("configs/bookmarks-test").join(file));
+            folder.write(&format!("setup/configs/test/{file}"), &contents.unwrap());
         }
         change(&folder);
         open_in(folder, cx)
@@ -1671,9 +1728,9 @@ export default class Field extends View {
         ] {
             let mut cx = cx.new_app();
             let change = |folder: &TemporaryFolder| match code {
-                Some(code) => folder.write("setup/mods/bookmarks/main.js", code),
+                Some(code) => folder.write("setup/configs/test/mods/bookmarks/main.js", code),
                 None => {
-                    let data_mod = folder.path().join("setup/mods/bookmarks");
+                    let data_mod = folder.path().join("setup/configs/test/mods/bookmarks");
                     std::fs::remove_dir_all(data_mod).unwrap();
                 }
             };
@@ -1681,7 +1738,10 @@ export default class Field extends View {
             let (text, exit_code) = setup.ask_for_problems(cx);
             assert_eq!(exit_code, u8::from(code.is_some()), "{text}");
             if code.is_some() {
-                assert!(text.contains("setup/mods/bookmarks/main.js:1"), "{text}");
+                assert!(
+                    text.contains("setup/configs/test/mods/bookmarks/main.js:1"),
+                    "{text}"
+                );
                 assert!(text.contains("bookmarks (data mod): nothing"), "{text}");
             }
             assert!(cx.debug_bounds("mod-problems").is_none());
@@ -1696,7 +1756,7 @@ export default class Field extends View {
     #[gpui::test]
     fn the_example_shows_its_message_when_an_action_fails(cx: &mut TestAppContext) {
         let change = |folder: &TemporaryFolder| {
-            let panel = "setup/mods/bookmarks-panel/main.js";
+            let panel = "setup/configs/test/mods/bookmarks-panel/main.js";
             // Text on screen can't be read back, so it is said as well.
             let code = folder.read(panel);
             let shown = "panel.child(renderProblem(this.problem))";
@@ -1705,7 +1765,7 @@ export default class Field extends View {
             folder.write(panel, &code.replace(shown, said));
             let fails = r#"export default { queries: { list: () => [] },
                 actions: { add() { throw new Error("no more room"); } } };"#;
-            folder.write("setup/mods/bookmarks/main.js", fails);
+            folder.write("setup/configs/test/mods/bookmarks/main.js", fails);
         };
         let (setup, cx) = open_bookmarks_example(change, cx);
         click_in(LEFT, 60., 20., cx);
@@ -1731,7 +1791,7 @@ export default class Field extends View {
             { "mod": "user", "id": "second", "size": 100 },
             { "pages": true }
         ] }"#;
-        folder.write("setup/layout.json", layout);
+        folder.write("setup/configs/test/layout.json", layout);
         write_mod_of_kind(&folder, "data", "numbers", data_mod);
         let user = test_mod(render, on_click);
         let import = r#"import { runAction } from "core/actions";
@@ -1802,7 +1862,10 @@ export default { queries: { open }, actions: { open } };"#;
         let expected = "openTab() can't be used in a query. Call it from an action or event.";
         assert!(text.contains("numbers: numbers.open() failed: "), "{text}");
         assert!(text.contains(expected), "{text}");
-        assert!(text.contains("setup/mods/numbers/main.js:3:"), "{text}");
+        assert!(
+            text.contains("setup/configs/test/mods/numbers/main.js:3:"),
+            "{text}"
+        );
         assert_eq!(setup.web.open_tabs().len(), 1);
 
         click_in("panel first", 50., 100., cx);
@@ -1840,7 +1903,7 @@ export default { queries: { open }, actions: { open } };"#;
         assert_eq!(exit_code, 1);
         for expected in [
             "numbers.fail() failed: TypeError: oh no\n    at fail (",
-            "setup/mods/numbers/main.js:5:",
+            "setup/configs/test/mods/numbers/main.js:5:",
             "numbers.odd() failed: it threw text, which isn't an Error",
             "numbers.big() failed: RangeError: array has 10001 items",
             "has no action \"mispelled\". It has: fail, odd, big",
@@ -1887,7 +1950,10 @@ export default { queries: { open }, actions: { open } };"#;
             click_in("panel first", 50., 300., cx);
             let (text, _) = setup.ask_for_problems(cx);
             assert!(text.contains(expected), "{text}");
-            assert!(text.contains("setup/mods/user/main.js:"), "{text}");
+            assert!(
+                text.contains("setup/configs/test/mods/user/main.js:"),
+                "{text}"
+            );
         }
     }
 
@@ -1922,7 +1988,10 @@ export default { queries: { open }, actions: { open } };"#;
             let (text, exit_code) = setup.ask_for_problems(cx);
             assert_eq!(exit_code, 1);
             assert!(text.contains(expected), "{text}");
-            assert!(text.contains("setup/mods/numbers/main.js"), "{text}");
+            assert!(
+                text.contains("setup/configs/test/mods/numbers/main.js"),
+                "{text}"
+            );
             assert!(!text.contains("change-browse-data-mods"), "{text}");
         }
     }
@@ -1931,17 +2000,17 @@ export default { queries: { open }, actions: { open } };"#;
     fn a_mod_json_that_can_not_be_read_is_told_once(cx: &mut TestAppContext) {
         let folder = TemporaryFolder::new();
         // One is in the layout and one isn't, so that could be a data mod.
-        folder.write("setup/mods/vertical-tabs/mod.json", "{");
-        folder.write("setup/mods/unknown/mod.json", "{");
+        folder.write("setup/configs/test/mods/vertical-tabs/mod.json", "{");
+        folder.write("setup/configs/test/mods/unknown/mod.json", "{");
         folder.write(
-            "setup/layout.json",
+            "setup/configs/test/layout.json",
             r#"{ "row": [{ "mod": "other" }, { "pages": true }] }"#,
         );
-        folder.write("setup/mods/other/mod.json", "{");
+        folder.write("setup/configs/test/mods/other/mod.json", "{");
         let (setup, cx) = open_in(folder, cx);
         let (text, _) = setup.ask_for_problems(cx);
         for name in ["unknown", "other"] {
-            let file = format!("setup/mods/{name}/mod.json");
+            let file = format!("setup/configs/test/mods/{name}/mod.json");
             assert_eq!(text.matches(&file).count(), 1, "{text}");
         }
         // The shipped copy says that it is a view mod, and no panel uses it.
@@ -2035,7 +2104,9 @@ export default class Counter extends View {
             assert!(!text.contains("numbers (data mod): nothing"), "{text}");
             assert!(cx.debug_bounds("mod-problems").is_none());
         }
-        setup.folder.write("setup/mods/numbers/mod.json", "{");
+        setup
+            .folder
+            .write("setup/configs/test/mods/numbers/mod.json", "{");
         assert_eq!(setup.ask_for_problems(cx).1, 1);
         click_add(cx);
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 101]));
@@ -2048,7 +2119,7 @@ export default class Counter extends View {
     #[gpui::test]
     fn a_data_mod_can_come_and_go_while_the_browser_is_open(cx: &mut TestAppContext) {
         let (setup, cx) = open_counter(COUNTER, cx);
-        let folder = setup.folder.path().join("setup/mods/numbers");
+        let folder = setup.folder.path().join("setup/configs/test/mods/numbers");
         std::fs::remove_dir_all(&folder).unwrap();
         wait_until_saves_are_noticed(cx);
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["missing", null]));
@@ -2177,7 +2248,10 @@ export default class Counter extends View {
         let (setup, cx) = open_counter(data_mod, cx);
         let (text, _) = setup.ask_for_problems(cx);
         assert!(text.contains("It stays stopped until"), "{text}");
-        assert!(text.contains("setup/mods/numbers/main.js:2"), "{text}");
+        assert!(
+            text.contains("setup/configs/test/mods/numbers/main.js:2"),
+            "{text}"
+        );
         assert!(
             text.contains("It hadn't answered: the query \"count\""),
             "{text}"
@@ -2387,7 +2461,7 @@ export default {
         let mut first = cx.new_app();
         let (setup, window) = open_bookmarks_example(|_| {}, &mut first);
         click_in(LEFT, 60., 20., window);
-        let file = "setup/mods/bookmarks/main.js";
+        let file = "setup/configs/test/mods/bookmarks/main.js";
         let code = setup.folder.read(file);
         let code = code
             .replace("{ title: bookmark.url, ...", r#"{ colour: "none", title: bookmark.url, ..."#)

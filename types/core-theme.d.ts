@@ -49,7 +49,7 @@ declare module "core/theme" {
 
   /** Call it in `render()`, so that the colours follow the theme. */
   export function getTheme(): Theme;
-  /** Which of the two themes in `settings.json` is used now: the one for light, or the one for dark. */
+  /** Which of the two themes in `config.json` is used now: the one for light, or the one for dark. */
   export function getAppearance(): "light" | "dark";
   /**
    * Uses the theme for light or the one for dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.

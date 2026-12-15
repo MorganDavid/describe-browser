@@ -20,7 +20,11 @@ pub(super) fn read_menus(cx: &mut VisualTestContext) -> Vec<(String, Vec<(String
         .collect()
 }
 
-fn find_in_menu(menu: &str, title: &str, cx: &mut VisualTestContext) -> Option<Box<dyn Action>> {
+pub(super) fn find_in_menu(
+    menu: &str,
+    title: &str,
+    cx: &mut VisualTestContext,
+) -> Option<Box<dyn Action>> {
     let menus = cx.update(|_, cx| cx.get_menus()).unwrap();
     let menu = menus.into_iter().find(|it| it.name == menu)?;
     menu.items.into_iter().find_map(|item| match item {
@@ -149,7 +153,7 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
 #[gpui::test]
 fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContext) {
     let folder = crate::temporary_folder::TemporaryFolder::new();
-    folder.write("setup/layout.json", FLOATING_FIELD);
+    folder.write("setup/configs/test/layout.json", FLOATING_FIELD);
     folder.write(IGNORE_YOUR_FILES, "");
     let (_setup, cx) = open_in(folder, cx);
     let expected = [
@@ -175,7 +179,7 @@ fn a_menu_item_is_grey_until_its_action_exists(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     for expected in [
-        "setup/layout.json: the menu item \"Hello\": there is no mod \"mine\"",
+        "setup/configs/test/layout.json: the menu item \"Hello\": there is no mod \"mine\"",
         "the menu item \"Needs\": tab-opener.openTypedText must be told something.",
         "the menu item \"Float\": \"vertical-tabs\" can't float yet. Add { \"mod\": \"vertical-tabs\"",
     ] {
@@ -203,7 +207,7 @@ fn a_layout_with_a_mistake_changes_no_menu(cx: &mut TestAppContext) {
     let (setup, cx) = open_floating_field(cx);
     let before = read_menus(cx);
     let wrong = FLOATING_FIELD.replace("\"title\": \"Field\",", "");
-    setup.folder.write("setup/layout.json", &wrong);
+    setup.folder.write("setup/configs/test/layout.json", &wrong);
     let (text, _) = setup.ask_for_problems(cx);
     assert!(text.contains("entry 1 of \"mods\" in \"menu\""), "{text}");
     assert_eq!(read_menus(cx), before);
@@ -297,11 +301,15 @@ fn one_floating_panel_at_a_time_and_never_larger_than_the_window(cx: &mut TestAp
 
     // If it doesn't float any more, it is gone.
     let only_field = FLOATING_FIELD.replace("\"width\": 400", "\"width\": 300");
-    setup.folder.write("setup/layout.json", &only_field);
+    setup
+        .folder
+        .write("setup/configs/test/layout.json", &only_field);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert!(is_floating_panel_open(cx));
     let without = r#"{ "row": [{ "mod": "vertical-tabs", "size": 240 }, { "pages": true }] }"#;
-    setup.folder.write("setup/layout.json", without);
+    setup
+        .folder
+        .write("setup/configs/test/layout.json", without);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert!(!is_floating_panel_open(cx));
     press_keys("cmd-n", cx);
@@ -541,7 +549,7 @@ fn a_frameless_panel_is_as_large_as_its_mod_and_fits_in_the_window(cx: &mut Test
     };
     let mut widths = Vec::new();
     for size in [11., 18.] {
-        let file = "setup/themes/default-light.json";
+        let file = "setup/configs/test/themes/default-light.json";
         setup.folder.write(file, &theme(size));
         wait_until_saves_are_noticed(cx);
         let panel = bounds_of(FIELD_PANEL, cx);
