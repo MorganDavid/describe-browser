@@ -59,7 +59,7 @@ So far there are `id`, `title`, `url`, `live` (`none`, `loading` or `ready`), `c
 
 `lastViewedAt` is updated when a tab becomes visible **and** when it stops being visible. Otherwise a tab you watched for three hours would look three hours old.
 
-A tab can hold a web page or a mod's view, so history or settings can open as ordinary tabs. A terminal could become a third type later.
+A tab can hold a web page or a mod's view, so history or settings can open as ordinary tabs. A terminal could become a third type later. **It was built without a `type`**: a tab with a mod has the address `mod://` and the mod's name. See [view mods in a tab](19-mods-in-tabs-plan.md).
 
 ## Functions
 
@@ -77,7 +77,7 @@ showTab(id, pane?)                                       // MVP: showTab(id)
 closeTab(id)                                             // MVP
 navigateTab(id, url);  reloadTab(id)                     // MVP
 goBackInTab(id);  goForwardInTab(id)                     // MVP
-openModInTab(mod, { view?, props? })
+// openModInTab() became openTab("mod://bookmarks-page")
 closeTabs(ids)             // one undo for the whole batch
 reopenTab(id);  duplicateTab(id)
 putTabToSleep(id);  setTabMuted(id, on)

@@ -2,7 +2,7 @@
 // bar. To change the start page or the search engine, copy this folder to
 // `mods/tab-opener/` in your setup folder, and edit the addresses below.
 
-import { getOpenTabs, navigateTab, openTab } from "core/tabs";
+import { getOpenTabs, navigateTab, openTab, showTab } from "core/tabs";
 
 const START_URL = "https://duckduckgo.com/";
 /** What you search for replaces `WORDS`. */
@@ -16,13 +16,16 @@ const dataMod = {
     },
 
     /**
-     * Opens an address, or searches for anything else. Without a tab, in a new one.
+     * Opens an address, or searches for anything else. Without a tab, in a new one. A mod,
+     * such as `mod://bookmarks-page`, is shown in the tab that has it already, if any.
      * @param {{ text: string, tabId?: string | null }} options
      */
     openTypedText({ text, tabId }) {
       const url = findAddress(text.trim());
       if (url === null) return;
-      if (tabId) navigateTab(tabId, url);
+      const open = url.startsWith("mod://") && getOpenTabs().find((tab) => tab.url === url);
+      if (open) showTab(open.id);
+      else if (tabId) navigateTab(tabId, url);
       else openTab(url);
     },
   },

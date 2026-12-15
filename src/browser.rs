@@ -1,5 +1,6 @@
 //! Everything you can do with tabs. It keeps the tab store and the live pages
-//! in step, and is the only code that changes either.
+//! in step, and is the only code that changes either. A tab that shows a mod has no page:
+//! the layout draws it. See docs/19-mods-in-tabs-plan.md.
 
 mod text_in_page;
 
@@ -9,7 +10,7 @@ pub use text_in_page::{
 
 use crate::{
     causes::Cause,
-    tabs::{Live, Tab, TabId, TabStore},
+    tabs::{Live, ShownInTab, Tab, TabId, TabStore},
 };
 use anyhow::Result;
 use futures::{
@@ -269,15 +270,17 @@ pub struct Browser {
     decider: Option<Box<dyn Decider>>,
     leaving: Option<LeavingTab>,
     prepare_view: fn(&NativeView),
-    /// Has the keyboard when no page is showing.
+    /// Has the keyboard when no page is showing, also when a mod is.
     empty_focus: FocusHandle,
+    /// By the IDs of the mods. Empty until someone has told them.
+    titles_of_mods: HashMap<String, String>,
 }
 
 /// A tab that has closed, for as long as nobody knows which one is next. Its page stays
 /// on screen. Otherwise you would see an empty window in between.
 struct LeavingTab {
     tab: TabId,
-    /// `None` if it never had one.
+    /// `None` if it never had one, or showed a mod.
     page: Option<LivePage>,
     /// Why it closed.
     cause: Cause,
@@ -324,7 +327,28 @@ impl Browser {
             leaving: None,
             prepare_view,
             empty_focus: cx.focus_handle(),
+            titles_of_mods: HashMap::new(),
         }
+    }
+
+    /// What to call the tabs that show mods, by the IDs of the mods. Call this again when
+    /// any of them changes.
+    pub fn set_titles_of_mods(&mut self, titles: HashMap<String, String>, cx: &mut Context<Self>) {
+        self.titles_of_mods = titles;
+        let tabs = self.tabs.tabs().iter();
+        let with_mods = tabs.filter_map(|tab| match tab.shows() {
+            ShownInTab::Mod(mod_id) => Some((tab.id, self.title_of_mod(mod_id))),
+            ShownInTab::WebPage => None,
+        });
+        for (tab, title) in with_mods.collect::<Vec<_>>() {
+            self.tabs.update(tab, cx, |tab| tab.title = title);
+        }
+    }
+
+    /// Its ID if it isn't installed.
+    fn title_of_mod(&self, mod_id: &str) -> String {
+        let title = self.titles_of_mods.get(mod_id);
+        title.cloned().unwrap_or_else(|| mod_id.into())
     }
 
     /// Without one, the browser decides everything itself.
@@ -338,7 +362,7 @@ impl Browser {
         &self.tabs
     }
 
-    /// The view of the tab that is showing.
+    /// The page of the tab that is showing. `None` if that shows a mod.
     pub fn shown_view(&self) -> Option<NativeView> {
         let page = self.pages.get(&self.tabs.shown()?)?;
         Some(page.view.clone())
@@ -349,6 +373,12 @@ impl Browser {
     pub fn leaving_view(&self) -> Option<NativeView> {
         let page = self.leaving.as_ref()?.page.as_ref()?;
         Some(page.view.clone())
+    }
+
+    /// The tab that has just closed, while another is chosen. Keep what it shows on screen,
+    /// also if that is a mod.
+    pub fn leaving_tab(&self) -> Option<TabId> {
+        Some(self.leaving.as_ref()?.tab)
     }
 
     /// What should have the keyboard when nothing else needs it.
@@ -367,11 +397,17 @@ impl Browser {
     /// that is shown loads now, because loading all of them could take minutes.
     pub fn restore_tabs(
         &mut self,
-        tabs: Vec<Tab>,
+        mut tabs: Vec<Tab>,
         shown: Option<TabId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        for tab in &mut tabs {
+            if let ShownInTab::Mod(_) = tab.shows() {
+                // It has no page to load.
+                tab.live = Live::Ready;
+            }
+        }
         self.tabs.restore(tabs, cx);
         let shown = shown.filter(|shown| self.tabs.tab(*shown).is_some());
         if let Some(shown) = shown.or_else(|| self.tabs.most_recently_viewed()) {
@@ -379,7 +415,7 @@ impl Browser {
         }
     }
 
-    /// Opens a tab. Its page loads at once.
+    /// Opens a tab. Its page loads at once. A mod starts when the tab is first shown.
     pub fn open(
         &mut self,
         new_tab: NewTab,
@@ -387,8 +423,12 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let page = self.engine.open_page(new_tab.id, &new_tab.url)?;
-        self.add_page(new_tab, page, cause, window, cx)
+        if let ShownInTab::WebPage = ShownInTab::at_address(&new_tab.url) {
+            let page = self.engine.open_page(new_tab.id, &new_tab.url)?;
+            self.put_in_window(new_tab.id, page, None, window, cx)?;
+        }
+        self.add_tab(new_tab, cause, window, cx);
+        Ok(())
     }
 
     /// Closes a tab. If it was showing, another is next: the one that the decider wants,
@@ -460,10 +500,13 @@ impl Browser {
         }
     }
 
-    /// Loads the page of a tab from before the browser was closed, without showing it.
+    /// Loads the page of a tab from before the browser was closed, without showing it. Does
+    /// nothing if the tab shows a mod.
     pub fn load(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         match self.tabs.tab(tab) {
-            Some(known) if !self.pages.contains_key(&tab) => {
+            Some(known)
+                if known.shows() == ShownInTab::WebPage && !self.pages.contains_key(&tab) =>
+            {
                 let url = known.url.clone();
                 self.load_restored_page(tab, &url, window, cx)
             }
@@ -471,7 +514,7 @@ impl Browser {
         }
     }
 
-    /// With `focus_page`, the page gets the keyboard.
+    /// With `focus_page`, the page gets the keyboard, or the area of the mod.
     pub fn show(
         &mut self,
         tab: TabId,
@@ -524,6 +567,8 @@ impl Browser {
         }
     }
 
+    /// A mod takes the place of a page, and the other way round. Then nothing is left of
+    /// what was there before, so you can't go back to it.
     pub fn navigate(
         &mut self,
         tab: TabId,
@@ -532,13 +577,35 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        let focus_before = self.focus_handle(cx);
+        if let ShownInTab::Mod(mod_id) = ShownInTab::at_address(url) {
+            self.pages.remove(&tab);
+            let title = self.title_of_mod(mod_id);
+            self.tabs.update(tab, cx, |tab| {
+                tab.url = url.into();
+                tab.title = title;
+                tab.live = Live::Ready;
+            });
+            self.move_focus_from(&focus_before, window, cx);
+            return Ok(());
+        }
         let result = match self.pages.get(&tab) {
             Some(live) => live.page.load(url),
             None if self.tabs.tab(tab).is_some() => self.load_restored_page(tab, url, window, cx),
             None => Ok(()),
         };
         self.note_who_sent_it(tab, cause, cx);
+        self.move_focus_from(&focus_before, window, cx);
         result
+    }
+
+    /// Call this after the tab on screen may have got another page, or none. `before` is
+    /// what [`Self::focus_handle`] was. If that has the keyboard, the new one gets it.
+    fn move_focus_from(&self, before: &FocusHandle, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.focus_handle(cx);
+        if *before != now && before.is_focused(window) {
+            window.focus(&now, cx);
+        }
     }
 
     pub fn back(&mut self, tab: TabId, cause: Cause, cx: &Context<Self>) {
@@ -563,7 +630,8 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         self.note_who_sent_it(tab, cause, cx);
-        let Some(known) = self.tabs.tab(tab) else {
+        let known = self.tabs.tab(tab);
+        let Some(known) = known.filter(|tab| tab.shows() == ShownInTab::WebPage) else {
             return Ok(());
         };
         let Some(live) = self.pages.get(&tab) else {
@@ -651,23 +719,32 @@ impl Browser {
         }
     }
 
-    fn add_page(
+    /// Its page must be in the window already, unless it shows a mod.
+    fn add_tab(
         &mut self,
         new_tab: NewTab,
-        page: Box<dyn WebPage>,
         cause: Cause,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Result<()> {
+    ) {
         let NewTab {
             id,
             url,
             opener,
             show,
         } = new_tab;
-        self.put_in_window(id, page, None, window, cx)?;
         self.note_who_sent_it(id, cause.clone(), cx);
+        let title = match ShownInTab::at_address(&url) {
+            ShownInTab::Mod(mod_id) => Some(self.title_of_mod(mod_id)),
+            ShownInTab::WebPage => None,
+        };
         self.tabs.add(id, url, opener, cx);
+        if let Some(title) = title {
+            self.tabs.update(id, cx, |tab| {
+                tab.title = title;
+                tab.live = Live::Ready;
+            });
+        }
         self.refresh_tab(id, cx);
         if let Some(tab) = self.tabs.tab(id).cloned() {
             cx.emit(BrowserEvent {
@@ -678,10 +755,10 @@ impl Browser {
         if show {
             self.show(id, true, cause, window, cx);
         }
-        Ok(())
     }
 
-    /// For a tab that has had no page since the browser was opened.
+    /// For a tab that has had no page since the browser was opened, or that has shown a mod
+    /// until now.
     fn load_restored_page(
         &mut self,
         tab: TabId,
@@ -693,7 +770,9 @@ impl Browser {
         let url = if url.is_empty() { "about:blank" } else { url };
         let page = self.engine.open_page(tab, url)?;
         // It was there before, so coming back there isn't news.
-        let last_url = self.tabs.tab(tab).map(|tab| tab.url.clone());
+        let last_page = self.tabs.tab(tab);
+        let last_page = last_page.filter(|tab| tab.shows() == ShownInTab::WebPage);
+        let last_url = last_page.map(|tab| tab.url.clone());
         self.put_in_window(tab, page, last_url, window, cx)?;
         self.tabs.update(tab, cx, |tab| tab.url = url.into());
         self.refresh_tab(tab, cx);
@@ -733,18 +812,28 @@ impl Browser {
                 url,
                 page,
             } => {
+                if let ShownInTab::Mod(_) = ShownInTab::at_address(&url) {
+                    // Only you and mods can open one. The page would never load, and after a
+                    // restart the tab would really have the mod.
+                    return;
+                }
                 let new_tab = NewTab {
                     id,
                     url,
                     opener: Some(opener),
                     show: true,
                 };
-                let opened = self.add_page(new_tab, page, Cause::page(), window, cx);
-                if let Err(error) = opened {
-                    eprintln!("could not open the new tab: {error:#}");
+                match self.put_in_window(id, page, None, window, cx) {
+                    Ok(()) => self.add_tab(new_tab, Cause::page(), window, cx),
+                    Err(error) => eprintln!("could not open the new tab: {error:#}"),
                 }
             }
-            PageEvent::Closed(tab) => self.close(tab, Cause::page(), window, cx),
+            PageEvent::Closed(tab) => {
+                // Otherwise a mod has taken its place since.
+                if self.pages.contains_key(&tab) {
+                    self.close(tab, Cause::page(), window, cx);
+                }
+            }
             PageEvent::LinkPressed { tab, press, link } => {
                 self.decide_about_link(tab, press, link, window, cx);
             }
@@ -801,6 +890,9 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let ShownInTab::Mod(_) = ShownInTab::at_address(&press.url) {
+            return; // A website can't open one. Dropping the link refuses it.
+        }
         if press.mouse_button.is_some() {
             // What happens now is because of you, and not of what a mod did before.
             self.note_who_sent_it(tab, Cause::page(), cx);
@@ -879,7 +971,9 @@ impl Browser {
         live.is_restored &= !has_loaded && state.title.is_empty();
         let keeps_title = live.is_restored;
         self.tabs.update(tab, cx, |tab| {
-            if let Some(url) = state.url {
+            // No page ever gets to a mod, though it can say so while it tries.
+            let is_page = |url: &String| ShownInTab::at_address(url) == ShownInTab::WebPage;
+            if let Some(url) = state.url.filter(is_page) {
                 tab.url = url;
             }
             if !keeps_title {

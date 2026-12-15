@@ -1814,6 +1814,165 @@ fn search_or_open_an_address_in_a_new_tab(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+const OPEN_COUNTER: &str = "Open the Counter in a Tab";
+const COUNTER: &str = "mod://counter-page";
+/// In the list of tabs, so that is how many there are.
+const ICON_OF_COUNTER: &str = "letter of mod://counter-page";
+
+fn press_count(cx: &mut VisualTestContext) {
+    click_in("pages", 84., 88., cx);
+}
+
+/// What the counter says when you press “Count”.
+fn count(setup: &Setup, cx: &mut VisualTestContext) -> String {
+    setup.take_problems();
+    press_count(cx);
+    let said = setup.take_problems();
+    let counted = said.last().and_then(|said| said.split_once("counted "));
+    counted.unwrap().1.trim().to_string()
+}
+
+/// As mods see them. Do this last.
+fn read_open_tabs(setup: &Setup, cx: &mut VisualTestContext) -> Vec<Value> {
+    let code = test_mod("", "report(core.getOpenTabs());");
+    setup.write_mod("vertical-tabs", &code);
+    wait_a_second(cx);
+    setup.click_and_get_report(cx).as_array().unwrap().clone()
+}
+
+#[gpui::test]
+fn open_a_mod_in_a_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = setup.find_shown_tab(cx).unwrap();
+    choose_menu_item("Mods", OPEN_COUNTER, cx);
+    assert!(cx.debug_bounds(ICON_OF_COUNTER).is_some());
+    // It made no page, and none is on screen.
+    assert_eq!(setup.web.open_tabs(), [page]);
+    assert_eq!(setup.find_shown_tab(cx), None);
+    assert_eq!(count(&setup, cx), "1");
+
+    click_in("pages", 232., 88., cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://example.com/");
+    assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
+    choose_menu_item("Mods", OPEN_COUNTER, cx);
+    assert_eq!(setup.find_shown_tab(cx), None);
+    assert_eq!(count(&setup, cx), "2");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    let tabs = read_open_tabs(&setup, cx);
+    assert_eq!(tabs.len(), 3);
+    assert_eq!(tabs[1]["title"], "Counter");
+    assert_eq!(tabs[1]["url"], COUNTER);
+    assert_eq!(tabs[1]["live"], "ready");
+}
+
+#[gpui::test]
+fn a_mod_in_a_tab_keeps_its_state(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    choose_menu_item("Mods", OPEN_COUNTER, cx);
+    for _ in 0..3 {
+        press_count(cx);
+    }
+    click_in(TABS, 60., middle_of_row(0), cx);
+    assert!(setup.find_shown_tab(cx).is_some());
+    click_in(TABS, 60., middle_of_row(1), cx);
+    assert_eq!(setup.find_shown_tab(cx), None);
+    assert_eq!(count(&setup, cx), "4");
+    for (from, to) in [
+        ("\"size\": 420", "\"size\": 400"),
+        ("\"size\": 400", "\"size\": 420"),
+    ] {
+        change_layout(&setup, from, to);
+        wait_a_second(cx);
+    }
+    assert_eq!(count(&setup, cx), "5");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn type_in_a_mod_in_a_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = setup.find_shown_tab(cx).unwrap();
+    click(bounds_of("pages", cx).center(), cx);
+    choose_menu_item("Mods", OPEN_COUNTER, cx);
+    click_in("pages", 120., 134., cx);
+    cx.simulate_input("apples");
+    assert_eq!(count(&setup, cx), "1 apples");
+    press_keys("cmd-w", cx);
+    assert!(cx.debug_bounds(ICON_OF_COUNTER).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_mod_in_a_tab_comes_back(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    let page = setup.find_shown_tab(window).unwrap();
+    choose_menu_item("Mods", OPEN_COUNTER, window);
+    assert_eq!(count(&setup, window), "1");
+    press_keys("cmd-w", window);
+    assert_eq!(setup.find_shown_tab(window), Some(page));
+    wait_a_second(window);
+    press_keys("cmd-shift-t", window);
+    assert_eq!(setup.find_shown_tab(window), None);
+    assert_eq!(count(&setup, window), "1");
+    wait_a_second(window);
+
+    let (setup, cx) = open_again(setup, cx);
+    assert!(cx.debug_bounds(ICON_OF_COUNTER).is_some());
+    // The other tab hasn't loaded.
+    assert!(setup.web.open_tabs().is_empty());
+    assert_eq!(count(&setup, cx), "1");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_broken_mod_in_a_tab_says_why(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let file = "setup/mods/counter-page/main.js";
+    let code = setup.folder.read(file);
+    setup.folder.write(file, &format!("oops({code}"));
+    wait_a_second(cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    choose_menu_item("Mods", OPEN_COUNTER, cx);
+    let problem = bounds_of("mod-problems", cx);
+    assert!(bounds_of("pages", cx).contains(&problem.center()));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(text.contains(file), "{text}");
+    setup.folder.write(file, &code);
+    wait_a_second(cx);
+    assert!(cx.debug_bounds("mod-problems").is_none());
+    assert_eq!(count(&setup, cx), "1");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// What WebKit does with such a link is tested in tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn websites_can_not_open_a_mod(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let before = setup.web.open_tabs();
+    press_link(&setup, page, COUNTER, cx);
+    let last_call = setup.web.calls(page).pop().unwrap();
+    assert_eq!(last_call, format!("refuse {COUNTER}"));
+    let tab = TabId::new();
+    let event = PageEvent::Opened {
+        tab,
+        opener: page,
+        url: COUNTER.into(),
+        page: setup.web.page(tab),
+    };
+    setup.web.send(event, cx);
+    // Nor by saying that it is there already.
+    setup.web.set_url(page, COUNTER, cx);
+    assert_eq!(setup.web.open_tabs(), before);
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    assert!(cx.debug_bounds(ICON_OF_COUNTER).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 const FIND_BOX: &str = "panel floating find-in-page";
 const PAGE_TEXT_PANEL: &str = "panel page-text-panel";
 const TEXT_OF_TEST_PAGE: &str = "A needle and a needle. Carrots are a vegetable. A needle in a \

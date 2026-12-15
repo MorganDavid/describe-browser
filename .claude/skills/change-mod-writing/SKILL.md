@@ -1,6 +1,6 @@
 ---
 name: change-mod-writing
-description: How to change the change-browse browser by editing its setup folder. Use when asked to change how the browser looks or behaves, such as its tab list, address bar, colours or font, to add, change or turn off a keyboard shortcut or menu item, to show something in a panel or a box over the page, to move, resize, hide or remove parts of the window, to change the search engine or where downloads go, to change, hide or block something on websites, or to create, edit or debug a mod.
+description: How to change the change-browse browser by editing its setup folder. Use when asked to change how the browser looks or behaves, such as its tab list, address bar, colours or font, to add, change or turn off a keyboard shortcut or menu item, to show something in a panel, a box over the page or a whole tab, to move, resize, hide or remove parts of the window, to change the search engine or where downloads go, to change, hide or block something on websites, or to create, edit or debug a mod.
 ---
 
 # Changing the change-browse browser
@@ -45,7 +45,7 @@ If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps`
 - Exit code 1: errors. Each names the file, and usually the line.
 - Exit code 2: part of it was **not checked**, and it says why. Never report this as success.
 - "The previous version is still running" means that your change isn't running.
-- "Running now" lists what runs, and from which folder. Look there for your mod.
+- "Running now" lists what runs, and from which folder. Look there for your mod. One in a tab is there once its tab has been on screen.
 - Errors in clicks and other events appear only after someone has used the mod. Those of work that `init()` starts may come a moment later, so run `check` again.
 - `console.log()` messages are at the end. Some may be from before your last save.
 - It always has two warnings about `ublock-origin-lite`. Ignore those.
@@ -68,7 +68,7 @@ init(props, cx) {
 
 ## Layout
 
-`layout.json` divides the window into rows and columns. One entry is the web page, and each other one is a view mod. A view mod can also be a **floating panel**: a box over the page that a key, a menu item or a button opens. The same file has the menu items.
+`layout.json` divides the window into rows and columns. One entry is the web page, and each other one is a view mod. A view mod can also be a **floating panel**: a box over the page that a key, a menu item or a button opens. The same file has the menu items. For a whole screen, a view mod can also [fill a tab](#a-mod-in-a-tab).
 
 `layout.json` has the whole window, so what you leave out of it is gone. `shortcuts.json` is different: it has only the keys that you change.
 
@@ -81,7 +81,7 @@ A theme has the colours, font and text size of the whole window. There is one fo
 ## Write a mod
 
 1. Create `mods/<name>/` with a `mod.json` and a `main.js`.
-2. Put a view mod in `layout.json`. Data and site mods don't go there, and start by themselves.
+2. Put a view mod in `layout.json`, or open it [in a tab](#a-mod-in-a-tab). Data and site mods need neither, and start by themselves.
 3. Run `check`.
 
 A mod can import only its own files and the browser's modules. To use code of another mod, copy it. The mods in `reference/built-in-mods/` are good examples.
@@ -245,6 +245,16 @@ There is no title bar. macOS draws its red, yellow and green buttons over **the 
 ### Ready parts
 
 Import the parts in `core/component-library`, such as `renderReloadButton()`. They work in any view mod, and do everything by themselves. Only if one should look or work differently, copy its file into your mod, and import it from there: `"./reload-button.js"`.
+
+## A mod in a tab
+
+**Any view mod can be displayed as a tab, at `mod://<name>`.** Use it for a whole screen, such as all history. It needs no place in `layout.json`. The user can type the address, but also add a key, menu item or button that opens it:
+
+```json
+{ "title": "Show All History", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history-page" } }
+```
+
+The mod starts again after a restart, so put what should stay in a data mod. `reference/api/core-tabs.d.ts` has the details.
 
 ## Data mods
 

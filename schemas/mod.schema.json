@@ -17,7 +17,7 @@
       "type": "string"
     },
     "type": {
-      "description": "`view` draws a panel, and needs a place in `layout.json`. `data` keeps data and reacts to events. `site` changes websites, and needs a `manifest.json` of a web extension beside this file. Data and site mods start by themselves.",
+      "description": "`view` draws a panel, and needs a place in `layout.json` or opens in a tab at `mod://<name>`. `data` keeps data and reacts to events. `site` changes websites, and needs a `manifest.json` of a web extension beside this file. Data and site mods start by themselves.",
       "enum": ["view", "data", "site"]
     },
     "entry": {

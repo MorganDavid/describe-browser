@@ -22,6 +22,8 @@ export const TEST_PAGE = makePage("Test page", `
   <p><a href="${LINKS.background}">Background link</a></p>
   <p><a href="${LINKS.blocked}">Blocked link</a></p>
   <p><a href="${LINKS.redirected}">Redirected link</a></p>
+  <p><a href="mod://counter-page">Link to a mod</a>,
+    <a href="mod://counter-page" target="_blank">and one in a new tab</a></p>
   <p><a href="data:text/plain,It%20works." download="change-browse test.txt">Download a file</a></p>
   <p><a href="data:text/plain,It%20works." download="${FILE_FOR_A_FOLDER}">Download into a folder</a></p>
   <p><label>Files: <input type="file" multiple></label></p>

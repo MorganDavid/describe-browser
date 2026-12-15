@@ -3,8 +3,9 @@ declare module "core/tabs" {
   export interface Tab {
     /** A GUID. Permanent, and never used for another tab. */
     readonly id: string;
-    /** Empty until the page has one. */
+    /** Empty until the page has one. For a mod, the `title` in its `mod.json`. */
     readonly title: string;
+    /** `mod://bookmarks-page` if the tab shows the view mod `bookmarks-page`, and not a page. */
     readonly url: string;
     /**
      * `none`: the tab is from before the browser was closed, and its page loads when
@@ -43,6 +44,13 @@ declare module "core/tabs" {
 
   /**
    * Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com".
+   * "mod://bookmarks-page" opens that view mod, in one more tab if there is one already. The
+   * action `tab-opener.openTypedText` shows the one that is open.
+   *
+   * A mod in a tab keeps running behind other tabs, and stops when its tab closes. Its own
+   * actions only run while its tab is on screen. Its title is the one in `mod.json`. Long content
+   * must scroll by itself. Open websites from it with `openTab()`: with `navigateTab()` the
+   * website takes its place, and Back doesn't return to it. Websites can't open `mod://`.
    * Returns the tab's `id`, though `getOpenTabs()` doesn't have it until later.
    */
   export function openTab(url: string, options?: {
@@ -59,8 +67,9 @@ declare module "core/tabs" {
   export function loadTab(id: string): void;
   /** If the tab is on screen, the most recently viewed one is shown next. */
   export function closeTab(id: string): void;
-  /** Loads a full address in a tab. */
+  /** Loads a full address in a tab. One like "mod://bookmarks-page" shows that view mod there. */
   export function navigateTab(id: string, url: string): void;
+  // These three do nothing in a tab that shows a mod.
   export function goBackInTab(id: string): void;
   export function goForwardInTab(id: string): void;
   export function reloadTab(id: string): void;
