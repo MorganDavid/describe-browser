@@ -8,6 +8,7 @@ use crate::{
     fake_web_engine::make_icon_file,
     page_questions::{Asks, Devices, PageQuestion, WaitingAnswer},
     site_icons::{PageIconEvent, SiteIconNow, look_up_icon},
+    styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
@@ -2001,13 +2002,26 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
     let reload = point(list.right() + px(30.), row.y + px(41.));
     click(reload, cx);
     assert_eq!(setup.web.calls(first).last().unwrap(), "reload");
-    // The menu gives the keyboard back to the row, and a click on the page takes it from there.
-    click(pages.center(), cx);
-    watch_for(176, cx);
-    assert!(cx.debug_bounds(TABS).is_none());
+    // The menu gives the keyboard back to the row, and that doesn't hold the panel.
+    for closes_menu_with_escape in [false, true] {
+        if closes_menu_with_escape {
+            hover(3., cx);
+            watch_for(224, cx);
+            right_click(row, cx);
+            watch_for(32, cx);
+            hover(700., cx);
+            watch_for(1000, cx);
+            assert_eq!(bounds_of(TABS, cx), list);
+            press_keys("escape", cx);
+        }
+        hover(700., cx);
+        watch_for(256, cx);
+        assert_eq!(bounds_of(TABS, cx), list);
+        watch_for(256, cx);
+        assert!(cx.debug_bounds(TABS).is_none());
+    }
     hover(3., cx);
     watch_for(224, cx);
-    assert_eq!(bounds_of(TABS, cx), list);
 
     hover(700., cx);
     watch_for(256, cx);
@@ -2104,6 +2118,19 @@ fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
         let calls = setup.web.calls(tab);
         assert_eq!(calls.last().unwrap(), &format!("load https://{address}"));
     }
+
+    let is_typing =
+        |cx: &mut VisualTestContext| cx.update(|window, _| is_text_field_focused(window));
+    let field = bounds_of(ADDRESS_BAR, cx).center();
+    click(field, cx);
+    cx.simulate_input("unfinished");
+    assert!(is_typing(cx));
+    // Again in the field, so you go on typing.
+    click(field, cx);
+    assert!(is_typing(cx));
+    let tabs = bounds_of(TABS, cx);
+    click(point(tabs.center().x, tabs.bottom() - px(20.)), cx);
+    assert!(!is_typing(cx));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
