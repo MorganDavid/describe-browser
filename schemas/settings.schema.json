@@ -9,7 +9,7 @@
       "description": "The path to this schema. Keep it as the first line."
     },
     "config": {
-      "description": "The config in use: the name of a folder in `configs/`, or `default-modern`, which runs from the app. A change is used at the next start: the user chooses Mods → Restart to Use <config>.",
+      "description": "The config in use: the name of a folder in `configs/`, or `default-modern`, which runs from the app. A change is used at the next start: the user chooses Mods → Restart Browser. Mods → Load Config sets this and restarts.",
       "type": "string",
       "default": "default-modern"
     },

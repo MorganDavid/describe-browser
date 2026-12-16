@@ -28,7 +28,8 @@ A config is one folder that says how the whole browser looks and behaves. The us
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
 - `default-modern` runs from the app, and can't be edited. A copy is in `reference/configs/default-modern/`. Never edit anything in `reference/`.
 - If `settings.json` names a default, or nothing, you need a config to edit. If `configs/my-config/` exists, ask whether to use it or start a new one. To start one: `cp -R reference/configs/default-modern configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
-- Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart to Use <its name>.
+- Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart Browser.
+- The user can also switch without you, in Mods → Load Config. It lists every config by the `name` in its `config.json`, and the defaults. Choosing one sets `"config"` and restarts.
 - To undo everything, set `"config"` back to `default-modern`. The user's config stays.
 - Mods with the same name share their saved data in every config. See "Configs" in `SKILL.md`.
 

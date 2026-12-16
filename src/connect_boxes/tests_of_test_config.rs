@@ -12,8 +12,8 @@ use crate::{
     temporary_folder::TemporaryFolder,
 };
 use gpui::{
-    Hsla, Modifiers, MouseButton, NavigationDirection, Pixels, Point, Rgba, TestAppContext,
-    VisualTestContext, point, px, size,
+    Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
+    TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::ActiveTheme as _;
 use serde_json::Value;
@@ -387,20 +387,63 @@ fn the_config_in_use_is_named(cx: &mut TestAppContext) {
 }
 
 const OTHER_CONFIG: &str = r#"{ "config": "checklist-other" }"#;
-const RESTART_INTO_OTHER: &str = "Restart to Use Checklist Other";
+/// Each item of Mods → Load Config, with whether it has a tick. A line is "-".
+fn read_configs_in_menu(cx: &mut VisualTestContext) -> Vec<(String, bool)> {
+    let items = find_menu("Load Config", cx).unwrap().items.into_iter();
+    let describe = |item| match item {
+        OwnedMenuItem::Action { name, checked, .. } => (name, checked),
+        _ => ("-".into(), false),
+    };
+    items.map(describe).collect()
+}
 
-fn is_restart_offered(cx: &mut VisualTestContext) -> bool {
-    find_in_menu("Mods", RESTART_INTO_OTHER, cx).is_some()
+#[gpui::test]
+fn the_menu_lists_every_config(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let expected = |yours: &[(&str, bool)]| -> Vec<(String, bool)> {
+        let defaults = [("-", false), ("Default modern", false)];
+        let items = yours.iter().copied().chain(defaults);
+        items.map(|(title, tick)| (title.into(), tick)).collect()
+    };
+    let both = [("Checklist", true), ("Checklist Other", false)];
+    assert_eq!(read_configs_in_menu(cx), expected(&both));
+
+    // A copy that has no name of its own yet.
+    setup.folder.write(
+        "setup/configs/copy/config.json",
+        r#"{ "name": "Checklist" }"#,
+    );
+    wait_until_saves_are_noticed(cx);
+    let with_copy = [
+        ("Checklist (checklist)", true),
+        ("Checklist Other", false),
+        ("Checklist (copy)", false),
+    ];
+    assert_eq!(read_configs_in_menu(cx), expected(&with_copy));
+    fs::remove_dir_all(setup.folder.path().join("setup/configs/copy")).unwrap();
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(read_configs_in_menu(cx), expected(&both));
+}
+
+#[gpui::test]
+fn a_mistake_in_the_settings_stops_the_menu(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    setup.folder.write("setup/settings.json", "{ oops");
+    choose_menu_item("Load Config", "Checklist Other", cx);
+    let (title, message) = cx.pending_prompt().unwrap();
+    assert_eq!(title, "Could not load this config");
+    assert!(message.contains("settings.json: key must be"), "{message}");
+    press_in_dialog("OK", cx);
+    assert_eq!(setup.folder.read("setup/settings.json"), "{ oops");
+    assert!(setup.restarts.borrow().is_empty());
 }
 
 #[gpui::test]
 fn choosing_another_config_offers_a_restart(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let checklist = setup.folder.read("setup/settings.json");
-    assert!(!is_restart_offered(cx));
     setup.folder.write("setup/settings.json", OTHER_CONFIG);
     wait_until_saves_are_noticed(cx);
-    assert!(is_restart_offered(cx));
     let (notice, pages) = (bounds_of("notice", cx), bounds_of("pages", cx));
     assert_eq!(
         (notice.left(), notice.right()),
@@ -409,8 +452,8 @@ fn choosing_another_config_offers_a_restart(cx: &mut TestAppContext) {
     assert_eq!(notice.bottom(), pages.top());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
-    let notice = "Config switch detected: looks like you switched to Checklist Other. You need to \
-                  restart the browser when switching to a new config.";
+    let notice = "Config switch detected: looks like you switched to Checklist Other. To use it, \
+                  choose Mods → Restart Browser.";
     assert!(text.contains(notice), "{text}");
     // Only after the restart.
     assert!(
@@ -419,9 +462,11 @@ fn choosing_another_config_offers_a_restart(cx: &mut TestAppContext) {
     );
     assert!(cx.debug_bounds(CHECKLIST).is_some());
 
+    choose_menu_item("Mods", "Restart Browser", cx);
+    assert_eq!(*setup.restarts.borrow(), [false]);
+
     setup.folder.write("setup/settings.json", &checklist);
     wait_until_saves_are_noticed(cx);
-    assert!(!is_restart_offered(cx));
     assert!(cx.debug_bounds("notice").is_none());
     assert!(!setup.ask_for_problems(cx).0.contains(notice));
 }
@@ -433,10 +478,12 @@ fn restart_into_another_config(cx: &mut TestAppContext) {
     open_new_tabs(2, window);
     wait_until_saves_are_noticed(window);
     let tabs = setup.web.open_tabs().len();
-    setup.folder.write("setup/settings.json", OTHER_CONFIG);
-    wait_until_saves_are_noticed(window);
-    assert!(is_restart_offered(window));
-    // What the menu item does, without starting a process.
+    // The one in use needs no restart.
+    choose_menu_item("Load Config", "Checklist", window);
+    assert!(setup.restarts.borrow().is_empty());
+    choose_menu_item("Load Config", "Checklist Other", window);
+    assert_eq!(*setup.restarts.borrow(), [false]);
+    // What the new process does.
     let (setup, cx) = open_again(setup, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
@@ -447,7 +494,8 @@ fn restart_into_another_config(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(CHECKLIST).is_none());
     let tabs_panel = bounds_of("panel vertical-tabs", cx);
     assert!(bounds_of("pages", cx).right() <= tabs_panel.left());
-    assert!(!is_restart_offered(cx));
+    assert!(cx.debug_bounds("notice").is_none());
+    assert!(read_configs_in_menu(cx).contains(&("Checklist Other".into(), true)));
     // Only the one on screen has loaded, so a mod counts them.
     let counter = test_mod("", "report(core.getOpenTabs().length);");
     setup.write_mod("vertical-tabs", &counter);
@@ -465,18 +513,28 @@ fn a_restart_asks_about_downloads(cx: &mut TestAppContext) {
     send_file(&setup, "a.txt", cx);
     let file = setup.folder.path().join("home/Downloads/a.txt");
     save_as(Some(&file), &setup, cx);
-    setup.folder.write("setup/settings.json", OTHER_CONFIG);
-    wait_until_saves_are_noticed(cx);
-    choose_menu_item("Mods", RESTART_INTO_OTHER, cx);
+    let settings = setup.folder.read("setup/settings.json");
+    choose_menu_item("Load Config", "Checklist Other", cx);
     assert_dialog(
-        "Restart to use Checklist Other?",
+        "Restart to load Checklist Other?",
         "1 download will stop.",
         cx,
     );
     press_in_dialog("Cancel", cx);
     assert!(!cx.has_pending_prompt());
-    assert!(is_restart_offered(cx));
+    assert!(setup.restarts.borrow().is_empty());
+    assert_eq!(setup.folder.read("setup/settings.json"), settings);
     assert!(cx.debug_bounds(CHECKLIST).is_some());
+    choose_menu_item("Load Config", "Checklist Other", cx);
+    press_in_dialog("Restart", cx);
+    assert_eq!(*setup.restarts.borrow(), [false]);
+    let settings = setup.folder.read("setup/settings.json");
+    assert!(settings.contains("checklist-other"), "{settings}");
+
+    choose_menu_item("Mods", "Restart Browser", cx);
+    assert_dialog("Restart the browser?", "1 download will stop.", cx);
+    press_in_dialog("Cancel", cx);
+    assert_eq!(setup.restarts.borrow().len(), 1);
 }
 
 #[gpui::test]
@@ -494,7 +552,8 @@ fn a_missing_config_is_not_offered(cx: &mut TestAppContext) {
         ),
         "{text}"
     );
-    assert!(find_in_menu("Mods", "Restart to Use Default modern", cx).is_none());
+    let menu = read_configs_in_menu(cx);
+    assert!(menu.iter().all(|(title, _)| title != "nowhere"), "{menu:?}");
     assert!(cx.debug_bounds("notice").is_none());
 }
 

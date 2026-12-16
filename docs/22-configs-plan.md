@@ -58,7 +58,7 @@ By the owner, before this plan:
 9. **The kinds of mod are view, data and site mods.** Not "panels".
 10. **The name is "config".** The owner chose it on 15 December 2026.
 11. **A config can't leave out a built-in mod.** It can only replace one with its own copy. Turning mods on and off may come later. Decided on 15 December 2026.
-12. **A menu of configs comes later.** Until then, `config` in `settings.json` is the only switch.
+12. **A menu lists the configs: Mods → Load Config.** The user's own come first, with a tick at the one in use. The defaults are below a line. Choosing one names it in `settings.json` and restarts. A default opens as it ships, not as a copy, so that looking at one makes no new configs. Decided on 15 December 2026, after the steps below were built. It replaces "Restart to Use <config>", which they describe.
 13. **The general changes to default-modern's `tab-opener` go into the built-in one**: showing a `mod://` tab that is open already, and the query `kindOfTypedText`. The rest stays in default-modern.
 14. **`check` checks only the config in use.** Decided on 15 December 2026.
 15. **Switching restarts the browser.** Nothing switches while it is open, because whatever the old config left running would be hard to find and to test. Decided on 15 December 2026.
@@ -97,14 +97,14 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 
 ## Switching
 
-**You switch by changing `config` in `settings.json`, and then restarting.** Every start reads one config from scratch, so nothing of the old one is left running.
+**You switch in Mods → Load Config, which changes `config` in `settings.json` and restarts.** An agent changes `config` itself, and then you restart. Every start reads one config from scratch, so nothing of the old one is left running.
 
 - **The browser notices the change.** It already watches `settings.json` for `neverOn`. When the file changes, it reads `config` and compares it with the config it started with. Only if they differ does anything happen.
-- **A notice above the page:** "Config switch detected: looks like you switched to Custom. You need to restart the browser when switching to a new config." It goes away if `config` is set back.
-- **A menu item, Mods → Restart to Use Custom,** only while a change is waiting. It uses the restart code that "Restart Without Your Mods" uses (`src/restart.rs`).
+- **A notice above the page:** "Config switch detected: looks like you switched to Custom. To use it, choose Mods → Restart Browser." It goes away if `config` is set back.
+- **The menu Mods → Load Config** is always there. If `settings.json` has a mistake, a dialog says so, and nothing is changed or restarted. It uses the restart code that "Restart Without Your Mods" uses (`src/restart.rs`).
 - **Running downloads:** before restarting, a macOS dialog says how many will stop, and asks.
 - **Tabs come back after the restart,** as after any restart.
-- **The agent can't restart the browser.** After it sets `config`, it asks the user to choose Mods → Restart to Use Custom. A new user's first change needs none, because they [have a config of their own](#decided) from the start. Edits to the config in use load as they do today. There is no command for agents to restart, because it could close the browser while the user is typing.
+- **The agent can't restart the browser.** After it sets `config`, it asks the user to choose Mods → Restart Browser, which is always there. The notice says the same. A new user's first change needs none, because they [have a config of their own](#decided) from the start. Edits to the config in use load as they do today. There is no command for agents to restart, because it could close the browser while the user is typing.
 
 ## When something is wrong
 

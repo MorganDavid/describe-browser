@@ -2,7 +2,9 @@
 //! tests beside this, these go all the way round, with only the web engine faked.
 
 use super::tests::*;
-use gpui::{Action, Modifiers, OwnedMenuItem, TestAppContext, VisualTestContext, point, px};
+use gpui::{
+    Action, Modifiers, OwnedMenu, OwnedMenuItem, TestAppContext, VisualTestContext, point, px,
+};
 
 /// The name of each menu, and the title of each item with whether it can be chosen. A line
 /// is "-".
@@ -10,6 +12,7 @@ pub(super) fn read_menus(cx: &mut VisualTestContext) -> Vec<(String, Vec<(String
     let menus = cx.update(|_, cx| cx.get_menus()).unwrap().into_iter();
     let describe = |item: &OwnedMenuItem| match item {
         OwnedMenuItem::Action { name, disabled, .. } => (name.clone(), !disabled),
+        OwnedMenuItem::Submenu(menu) => (menu.name.to_string(), !menu.disabled),
         _ => ("-".into(), false),
     };
     menus
@@ -20,17 +23,35 @@ pub(super) fn read_menus(cx: &mut VisualTestContext) -> Vec<(String, Vec<(String
         .collect()
 }
 
+/// `menu` is the name of a menu at the top, or of one inside such a menu.
+pub(super) fn find_menu(menu: &str, cx: &mut VisualTestContext) -> Option<OwnedMenu> {
+    let menus = cx.update(|_, cx| cx.get_menus()).unwrap();
+    let inside = |menu: OwnedMenu| {
+        let submenus = menu.items.clone().into_iter();
+        let submenus = submenus.filter_map(|item| match item {
+            OwnedMenuItem::Submenu(submenu) => Some(submenu),
+            _ => None,
+        });
+        std::iter::once(menu).chain(submenus.collect::<Vec<_>>())
+    };
+    menus
+        .into_iter()
+        .flat_map(inside)
+        .find(|it| it.name == menu)
+}
+
 pub(super) fn find_in_menu(
     menu: &str,
     title: &str,
     cx: &mut VisualTestContext,
 ) -> Option<Box<dyn Action>> {
-    let menus = cx.update(|_, cx| cx.get_menus()).unwrap();
-    let menu = menus.into_iter().find(|it| it.name == menu)?;
-    menu.items.into_iter().find_map(|item| match item {
-        OwnedMenuItem::Action { name, action, .. } if name == title => Some(action),
-        _ => None,
-    })
+    find_menu(menu, cx)?
+        .items
+        .into_iter()
+        .find_map(|item| match item {
+            OwnedMenuItem::Action { name, action, .. } if name == title => Some(action),
+            _ => None,
+        })
 }
 
 /// Whether macOS would let you choose it. It asks the same.
@@ -127,7 +148,13 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
         ),
         (
             "Mods",
-            items(&["Show All Mods…", "-", "Restart Without Your Mods"]),
+            items(&[
+                "Show All Mods…",
+                "-",
+                "Load Config",
+                "Restart Browser",
+                "Restart Without Your Mods",
+            ]),
         ),
     ];
     assert_eq!(read_menus(cx), expected.map(|(name, it)| (name.into(), it)));
@@ -147,7 +174,12 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     let menus = read_menus(cx);
     let names: Vec<_> = menus.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["change-browse", "Edit", "Mods"]);
-    assert_eq!(menus[2].1, [("Restart Without Your Mods".into(), true)]);
+    let fixed = [
+        "Load Config",
+        "Restart Browser",
+        "Restart Without Your Mods",
+    ];
+    assert_eq!(menus[2].1, fixed.map(|title| (title.into(), true)));
 }
 
 #[gpui::test]
@@ -159,6 +191,8 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
     let expected = [
         ("Show All Mods…".into(), true),
         ("-".into(), false),
+        ("Load Config".into(), true),
+        ("Restart Browser".into(), true),
         ("Restart With Your Mods".into(), true),
     ];
     assert_eq!(read_menus(cx)[3].1, expected);
