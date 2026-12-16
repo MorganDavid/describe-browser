@@ -2526,19 +2526,29 @@ fn suggestions_in_a_box_with_another_look(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let tab = visit_two_pages_about_apples(&setup, cx);
     // The rows are below the field, and the first is what was typed.
-    let click_second_row = |cx: &mut VisualTestContext| {
+    let click_row = |from_top: f32, cx: &mut VisualTestContext| {
         choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
         cx.simulate_input("apple");
         cx.run_until_parked();
-        click_in(BOX, 60., 94., cx);
+        click_in(BOX, 60., from_top, cx);
         assert!(!is_floating_panel_open(cx));
     };
-    click_second_row(cx);
+    const SECOND: f32 = 94.;
+    const THIRD: f32 = 126.;
+    click_row(SECOND, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tab));
     assert_eq!(setup.web.open_tabs().len(), 2);
-    // That one is on screen now, so it isn't offered.
-    click_second_row(cx);
-    assert_eq!(setup.web.open_tabs().len(), 3);
+    // Below the open tab is its page, to open again.
+    open_new_tabs(1, cx);
+    click_row(THIRD, cx);
+    assert_eq!(setup.web.open_tabs().len(), 4);
+    let loaded = address_of_newest_tab(&setup);
+    assert_eq!(loaded, "load https://apple.example/open");
+    // Once that page is on screen, it isn't offered.
+    let newest = newest_tab(&setup);
+    setup.web.set_url(newest, "https://apple.example/open", cx);
+    click_row(SECOND, cx);
+    assert_eq!(setup.web.open_tabs().len(), 5);
     let loaded = address_of_newest_tab(&setup);
     assert_eq!(loaded, format!("load {VISITED_PAGE}"));
     assert_eq!(setup.ask_for_problems(cx).1, 0);

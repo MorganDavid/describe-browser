@@ -10,9 +10,9 @@ import { getTheme } from "core/theme";
 import { SiteIcon, TextField, TextFieldState } from "core/ui";
 
 const WHAT_TO_TYPE = "Search or enter address…";
-const MOST_ROWS = 6;
-/** So that there is room for your history too. */
-const MOST_TABS = 4;
+const MOST_ROWS = 8;
+/** Each has two rows. So that there is room for your history too. */
+const MOST_TABS = 3;
 const ROW_HEIGHT = 44;
 
 export default class SearchBox extends View {
@@ -87,6 +87,7 @@ export default class SearchBox extends View {
   /** What Enter does with it. */
   describe({ type, kind }) {
     if (type === "tab") return "Switch to Tab";
+    if (type === "page") return "Open in New Tab";
     if (type === "visit") return "Open";
     return kind === "address" ? "Open" : "Search";
   }

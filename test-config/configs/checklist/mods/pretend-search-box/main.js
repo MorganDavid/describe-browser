@@ -44,4 +44,4 @@ export default class PretendSearchBox extends View {
   }
 }
 
-const NAMES_OF_TYPES = { typed: "Typed", tab: "Open tab", visit: "Visited" };
+const NAMES_OF_TYPES = { typed: "Typed", tab: "Open tab", page: "Open again", visit: "Visited" };

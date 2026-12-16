@@ -293,7 +293,7 @@ Import the parts in `core/component-library`, such as `renderReloadButton()`. Th
 
 ### Suggestions while the user types
 
-`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/configs/default-modern/mods/search-box/main.js` is a complete example.
+`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. Right after each open tab (`tab`) comes its page (`page`), to open it without switching to that tab, so a tab takes two rows. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/configs/default-modern/mods/search-box/main.js` is a complete example.
 
 ## A mod in a tab
 
