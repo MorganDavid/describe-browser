@@ -192,10 +192,11 @@ Pages report back through events: state changed, navigation committed, page open
 | Favicons | Read the page's icon link and fetch it ourselves |
 | Picture in picture | Investigate |
 | Opening the inspector from our interface | Use Safari's Develop menu at first |
-| Passkeys on any site | Needs Apple's approval; see below |
-| iCloud Keychain passwords, protected video | Unknown until tested in a signed app |
+| Passkeys on any site | Needs Apple's approval; see [plan 29](29-passkeys-plan.md) |
+| iCloud Keychain passwords | macOS's own panel can be opened on a login field, without approval; see [plan 27](27-passwords-without-apples-approval-plan.md). Suggestions and saving need more; see [plan 28](28-passwords-with-apples-browser-list-plan.md) |
+| Protected video | Unknown until tested in a signed app |
 
-**Passkeys** need an entitlement requested by the Account Holder of an *organization's* Apple developer account, and developers report long waits. If this is to be a daily browser, apply early.
+**Passkeys** need an entitlement requested by the Account Holder of an *organization's* Apple developer account, and developers report long waits. Personal accounts may work too, see [plan 29](29-passkeys-plan.md#company-or-personal-account). If this is to be a daily browser, apply early.
 
 Private API rules out the Mac App Store, so plan to distribute the app directly.
 
