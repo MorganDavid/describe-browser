@@ -24,7 +24,7 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 | Can the app open the panel on a username or password field in a page? | **Yes**, on both |
 | Does macOS 27's own key icon show in the field? | **Yes**, and the app is told when it is clicked |
 | Does the panel open after a click on the icon? | **Only if the field loses the focus and gets it back first.** Otherwise the request is accepted and nothing shows |
-| Does picking a login fill the page? | **Yes, but only the field with the key.** Picked in the username field, it filled the email and not the password. The page got `beforeinput`, `input` and `change`, as if you had typed. Picking in the password field is [not tested yet](#step-0-check-that-it-fills-s) |
+| Does picking a login fill the page? | **Yes, but one field at a time.** The panel asks whether you want the email or the password, and fills only the field with the key. The page gets `beforeinput`, `input` and `change`, as if you had typed |
 | Can the key be turned on when you click into a field, not before? | **Yes** |
 | Does the key work again in another field, after the panel has closed? | **Yes** |
 | May we start Apple's helper for Chrome's iCloud Passwords extension ourselves? | **No.** Its signature names the browsers that may start it. Others report that macOS stops it at once for any other app |
@@ -51,22 +51,11 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 
 ## Steps
 
-### Step 0: check that it fills (S)
+### Step 0: check that it fills (done)
 
-**Half done.** The username field fills. Two questions are left, for the same test app:
+Tested by the user with real logins on 16 December 2026: the username field and the password field both fill, with one pick for each.
 
-```sh
-/private/tmp/claude-501/s/631442823240/scratchpad/autofill-probe/PasswordPanelTest.app/Contents/MacOS/panel
-```
-
-It is in a temporary folder that macOS may empty.
-
-| Test | Question | Then |
-|---|---|---|
-| **A**: the key in the password field | Is the password filled, and maybe the username too? | If only the password is, each login takes two picks |
-| **B**: two native fields, marked as username and password | Does one pick fill both? | If so, the fallback gives one pick for both |
-
-**The fallback** (read in Zigzag, for macOS 26 and older): put two nearly invisible native fields over the page's field, let macOS fill those, and copy the login into the page. It is worse: the browser then holds the password for a moment, and Zigzag needed many fixes for it. Only build it if two picks for each login are too annoying.
+**Decided: macOS fills the page directly, and a login takes two picks.** One pick can fill both if the browser hides two native fields over the page and copies the login from them. The user rejected that: the browser would handle the password itself, with the trick that fake login pages use. Zigzag has it for older versions of macOS. Don't build it.
 
 ### Step 1: a key or menu item opens the panel (S)
 
