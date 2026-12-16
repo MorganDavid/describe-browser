@@ -114,7 +114,7 @@ fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
             json!({ "column": [{ "row": [{ "mod": "vertical-tabs" }], "size": 100 }, { "pages": true }] }),
             entry(
                 json!({ "mod": "vertical-tabs", "id": "a", "size": 200, "min": 100, "max": 300,
-                "resizable": false, "hidden": true }),
+                "resizable": false, "hidden": true, "autoShowOnHoverIfHidden": true }),
             ),
             floating(
                 json!({ "mod": "downloads-list", "width": 380, "height": 480,
@@ -137,6 +137,8 @@ fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
             entry(json!({ "mod": "vertical-tabs", "size": "200" })),
             entry(json!({ "mod": "vertical-tabs", "size": -1 })),
             entry(json!({ "mod": "vertical-tabs", "floating": [] })),
+            entry(json!({ "mod": "vertical-tabs", "autoShowOnHoverIfHidden": "yes" })),
+            entry(json!({ "row": [{ "mod": "vertical-tabs" }], "autoShowOnHoverIfHidden": true })),
             floating(json!({ "mod": "downloads-list" })),
             floating(json!({ "mod": "downloads-list", "width": 380 })),
             floating(json!({ "mod": "downloads-list", "width": 0, "height": 480 })),

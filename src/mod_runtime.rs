@@ -7,6 +7,7 @@
 mod actions_of_views;
 mod copy_of_mod;
 mod messages_from_mods;
+mod open_popovers;
 
 use crate::{
     actions::{OfferedAction, list_actions_given_to_panels},
@@ -31,6 +32,7 @@ use gpui_shell::{
     plugin::MANIFEST_FILE,
     policy::{self, Policy},
 };
+use open_popovers::add_note_of_open_popovers;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -84,6 +86,8 @@ pub struct CallingMod {
     what_was_read: WhatWasRead,
     /// Noted since all of it was last drawn.
     problems_while_drawing: Rc<RefCell<Vec<String>>>,
+    /// Whether one was drawn when its panel was last drawn.
+    has_open_popover: Rc<Cell<bool>>,
     version: Rc<str>,
     file_names: FileNames,
     /// Tells which version of the mod this is. See [`Version::capabilities`].
@@ -113,6 +117,7 @@ impl CallingMod {
             draws_everything_next: Rc::default(),
             what_was_read: WhatWasRead::default(),
             problems_while_drawing: Rc::default(),
+            has_open_popover: Rc::default(),
             version: version.name.as_str().into(),
             file_names: version.file_names.clone(),
             capabilities: version.capabilities(),
@@ -224,6 +229,8 @@ pub enum ModEvent {
         problems: Vec<String>,
         warnings: Vec<String>,
     },
+    /// [`ModRuntime::has_open_popover`] has another answer for this panel.
+    PopoverOpenedOrClosed,
     /// Something else failed, such as a click, or a row of a long list.
     Failed { problem: String },
     /// Its code had to be stopped, because it ran for too long. A view mod is gone by
@@ -404,6 +411,7 @@ impl ModRuntime {
             shown,
             trial: None,
             shows_only_an_error: false,
+            told_that_a_popover_is_open: false,
             script_views: self.script_views.clone(),
             tell: self.tell.clone(),
         });
@@ -608,6 +616,14 @@ impl ModRuntime {
         panel.is_some_and(|panel| panel.read_with(cx, |panel, _| panel.shown.is_some()))
     }
 
+    /// Whether the mod in this panel shows something in front of everything else, also outside
+    /// its panel, such as a menu or a card. Tooltips don't count.
+    pub fn has_open_popover(&self, panel_id: &str, cx: &App) -> bool {
+        let panel = self.panels.borrow().get(panel_id).cloned();
+        let panel = panel.and_then(|panel| panel.upgrade());
+        panel.is_some_and(|panel| panel.read(cx).has_open_popover())
+    }
+
     /// What the mod in this panel can do when asked. `None` if no mod runs there.
     pub fn offered_actions_of_view(&self, panel_id: &str, cx: &App) -> Option<Vec<OfferedAction>> {
         let panel = self.panels.borrow().get(panel_id)?.upgrade()?;
@@ -777,7 +793,8 @@ impl ModRuntime {
         let mut modules = (self.core_api.make_modules_for)(calling_mod.clone());
         let actions = Rc::new(ActionsOfView::default());
         if found_mod.kind == ModKind::View {
-            modules.push(actions.make_module_for(&calling_mod));
+            let module = actions.make_module_for(&calling_mod);
+            modules.push(add_note_of_open_popovers(module, &calling_mod));
         }
         let script_view = self.with_policy_for(version, modules, || {
             let application = self
@@ -1031,6 +1048,7 @@ struct ModPanel {
     /// Drawn out of sight, to see whether it works.
     trial: Option<RunningMod>,
     shows_only_an_error: bool,
+    told_that_a_popover_is_open: bool,
     script_views: ScriptViews,
     tell: TellNews,
 }
@@ -1039,6 +1057,19 @@ impl ModPanel {
     fn has_something_to_show(&self, cx: &App) -> bool {
         let shown = self.shown.as_ref();
         shown.is_some_and(|running_mod| running_mod.script_view.read(cx).snapshot().is_some())
+    }
+
+    fn has_open_popover(&self) -> bool {
+        let shown = self.shown.as_ref();
+        shown.is_some_and(|running_mod| running_mod.calling_mod.has_open_popover.get())
+    }
+
+    /// Call this after the panel was drawn, because only then is it known.
+    fn tell_if_popover_opened_or_closed(&mut self, cx: &mut Context<Self>) {
+        let is_open = self.has_open_popover();
+        if std::mem::replace(&mut self.told_that_a_popover_is_open, is_open) != is_open {
+            self.tell(ModEvent::PopoverOpenedOrClosed, cx);
+        }
     }
 
     /// Call this after the version on trial was drawn. `problems` are those from
@@ -1176,6 +1207,12 @@ fn is_plain_element_without_background(described: &str) -> bool {
 
 impl Render for ModPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = cx.weak_entity();
+        cx.defer(move |cx| {
+            panel
+                .update(cx, Self::tell_if_popover_opened_or_closed)
+                .ok();
+        });
         let is_given = self.size == SizeOfPanel::Given;
         // In a row, what a mod draws is as wide as it wants, and narrower if it must be.
         let fit_the_mod = |area: gpui::Div| area.flex().min_w_0().min_h_0();
@@ -1310,6 +1347,8 @@ impl Element for MarkedAsDrawing {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         self.calling_mod.begin_drawing();
+        // Each one that is still open notes it again.
+        self.calling_mod.has_open_popover.set(false);
         let script_view = &mut self.script_view;
         let layout = self
             .calling_mod
@@ -1387,6 +1426,7 @@ mod tests {
         drawing: Vec<String>,
         other_failures: Vec<String>,
         said: Vec<String>,
+        times_a_popover_opened_or_closed: usize,
         /// Each time it froze: what was wrong, and whether it never worked.
         frozen: Vec<(String, bool)>,
     }
@@ -1465,6 +1505,9 @@ export default class { init() { start(); } }"#,
                         told.is_new_version = is_new_version;
                     }
                     ModEvent::Drawn { problems, .. } => told.drawing = problems,
+                    ModEvent::PopoverOpenedOrClosed => {
+                        told.times_a_popover_opened_or_closed += 1;
+                    }
                     ModEvent::Failed { problem } => told.other_failures.push(problem),
                     ModEvent::Froze {
                         problem,
@@ -1575,6 +1618,20 @@ export default class TestMod extends View {{
     impl Render for TestWindow {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().size_full().child(self.mod_view.clone())
+        }
+    }
+
+    /// The first is above the second, and gets the clicks.
+    struct TwoPanels([AnyView; 2]);
+
+    impl Render for TwoPanels {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let [first, second] = self.0.clone();
+            let second = div().absolute().size_full().child(second);
+            div()
+                .size_full()
+                .child(second)
+                .child(div().absolute().size_full().child(first))
         }
     }
 
@@ -2246,6 +2303,111 @@ export default class TestMod extends View {{
             cx.run_until_parked();
             assert!(count_blue_pixels(&mut cx) > 1000, "{field}");
             assert!(setup.problems().is_empty(), "{:?}", setup.problems());
+        }
+    }
+
+    #[gpui::test]
+    fn it_is_known_which_panel_has_an_open_popover(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let popovers = [
+            r#"Popover.new("popover").open(isOpen).trigger(trigger()).content(content())"#,
+            r#"Popup.new("popup", trigger()).when(isOpen, (popup) => popup.content(content()))"#,
+            r#"Select.new("select").open(isOpen).track_focus(this.focus)
+                .child(Popup.new("list", trigger()).when(isOpen, (list) => list.content(content())))"#,
+            // The inner one is always open, but only drawn while the outer one is.
+            r#"Popover.new("outer").open(isOpen).trigger(trigger()).content(div()
+                .child(Popover.new("inner").open(true).trigger(trigger()).content(content())))"#,
+        ];
+        for popover in popovers {
+            let found_mod = setup.write_mod_file(
+                "mod",
+                &format!(
+                    r#"import {{ View, div }} from "gpui-kit";
+import {{ Popover, Popup, Select }} from "gpui-base";
+const trigger = () => div().size(20);
+const content = () => div().size(50);
+export default class TestMod extends View {{
+  init(props, cx) {{ this.focus = cx.focus_handle(); }}
+  render(cx) {{
+    const isOpen = this.isOpen === true;
+    return div().id("area").size_full().child({popover})
+      .on_click((event, cx) => {{ this.isOpen = !isOpen; cx.notify(); }});
+  }}
+}}"#
+                ),
+            );
+            // The other one draws in the same window, and has none open.
+            let other = setup.write_mod("other", "", "");
+            let cx = cx.add_empty_window();
+            let runtime = setup.runtime.clone();
+            let views = cx.update(|window, cx| {
+                [("test-mod", found_mod), ("other", other)].map(|(panel, found_mod)| {
+                    let copies = vec![Ok(found_mod)];
+                    runtime.start_mod(panel, SizeOfPanel::Given, copies, window, cx)
+                })
+            });
+            cx.update(|window, cx| {
+                window.replace_root(cx, |_, _| TwoPanels(views));
+            });
+            cx.run_until_parked();
+            let frame = |cx: &mut VisualTestContext| {
+                for _ in 0..3 {
+                    cx.update(|window, cx| window.simulate_next_frame(cx));
+                    cx.run_until_parked();
+                }
+            };
+            let has_open = |panel: &str, cx: &mut VisualTestContext| {
+                cx.update(|_, cx| setup.runtime.has_open_popover(panel, cx))
+            };
+            let take_times_told = || {
+                let mut told = setup.told.borrow_mut();
+                std::mem::take(&mut told.times_a_popover_opened_or_closed)
+            };
+            for _ in 0..2 {
+                frame(cx);
+                assert!(!has_open("test-mod", cx), "{popover}");
+                click(cx);
+                frame(cx);
+                assert!(has_open("test-mod", cx), "{popover}");
+                assert!(!has_open("other", cx));
+                assert_eq!(take_times_told(), 1);
+                // Drawing it again changes nothing.
+                cx.update(|window, _| window.refresh());
+                frame(cx);
+                assert!(has_open("test-mod", cx));
+                assert_eq!(take_times_told(), 0);
+                click(cx);
+                frame(cx);
+                assert!(!has_open("test-mod", cx), "{popover}");
+                assert_eq!(take_times_told(), 1);
+            }
+            assert!(setup.problems().is_empty(), "{:?}", setup.problems());
+        }
+    }
+
+    #[gpui::test]
+    fn wrong_content_of_a_popover_is_reported_in_the_mods_own_file(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        // This one changes the popovers, for the other one too.
+        let first = setup.write_mod("first", "", "");
+        setup.start(vec![Ok(first)], cx);
+        // What gpui-shell itself says about each.
+        let undefined = ("undefined", "cannot read property '__id' of undefined");
+        let text = ("'text'", "content(element) expects an element");
+        for (content, expected) in [undefined, text] {
+            let code = format!(
+                r#"import {{ View, div }} from "gpui-kit";
+import {{ Popover }} from "gpui-base";
+export default class TestMod extends View {{
+  render() {{ return Popover.new("popover").trigger(div()).content({content}); }}
+}}"#
+            );
+            let found_mod = setup.write_mod_file("second", &code);
+            setup.start(vec![Ok(found_mod)], cx);
+            let problem = setup.only_problem();
+            assert!(problem.contains(expected), "{problem}");
+            assert!(problem.contains("second/main.js:4"), "{problem}");
+            assert!(!problem.contains("start-"), "{problem}");
         }
     }
 
