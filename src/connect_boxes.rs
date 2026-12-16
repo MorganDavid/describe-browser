@@ -222,7 +222,21 @@ pub fn connect_boxes(
         window: window.window_handle(),
     });
     let listed = problems.clone();
+    let (told, window_of_layout) = (window_layout.downgrade(), window.window_handle());
+    let tell_layout_about_popover = move |cx: &mut App| {
+        let told = told.clone();
+        // The layout asks the runtime, which is still telling now.
+        cx.defer(move |cx| {
+            let tell = |_, window: &mut Window, cx: &mut App| {
+                told.update(cx, |layout, cx| layout.popover_opened_or_closed(window, cx))
+            };
+            window_of_layout.update(cx, tell).ok();
+        });
+    };
     let tell = move |news: ModNews, cx: &mut App| {
+        if let ModEvent::PopoverOpenedOrClosed = news.event {
+            return tell_layout_about_popover(cx);
+        }
         if let ModEvent::Froze {
             version,
             problem,
@@ -241,6 +255,13 @@ pub fn connect_boxes(
     };
     let mod_runtime = ModRuntime::new(core_api, make_components_for_mods(), tell, cx)
         .expect("the JavaScript engine should always start");
+    let asked = Rc::downgrade(&mod_runtime);
+    window_layout.update(cx, |layout, _| {
+        layout.ask_for_open_popovers_with(move |panel_id, cx| {
+            let runtime = asked.upgrade();
+            runtime.is_some_and(|runtime| runtime.has_open_popover(panel_id, cx))
+        });
+    });
     let redrawn = mod_runtime.clone();
     let redraw_mods = move |key, cx: &mut App| redrawn.redraw_mods_that_read(&key, cx);
     when_something_changes(redraw_mods, cx);
@@ -494,6 +515,8 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
         ModEvent::Failed { problem } => problems.add_problem(about, problem, cx),
         // Live reload decides what happens next, and lists it.
         ModEvent::Froze { .. } => {}
+        // Only the layout wants to know.
+        ModEvent::PopoverOpenedOrClosed => {}
         ModEvent::Said { level, text } => {
             problems.add_message(format!("{} {level}: {text}", news.mod_id));
         }
@@ -853,6 +876,12 @@ export default class TestMod extends View {{
             assert_eq!(problems.len(), 1, "{problems:?}");
             problems[0].clone()
         }
+    }
+
+    /// Panels then hide and show at once, for tests that only look at where they end up.
+    pub(super) fn stop_motion(cx: &mut VisualTestContext) {
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.run_until_parked();
     }
 
     /// One at a time, because a mod may have to answer before the next.

@@ -1,7 +1,8 @@
 // The list of open tabs. Click one to show it, middle-click it to close it, drag it to move
 // it, or right-click it for a menu. The data mod `tab-organizer` remembers the order, folders
 // and pins. Without it, this is a plain list. Above it is what the address bar had: the address,
-// and the buttons to go back and forward and to reload. The downloads are at the bottom.
+// and the buttons to go back and forward and to reload. Beside the buttons of the window is one
+// that hides this panel. The downloads are at the bottom.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, Popover, v_flex } from "gpui-base";
@@ -169,11 +170,20 @@ export default class VerticalTabs extends View {
     return v_flex().flex_none().pb(8)
       // macOS draws the buttons of the window over the first 80 pixels.
       .child(h_flex().flex_none().h(44).pl(80).pr(10).gap(4).items_center()
+        .child(this.renderHideButton())
         .child(div().flex_1())
         .child(h_flex().flex_none().gap(4).on_mouse_down("left", keepPress)
           .child(renderBackAndForwardButtons())
           .child(renderReloadButton())))
       .child(div().flex_none().px(10).child(this.addressField.render()));
+  }
+
+  /** While the panel only slid in because of the mouse, this makes it stay. */
+  renderHideButton() {
+    return div().flex_none().on_mouse_down("left", keepPress).child(
+      IconButton.new("show-or-hide-panel", "panel-left").small().tooltip("Show or hide this panel")
+        .on_click((event, cx) =>
+          this.change(cx, () => runAction("vertical-tabs.showOrHidePanel"))));
   }
 
   renderBottomBar(canArrange) {

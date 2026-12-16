@@ -90,6 +90,24 @@ fn a_reused_panel_hears_clicks_hover_and_typing(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// It is drawn in every frame then, from what its code said before.
+#[gpui::test]
+fn a_panel_that_slides_does_not_run_its_code(cx: &mut TestAppContext) {
+    let says_when_it_runs = test_mod(r#"console.log("ran");"#, "");
+    let (setup, cx) = open(Some(&says_when_it_runs), cx);
+    assert!(take_said(&setup).contains(&"ran".into()));
+    for is_there in [false, true] {
+        press_keys("cmd-s", cx);
+        watch_for(32, cx);
+        let before = bounds_of(PANEL, cx).left();
+        watch_for(64, cx);
+        assert_ne!(bounds_of(PANEL, cx).left(), before);
+        assert!(!watch_for(400, cx), "it still moves");
+        assert_eq!(cx.debug_bounds(PANEL).is_some(), is_there);
+    }
+    assert!(take_said(&setup).is_empty());
+}
+
 #[gpui::test]
 fn a_turning_reload_icon_does_not_draw_another_panel(cx: &mut TestAppContext) {
     let (setup, cx) = open(Some(PANEL_THAT_READS_NOTHING), cx);

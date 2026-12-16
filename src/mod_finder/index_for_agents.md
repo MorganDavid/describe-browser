@@ -42,6 +42,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/layout.json`. Without one, the config uses default-modern's
 - Read first: `reference/schemas/layout.schema.json` and `reference/configs/default-modern/layout.json`
 
+### Show a hidden panel when the mouse is at its edge
+
+- Edit: `configs/<config>/layout.json`. Add `"autoShowOnHoverIfHidden": true` to the panel
+- Read first: "Show a hidden panel when the mouse is at its edge" in `SKILL.md`
+
 ### Keyboard shortcuts
 
 - Edit: `configs/<config>/shortcuts.json`
