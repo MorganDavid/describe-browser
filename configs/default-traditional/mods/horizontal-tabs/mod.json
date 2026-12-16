@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Horizontal tabs",
+  "description": "Your open tabs in one bar above the page, with folders. The tab on screen has the address in it. Drag a tab to move it, or right-click it for a menu.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}
