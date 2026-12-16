@@ -267,10 +267,10 @@ const STEPS = [
     expected: "The list slides in over the page, and out again a moment after you move away. The page doesn't move. With Cmd+S, the list stays, and the page makes room for it.",
   },
   {
-    id: "a_right_click_menu_works_with_the_keyboard",
-    title: "Choose in a right-click menu with the keyboard",
-    todo: "Right-click a tab. Press Down twice, and then Up twice. Move the mouse over the choices, and press Down again. Then go to “Duplicate” with the keys, and press Enter.",
-    expected: "Exactly one choice is lit up. Up goes from the first one to the last. Enter closes the menu, and opens the same page in a new tab.",
+    id: "a_context_menu_works_with_the_keyboard",
+    title: "Choose in a context menu with the keyboard",
+    todo: "Right-click a tab. Press Down twice, and then Up twice. Move the mouse over the choices, and press Down again. Then go to “Duplicate” with the keys, and press Enter. At the right, press the button with three dots, then Down and Enter.",
+    expected: "Exactly one choice is lit up. Up goes from the first one to the last. Enter closes the menu, and opens the same page in a new tab. The button opens a menu too, and that loads the page again.",
   },
   {
     id: "a_panel_at_the_edge_stays_while_it_has_something_open",

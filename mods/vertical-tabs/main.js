@@ -6,7 +6,11 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { renderWindowDragArea, RightClickMenu } from "core/component-library";
+import {
+  ContextMenu,
+  renderWindowDragArea,
+  renderWithRightClickMenu,
+} from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
@@ -23,7 +27,7 @@ export default class VerticalTabs extends View {
     this.held = null;
     /** Where it would go: `{ id, part }`, with a part of that item. */
     this.target = null;
-    this.rightClickMenu = new RightClickMenu();
+    this.contextMenu = new ContextMenu();
     this.renamed = null; // The ID of a folder.
     this.nameField = TextFieldState.new("Name of the folder");
     this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
@@ -139,7 +143,7 @@ export default class VerticalTabs extends View {
   /** Something that opens a menu when you right-click it. */
   renderWithMenu(item, canArrange, content) {
     if (this.renamed === item.id) return content;
-    return this.rightClickMenu.renderAround(item.id, content, () =>
+    return renderWithRightClickMenu(this.contextMenu, item.id, content, () =>
       item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange));
   }
 
