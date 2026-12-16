@@ -1,7 +1,7 @@
 {
   "$schema": "../../reference/schemas/layout.schema.json",
   "row": [
-    { "mod": "vertical-tabs", "size": 250, "min": 230 },
+    { "mod": "vertical-tabs", "size": 250, "min": 230, "max": 453 },
     { "pages": true }
   ],
   "floating": [
