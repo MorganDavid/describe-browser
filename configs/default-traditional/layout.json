@@ -5,7 +5,6 @@
     { "pages": true }
   ],
   "floating": [
-    { "mod": "search-box", "position": "center", "frameless": true },
     { "mod": "installed-mods-list", "position": "center", "width": 480, "height": 640 },
     { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false },
     { "mod": "downloads-list", "position": "topRight", "frameless": true }
@@ -15,7 +14,6 @@
       { "title": "New Tab", "action": "horizontal-tabs.openNewTab" },
       { "title": "Close Tab", "action": "browser.closeShownTab" },
       { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
-      { "title": "Search Tabs…", "action": "search-box.openFloatingPanel" },
       { "title": "Show History", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history" } },
       { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
     ],

@@ -1,6 +1,7 @@
 // The bar above the page, with everything in one row: the buttons to go back and forward and to
-// reload, and the tabs. The tab on screen has the address in it. Click a tab to show it, middle-click it
-// to close it, drag it to move it, or right-click it for a menu. Click a folder to hide or show its tabs.
+// reload, and the tabs. The tab on screen has the address in it, with suggestions below it while you
+// type. Click a tab to show it, middle-click it to close it, drag it to move it, or right-click it for a
+// menu. Click a folder to hide or show its tabs.
 // The data mod `tab-organizer` remembers the order and folders. Without it, this is a plain row of tabs.
 //
 // There are no pins here. But every config shares the saved tabs, and others have pins. So a pinned tab
@@ -150,8 +151,6 @@ export default class HorizontalTabs extends View {
       .when(this.canArrange, (buttons) => buttons.child(
         IconButton.new("new-folder", "folder-plus").small().tooltip("New folder")
           .on_click((event, cx) => this.createFolder(cx))))
-      .child(IconButton.new("search-tabs", "search").small().tooltip("Search tabs and history")
-        .on_click((event, cx) => this.change(cx, () => runAction("search-box.openFloatingPanel"))))
       .child(renderDownloadsButton());
   }
 
@@ -258,13 +257,14 @@ export default class HorizontalTabs extends View {
   /** @param {string} id @param {string} url Nothing for a blank tab. */
   renderBoxAroundAddress(id, url) {
     const theme = getTheme();
-    return h_flex().id(id).w_full().min_w_0().h(ITEM_HEIGHT).items_center().px(10).gap(8)
+    return h_flex().id(id).relative().w_full().min_w_0().h(ITEM_HEIGHT).items_center().px(10).gap(8)
       .rounded(ITEM_ROUNDING).bg(theme.background).shadow_sm()
       .border_1().border_color(this.addressField.isTyping ? theme.ring : theme.background)
       .child(url === ""
         ? svg("icons/search.svg").flex_none().size(14).text_color(theme.muted_foreground)
         : SiteIcon.new(url).flex_none())
-      .child(this.addressField.render(url));
+      .child(this.addressField.render(url))
+      .when(this.addressField.isTyping, (box) => box.child(this.addressField.renderSuggestions()));
   }
 
   /**

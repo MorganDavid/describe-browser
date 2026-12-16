@@ -491,8 +491,8 @@ const STEPS = [
   {
     id: "suggestions_in_a_box_with_another_look",
     title: "Pick an open tab or a visited page",
-    todo: "Visit two websites in one tab, and then press “New tab”. Choose “Show the Search Box…” in the menu Mods, type a word of the second website and click it below. Then do it again with the first website.",
-    expected: "Each line says whether it was typed, is open or was visited. The open one comes back on screen, and the visited one opens in a new tab.",
+    todo: "Visit two websites in one tab, and then press “New tab”. Choose “Show the Search Box…” in the menu Mods, type a word of the second website and click “Open tab” below. Press “New tab”, and do it again with “Open again”. Then do it with the first website.",
+    expected: "Each line says whether it was typed, is open or was visited. The open tab comes back on screen. “Open again” is right below it, and opens its page in a new tab, as does the visited one.",
   },
   {
     id: "open_a_mod_in_a_tab",
