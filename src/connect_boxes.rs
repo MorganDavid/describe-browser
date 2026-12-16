@@ -854,6 +854,12 @@ export default class TestMod extends View {{
         }
     }
 
+    /// Panels then hide and show at once, for tests that only look at where they end up.
+    pub(super) fn stop_motion(cx: &mut VisualTestContext) {
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        cx.run_until_parked();
+    }
+
     /// One at a time, because a mod may have to answer before the next.
     pub(super) fn press_keys(keys: &str, cx: &mut VisualTestContext) {
         for key in keys.split(' ') {
