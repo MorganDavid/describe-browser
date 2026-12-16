@@ -110,7 +110,7 @@ It keeps peeking while any of these is true:
 ### The actions
 
 - **R31.** `hidePanel` on a peeking panel slides it out at once. On a docked one, it hides it: with the slide of step 10 if that is built, at once otherwise.
-- **R31a.** After any hide by an action, the panel doesn't peek again until the mouse has left the panel's area and its edge, and come back. So Cmd+S on a docked panel, with the mouse over it, hides it straight away, and it stays hidden. R8 only counts when the app comes to the front.
+- **R31a.** After any hide by an action, the panel doesn't peek again until the mouse comes to its edge. If it was there already, it must first leave. So Cmd+S on a docked panel, with the mouse over it, hides it straight away, and it stays hidden. At first, the mouse had to leave the whole area of the panel. Then going straight from its hide button to the edge did nothing. R8 only counts when the app comes to the front.
 - **R32.** `showPanel` on a peeking panel docks it: it stays where it is, and the page gets narrower in one step.
 - **R33.** `showOrHidePanel` on a peeking panel does the same as `showPanel`. So Cmd+S while it peeks pins it.
 - **R34.** Loading the layout again ends any peeking, as it ends hiding today.
