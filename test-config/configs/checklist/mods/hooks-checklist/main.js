@@ -258,7 +258,13 @@ const STEPS = [
     id: "hide_and_show_the_list_of_tabs",
     title: "Hide the list of tabs",
     todo: "Scroll the list of tabs, or close a folder in it. Click in a page, and press Cmd+S a few times.",
-    expected: "The list goes away and comes back, as you left it. The page takes its space at once, and doesn't reload.",
+    expected: "The list slides away and comes back, as you left it. The page follows it, and doesn't reload.",
+  },
+  {
+    id: "a_hidden_list_of_tabs_slides_in_over_the_page",
+    title: "Reach a hidden list of tabs with the mouse",
+    todo: "Press Cmd+S to hide the list of tabs. Move the mouse to the left side of the window, also fast and past it. Choose a tab, and move away. Do it again, and press Cmd+S while the list is there.",
+    expected: "The list slides in over the page, and out again a moment after you move away. The page doesn't move. With Cmd+S, the list stays, and the page makes room for it.",
   },
   {
     id: "a_hidden_address_bar_comes_back_when_you_need_it",
