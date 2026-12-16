@@ -103,6 +103,7 @@ Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its 
 
 - The panel must be first or last in its `row` or `column`. That decides the side.
 - The page doesn't move, and the mod draws what it always does. It isn't told, and needs no code for this.
+- It stays while a floating panel that closes on a click outside, or one of its own popovers, menus or hover cards is open.
 - To start with it hidden, add `"hidden": true` too.
 - How near and how fast can't be changed.
 

@@ -88,6 +88,8 @@ pub struct WindowLayout {
     rooms: HashMap<EntryIndex, Room>,
     /// `None` until someone wants those presses.
     use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
+    /// `None` until someone knows.
+    ask_for_open_popover: Option<AskForOpenPopover>,
     /// Those that slide in or out, and the mouse that makes them.
     at_edges: PanelsAtEdges,
 }
@@ -127,6 +129,8 @@ struct OpenFloatingPanel {
 
 /// Returns whether it used the press. Then nothing else gets it.
 type UseSideButtonOfMouse = Rc<dyn Fn(NavigationDirection, &mut App) -> bool>;
+/// Gets the ID of a panel.
+type AskForOpenPopover = Box<dyn Fn(&str, &App) -> bool>;
 type ClosePanel = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The line between two entries that are beside or above each other.
@@ -220,6 +224,7 @@ impl WindowLayout {
             area_with_messages: Rc::default(),
             rooms: HashMap::new(),
             use_side_button_of_mouse: None,
+            ask_for_open_popover: None,
             at_edges: PanelsAtEdges::default(),
         };
         // Tabs from before the browser was closed are there already.
@@ -237,6 +242,12 @@ impl WindowLayout {
         use_press: impl Fn(NavigationDirection, &mut App) -> bool + 'static,
     ) {
         self.use_side_button_of_mouse = Some(Rc::new(use_press));
+    }
+
+    /// Asks this whether the mod in a panel shows something in front of everything else, also
+    /// outside its panel. A panel that is there only because of the mouse stays meanwhile.
+    pub fn ask_for_open_popovers_with(&mut self, ask: impl Fn(&str, &App) -> bool + 'static) {
+        self.ask_for_open_popover = Some(Box::new(ask));
     }
 
     /// Every panel of the layout on screen, including hidden ones and closed floating ones.

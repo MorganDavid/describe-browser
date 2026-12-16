@@ -1,8 +1,31 @@
-// Runs beside a copy of every view mod, and hands its actions their requests. The mod's
-// author never sees this. `src/mod_runtime/actions_of_views.rs` is the other side of it.
+// Runs beside a copy of every view mod, and hands its actions their requests. It also lets the
+// browser know when a popover of the mod is open. The mod's author never sees this.
+// `actions_of_views.rs` and `open_popovers.rs` in `src/mod_runtime/` are the other side of it.
 
 import * as viewModFile from "ENTRY_OF_THE_MOD";
-import { answerWithError, answerWithResult, offerActions, waitForRequest } from "core/run-view-mod";
+import { HoverCard, Popover, Popup } from "gpui-base";
+import {
+  answerWithError,
+  answerWithResult,
+  NotesThatItIsDrawn,
+  offerActions,
+  waitForRequest,
+} from "core/run-view-mod";
+
+// `Select` and the like show what they open in a `Popup`. All mods share these three, so only the
+// first mod changes them. Each element still notes it for the mod that makes it.
+for (const component of [HoverCard, Popover, Popup]) {
+  if (component.notesThatItIsOpen) continue;
+  component.notesThatItIsOpen = true;
+  const makeNew = component.new;
+  component.new = (...given) => {
+    const popover = makeNew(...given);
+    const setContent = popover.content;
+    popover.content = (content) =>
+      setContent.call(popover, NotesThatItIsDrawn.new("popover").child(content));
+    return popover;
+  };
+}
 
 const ViewMod = viewModFile.default;
 if (typeof ViewMod !== "function") {

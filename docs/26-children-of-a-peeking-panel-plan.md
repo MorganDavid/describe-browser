@@ -1,6 +1,13 @@
 # 26. Floating panels and popovers of a peeking panel: plan
 
-Written on 16 December 2026. Nothing is built yet. It builds on [plan 25](25-panels-that-show-at-the-edge-plan.md).
+Written on 16 December 2026. All of it is built, the same day. It builds on [plan 25](25-panels-that-show-at-the-edge-plan.md).
+
+**What building it showed:**
+
+- **The slide stays smooth** (section 2, step 4), so the floating panel moves in every frame. Measured in a release build of default-modern at 120 Hz, with 50 tabs, 60 downloads and 10 slides each. With the downloads list open, drawing a frame takes 3.8 ms (median), and 2.8 ms without. Half of the frames come 8.3 ms apart in both cases, and 95% within 12.4 ms, against 8.4 ms without the list.
+- **S12 is judged with the peeking panel all the way in.** Otherwise a floating panel that stops fitting would jump in the middle of a slide.
+- **The note of section 3 is made around the content**, in one place: `src/mod_runtime/start_view_mod.js` changes `Popover`, `HoverCard` and `Popup` for every view mod. `Select` shows its list in a `Popup`.
+- **After a right-click on a tab, the sidebar can stay until you click in the page.** The click gives the keyboard to the tab, and closing the menu gives it back, so R25 holds the panel. Plan 25 already did this, and S18 keeps R25.
 
 **The problem, in default-modern:** hide the sidebar (`vertical-tabs`), bring it back with the mouse, and press its downloads button.
 
