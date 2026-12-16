@@ -1,43 +1,67 @@
 //! For tests: a folder of its own, deleted afterwards. Tests must never touch
 //! the real setup folder.
 
+use gpui::TestAppContext;
 use std::{
-    fs,
+    cell::RefCell,
+    fs, mem,
     path::{Path, PathBuf},
-    process,
-    sync::atomic::{AtomicU64, Ordering},
+    thread,
 };
+use uuid::Uuid;
 
-pub struct TemporaryFolder(PathBuf);
+pub struct TemporaryFolder {
+    path: PathBuf,
+    apps: RefCell<Vec<TestAppContext>>,
+}
 
 impl TemporaryFolder {
     pub fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let number = NEXT.fetch_add(1, Ordering::Relaxed);
         // Resolved, so paths in error messages match.
         let parent = std::env::temp_dir().canonicalize().unwrap();
-        let path = parent.join(format!("change-browse-test-{}-{number}", process::id()));
+        // Not the ID of the process: macOS uses those again, and a run that was killed
+        // leaves its folders. Only the random end of this one, because paths of sockets
+        // must be short.
+        let (_, random) = Uuid::now_v7().as_u64_pair();
+        let path = parent.join(format!("change-browse-test-{random:016x}"));
         fs::create_dir(&path).unwrap();
-        Self(path)
+        Self {
+            path,
+            apps: RefCell::default(),
+        }
     }
 
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
+    }
+
+    /// Quits this app before the folder is deleted. A browser would otherwise write its files
+    /// again, and leave its copies of mods, because the platform of tests never quits.
+    pub fn quit_before_deleting(&self, app: &TestAppContext) {
+        self.apps.borrow_mut().push(app.clone());
     }
 
     pub fn write(&self, relative_path: &str, contents: &str) {
-        let path = self.0.join(relative_path);
+        let path = self.path.join(relative_path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, contents).unwrap();
     }
 
     pub fn read(&self, relative_path: &str) -> String {
-        fs::read_to_string(self.0.join(relative_path)).unwrap()
+        fs::read_to_string(self.path.join(relative_path)).unwrap()
     }
 }
 
 impl Drop for TemporaryFolder {
     fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
+        // After a failure, another panic in here would hide what failed.
+        if !thread::panicking() {
+            for app in self.apps.take() {
+                app.quit();
+                // GPUI panics if an app has gone before all of its work in the background.
+                mem::forget(app);
+            }
+        }
+        fs::remove_dir_all(&self.path).ok();
     }
 }
