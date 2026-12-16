@@ -245,7 +245,7 @@ The tests check the notice, the menu item and the dialog with the fake web engin
 
 Not planned here:
 
-- **default-traditional**, Chrome-like, with tabs on top, and the mod `horizontal-tabs` that it needs. The finder then writes it like default-modern.
+- **default-traditional**, Chrome-like, with tabs on top. It is in the repository, in `configs/default-traditional/`, with its mods `horizontal-tabs` and `new-tab`, but the browser doesn't offer it yet. Once it is in `DEFAULT_CONFIGS` in `src/mod_finder.rs`, the finder writes it like default-modern. Then `src/mod_finder/index_for_agents.md` must list it and its mods. Until then, open it with `./run.sh --config edit-defaults`.
 - **The choice between the two defaults** at the first launch.
 - **Sharing configs on GitHub**, with a warning before using someone else's, and that the same mod name means the same data.
 

@@ -404,6 +404,7 @@ fn the_files_in_this_repository_fit_their_schemas() {
     files.push(("shortcuts", repository().join("shortcuts.json")));
     let configs = [
         "configs/default-modern",
+        "configs/default-traditional",
         "test-config/configs/checklist",
         "examples/bookmarks-test/configs/bookmarks-test",
     ];

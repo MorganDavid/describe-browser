@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "New tab",
+  "description": "The blank page of a new tab. The address is ready to be typed.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}
