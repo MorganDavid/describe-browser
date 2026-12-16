@@ -69,6 +69,9 @@ pub(super) struct PanelAtEdge {
     pub state: StateOfPanelAtEdge,
     /// Whether something in it has the keyboard, or a button that was pressed in it is held.
     pub is_kept_open: bool,
+    /// Whether something in front of it that belongs to it is open. Then it stays, also in the
+    /// background. This never brings it back.
+    pub has_open_child: bool,
     /// Whether something else has the window now, so that this panel may not come in.
     pub must_wait: bool,
 }
@@ -228,6 +231,10 @@ impl WatcherOfMouseAtEdges {
                 }
             }
             StateOfPanelAtEdge::Open => {
+                if panel.has_open_child {
+                    self.nothing_holds_it_since = None;
+                    return Nothing;
+                }
                 if !mouse.is_app_in_front {
                     return SlideOut;
                 }
@@ -303,6 +310,7 @@ mod tests {
                     length: px(240.),
                     state: Hidden,
                     is_kept_open: false,
+                    has_open_child: false,
                     must_wait: false,
                 },
                 feel: FeelOfPanelsAtEdges::default(),
@@ -490,6 +498,43 @@ mod tests {
             length_now: px(200.),
         };
         assert_eq!(a_try.look(), Nothing);
+    }
+
+    #[test]
+    fn an_open_child_holds_it_and_the_wait_starts_when_that_closes() {
+        let mut a_try = Try::open();
+        a_try.go_to(600., 300.);
+        // Also in the middle of the wait.
+        assert_eq!(a_try.after(200), Nothing);
+        a_try.panel.has_open_child = true;
+        assert_eq!(a_try.after(5000), Nothing);
+        assert_eq!(a_try.watcher.find_when_to_look_again(), None);
+        a_try.panel.has_open_child = false;
+        assert_eq!(a_try.after(0), Nothing);
+        assert_eq!(a_try.after(299), Nothing);
+        assert_eq!(a_try.after(1), SlideOut);
+
+        // In the background too, where nothing else holds it.
+        let mut a_try = Try::open();
+        a_try.panel.has_open_child = true;
+        a_try.mouse.is_app_in_front = false;
+        assert_eq!(a_try.after(5000), Nothing);
+        a_try.panel.has_open_child = false;
+        assert_eq!(a_try.look(), SlideOut);
+
+        // It doesn't bring back one that someone hid.
+        a_try.mouse.is_app_in_front = true;
+        a_try.panel.has_open_child = true;
+        a_try.go_to(600., 300.);
+        for state in [
+            SlidingOut {
+                length_now: px(120.),
+            },
+            Hidden,
+        ] {
+            a_try.panel.state = state;
+            assert_eq!(a_try.look(), Nothing);
+        }
     }
 
     #[test]

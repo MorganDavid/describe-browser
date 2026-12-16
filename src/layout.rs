@@ -28,7 +28,7 @@ use gpui::{
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
-use place_over_pages::{AreaInWindow, PlacedOverArea};
+use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
 use room_for_window_buttons::{CORNER, Room, make_room, move_window_with, render_corner};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
@@ -426,6 +426,7 @@ impl WindowLayout {
                 wants_keyboard: true,
             });
         }
+        self.look_at_mouse(window, cx);
         true
     }
 
@@ -449,6 +450,8 @@ impl WindowLayout {
             }
         }
         cx.emit(FloatingPanelClosed(open.panel));
+        // A peeking panel may have stayed only for this one.
+        self.look_at_mouse(window, cx);
         cx.notify();
     }
 
@@ -692,6 +695,7 @@ impl WindowLayout {
         }
         // The text fields in them are only known once they have been drawn.
         cx.defer_in(window, Self::give_keyboard_to_floating_panel);
+        let strips = self.find_strips_of_panels_over_pages();
         let mut drawn = Vec::new();
         for open in &self.open_floating_panels {
             let Some(floating) = self.find_floating(&open.panel) else {
@@ -719,18 +723,25 @@ impl WindowLayout {
                     .on_any_mouse_down(move |_, window, cx| close(window, cx));
                 drawn.push(shield.into_any_element());
             }
-            drawn.push(self.place_floating_panel(panel, floating.position));
+            drawn.push(self.place_floating_panel(panel, floating.position, &strips));
         }
         drawn
     }
 
-    /// It isn't wider or higher than what it is over.
-    fn place_floating_panel(&self, panel: AnyElement, position: FloatingPosition) -> AnyElement {
+    /// It isn't wider or higher than what it is over. One in a corner stays beside the panels
+    /// that are drawn over the page, if it fits there.
+    fn place_floating_panel(
+        &self,
+        panel: AnyElement,
+        position: FloatingPosition,
+        strips_over_pages: &[StripAtEdge],
+    ) -> AnyElement {
         let area = div().size_full().flex().child(panel);
         let in_corner = |area: Div| {
             let area = area.p(SPACE_AROUND_PANEL_IN_CORNER).into_any_element();
             PlacedOverArea {
                 area: self.area_of_pages.clone(),
+                strips_to_stay_beside: strips_over_pages.to_vec(),
                 contents: area,
             }
             .into_any_element()
@@ -988,6 +999,7 @@ impl WindowLayout {
         let messages = messages.into_iter().map(|text| text.occlude());
         is_needed.then(|| PlacedOverArea {
             area: self.area_with_messages.clone(),
+            strips_to_stay_beside: Vec::new(),
             contents: div()
                 .id("messages over panels")
                 .size_full()
@@ -2296,6 +2308,208 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds(PEEKING).is_none());
+    }
+
+    /// The same layout, with these floating panels.
+    fn with_floating(layout: &str, floating: &str) -> String {
+        layout.replacen('{', &format!(r#"{{ "floating": [{floating}], "#), 1)
+    }
+
+    fn open_floating(view: &Entity<WindowLayout>, mod_id: &str, cx: &mut VisualTestContext) {
+        view.update_in(cx, |view, window, cx| {
+            assert!(view.open_floating_panel(mod_id, window, cx));
+        });
+        cx.run_until_parked();
+    }
+
+    fn close_floating(view: &Entity<WindowLayout>, mod_id: &str, cx: &mut VisualTestContext) {
+        view.update_in(cx, |view, window, cx| {
+            let panel = view.find_floating_panel(mod_id).unwrap().panel.id.clone();
+            view.close_floating_panel(&panel, window, cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_peeking_panel_stays_while_a_floating_panel_blocks_the_window(cx: &mut TestAppContext) {
+        let layout = with_floating(
+            HIDDEN_PANEL_AND_PAGES,
+            r#"{ "mod": "box", "width": 200, "height": 100, "position": "bottomLeft" },
+               { "mod": "next", "width": 200, "height": 100 },
+               { "mod": "stays", "width": 200, "height": 100, "position": "topRight",
+                 "closeOnClickOutside": false }"#,
+        );
+        let (view, cx) = open_moving(&layout, cx);
+        let peek = |cx: &mut VisualTestContext| {
+            hover(ON_PAGE, cx);
+            hover(AT_LEFT_EDGE, cx);
+            wait(200, cx);
+            assert_eq!(bounds_of(PEEKING, cx).left(), px(0.));
+        };
+        peek(cx);
+        hover(ON_PAGE, cx);
+        // In the middle of the wait, and without another move of the mouse.
+        wait(200, cx);
+        open_floating(&view, "box", cx);
+        wait(1000, cx);
+        hover(ON_PAGE + point(px(10.), px(0.)), cx);
+        wait(1000, cx);
+        let panel = bounds_of(PEEKING, cx);
+        assert_eq!(panel.left(), px(0.));
+        // One that takes its place holds it too, and so does either in the background.
+        open_floating(&view, "next", cx);
+        wait(1000, cx);
+        cx.deactivate_window();
+        wait(1000, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        assert!(cx.debug_bounds("floating panel").is_some());
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        // The usual wait starts when it closes, though the mouse is still.
+        close_floating(&view, "next", cx);
+        wait(290, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        wait(190, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+
+        // An action still hides it, and the floating panel stays open.
+        peek(cx);
+        open_floating(&view, "box", cx);
+        view.update(cx, |view, cx| assert!(view.hide_docked_panel("panel", cx)));
+        wait(1000, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert!(cx.debug_bounds("floating panel").is_some());
+        close_floating(&view, "box", cx);
+
+        // One that lets you use the page doesn't hold it.
+        peek(cx);
+        open_floating(&view, "stays", cx);
+        hover(ON_PAGE, cx);
+        wait(480, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert!(cx.debug_bounds("floating panel").is_some());
+    }
+
+    #[gpui::test]
+    fn a_floating_panel_in_a_corner_is_beside_what_peeks(cx: &mut TestAppContext) {
+        let auto = r#""hidden": true, "autoShowOnHoverIfHidden": true"#;
+        let boxes = ["topLeft", "topRight", "bottomLeft", "bottomRight", "center"];
+        let floating = boxes.map(|position| {
+            format!(
+                r#"{{ "mod": "{position}", "width": 200, "height": 100, "position": "{position}",
+                     "closeOnClickOutside": false }}"#
+            )
+        });
+        let layout = format!(
+            r#"{{ "column": [
+                {{ "mod": "top", "size": 100, {auto} }},
+                {{ "row": [
+                    {{ "mod": "left", "size": 240, {auto} }},
+                    {{ "pages": true }},
+                    {{ "mod": "right", "size": 150, {auto} }}
+                ] }},
+                {{ "mod": "bottom", "size": 70, {auto} }}
+            ] }}"#
+        );
+        let (view, cx) = open_moving(&with_floating(&layout, &floating.join(",")), cx);
+        let window = cx.update(|window, _| window.viewport_size());
+        let middle = point(window.width / 2., window.height / 2.);
+        let place_of = |position: &str, cx: &mut VisualTestContext| {
+            open_floating(&view, position, cx);
+            let place = bounds_of("floating panel", cx);
+            close_floating(&view, position, cx);
+            place
+        };
+        let alone = boxes.map(|position| place_of(position, cx));
+        let none = point(px(0.), px(0.));
+        for (at, [top_left, top_right, bottom_left, bottom_right]) in [
+            (point(px(2.), middle.y), {
+                let moved = point(px(240.), px(0.));
+                [moved, none, moved, none]
+            }),
+            (point(window.width - px(2.), middle.y), {
+                let moved = point(px(-150.), px(0.));
+                [none, moved, none, moved]
+            }),
+            (point(middle.x, px(2.)), {
+                // The row with the buttons of the window is above the page already.
+                let moved = point(px(0.), px(100.) - CORNER.height);
+                [moved, moved, none, none]
+            }),
+            (point(middle.x, window.height - px(2.)), {
+                let moved = point(px(0.), px(-70.));
+                [none, none, moved, moved]
+            }),
+        ] {
+            hover(at, cx);
+            wait(200, cx);
+            assert!(cx.debug_bounds(PEEKING).is_some());
+            let moved = [top_left, top_right, bottom_left, bottom_right, none];
+            for ((position, alone), moved) in boxes.iter().zip(alone).zip(moved) {
+                let expected = Bounds::new(alone.origin + moved, alone.size);
+                assert_eq!(place_of(position, cx), expected, "{position}");
+            }
+            hover(middle, cx);
+            wait(500, cx);
+            assert!(cx.debug_bounds(PEEKING).is_none());
+        }
+    }
+
+    #[gpui::test]
+    fn a_floating_panel_moves_with_the_edge_of_a_panel_that_slides(cx: &mut TestAppContext) {
+        let layout = with_floating(
+            HIDDEN_PANEL_AND_PAGES,
+            r#"{ "mod": "box", "width": 200, "height": 100, "position": "bottomLeft" },
+               { "mod": "wide", "width": 600, "height": 100, "position": "bottomLeft" }"#,
+        );
+        let (view, cx) = open_moving(&layout, cx);
+        let edge_of_panel = |cx: &mut VisualTestContext| {
+            let panel = cx.debug_bounds("panel panel");
+            panel.map_or(px(0.), |panel| panel.right())
+        };
+        let left_of_box = |cx: &mut VisualTestContext| bounds_of("floating panel", cx).left();
+        let space = SPACE_AROUND_PANEL_IN_CORNER;
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        open_floating(&view, "box", cx);
+        let beside_panel = bounds_of("floating panel", cx);
+        assert_eq!(beside_panel.left(), px(240.) + space);
+        // Docking what peeks moves nothing.
+        show_or_hide(&view, "panel", cx);
+        assert_eq!(bounds_of("pages", cx).left(), px(240.));
+        assert_eq!(bounds_of("floating panel", cx), beside_panel);
+
+        // Out, and in again.
+        for end in [px(0.), px(240.)] {
+            show_or_hide(&view, "panel", cx);
+            wait(80, cx);
+            let edge = edge_of_panel(cx);
+            assert!(edge > px(0.) && edge < px(240.), "{edge}");
+            assert!((left_of_box(cx) - edge - space).abs() <= px(1.));
+            wait(120, cx);
+            assert_eq!(edge_of_panel(cx), end);
+            assert_eq!(left_of_box(cx), end + space);
+        }
+        close_floating(&view, "box", cx);
+
+        // One that doesn't fit beside it covers it, at any moment of the slide.
+        let width = cx.update(|window, _| window.viewport_size().width);
+        let height = px(600.);
+        cx.simulate_resize(gpui::size(px(700.), height));
+        show_or_hide(&view, "panel", cx);
+        wait(200, cx);
+        hover(point(px(600.), px(300.)), cx);
+        hover(AT_LEFT_EDGE, cx);
+        open_floating(&view, "wide", cx);
+        for _ in 0..20 {
+            let wide = bounds_of("floating panel", cx);
+            assert_eq!((wide.left(), wide.size.width), (space, px(600.)));
+            wait(10, cx);
+        }
+        assert_eq!(edge_of_panel(cx), px(240.));
+        // It moves beside it as soon as there is room.
+        cx.simulate_resize(gpui::size(width.max(px(900.)), height));
+        assert_eq!(left_of_box(cx), px(240.) + space);
     }
 
     #[gpui::test]
