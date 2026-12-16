@@ -19,6 +19,7 @@ app="$project/target/$profile/change-browse.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
+cp macos/change-browse.icns "$app/Contents/Resources/change-browse.icns"
 cp "target/$profile/change-browse" "$app/Contents/MacOS/change-browse"
 cp -R mods "$app/Contents/Resources/mods"
 if ad_blocker=$(./get-ublock-origin-lite.sh); then

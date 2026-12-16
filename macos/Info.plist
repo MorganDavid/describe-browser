@@ -7,6 +7,9 @@
     <!-- Never change this: WebKit's storage folder is named after it. -->
     <key>CFBundleIdentifier</key>
     <string>dev.changebrowse.browser</string>
+    <!-- Drawn after logo.png, with the margin that macOS expects around it. -->
+    <key>CFBundleIconFile</key>
+    <string>change-browse.icns</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>

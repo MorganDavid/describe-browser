@@ -2826,6 +2826,19 @@ fn your_own_instructions_for_agents_are_kept(cx: &mut TestAppContext) {
     assert_eq!(setup.folder.read(file), "Always answer in French.");
 }
 
+/// macOS draws it, so this only checks that the app is built with the icon that it names.
+#[gpui::test]
+fn the_app_has_its_own_icon(cx: &mut TestAppContext) {
+    open_test_config(cx);
+    let details = include_str!("../../macos/Info.plist");
+    let name = "change-browse.icns";
+    let names_it = format!("<key>CFBundleIconFile</key>\n    <string>{name}</string>");
+    assert!(details.contains(&names_it));
+    let copies_it = format!("cp macos/{name} \"$app/Contents/Resources/{name}\"");
+    assert!(include_str!("../../run.sh").contains(&copies_it));
+    assert!(include_bytes!("../../macos/change-browse.icns").starts_with(b"icns"));
+}
+
 #[gpui::test]
 fn the_log_lists_what_happened(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
