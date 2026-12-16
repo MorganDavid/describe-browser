@@ -19,5 +19,6 @@
   "cmd-shift-t": "history.reopenLastClosedTab",
   "cmd-shift-j": "downloads-list.openFloatingPanel",
   "cmd-l": "address-bar.focusAddressField",
+  "cmd-shift-l": "browser.openNativePasswordManager",
   "cmd-s": "vertical-tabs.showOrHidePanel"
 }

@@ -23,6 +23,12 @@ declare module "core/actions" {
     zoomIn(): void;
     zoomOut(): void;
     resetZoom(): void;
+    /**
+     * Opens the passwords of macOS on the login field that the user is in, or else on the
+     * first password field of the page. macOS fills in what the user picks, and no mod hears
+     * of it. Needs macOS 27.
+     */
+    openNativePasswordManager(): void;
   }
 
   export type ActionsOfDataMod<DataMod> = DataMod extends { actions: infer Actions } ? Actions : {};

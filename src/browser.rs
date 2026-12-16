@@ -65,6 +65,11 @@ pub trait WebPage {
     fn recolor_highlights(&self, colors: &[HighlightColor]);
     /// Does nothing if the text has changed.
     fn scroll_to_text(&self, range: &TextRange);
+    /// Opens the password manager of the system on the field that you are in, or else on the
+    /// first one for a password. It fills the page by itself, and we never hear what with.
+    /// The page must have the keyboard. Does nothing without such a field, or if the system
+    /// can't.
+    fn open_native_password_manager(&self);
 }
 
 pub type LaterFoundText = oneshot::Receiver<Result<FoundText, String>>;
@@ -716,6 +721,20 @@ impl Browser {
     pub fn scroll_to_text(&self, tab: TabId, range: &TextRange) {
         if let Some(live) = self.pages.get(&tab) {
             live.page.scroll_to_text(range);
+        }
+    }
+
+    /// Does nothing if the tab has gone or hasn't loaded.
+    pub fn open_native_password_manager(
+        &self,
+        tab: TabId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(live) = self.pages.get(&tab) {
+            // Otherwise it would fill the field of a mod, such as the address bar.
+            window.focus(&self.focus_handle(cx), cx);
+            live.page.open_native_password_manager();
         }
     }
 
