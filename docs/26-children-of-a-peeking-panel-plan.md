@@ -33,8 +33,8 @@ The keyboard goes to the floating panel and the mouse leaves the sidebar. The la
 - **S2.** Only a floating panel that closes on a click outside is a child. While it is open, nothing behind it can be used, so nothing behind it should move either. One with `"closeOnClickOutside": false`, such as find-in-page, stays open while you work in the page, and doesn't hold the peeking panel.
 - **S3.** It doesn't matter what opened it: a button in the peeking panel, a shortcut, a menu item or a data mod.
 - **S4.** If that floating panel opens another one in its place, the peeking panel still stays.
-- **S5.** An action that hides the peeking panel, such as `hidePanel`, still hides it. The floating panel stays open.
-- **S6.** When you go to another app, a peeking panel with an open child stays, and so does the child. Without a child it slides out at once, as now (R28 of plan 25). *Suggested, not decided yet.*
+- **S5.** An action that hides the peeking panel, such as `hidePanel`, still hides it. The floating panel stays open, and moves to its corner together with the edge of the panel that goes (S10).
+- **S6.** When you go to another app, a peeking panel with an open child stays, and so does the child. Without a child it slides out at once, as now (R28 of plan 25).
 
 ### Why not by who opened it
 
