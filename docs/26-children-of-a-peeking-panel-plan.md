@@ -117,7 +117,7 @@ A popover belongs to its panel: the mod draws it as part of its own UI. GPUI use
 - **S15.** That also holds for a popover inside another popover.
 - **S16.** When a popover closes itself, the wait of 300 ms starts as for any child. A `HoverCard` does that 300 ms after the mouse has left it, unless the mod chose another time.
 - **S17.** Tooltips aren't children, because you can't move the mouse onto them.
-- **S18.** R25 stays, for what it is really about: typing in the panel, such as in the address field of the sidebar.
+- **S18.** R25 stays, for what it is really about: typing in the panel, such as in the address field of the sidebar. R29 stays too: a click on the page ends peeking at once, also with a popover open.
 
 ### How to build it
 

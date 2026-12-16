@@ -2386,6 +2386,32 @@ export default class TestMod extends View {{
     }
 
     #[gpui::test]
+    fn wrong_content_of_a_popover_is_reported_in_the_mods_own_file(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        // This one changes the popovers, for the other one too.
+        let first = setup.write_mod("first", "", "");
+        setup.start(vec![Ok(first)], cx);
+        // What gpui-shell itself says about each.
+        let undefined = ("undefined", "cannot read property '__id' of undefined");
+        let text = ("'text'", "content(element) expects an element");
+        for (content, expected) in [undefined, text] {
+            let code = format!(
+                r#"import {{ View, div }} from "gpui-kit";
+import {{ Popover }} from "gpui-base";
+export default class TestMod extends View {{
+  render() {{ return Popover.new("popover").trigger(div()).content({content}); }}
+}}"#
+            );
+            let found_mod = setup.write_mod_file("second", &code);
+            setup.start(vec![Ok(found_mod)], cx);
+            let problem = setup.only_problem();
+            assert!(problem.contains(expected), "{problem}");
+            assert!(problem.contains("second/main.js:4"), "{problem}");
+            assert!(!problem.contains("start-"), "{problem}");
+        }
+    }
+
+    #[gpui::test]
     fn mods_can_not_read_files(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod_file(
