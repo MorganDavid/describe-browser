@@ -1,6 +1,6 @@
-# 26. Passwords without Apple's approval: plan
+# 27. Passwords without Apple's approval: plan
 
-Written on 16 December 2026. Nothing is built yet. Two more plans go further: [passwords, properly](27-passwords-with-apples-browser-list-plan.md) and [passkeys](28-passkeys-plan.md).
+Written on 16 December 2026. Nothing is built yet. Two more plans go further: [passwords, properly](28-passwords-with-apples-browser-list-plan.md) and [passkeys](29-passkeys-plan.md).
 
 **The goal: click the key in a login field, pick a login from Apple Passwords, confirm with Touch ID, and it is filled in.** No Apple developer account, no entitlement and no approval.
 
@@ -8,9 +8,9 @@ Written on 16 December 2026. Nothing is built yet. Two more plans go further: [p
 
 **What you don't get this way:**
 
-- **The panel doesn't know which website you are on.** It lists every login from A to Z, with a search field. Apple only tells it the website for browsers on Apple's own list. That is what plan 27 is about.
+- **The panel doesn't know which website you are on.** It lists every login from A to Z, with a search field. Apple only tells it the website for browsers on Apple's own list. That is what plan 28 is about.
 - **Nothing offers to save a new password.** You add it in the Passwords app.
-- **No passkeys.** See plan 28.
+- **No passkeys.** See plan 29.
 
 In this document, **tested** means on this Mac (macOS 27.2.1) on 16 December 2026, **read** means in someone's source or report, and **inferred** is my own reasoning.
 
@@ -93,7 +93,7 @@ It is in a temporary folder that macOS may empty. We need to know:
 
 ## Risks
 
-- **You can give a password to the wrong website.** Safari protects you from fake websites, because it only suggests logins of the site that you are on. This panel doesn't. So the browser must show the true address where you can see it when you pick. Plan 27 solves it.
+- **You can give a password to the wrong website.** Safari protects you from fake websites, because it only suggests logins of the site that you are on. This panel doesn't. So the browser must show the true address where you can see it when you pick. Plan 28 should solve it.
 - **An update of macOS can break it.** Then the key is gone, and everything else works.
 - **Below macOS 27 there is no key.** The browser runs from macOS 14, so the feature must be left out there.
 
