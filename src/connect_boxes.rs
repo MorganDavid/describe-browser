@@ -9,6 +9,7 @@ use crate::{
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
+    config_images::ConfigImages,
     core_api_for_mods::{
         WhatModsActOn, core_api_for_mods, let_data_mods_decide, list_highlight_colors,
         tell_data_mods, tell_data_mods_about_download, tell_data_mods_that_the_browser_started,
@@ -191,6 +192,7 @@ pub fn connect_boxes(
     });
     let_data_mods_decide(&browser, &downloads, &data_mods, cx);
     let theme = cx.new(|cx| Theme::new(cx));
+    let config_images = ConfigImages::start(cx);
     let installed_mods = cx.new(|_| InstalledMods::default());
     let window_layout = cx.new(|cx| {
         let (browser, problems) = (browser.clone(), problems.clone());
@@ -268,12 +270,13 @@ pub fn connect_boxes(
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
-        // And data mods can't read the theme, the list of mods, icons or downloads.
+        // And data mods can't read the theme, the list of mods, icons, images or downloads.
         Key::DataMod(_)
         | Key::DataModResult { .. }
         | Key::Theme
         | Key::InstalledMods
         | Key::SiteIcons
+        | Key::ConfigImages
         | Key::Downloads => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
@@ -364,6 +367,7 @@ pub fn connect_boxes(
     let started = LiveReload::start(
         mod_finder,
         theme,
+        config_images,
         mod_runtime,
         window_layout.clone(),
         data_mods,

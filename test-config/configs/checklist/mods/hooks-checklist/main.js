@@ -369,6 +369,18 @@ const STEPS = [
     expected: "It turns evenly. Then it slows down and stops upright. If you click while it slows down, it turns on from where it is.",
   },
   {
+    id: "a_mod_shows_images_of_the_config",
+    title: "See images from the config",
+    todo: "Look at the row with four coloured squares, above this list. Press “Open test page”, click “Ordinary link”, and then click the green arrow in that row.",
+    expected: "The squares are there twice, small and larger, and both are sharp. The arrow has hard, square pixels, and is faded while you can't go back. The click goes back.",
+  },
+  {
+    id: "an_image_that_is_not_there_is_explained",
+    title: "Take an image away",
+    todo: "Rename test-config/configs/checklist/images/four-squares.svg. Look at the row, and give the file its name back.",
+    expected: "Gray boxes are in the place of the squares, and the window says which file isn't there. The rest of the row stays. With the old name, the squares are back by themselves and the message is gone.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",

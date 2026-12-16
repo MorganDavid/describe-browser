@@ -69,8 +69,8 @@ const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
 /// Looking at a mod's files stops here, so that a link to some huge folder can't
 /// slow the browser down.
 const MOST_WATCHED_FILES: usize = 2000;
-/// Site mods may have many more files, and all of them matter.
-const MOST_WATCHED_FILES_OF_A_SITE_MOD: usize = 10_000;
+/// Site mods may have many more files, and all of them matter. So do all images.
+const MOST_WATCHED_FILES_OF_ANY_TYPE: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
 /// The configs that run from the app, and can't be edited. A copy of each is in
@@ -171,6 +171,8 @@ pub struct FilesSeen {
     pub shortcuts: FileStamps,
     /// The config's `config.json`, and every copy of every theme.
     pub themes: FileStamps,
+    /// Every file in `images/` of the config.
+    pub images: FileStamps,
     /// `settings.json`, at the top of the setup folder.
     pub settings: FileStamps,
     /// The folder of each of your configs, and its `config.json`.
@@ -559,6 +561,11 @@ impl ModFinder {
         }
     }
 
+    /// Where the config in use has pictures of its own. It may not be there.
+    pub fn images_folder(&self) -> PathBuf {
+        self.config_folder().join("images")
+    }
+
     /// What is in the setup folder but never runs, in words for people: files at the top,
     /// where they were before there were configs, and edits to a default's copy in
     /// `reference/`.
@@ -732,6 +739,7 @@ impl ModFinder {
         }
         seen.themes
             .add_file(self.config_folder().join("config.json"));
+        seen.images.add_every_file_in(&self.images_folder());
         if !self.ignores_your_files {
             seen.settings
                 .add_file(self.setup_folder.join("settings.json"));
@@ -939,9 +947,9 @@ fn is_site_mod_folder(mod_folder: &Path) -> bool {
 }
 
 impl FileStamps {
-    /// Doesn't follow links, because a site mod can't have any.
-    fn add_every_file_in(&mut self, mod_folder: &Path) {
-        let mut folders = vec![mod_folder.to_path_buf()];
+    /// Of any type. Doesn't follow links to folders, because a site mod can't have any.
+    fn add_every_file_in(&mut self, folder: &Path) {
+        let mut folders = vec![folder.to_path_buf()];
         while let Some(folder) = folders.pop() {
             let entries = fs::read_dir(folder).into_iter().flatten().flatten();
             let mut paths: Vec<_> = entries.map(|entry| entry.path()).collect();
@@ -951,7 +959,7 @@ impl FileStamps {
                 let is_folder = fs::symlink_metadata(&path).is_ok_and(|details| details.is_dir());
                 if name.starts_with('.') {
                     continue;
-                } else if self.0.len() >= MOST_WATCHED_FILES_OF_A_SITE_MOD {
+                } else if self.0.len() >= MOST_WATCHED_FILES_OF_ANY_TYPE {
                     return;
                 } else if is_folder {
                     folders.push(path);
@@ -1468,6 +1476,11 @@ mod tests {
         folder.write("setup/settings.json", r#"{ "config": "test" } "#);
         let with_settings = finder.look_at_files([]);
         assert_ne!(with_settings.settings, with_config.settings);
+
+        folder.write("setup/configs/test/images/buttons/back.png", "");
+        let with_image = finder.look_at_files([]);
+        assert_ne!(with_image.images, with_settings.images);
+        assert_eq!(with_image.themes, with_settings.themes);
 
         let found = finder.read_theme_files();
         let config = file("setup/configs/test/config.json", "{}");

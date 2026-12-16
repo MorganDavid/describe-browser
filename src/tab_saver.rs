@@ -76,6 +76,7 @@ impl TabSaver {
             | Key::Theme
             | Key::InstalledMods
             | Key::SiteIcons
+            | Key::ConfigImages
             | Key::Downloads => {}
         };
         when_something_changes(save_soon, cx);

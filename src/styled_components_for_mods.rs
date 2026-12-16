@@ -7,6 +7,7 @@
 mod buttons;
 mod describe_to_mods;
 mod icons;
+mod image;
 mod inputs;
 mod list_row;
 mod panel_header;
@@ -72,6 +73,7 @@ pub fn make_components_for_mods() -> FrozenComponentRegistry {
         components.register(rotating_icon::describe_icon())?;
         components.register(list_row::describe_list_row())?;
         components.register(site_icon::describe_site_icon())?;
+        components.register(image::describe_image())?;
         components.register_state(inputs::describe_state_of_text_field())?;
         components.register(inputs::describe_text_field())?;
         components.register(inputs::describe_switch())?;

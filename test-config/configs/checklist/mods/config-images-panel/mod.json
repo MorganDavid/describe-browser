@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Config images",
+  "description": "Pictures from images/ in this config: a logo, and an old-fashioned back button that works.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}
