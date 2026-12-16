@@ -489,6 +489,12 @@ const STEPS = [
     expected: "Each time, a box opens over the page and you can type at once. example.com opens in a new tab, and the words are searched for in another.",
   },
   {
+    id: "suggestions_in_a_box_with_another_look",
+    title: "Pick an open tab or a visited page",
+    todo: "Visit two websites in one tab, and then press “New tab”. Choose “Show the Search Box…” in the menu Mods, type a word of the second website and click it below. Then do it again with the first website.",
+    expected: "Each line says whether it was typed, is open or was visited. The open one comes back on screen, and the visited one opens in a new tab.",
+  },
+  {
     id: "open_a_mod_in_a_tab",
     title: "Open a mod in a tab",
     todo: "Choose “Open the Counter in a Tab” in the menu Mods. Press “Open a website” in it. Then choose the menu item again.",

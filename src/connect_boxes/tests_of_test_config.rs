@@ -64,13 +64,13 @@ fn press_open_two_tabs(cx: &mut VisualTestContext) {
 }
 
 /// With the start page, like the row “New tab” in the list. Cmd+T asks what to open.
-fn open_new_tabs(count: usize, cx: &mut VisualTestContext) {
+pub(super) fn open_new_tabs(count: usize, cx: &mut VisualTestContext) {
     for _ in 0..count {
         choose_menu_item("Tabs", "New Tab", cx);
     }
 }
 
-fn newest_tab(setup: &Setup) -> TabId {
+pub(super) fn newest_tab(setup: &Setup) -> TabId {
     *setup.web.open_tabs().last().unwrap()
 }
 
@@ -1267,7 +1267,7 @@ fn send_file(setup: &Setup, name: &str, cx: &mut VisualTestContext) -> Uuid {
 }
 
 /// Answers the save dialog, which must have opened in the Downloads folder.
-fn save_as(file: Option<&Path>, setup: &Setup, cx: &mut VisualTestContext) {
+pub(super) fn save_as(file: Option<&Path>, setup: &Setup, cx: &mut VisualTestContext) {
     assert!(cx.did_prompt_for_new_path());
     let usual = setup.folder.path().join("home/Downloads");
     cx.simulate_new_path_selection(|folder| {
@@ -1291,10 +1291,10 @@ fn list_files(setup: &Setup) -> [Vec<String>; 2] {
 }
 
 /// The middle of the only row of the list, if that is a file that has ended.
-const ONLY_ROW: f32 = 40.;
+pub(super) const ONLY_ROW: f32 = 40.;
 
 /// Presses a button at the right end of the only row, counted from the right.
-fn press_in_only_row(number: usize, cx: &mut VisualTestContext) {
+pub(super) fn press_in_only_row(number: usize, cx: &mut VisualTestContext) {
     let list = bounds_of(DOWNLOADS, cx);
     let from_right = 32. + 30. * number as f32;
     click_in(
@@ -2506,6 +2506,44 @@ fn search_or_open_an_address_in_a_new_tab(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+pub(super) const VISITED_PAGE: &str = "https://apple.example/visited";
+
+/// The first tab has a page about apples, and had another one before. A newer tab is on screen.
+pub(super) fn visit_two_pages_about_apples(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
+    let tab = setup.web.open_tabs()[0];
+    for url in [VISITED_PAGE, "https://apple.example/open"] {
+        setup.web.set_url(tab, url, cx);
+        setup.web.reach(tab, url, cx);
+    }
+    open_new_tabs(1, cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(tab));
+    tab
+}
+
+#[gpui::test]
+fn suggestions_in_a_box_with_another_look(cx: &mut TestAppContext) {
+    const BOX: &str = "panel floating pretend-search-box";
+    let (setup, cx) = open_test_config(cx);
+    let tab = visit_two_pages_about_apples(&setup, cx);
+    // The rows are below the field, and the first is what was typed.
+    let click_second_row = |cx: &mut VisualTestContext| {
+        choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
+        cx.simulate_input("apple");
+        cx.run_until_parked();
+        click_in(BOX, 60., 94., cx);
+        assert!(!is_floating_panel_open(cx));
+    };
+    click_second_row(cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // That one is on screen now, so it isn't offered.
+    click_second_row(cx);
+    assert_eq!(setup.web.open_tabs().len(), 3);
+    let loaded = address_of_newest_tab(&setup);
+    assert_eq!(loaded, format!("load {VISITED_PAGE}"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 const OPEN_COUNTER: &str = "Open the Counter in a Tab";
 const COUNTER: &str = "mod://counter-page";
 /// In the list of tabs, so that is how many there are.
@@ -2665,7 +2703,7 @@ fn websites_can_not_open_a_mod(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-const FIND_BOX: &str = "panel floating find-in-page";
+pub(super) const FIND_BOX: &str = "panel floating find-in-page";
 const PAGE_TEXT_PANEL: &str = "panel page-text-panel";
 const TEXT_OF_TEST_PAGE: &str = "A needle and a needle. Carrots are a vegetable. A needle in a \
     frame. The last needle. Spinach is a vegetable too.";

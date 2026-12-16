@@ -8,6 +8,8 @@ Built on 14 December 2026.
 
 `core/component-library` has parts that any view mod can import: `renderBackAndForwardButtons`, `renderReloadButton`, `renderNewTabButton`, `renderDownloadsButton` and `AddressField`. The address bar itself is made of them. `ContextMenu` is a menu with any choices, for anything that a mod draws. `renderWithRightClickMenu` opens it on right-click, and both lists of tabs use that. `renderWindowDragArea` is for the top of the window: see [Interface](05-ui.md#the-top-of-the-window). To move one, an agent writes an import and a line.
 
+`SearchSuggestions` is the only part that draws nothing. It finds the rows for typed text (the text itself, open tabs and visited pages) and opens one. The mod decides how rows look and which is chosen, so default-modern and later default-traditional can share it and still look different. It can't be a data mod, because it reads `history` and `tab-opener`, and a data mod can't read another one.
+
 - **They need nothing from the mod.** Each reads the tab on screen itself.
 - **To change one, an agent copies its file into a mod.** So they are JavaScript, and each file uses only what every mod can, and not the other files. A test checks that.
 - **The browser writes a copy to `reference/component-library/`** in your setup folder at every start. Agents read it there to see what they can import, and copy a file only to change it. `check` reads the types from it. A change there does nothing, and a note at the top says so.
