@@ -674,6 +674,7 @@ mod tests {
         storage_news: UnboundedReceiver<String>,
         cx: &mut TestAppContext,
     ) -> (Setup, &mut VisualTestContext) {
+        folder.quit_before_deleting(cx);
         cx.update(|cx| {
             styled_components_for_mods::init(cx);
             layout::init(cx);
@@ -2728,6 +2729,19 @@ export default {
         wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("storage-problems").is_none());
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 3);
+    }
+
+    #[gpui::test]
+    fn a_browser_of_a_test_writes_nothing_after_its_folder_is_deleted(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open(None, &mut first);
+        press_keys("cmd-n", window);
+        let folder = setup.folder.path().to_path_buf();
+        drop(setup);
+        // Time goes on for every browser of a test.
+        let (_setup, cx) = open(None, cx);
+        wait_until_saves_are_noticed(cx);
+        assert!(!folder.exists());
     }
 
     #[gpui::test]
