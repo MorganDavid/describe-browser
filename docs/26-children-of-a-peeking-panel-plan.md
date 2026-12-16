@@ -82,6 +82,18 @@ All of it is inside the layout.
 3. `place_floating_panel` (`src/layout.rs`) uses the free area for the corners. Where the page is, is only known while the frame is laid out, so `PlacedOverArea` (`src/layout/place_over_pages.rs`) does step 2 at that moment. It also measures the floating panel there, for S12.
 4. Measure a slide in a release build, with the downloads list open and full. It is drawn again in every frame, because it moves. If that isn't smooth, move it once instead: at the start when the docked panel goes, and at the end when it comes in.
 
+### When you hide the sidebar while the downloads list is open
+
+The downloads list stays open and slides left with the edge of the sidebar, to the bottom left corner of the window. This follows from S10, so it needs no rule of its own.
+
+We decided not to close it. You asked to hide the sidebar, and not the downloads list. Closing whatever is open would also close a search box that you are typing in. A click outside or Escape closes it already.
+
+What you see depends on how you hide the sidebar:
+
+- **Cmd+S while it is docked:** it slides out, and the downloads list moves along.
+- **Cmd+S while it peeks:** it is docked, and the downloads list doesn't move (S11).
+- **Its hide button:** that is a click outside the downloads list, so the first click only closes the list.
+
 ## 3. A peeking panel stays while one of its popovers is open
 
 ### Why it goes wrong
@@ -130,11 +142,12 @@ Mods, `layout.json` and actions stay the same.
 ## Tests
 
 - **The rules, without a window:** an open child holds the panel, also in the background, and the wait starts when it closes.
-- **In the layout, with made-up panels:** S2 to S5, then S8 to S13 with a peeking panel at each side.
+- **In the layout, with made-up panels:** S2 to S5, then S8 to S13 with a peeking panel at each side. For S10, also hide a docked panel with a floating panel open, and look in the middle of the slide and at the end.
 - **In default-modern:** peek, press the downloads button, move to the downloads list and wait 1 second. Both are there, and the list is where it is with the sidebar docked. Press outside. The list closes, and then the sidebar slides out.
 - **For section 3:** a made-up mod with a `HoverCard` and a `Popup` that reach outside its panel. The right-click menu of a tab still works.
 - **One step in the checklist.** Its list of tabs has no button that opens a floating panel. So add a small mod to `test-config/`, in a hidden docked panel at the bottom, with a button that opens a floating panel at `bottomLeft`, and a `HoverCard`.
 
 ## Order
 
-Section 1, then 2, then 3. Section 1 is the smallest and fixes what you notice first. Section 3 can wait without harm to the others.
+1. **Sections 1 and 2 together.** They are all inside the layout, and fix both problems with the downloads list. Measure the slide with the downloads list open before going on.
+2. **Section 3 after that.** It starts with finding out where the note can be made. If neither way is small, stop there and decide again. Sections 1 and 2 don't need it.
