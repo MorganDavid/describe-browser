@@ -2,7 +2,7 @@
 //! tests beside this, these go all the way round, with only the web engine faked.
 
 use super::{tests::*, tests_of_test_config::watch_for};
-use crate::temporary_folder::TemporaryFolder;
+use crate::{styled_components_for_mods::is_text_field_focused, temporary_folder::TemporaryFolder};
 use gpui::{
     Action, Modifiers, OwnedMenu, OwnedMenuItem, TestAppContext, VisualTestContext, point, px,
 };
@@ -689,6 +689,43 @@ fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut T
     watch_for(256, cx);
     assert_eq!(bounds_of(TABS, cx), tabs);
     watch_for(256, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// The address field of default-modern is in its list of tabs.
+#[gpui::test]
+fn typing_in_the_list_of_tabs_holds_it_until_you_click_a_blank_part(cx: &mut TestAppContext) {
+    const TABS: &str = "panel vertical-tabs";
+    let folder = TemporaryFolder::new();
+    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    let (setup, cx) = open_in(folder, cx);
+    cx.update(|window, _| window.activate_window());
+    let hover = |at, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    let is_typing =
+        |cx: &mut VisualTestContext| cx.update(|window, _| is_text_field_focused(window));
+    let tabs = bounds_of(TABS, cx);
+    let on_page = bounds_of("pages", cx).center();
+    hover(on_page, cx);
+    press_keys("cmd-s", cx);
+    watch_for(1000, cx);
+    hover(point(px(2.), px(300.)), cx);
+    watch_for(224, cx);
+
+    click(point(tabs.center().x, px(62.)), cx);
+    cx.simulate_input("unfinished");
+    assert!(is_typing(cx));
+    hover(on_page, cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), tabs);
+    // Not with the left button, because that drags the window, which GPUI can't do in tests.
+    right_click(point(tabs.center().x, tabs.bottom() - px(100.)), cx);
+    assert!(!is_typing(cx));
+    hover(on_page, cx);
+    watch_for(512, cx);
     assert!(cx.debug_bounds(TABS).is_none());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

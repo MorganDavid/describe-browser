@@ -67,7 +67,7 @@ pub(super) struct PanelAtEdge {
     /// How far it reaches into the window when all of it is there.
     pub length: Pixels,
     pub state: StateOfPanelAtEdge,
-    /// Whether something in it has the keyboard, or a button that was pressed in it is held.
+    /// Whether a text field in it has the keyboard, or a button that was pressed in it is held.
     pub is_kept_open: bool,
     /// Whether something in front of it that belongs to it is open. Then it stays, also in the
     /// background. This never brings it back.
