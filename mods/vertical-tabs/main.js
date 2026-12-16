@@ -4,9 +4,9 @@
 // what a new one shows.
 
 import { View, div } from "gpui-kit";
-import { h_flex, Popover, v_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { renderWindowDragArea } from "core/component-library";
+import { renderWindowDragArea, RightClickMenu } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
@@ -23,8 +23,7 @@ export default class VerticalTabs extends View {
     this.held = null;
     /** Where it would go: `{ id, part }`, with a part of that item. */
     this.target = null;
-    /** The ID of the item whose menu is open, or `null`. */
-    this.menuIsFor = null;
+    this.rightClickMenu = new RightClickMenu();
     this.renamed = null; // The ID of a folder.
     this.nameField = TextFieldState.new("Name of the folder");
     this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
@@ -130,6 +129,7 @@ export default class VerticalTabs extends View {
           this.held = item.id;
         })
         .on_mouse_move((event, cx) => this.aimAt(item, event, cx)))
+      .on_mouse_down("right", (event, cx) => this.letGo(cx))
       .child(this.renderWithMenu(item, canArrange,
         part === "inside" ? content.bg(getTheme().accent) : content))
       .when(part === "before", (place) => place.child(before))
@@ -139,65 +139,43 @@ export default class VerticalTabs extends View {
   /** Something that opens a menu when you right-click it. */
   renderWithMenu(item, canArrange, content) {
     if (this.renamed === item.id) return content;
-    const isOpen = this.menuIsFor === item.id;
-    return Popover.new(`menu-${item.id}`).mouse_button("right").anchor("top_left")
-      .trigger(content)
-      .open(isOpen)
-      .on_open_change((isOpen, cx) => {
-        this.letGo(cx);
-        this.menuIsFor = isOpen ? item.id : null;
-        cx.notify();
-      })
-      .when(isOpen, (menu) => menu.content(this.renderMenu(item, canArrange)));
+    return this.rightClickMenu.renderAround(item.id, content, () =>
+      item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange));
   }
 
-  renderMenu(item, canArrange) {
-    const theme = getTheme();
-    const choices = item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange);
-    return v_flex().id("menu").w(290).p(4).rounded(12).bg(theme.background)
-      .border_1().border_color(theme.border).shadow_lg()
-      .children(choices.map(({ label, icon, act }) =>
-        ListRow.new(label).icon(icon).label(label)
-          .on_click((event, cx) => {
-            this.menuIsFor = null;
-            act(cx);
-            cx.notify();
-          })));
-  }
-
-  /** @returns {{ label: string, icon: string, act: (cx: any) => void }[]} */
+  /** @returns {{ label: string, icon: string, onChoose: (cx: any) => void }[]} */
   listTabChoices({ id, tab, pinned }, canArrange) {
     const others = this.items.filter((item) => item.type === "tab" && item.id !== id && !item.pinned);
     const choices = [
-      { label: "Reload", icon: "rotate-cw", act: () => reloadTab(id) },
-      { label: "Duplicate", icon: "copy", act: () => openTab(tab.url, { openerId: id }) },
+      { label: "Reload", icon: "rotate-cw", onChoose: () => reloadTab(id) },
+      { label: "Duplicate", icon: "copy", onChoose: () => openTab(tab.url, { openerId: id }) },
     ];
     if (canArrange) {
       choices.push({
         label: pinned ? "Unpin" : "Pin",
         icon: pinned ? "pin-off" : "pin",
-        act: (cx) => this.change(cx, () => runAction("tab-organizer.setPinned", { tabId: id, on: !pinned })),
+        onChoose: (cx) => this.change(cx, () => runAction("tab-organizer.setPinned", { tabId: id, on: !pinned })),
       });
     }
-    choices.push({ label: "Close", icon: "x", act: () => closeTab(id) });
+    choices.push({ label: "Close", icon: "x", onChoose: () => closeTab(id) });
     if (others.length > 0) {
       choices.push({
         label: "Close the others, except pinned ones",
         icon: "copy-x",
-        act: () => others.forEach((other) => closeTab(other.id)),
+        onChoose: () => others.forEach((other) => closeTab(other.id)),
       });
     }
     return choices;
   }
 
-  /** @returns {{ label: string, icon: string, act: (cx: any) => void }[]} */
+  /** @returns {{ label: string, icon: string, onChoose: (cx: any) => void }[]} */
   listFolderChoices({ id, name }) {
     return [
-      { label: "Rename", icon: "pencil", act: () => this.startRenaming(id, name) },
+      { label: "Rename", icon: "pencil", onChoose: () => this.startRenaming(id, name) },
       {
         label: "Remove, but keep its tabs",
         icon: "x",
-        act: (cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })),
+        onChoose: (cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })),
       },
     ];
   }
