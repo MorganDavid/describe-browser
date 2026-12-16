@@ -1,8 +1,8 @@
 //! What view mods can do with `runAction` of `core/actions`, which runs any action there is.
 
-use super::{tests::*, tests_of_floating_panels::*};
+use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::watch_for};
 use crate::temporary_folder::TemporaryFolder;
-use gpui::{TestAppContext, VisualTestContext};
+use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 
 const MINE: &str = "panel mine";
 
@@ -272,4 +272,36 @@ export default { actions: { first: () => runAction("self.second"), second() {} }
         said[0].contains("a data mod can't run its own action \"second\""),
         "{said:?}"
     );
+}
+
+/// Beside the buttons of the window, at the top of the list of tabs.
+#[gpui::test]
+fn the_list_of_tabs_of_default_modern_has_a_button_that_hides_and_pins_it(cx: &mut TestAppContext) {
+    const TABS: &str = "panel vertical-tabs";
+    let folder = TemporaryFolder::new();
+    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    let (setup, cx) = open_in(folder, cx);
+    cx.update(|window, _| window.activate_window());
+    let (tabs, pages) = (bounds_of(TABS, cx), bounds_of("pages", cx));
+    let hover = |at, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    let button = point(px(92.), px(22.));
+    hover(button, cx);
+    click(button, cx);
+    watch_for(1000, cx);
+    // It stays away, although the mouse is still where it was.
+    assert!(cx.debug_bounds(TABS).is_none());
+    hover(pages.center(), cx);
+    hover(point(px(2.), px(300.)), cx);
+    watch_for(224, cx);
+    assert_eq!(bounds_of(TABS, cx), tabs);
+    assert_eq!(bounds_of("pages", cx).left(), px(0.));
+    click(button, cx);
+    hover(pages.center(), cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), tabs);
+    assert_eq!(bounds_of("pages", cx), pages);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
