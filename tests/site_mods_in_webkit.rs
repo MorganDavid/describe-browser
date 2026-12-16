@@ -46,6 +46,35 @@ if (location.search === "?changes") {
 }
 </script>"#;
 
+/// Enters every field, and says which ones have the key of macOS then. The page can't see it,
+/// but it leaves less room for text. It doesn't use `focus()`, because WebKit says nothing
+/// about that while another app is in front.
+const LOGIN: &str = r##"<style>input { width: 200px }</style>
+<form id="login">
+<input name="username" autocomplete="section-a username">
+<input name="password" type="password">
+<input name="new password" type="password" autocomplete="new-password">
+<input name="search">
+</form>
+<script>
+const measureOverflow = (field) => {
+  field.scrollLeft = 1e6;
+  const overflow = field.scrollLeft;
+  field.scrollLeft = 0;
+  return overflow;
+};
+const findFieldsWithKey = () => [...document.querySelectorAll("#login input, #late")].filter((field) => {
+  field.value = "0123456789".repeat(5);
+  const before = measureOverflow(field);
+  field.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+  return measureOverflow(field) > before + 5;
+}).map(({ name }) => name);
+setTimeout(() => {
+  document.body.insertAdjacentHTML("beforeend", '<input id="late" name="late" type="password">');
+  document.documentElement.dataset.fieldsWithKey = findFieldsWithKey().join(", ");
+}, 200);
+</script>"##;
+
 const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// Says what it looks like, and then goes where the test wants.
 /// It has a style of its own, because WebKit leaves out the styles of site mods in a page
@@ -224,6 +253,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
                     let text = TEXT.replace("BREAKS", &"<br>".repeat(120));
                     text.replace("OTHER_SITE", &format!("{OTHER_SITE}:{port}"))
                 }
+                "/login" => LOGIN.into(),
                 "/frame-with-text" => "<p>A needle in a frame.</p>".into(),
                 "/ads" => format!(
                     "<script>window.loaded = [];</script>{}{}<script src=\"/swap.js\"></script>",
@@ -683,11 +713,12 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 12] = [
+    let checks: [(&str, Check); 13] = [
         ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
         ("back and forward", a_tab_knows_whether_it_can_go_back),
         ("pages follow the theme", pages_are_as_dark_as_the_theme),
+        ("login fields have a key", login_fields_have_a_key),
         ("a mod stays on its own site", a_mod_stays_on_its_own_site),
         ("saving changes what runs", saving_changes_what_runs),
         (
@@ -1091,6 +1122,19 @@ fn pages_are_as_dark_as_the_theme(browser: &Browser) {
     assert_eq!(browser.visit(SITE, "/page?later")["isDark"], true);
     browser.write("config.json", "{}");
     browser.wait_until_page(|page| page["isDark"] == false);
+}
+
+/// The browser itself does this, also without any mod.
+fn login_fields_have_a_key(browser: &Browser) {
+    let version = Command::new("sw_vers").arg("-productVersion").output();
+    let version = String::from_utf8(version.unwrap().stdout).unwrap();
+    let version: u32 = version.split('.').next().unwrap().parse().unwrap();
+    let expected = match version >= 27 {
+        true => "username, password, late",
+        false => "",
+    };
+    let page = browser.visit(SITE, "/login");
+    assert_eq!(page["marks"]["fieldsWithKey"], expected, "{page}");
 }
 
 fn a_mod_stays_on_its_own_site(browser: &Browser) {

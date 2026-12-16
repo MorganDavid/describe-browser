@@ -27,6 +27,10 @@ export const TEST_PAGE = makePage("Test page", `
   <p><a href="data:text/plain,It%20works." download="change-browse test.txt">Download a file</a></p>
   <p><a href="data:text/plain,It%20works." download="${FILE_FOR_A_FOLDER}">Download into a folder</a></p>
   <p><label>Files: <input type="file" multiple></label></p>
+  <form onsubmit="return false">
+    <label>Pretend login: <input name="email" autocomplete="username" placeholder="Email"></label>
+    <input name="password" type="password" autocomplete="current-password" aria-label="Password" placeholder="Password">
+  </form>
   <p><button onclick="alert('This is a message.')">Show a message</button>
     <button onclick="this.textContent = confirm('Are you sure?') ? 'You agreed' : 'You canceled'">Ask me</button>
     <button onclick="document.documentElement.requestFullscreen()">Fill the screen</button></p>

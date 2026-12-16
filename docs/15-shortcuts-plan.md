@@ -42,6 +42,7 @@ The example needs no new code in a mod: `history` already remembers the last 100
 | The back and forward buttons on the side of a mouse, `mouse-back` and `mouse-forward` | `browser.goBack`, `browser.goForward` | Browser |
 | Cmd+R | `browser.reloadPage` | Browser |
 | Cmd+=, Cmd++, Cmd+-, Cmd+0 | `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom` | Browser. They change only the page, and only in that tab |
+| Cmd+Shift+L | `browser.openNativePasswordManager` | Browser. See [plan 27](27-passwords-without-apples-approval-plan.md) |
 | Cmd+S | `vertical-tabs.showOrHidePanel` | Browser, for every mod in a row or column. Pages don't get Cmd+S, unless you turn it off |
 | Cmd+Shift+T | `history.reopenLastClosedTab` | Mod. [To decide](#decisions): ship it, or leave it out |
 

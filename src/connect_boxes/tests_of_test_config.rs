@@ -1058,6 +1058,7 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
                 "load https://typed.example"
             );
         }
+        "cmd-shift-l" => assert_eq!(asked_of_page(), ["open native password manager"]),
         "cmd-s" => assert!(cx.debug_bounds("panel vertical-tabs").is_none()),
         "cmd-shift-b" => assert!(cx.debug_bounds("panel address-bar").is_none()),
         "cmd-=" | "cmd-+" => assert_eq!(asked_of_page(), ["zoom 1.1"]),
@@ -1105,6 +1106,23 @@ fn go_back_with_the_side_of_the_mouse(cx: &mut TestAppContext) {
     press_side_button(NavigationDirection::Back, ON_PAGE, NONE_HELD, cx);
     press_side_button(NavigationDirection::Forward, ON_LIST_OF_TABS, NONE_HELD, cx);
     assert_eq!(setup.web.calls(tab)[before..], ["back", "forward"]);
+}
+
+/// What macOS does then needs a person, and which fields have a key is tested in
+/// tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn the_native_password_manager_opens_on_a_login_field(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    assert!(address_of_newest_tab(&setup).contains("current-password"));
+    // The page gets the keyboard, or macOS would fill the address bar.
+    press_keys("cmd-l", cx);
+    press_keys("cmd-shift-l", cx);
+    cx.simulate_input("typed.example");
+    press_keys("enter", cx);
+    let last_call = setup.web.calls(page).pop().unwrap();
+    assert_eq!(last_call, "open native password manager");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 /// Returns what was in the file before.
