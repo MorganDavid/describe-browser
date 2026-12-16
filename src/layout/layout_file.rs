@@ -127,11 +127,6 @@ pub(super) struct Entry {
     /// Whether it comes in over the pages when the mouse is at its edge. Only a panel that
     /// touched one when the file was read.
     pub shows_at_edge_if_hidden: bool,
-    /// Whether it is drawn although it is hidden, because it is still sliding out. Also what
-    /// is around it and goes with it.
-    pub is_sliding_out: bool,
-    /// While it slides in or out beside other things, how much of `size` it takes now.
-    pub length_while_sliding: Option<Pixels>,
 }
 
 /// A side of the window.
@@ -165,6 +160,23 @@ pub(super) enum Shows {
     },
     Mod(Panel),
     Pages,
+}
+
+impl Shows {
+    /// Of a row or column.
+    pub fn axis(&self) -> Option<Axis> {
+        match self {
+            Self::Split { axis, .. } => Some(*axis),
+            _ => None,
+        }
+    }
+
+    pub fn children(&self) -> &[EntryIndex] {
+        match self {
+            Self::Split { children, .. } => children,
+            _ => &[],
+        }
+    }
 }
 
 impl LayoutTree {
@@ -208,8 +220,6 @@ impl LayoutTree {
             resizable: true,
             hidden: false,
             shows_at_edge_if_hidden: false,
-            is_sliding_out: false,
-            length_while_sliding: None,
         };
         Self {
             entries: vec![pages],
@@ -224,32 +234,16 @@ impl LayoutTree {
         visible.filter(|&child| self.takes_space(child)).collect()
     }
 
-    /// A row or column in which everything is hidden takes none either. One that is sliding
-    /// out still takes some.
+    /// A row or column in which everything is hidden takes none either.
     pub fn takes_space(&self, entry: EntryIndex) -> bool {
-        self.entries[entry].is_sliding_out || self.is_shown(entry, |entry| self.takes_space(entry))
-    }
-
-    /// The same, as if everything that slides out had gone already.
-    fn stays_on_screen(&self, entry: EntryIndex) -> bool {
-        self.is_shown(entry, |entry| self.stays_on_screen(entry))
-    }
-
-    fn is_shown(&self, entry: EntryIndex, is_child_shown: impl Fn(EntryIndex) -> bool) -> bool {
         let entry = &self.entries[entry];
         !entry.hidden
             && match &entry.shows {
                 Shows::Mod(_) | Shows::Pages => true,
                 Shows::Split { children, .. } => {
-                    children.iter().any(|&child| is_child_shown(child))
+                    children.iter().any(|&child| self.takes_space(child))
                 }
             }
-    }
-
-    /// How long it is drawn along its row or column, if that doesn't depend on the others.
-    pub fn length_now(&self, entry: EntryIndex) -> Option<Pixels> {
-        let entry = &self.entries[entry];
-        entry.length_while_sliding.or(entry.size)
     }
 
     /// The side of the window that a panel touches when it is docked. Hidden entries beside it
@@ -276,11 +270,11 @@ impl LayoutTree {
                 let is_in_the_way = match edge.is_at_start() {
                     true => children
                         .take(place.unwrap_or_default())
-                        .any(|child| self.stays_on_screen(child)),
+                        .any(|child| self.takes_space(child)),
                     false => children
                         .rev()
                         .take_while(|&child| child != pair[1])
-                        .any(|child| self.stays_on_screen(child)),
+                        .any(|child| self.takes_space(child)),
                 };
                 if is_in_the_way {
                     return false;
@@ -301,19 +295,6 @@ impl LayoutTree {
             false => [own, others],
         };
         in_order.into_iter().flatten().find(|&edge| touches(edge))
-    }
-
-    /// Whether everything before it in its row or column is hidden.
-    pub fn is_first_on_screen(&self, entry: EntryIndex) -> bool {
-        let mut splits = self.entries.iter().filter_map(|entry| match &entry.shows {
-            Shows::Split { children, .. } => Some(children),
-            _ => None,
-        });
-        let around_it = splits.find(|children| children.contains(&entry));
-        around_it.is_some_and(|children| {
-            let mut before = children.iter().take_while(|&&child| child != entry);
-            !before.any(|&child| self.stays_on_screen(child))
-        })
     }
 
     /// The hidden panels that come in when the mouse is at their edge: for each edge, the
@@ -357,16 +338,35 @@ impl LayoutTree {
         Some(pairs.find(is_across)?[1])
     }
 
-    /// What goes from the screen with a hidden panel, or comes back with it: the outermost
-    /// entry that has nothing else in it first, and the panel last. Empty if the panel isn't
-    /// hidden, or is alone in the window.
-    pub fn find_what_goes_with(&self, panel: EntryIndex) -> Vec<EntryIndex> {
-        let mut path = self.find_path_to(panel).unwrap_or_default();
-        let outermost = path.iter().position(|&entry| !self.stays_on_screen(entry));
-        match outermost {
-            Some(outermost) if outermost > 0 => path.split_off(outermost),
-            _ => Vec::new(),
+    /// Where a hidden panel would be docked: the row or column that is on screen now, and the
+    /// entry in it that comes back with the panel, which is the panel itself or what is around
+    /// it. `None` if it isn't hidden, or is alone in the window.
+    pub fn find_place_of_hidden_panel(
+        &self,
+        panel: EntryIndex,
+    ) -> Option<(EntryIndex, EntryIndex)> {
+        let path = self.find_path_to(panel)?;
+        let pair = path.windows(2).find(|pair| !self.takes_space(pair[1]))?;
+        self.takes_space(pair[0]).then_some((pair[0], pair[1]))
+    }
+
+    /// What `ask` says of the layout as if this panel was on screen.
+    pub fn ask_with_panel_shown<T>(
+        &mut self,
+        panel: EntryIndex,
+        ask: impl FnOnce(&Self) -> T,
+    ) -> T {
+        let path = self.find_path_to(panel).unwrap_or_default();
+        let hidden: Vec<_> = path
+            .iter()
+            .map(|&entry| self.entries[entry].hidden)
+            .collect();
+        self.show_panel(panel);
+        let answer = ask(self);
+        for (entry, hidden) in path.into_iter().zip(hidden) {
+            self.entries[entry].hidden = hidden;
         }
+        answer
     }
 
     fn find_path_to(&self, entry: EntryIndex) -> Option<Vec<EntryIndex>> {
@@ -619,8 +619,6 @@ impl LayoutReader {
             resizable: entry.resizable.unwrap_or(true),
             hidden: entry.hidden.unwrap_or(false),
             shows_at_edge_if_hidden,
-            is_sliding_out: false,
-            length_while_sliding: None,
         });
         Ok(self.entries.len() - 1)
     }
