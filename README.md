@@ -42,6 +42,12 @@ To try a data mod, open the example with two bookmark panels that share one list
 ./run.sh --config examples/bookmarks-test
 ```
 
+To change the defaults that ship with the browser, open them from this repository, and choose the one called `edit-…` in **Mods → Load Config** the first time. What you save in [`configs/`](configs) shows at once, and is in the app the next time it is built:
+
+```sh
+./run.sh --config edit-defaults
+```
+
 To try every [hook](docs/12-hooks-plan.md#the-hooks) by hand, open the [test config](test-config). A checklist says what to do and what should happen, and ticks what worked. Below it is a log of every event. `cargo test` does the same steps:
 
 ```sh
