@@ -24,17 +24,25 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 | Can the app open the panel on a username or password field in a page? | **Yes**, on both |
 | Does macOS 27's own key icon show in the field? | **Yes**, and the app is told when it is clicked |
 | Does the panel open after a click on the icon? | **Only if the field loses the focus and gets it back first.** Otherwise the request is accepted and nothing shows |
-| Does picking a login fill the page? | **Yes, but only the field with the key.** Picked in the username field, it filled the email and not the password. The page got `beforeinput`, `input` and `change`, as if you had typed. Picking in the password field is [not tested yet](#step-0-check-that-it-fills-s) |
+| Does picking a login fill the page? | **Yes, but one field at a time.** The panel asks whether you want the email or the password, and fills only the field with the key |
+| Does one pick fill two native fields of the browser, marked as username and password? | **Yes, both, as soon as you pick the login** |
 | Can the key be turned on when you click into a field, not before? | **Yes** |
 | Does the key work again in another field, after the panel has closed? | **Yes** |
 | May we start Apple's helper for Chrome's iCloud Passwords extension ourselves? | **No.** Its signature names the browsers that may start it. Others report that macOS stops it at once for any other app |
 
 ## How it works
 
-1. A script of the browser, in a JavaScript world of its own, sets `autofillButtonType = "credentials"` on login fields. WebKit then draws the key. Only a world with `autofillScriptingEnabled` can do that, so websites can't. This is public API since macOS 27.
+**The browser lets macOS fill two native fields of its own, and copies the login into the page.** That way one pick fills both fields.
+
+1. A script of the browser, in a JavaScript world of its own, sets `autofillButtonType = "credentials"` on the login field that you click into. WebKit then draws the key. Only a world with `autofillScriptingEnabled` can do that, so websites can't. This is public API since macOS 27.
 2. A click on it calls `_webView:didClickAutoFillButtonWithUserInfo:` on the page's UI delegate. **Private API.**
-3. The browser takes the focus off the field and puts it back, waits about 0.15 s, and sends `_handleInsertFromPasswordsCommand:` to `NSApplication`. **Private API.** It is what Edit → AutoFill → Passwords… sends in every app.
-4. macOS shows the panel at the field, asks for Touch ID, and types the login into the page. **The browser never asks for your passwords or handles them.** The page gets them, as in Safari.
+3. The browser lays two nearly invisible native fields over the field in the page, marked as username and password. It focuses the password one and sends it `_handleInsertFromPasswordsCommand:`. **Private API.** It is what Edit → AutoFill → Passwords… sends in every app.
+4. macOS shows the panel, asks for Touch ID, and fills both native fields.
+5. The browser checks that the tab still shows the same website, writes the login into the form, and empties and removes its own fields.
+
+**The browser holds your password for a moment**, between steps 4 and 5. It must never be saved, logged, put into an error or given to a mod. The script gets it as an argument in the browser's own world, never as part of its source.
+
+**The simpler way** is to open the panel on the field in the page. Then the browser never holds a password, but each login takes two picks, and each time you choose between email and password. Use it if the native fields turn out to be unreliable.
 
 **If Apple removes one of the two private names**, the browser must notice and leave out the key, not crash: check with `respondsToSelector:` before each launch of the feature. Nothing else depends on it. We already can't be in the Mac App Store, so private API costs nothing new.
 
@@ -42,7 +50,7 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 
 | Part | Where | Why there |
 |---|---|---|
-| Finding login fields, the key, the focus and the panel | **Web engine**, in a new file `src/web/password_panel.rs` | Only this box knows WebKit |
+| Finding login fields, the key, the native fields, the panel and filling the page | **Web engine**, in a new file `src/web/password_panel.rs` | Only this box knows WebKit |
 | Asking for the panel on the page on screen | **Browser**, through one new function of `WebPage`: `open_password_panel()` | It knows which page that is |
 | `browser.openPasswordPanel` | **Actions** | So that a key, a menu item or a mod can open it |
 | A menu item and a key | The default configs | You can change them |
@@ -51,28 +59,21 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 
 ## Steps
 
-### Step 0: check that it fills (S)
+### Step 0: check that it fills (done)
 
-**Half done.** The username field fills. Two questions are left, for the same test app:
+Tested by the user with real logins on 16 December 2026. Opening the panel on the page's field fills one field for each pick. Two native fields are both filled by one pick. **So we use the native fields.**
 
-```sh
-/private/tmp/claude-501/s/631442823240/scratchpad/autofill-probe/PasswordPanelTest.app/Contents/MacOS/panel
-```
+In that test they were visible. Nearly invisible ones over a page are read in Zigzag, which needed several fixes, so that comes first in step 1.
 
-It is in a temporary folder that macOS may empty.
+### Step 1: a key or menu item opens the panel (M)
 
-| Test | Question | Then |
-|---|---|---|
-| **A**: the key in the password field | Is the password filled, and maybe the username too? | If only the password is, each login takes two picks |
-| **B**: two native fields, marked as username and password | Does one pick fill both? | If so, the fallback gives one pick for both |
+`browser.openPasswordPanel` does steps 3 to 5 above for the login field that has the focus, and otherwise for the first visible password field of the page.
 
-**The fallback** (read in Zigzag, for macOS 26 and older): put two nearly invisible native fields over the page's field, let macOS fill those, and copy the login into the page. It is worse: the browser then holds the password for a moment, and Zigzag needed many fixes for it. Only build it if two picks for each login are too annoying.
+- If the page shows only one of the two fields, such as when a login has two steps, only that one is filled.
+- The native fields go away after a pick, on Escape, on a click elsewhere, when the tab changes, and after 60 s.
+- The focus goes back to the page.
 
-### Step 1: a key or menu item opens the panel (S)
-
-`browser.openPasswordPanel` opens the panel on the login field that has the focus, and otherwise on the first visible password field of the page.
-
-**Done when** the menu item opens the panel on a real login page, and does nothing on a page without a login field.
+**Done when** one pick fills both fields on a real login page, nothing happens on a page without a login field, and nothing is filled if the tab went to another website in between.
 
 ### Step 2: the key in login fields (S)
 
