@@ -5,9 +5,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import { renderWindowDragArea } from "core/component-library";
-import { readFromDataMod } from "core/data";
 import {
-  closeTab, getShownTab, goBackInTab, goForwardInTab, navigateTab, openTab, reloadTab,
+  closeTab, getShownTab, goBackInTab, goForwardInTab, navigateTab, openTab, reloadTab, showTab,
 } from "core/tabs";
 import { getTheme } from "core/theme";
 import { Image } from "core/ui";
@@ -38,12 +37,14 @@ export class BarsOfInternetExplorer {
    * @param {import("./context-menu.js").ContextMenu} parts.menu
    * @param {import("./address-field.js").AddressField} parts.addressField
    * @param {() => void} parts.openNewTab
+   * @param {() => import("core/tabs").Tab[]} parts.findPinnedTabs
    * @param {(cx: any, act: () => Promise<unknown>) => void} parts.run Runs an action, and remembers why it failed.
    */
-  constructor({ menu, addressField, openNewTab, run }) {
+  constructor({ menu, addressField, openNewTab, findPinnedTabs, run }) {
     this.menu = menu;
     this.addressField = addressField;
     this.openNewTab = openNewTab;
+    this.findPinnedTabs = findPinnedTabs;
     this.run = run;
     /** The name of the toolbar button under the mouse, or `null`. It has its colours. */
     this.hovered = null;
@@ -129,10 +130,7 @@ export class BarsOfInternetExplorer {
         { label: "Find (on This Page)...", image: "toolbar-colour/find.png", isDisabled, onChoose: (cx) => this.run(cx, () => runAction("find-in-page.openFloatingPanel")) },
       ];
       case "View": return [
-        { label: "Larger Text", image: "toolbar-colour/font-size.png", isDisabled, onChoose: (cx) => this.run(cx, () => runAction("browser.zoomIn")) },
-        { label: "Smaller Text", isDisabled, onChoose: (cx) => this.run(cx, () => runAction("browser.zoomOut")) },
-        { label: "Normal Text Size", isDisabled, onChoose: (cx) => this.run(cx, () => runAction("browser.resetZoom")) },
-        { label: "Refresh", image: "toolbar-colour/refresh.png", isDisabled, startsGroup: true, onChoose: () => reloadTab(tab.id) },
+        { label: "Refresh", image: "toolbar-colour/refresh.png", isDisabled, onChoose: () => reloadTab(tab.id) },
         { label: "Full Screen", image: "toolbar-colour/fullscreen.png", onChoose: () => window.toggle_fullscreen() },
       ];
       case "Go": return [
@@ -149,16 +147,18 @@ export class BarsOfInternetExplorer {
     }
   }
 
-  /** For the menu, the toolbar button and Links. @returns {Choice[]} */
+  /** For the menu, the toolbar button and Links. Favorites are the pinned tabs. @returns {Choice[]} */
   listFavoriteChoices() {
     const tab = getShownTab();
-    const favorites = readFromDataMod("favorites", "list").data ?? [];
-    const saved = favorites.find(({ url }) => url === tab?.url);
-    const change = saved
-      ? { label: "Remove from Favorites", image: "toolbar-colour/delete.png", onChoose: (cx) => this.run(cx, () => runAction("favorites.remove", { id: saved.id })) }
-      : { label: "Add to Favorites", image: "toolbar-colour/add-to-favorites.png", isDisabled: !tab, onChoose: (cx) => this.run(cx, () => runAction("favorites.add", { url: tab.url, title: tab.title })) };
-    return [change, ...favorites.slice(0, MOST_FAVORITES_IN_MENU).map(({ url, title }, place) => ({
-      label: title, image: "icons/favorites-16.png", startsGroup: place === 0, onChoose: () => this.openAddress(url),
+    const pinnedTabs = this.findPinnedTabs();
+    const isPinned = pinnedTabs.some(({ id }) => id === tab?.id);
+    return [{
+      label: isPinned ? "Remove from Favorites" : "Add to Favorites",
+      image: `toolbar-colour/${isPinned ? "delete" : "add-to-favorites"}.png`,
+      isDisabled: !tab,
+      onChoose: (cx) => this.run(cx, () => runAction("tab-organizer.setPinned", { tabId: tab.id, on: !isPinned })),
+    }, ...pinnedTabs.slice(0, MOST_FAVORITES_IN_MENU).map(({ id, title, url }, place) => ({
+      label: title || url, image: "icons/favorites-16.png", startsGroup: place === 0, onChoose: () => showTab(id),
     }))];
   }
 
