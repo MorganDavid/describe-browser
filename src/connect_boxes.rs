@@ -73,7 +73,7 @@ pub struct OutsideWorld {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
 }
 
-const YOUR_MODS_ARE_OFF: &str = "Running without your mods: the browser is using its built-in default-modern config. Your own \
+const YOUR_MODS_ARE_OFF: &str = "Running without your mods: the browser is using a template from the app. Your own \
      files are unchanged. To use them again, choose Mods → Restart With Your Mods.";
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
@@ -541,15 +541,13 @@ mod tests_of_core_actions;
 #[cfg(test)]
 mod tests_of_core_page;
 #[cfg(test)]
-mod tests_of_default_modern;
-#[cfg(test)]
-mod tests_of_default_traditional;
-#[cfg(test)]
 mod tests_of_downloads;
 #[cfg(test)]
 mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_hooks;
+#[cfg(test)]
+mod tests_of_horizontal_tabs_template;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
 #[cfg(test)]
@@ -562,6 +560,8 @@ mod tests_of_shortcuts;
 mod tests_of_site_mods;
 #[cfg(test)]
 mod tests_of_test_config;
+#[cfg(test)]
+mod tests_of_vertical_tabs_template;
 
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]
@@ -630,8 +630,8 @@ mod tests {
     /// A browser that opens in a folder with this file uses only the shipped mods.
     pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
     /// The `shortcuts.json` of a test that has none. Cmd+N opens the start page at once.
-    /// Cmd+T, Cmd+F and Cmd+Shift+J are off, because each needs a box that few layouts of tests have.
-    pub(super) const CMD_N_OPENS_A_TAB: &str = r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null, "cmd-f": null, "cmd-shift-j": null }"#;
+    /// Cmd+F is off, because it needs a box that few layouts of tests have.
+    pub(super) const CMD_N_OPENS_A_TAB: &str = r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-l": "address-bar.focusAddressField", "cmd-s": "vertical-tabs.showOrHidePanel", "cmd-f": null }"#;
     /// Simple mods that no template has. Their code is in `test-config/`.
     const MODS_OF_TESTS: [&str; 5] = [
         "address-bar",
@@ -643,7 +643,7 @@ mod tests {
     /// Chooses the config `test`, at `setup/configs/test/`.
     pub(super) const SETTINGS_OF_TESTS: &str = r#"{ "config": "test" }"#;
     /// The `layout.json` of a test that has none: the one that the browser had before
-    /// default-modern, with an address bar.
+    /// there were templates, with an address bar.
     pub(super) const LAYOUT_OF_TESTS: &str = include_str!("../tests/layout-of-tests.json");
     /// A browser that opens in a folder with this file gets no config from the tests, as for
     /// someone who opens it for the first time.
@@ -823,10 +823,7 @@ export default class TestMod extends View {{
             return "test".into();
         };
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
-        settings["config"]
-            .as_str()
-            .unwrap_or("default-modern")
-            .into()
+        settings["config"].as_str().unwrap_or_default().into()
     }
 
     /// Like the app's own folder, `Resources`. This repository is arranged the same way, except
@@ -842,7 +839,7 @@ export default class TestMod extends View {{
         let manifest = r#"{ "manifest_version": 3, "name": "uBlock Origin Lite", "version": "1" }"#;
         folder.write(&format!("{ad_blocker}/manifest.json"), manifest);
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-        for name in ["configs", "shortcuts.json", "themes"] {
+        for name in ["templates", "shortcuts.json", "themes"] {
             symlink(repository.join(name), app.join(name)).unwrap();
         }
         for app_mod in std::fs::read_dir(repository.join("mods"))
@@ -852,6 +849,18 @@ export default class TestMod extends View {{
             symlink(app_mod.path(), app.join("mods").join(app_mod.file_name())).unwrap();
         }
         app
+    }
+
+    /// Chooses a config that is a copy of this template, with its name.
+    pub(super) fn write_config_from_template(folder: &TemporaryFolder, template: &str) {
+        let settings = format!(r#"{{ "config": "{template}" }}"#);
+        folder.write("setup/settings.json", &settings);
+        let configs = folder.path().join("setup/configs");
+        std::fs::create_dir_all(&configs).unwrap();
+        let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+        let mut copy = std::process::Command::new("cp");
+        copy.arg("-R").arg(templates.join(template)).arg(configs);
+        assert!(copy.status().unwrap().success());
     }
 
     /// Those that its layout and most tests use, unless the test has its own: links to the app
@@ -1742,26 +1751,35 @@ export default class Field extends View {
     }
 
     #[gpui::test]
-    fn a_broken_layout_shows_why_and_the_shipped_one_is_used(cx: &mut TestAppContext) {
+    fn a_broken_layout_shows_why_and_only_the_page(cx: &mut TestAppContext) {
         let (setup, cx) = open_with(Some("{ \"row\": [\n oops"), &[], cx);
         {
             let problems = setup.problems.borrow();
             assert_eq!(problems.len(), 2, "{problems:?}");
             assert!(problems[0].contains("setup/configs/test/layout.json"));
             assert!(problems[0].contains("line 2"));
-            assert!(problems[1].starts_with("Using the layout in "));
+            assert!(problems[1].contains("only the page is shown"));
         }
+        assert!(cx.debug_bounds("panel vertical-tabs").is_none());
         let errors = bounds_of("layout-problems", cx);
-        let tabs = bounds_of("panel vertical-tabs", cx);
-        assert_eq!(tabs.top(), px(0.));
-        // That of default-modern.
-        assert_eq!(tabs.size.width, px(250.));
         let pages = bounds_of("pages", cx);
-        assert_eq!(pages.left(), tabs.right());
+        assert_eq!(pages.left(), px(0.));
         assert_eq!(
             (errors.left(), errors.bottom()),
             (pages.left(), pages.top())
         );
+
+        // The same without one.
+        std::fs::remove_file(setup.folder.path().join("setup/configs/test/layout.json")).unwrap();
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1, "{text}");
+        assert!(text.contains("layout.json: could not be read"), "{text}");
+
+        setup
+            .folder
+            .write("setup/configs/test/layout.json", LAYOUT_OF_TESTS);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+        assert!(cx.debug_bounds("panel vertical-tabs").is_some());
     }
 
     #[gpui::test]

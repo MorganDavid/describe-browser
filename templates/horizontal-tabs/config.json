@@ -1,5 +1,5 @@
 {
   "$schema": "../../reference/schemas/config.schema.json",
-  "name": "Default traditional",
+  "name": "Horizontal tabs",
   "description": "Tabs in one bar above the page, with the address in the tab on screen. A new tab is blank, and ready for an address."
 }

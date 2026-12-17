@@ -9,6 +9,10 @@ export const SHORTCUTS = [
   {
     from: "test-config/configs/checklist/shortcuts.json",
     shortcuts: [
+      { key: "cmd-t", name: "Cmd+T", does: "Opens a box to search, or to type an address for a new tab" },
+      { key: "cmd-shift-j", name: "Cmd+Shift+J", does: "Opens the list of downloads" },
+      { key: "cmd-l", name: "Cmd+L", does: "Selects the address, so that you can type another" },
+      { key: "cmd-s", name: "Cmd+S", does: "Hides the list of tabs, or shows it again" },
       { key: "cmd-1", name: "Cmd+1", does: "Opens example.com in a new tab" },
       { key: "cmd-2", name: "Cmd+2", does: "Opens the test page, like the button above" },
       { key: "cmd-shift-b", name: "Cmd+Shift+B", does: "Hides the address bar, or shows it again" },
@@ -20,7 +24,6 @@ export const SHORTCUTS = [
   {
     from: "shortcuts.json of the browser",
     shortcuts: [
-      { key: "cmd-t", name: "Cmd+T", does: "Opens a box to search, or to type an address for a new tab" },
       { key: "cmd-f", name: "Cmd+F", does: "Opens a small box to search the page" },
       { key: "cmd-g", name: "Cmd+G", does: "Goes to the next match, if that box is open" },
       { key: "cmd-shift-g", name: "Cmd+Shift+G", does: "Goes to the previous match, if that box is open" },
@@ -28,10 +31,7 @@ export const SHORTCUTS = [
       { key: "cmd-w", name: "Cmd+W", does: "Closes the tab on screen" },
       { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },
       { key: "ctrl-shift-tab", name: "Ctrl+Shift+Tab", does: "Shows the previous tab in the list" },
-      { key: "cmd-shift-j", name: "Cmd+Shift+J", does: "Opens the list of downloads" },
-      { key: "cmd-l", name: "Cmd+L", does: "Selects the address, so that you can type another" },
       { key: "cmd-shift-l", name: "Cmd+Shift+L", does: "Opens the passwords of macOS for the login field you are in" },
-      { key: "cmd-s", name: "Cmd+S", does: "Hides the list of tabs, or shows it again" },
       { key: "cmd-r", name: "Cmd+R", does: "Reloads the page" },
       { key: "cmd-=", name: "Cmd+=", does: "Makes the page larger" },
       { key: "cmd-+", name: "Cmd++", does: "Makes the page larger" },

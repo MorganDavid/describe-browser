@@ -73,13 +73,13 @@ impl ReferenceFolder {
     }
 
     /// Replaces everything from the last start. Each file has a name and its text. Each of
-    /// `default_configs` is copied from the app's `configs/`.
+    /// `templates` is copied from the app's `templates/`.
     pub fn write(
         &self,
         types: &[(String, String)],
         component_library: &[(&str, &str)],
         shipped_folder: &Path,
-        default_configs: &[&str],
+        templates: &[&str],
     ) -> Result<()> {
         fs::create_dir_all(&self.folder)
             .with_context(|| format!("could not create {}", self.folder.display()))?;
@@ -119,25 +119,24 @@ impl ReferenceFolder {
             write_link(&links.join(name), &name.to_string_lossy(), is_site_mod)?;
         }
         // Their `$schema` paths are those of `configs/<name>/`, so that a copy works as it is.
-        let configs = self.make_empty_folder("configs")?;
-        for name in default_configs {
+        let copies = self.make_empty_folder("templates")?;
+        for name in templates {
             copy_if_there(
-                &shipped_folder.join("configs").join(name),
-                &configs.join(name),
+                &shipped_folder.join("templates").join(name),
+                &copies.join(name),
             )?;
+        }
+        // From earlier versions, so that no agent reads old ones.
+        for old in ["configs", "built-in-mods"] {
+            fs::remove_dir_all(self.folder.join(old)).ok();
         }
         Ok(())
     }
 
-    /// A file in `reference/configs/` that isn't the same as in the app, because someone
+    /// A file in `reference/templates/` that isn't the same as in `original`, because someone
     /// edited it, or `None`. Such edits never run.
-    pub fn find_edit_of_default_config(
-        &self,
-        shipped_folder: &Path,
-        name: &str,
-    ) -> Option<PathBuf> {
-        let copy = self.folder.join("configs").join(name);
-        find_difference(&shipped_folder.join("configs").join(name), &copy)
+    pub fn find_edit_of_template(&self, original: &Path, name: &str) -> Option<PathBuf> {
+        find_difference(original, &self.folder.join("templates").join(name))
     }
 
     /// Another version of the browser may have had other files in it.

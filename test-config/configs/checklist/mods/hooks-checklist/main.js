@@ -126,7 +126,7 @@ const STEPS = [
     id: "a_missing_config_is_explained",
     title: "Name a config that isn't there",
     todo: "Set \"config\" in test-config/settings.json to \"nowhere\". Press Cmd+Q, and run ./open-test-config.sh again. Set it back to \"checklist\" afterwards, and open it again.",
-    expected: "The browser opens with default-modern: tabs on the left, without these panels. The window says that there is no configs/nowhere, and names checklist.",
+    expected: "The browser opens with the template horizontal-tabs: tabs in a bar above the page, without these panels. The window says that there is no configs/nowhere, and names checklist.",
   },
   {
     id: "tabs_show_the_icon_of_their_website",
@@ -612,7 +612,7 @@ const STEPS = [
     id: "the_menu_lists_every_config",
     title: "See your configs in the menu",
     todo: "Open Mods → Load Config. Then copy the folder test-config/configs/checklist-other to test-config/configs/copy, and look again. Delete the copy afterwards.",
-    expected: "Checklist, with a tick, and Checklist Other are above a line, and Default modern is below it. The copy is there within 2 seconds. While two have the same name, the name of the folder is behind it.",
+    expected: "It lists Checklist, with a tick, and Checklist Other. The copy is there within 2 seconds. While two have the same name, the name of the folder is behind it.",
   },
   {
     id: "a_mistake_in_the_settings_stops_the_menu",
@@ -645,9 +645,9 @@ const STEPS = [
     expected: "It warns that mods/ at the top of the setup folder isn't read, and says to move it into configs/checklist/mods.",
   },
   {
-    id: "edits_to_a_default_config_are_explained",
-    title: "Edit a copy of a default",
-    todo: "Add a space to test-config/reference/configs/default-modern/layout.json, and run the same check.",
+    id: "edits_to_a_template_are_explained",
+    title: "Edit a copy of a template",
+    todo: "Add a space to test-config/reference/templates/vertical-tabs/layout.json, and run the same check.",
     expected: "It warns at once that an edit in reference/ never runs, and says to edit configs/checklist instead. The next start of the browser writes the file again.",
   },
   {

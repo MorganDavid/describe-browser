@@ -1319,11 +1319,11 @@ mod tests {
     }
 
     fn understand(layout: &str) -> ChosenLayout {
-        let layout = choose_layout(vec![TextFile {
+        let layout = choose_layout(TextFile {
             path: "layout.json".into(),
             text: Ok(layout.into()),
-        }]);
-        assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        });
+        assert_eq!(layout.error, None);
         layout
     }
 

@@ -1,5 +1,9 @@
 {
   "$schema": "../../reference/schemas/shortcuts.schema.json",
+  "cmd-t": "search-box.openFloatingPanel",
+  "cmd-shift-j": "downloads-list.openFloatingPanel",
+  "cmd-l": "address-bar.focusAddressField",
+  "cmd-s": "vertical-tabs.showOrHidePanel",
   "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "example.com" } },
   "cmd-2": "hooks-checklist.openTestPage",
   "cmd-shift-b": "address-bar.showOrHidePanel",

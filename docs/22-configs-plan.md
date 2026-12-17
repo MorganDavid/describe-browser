@@ -1,6 +1,6 @@
 # 22. Configs: plan
 
-Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [below](#decided).
+Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [below](#decided). On 17 December 2026, [templates and app mods](#templates-and-app-mods) replaced part of it.
 
 **The goal: a config is one complete, shareable folder that says how the browser looks and behaves.** People have several, and switch between them. Only the one in use runs.
 
@@ -15,22 +15,52 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 | 3. [Explain old habits](#step-3-explain-old-habits-s) | S | **Done** |
 | Later: [default-traditional, sharing](#later) | | Not planned in detail |
 
+## Templates and app mods
+
+**The rule: the app's code is ours to update, and a config is the user's. A mod runs only if it has a folder in `configs/<config>/mods/`.** Decided on 17 December 2026. It replaces everything below about `default-modern`, `default-traditional`, built-in mods that run by themselves, and the copy behind yours: decisions 1, 5, 11, 13 and 16, and the defaults in decision 12.
+
+**A mod folder is one of these:**
+
+- **The user's own code.**
+- **A link to an app mod:** a `mod.json` with only `"use": "core/history"`, and an `AGENTS.md` and `CLAUDE.md` that say how to put the code there instead. The folder has the name of the app mod.
+
+**Where each shipped mod is:**
+
+- **App mods, linked:** `ublock-origin-lite`, `history`, `downloads`, `tab-organizer`, `find-in-page`, `installed-mods-list`. They are in `mods/`.
+- **Code in the templates:** `vertical-tabs`, `search-box`, `horizontal-tabs`, `new-tab`, `tab-opener`, `downloads-list`, `history-page`.
+- **Only in the tests and `test-config/`:** `address-bar`, and the old `vertical-tabs`, `search-box`, `tab-opener` and `downloads-list`.
+
+**Templates** are whole configs in `templates/`: `vertical-tabs` and `horizontal-tabs`. Each has its code, its links, and every shortcut.
+
+- The browser copies one to make a config, and never changes a config after that.
+- If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, with an error that says so.
+- `reference/templates/`, `reference/app-mods/` and `reference/app-mod-links/` are for reading and copying. They replace `reference/configs/` and `reference/built-in-mods/`.
+
+**Names are a contract.** The app mod `downloads` opens `downloads-list`, and the component library calls `tab-opener`. Both are the user's code. If one is missing, the caller says so in `check` and carries on.
+
+**The built-in `shortcuts.json`** has only keys of the browser and of app mods. A line is skipped if the config has no folder for its mod.
+
+**A config needs a `layout.json`.** Without one, that is an error, and only the page shows.
+
+**Configs from before this** have no links, so `history` and the others don't run in them. Nothing moves them: make a new one from a template.
+
 ## The setup folder afterwards
 
 ```
 ~/.config/change-browse/            the setup folder; the agent is opened here
   AGENTS.md, SKILL.md, CLAUDE.md    written by the browser, as now
   reference/                        written by the browser at every start, never edited
-    configs/default-modern/         a copy of the default, to copy from
+    templates/                      a copy of each template, to copy from
+    app-mods/, app-mod-links/       the code of each app mod, and a link to it
   jsconfig.json                     written by the browser, for the config in use
   settings.json                     personal: "config", and siteMods.neverOn
   configs/                          only the user's own configs
     my-config/
       config.json                   name, description, theme (light and dark)
       layout.json
-      shortcuts.json                only what differs from the built-in shortcuts
+      shortcuts.json
       themes/
-      mods/                         view, data and site mods that aren't built in, or are changed
+      mods/                         every mod that runs: its code, or a link to an app mod
 ```
 
 ```json
@@ -41,7 +71,7 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 { "$schema": "../../reference/schemas/config.schema.json", "name": "My config", "description": "Tabs on the left.", "theme": { "dark": "my-dark" } }
 ```
 
-`config` is the name of a folder in `configs/`, or of a default: `default-modern`, and later `default-traditional`. Without it, the config is `default-modern`. A default runs from the app. A folder in `configs/` whose name starts with `default-` is refused, with an error that says to rename it.
+`config` is the name of a folder in `configs/`.
 
 ## Decided
 
@@ -68,14 +98,12 @@ By the owner, before this plan:
 
 | What | First | Then |
 |---|---|---|
-| A mod | `configs/<in use>/mods/<name>/` | The built-in `mods/<name>/` in the app |
-| `layout.json` | The config's | default-modern's, in the app |
+| A mod | `configs/<in use>/mods/<name>/` | Nowhere. If that is a link, `mods/<name>/` in the app |
+| `layout.json` | The config's | Nowhere |
 | `shortcuts.json` | The config's, for the keys it has | The built-in one, for every other key |
 | A theme | The config's `themes/` | The built-in `default-light` and `default-dark` |
 | Which themes | `theme` in `config.json` | `default-light` and `default-dark` |
-| Which config, `neverOn` | `settings.json` | default-modern, no sites |
-
-**Built-in mods run in every config**, also data and site mods such as `history` and the ad blocker. A config can replace one with a copy of the same name, but can't leave it out ([decided](#decided)).
+| Which config, `neverOn` | `settings.json` | The template `horizontal-tabs`, no sites |
 
 ## Saved data
 
@@ -110,9 +138,10 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 
 | Case | At the start | While open |
 |---|---|---|
-| No `config` in `settings.json`, or no `settings.json` | default-modern. Not an error | If another config is in use, the notice offers default-modern |
-| `config` names no folder, or isn't a folder name | default-modern, and an error: "There is no `configs/foo`. There are: …" | That error, and no notice to restart |
-| `settings.json` isn't JSON | default-modern, and an error | That error, and no notice. Site mods keep their `neverOn`, as today |
+| No `config` in `settings.json` | The template `horizontal-tabs`, and an error | That error, and no notice to restart |
+| `config` names no folder, or isn't a folder name | The same, and an error: "There is no `configs/foo`. There are: …" | That error, and no notice |
+| `settings.json` isn't JSON | The same, and an error | That error, and no notice. Site mods keep their `neverOn`, as today |
+| No `layout.json`, or one with a mistake | Only the page, and an error | The last one that worked stays, and an error |
 | No `config.json`, or no `name` | Fine. The folder's name is used | |
 | `config.json` isn't JSON, or has a wrong `theme` | The config runs. The theme is chosen as for a wrong theme today | |
 | A wrong layout, mod or shortcut | As today | As today |

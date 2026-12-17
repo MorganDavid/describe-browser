@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "layout.json",
-  "description": "Where each panel of the window is, which boxes can open over the page, and the menu items. It has the whole window, and what you leave out is gone, so start from a copy of `reference/configs/default-modern/layout.json`. A config without one uses that. So keep the lines in `floating` and `menu`, or Cmd+T, Cmd+F and the downloads stop working. The file itself is one entry, usually a `row`, and only that one can have `floating` and `menu`. It is plain JSON without comments, and one mistake can make the browser refuse all of it. The browser draws the lines between panels, and a mod can't choose its own place or size. The buttons of macOS are over the top left 80 × 44 pixels of the window, and no setting moves them: see \"The top of the window\" in SKILL.md. The example is the shipped file with two new mods: `notes` below the tabs, and `bookmarks-list` in a box over the page.",
+  "description": "Where each panel of the window is, which boxes can open over the page, and the menu items. It has the whole window, and what you leave out is gone, and without this file only the page shows. `reference/templates/` has examples. Keep the lines in `floating` and `menu`, or Cmd+T, Cmd+F and the downloads stop working. The file itself is one entry, usually a `row`, and only that one can have `floating` and `menu`. It is plain JSON without comments, and one mistake can make the browser refuse all of it. The browser draws the lines between panels, and a mod can't choose its own place or size. The buttons of macOS are over the top left 80 × 44 pixels of the window, and no setting moves them: see \"The top of the window\" in SKILL.md. The example is the shipped file with two new mods: `notes` below the tabs, and `bookmarks-list` in a box over the page.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -47,7 +47,7 @@
             "default": true
           },
           "frameless": {
-            "description": "Only for a small box that draws everything itself, such as `search-box`. Leave out `width` and `height`. In the mod, the outermost element of `render()` must be the visible box, with a background, a width in `rem` and no margin. Copy how `reference/built-in-mods/search-box` does it.",
+            "description": "Only for a small box that draws everything itself, such as `search-box`. Leave out `width` and `height`. In the mod, the outermost element of `render()` must be the visible box, with a background, a width in `rem` and no margin. Copy how `reference/templates/vertical-tabs/mods/search-box` does it.",
             "type": "boolean",
             "default": false
           },

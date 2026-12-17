@@ -1,5 +1,5 @@
 // The list below the address while you type: what you typed, open tabs and pages you visited.
-// `SearchSuggestions` finds them. The rows look like those in the search box of default-modern.
+// `SearchSuggestions` finds them. The rows look like those in the search box of the template vertical-tabs.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, Popup, v_flex } from "gpui-base";

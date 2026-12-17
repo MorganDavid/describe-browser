@@ -272,19 +272,18 @@ fn the_schema_of_settings_agrees_with_the_browser(cx: &mut TestAppContext) {
         schema: "settings",
         file: "settings.json",
         good: vec![
-            json!({ "$schema": "./reference/schemas/settings.schema.json" }),
-            json!({ "config": "test" }),
-            json!({ "config": "default-modern" }),
-            json!({ "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
+            json!({ "$schema": "./reference/schemas/settings.schema.json", "config": "test" }),
+            json!({ "config": "test", "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
         ],
         bad: vec![
-            json!({ "themes": {} }),
-            json!({ "theme": { "dark": "default-light" } }),
+            json!({ "siteMods": {} }),
+            json!({ "config": "test", "themes": {} }),
+            json!({ "config": "test", "theme": { "dark": "default-light" } }),
             json!({ "config": 1 }),
-            json!({ "siteMods": { "never": [] } }),
-            json!({ "siteMods": { "neverOn": "mybank.com" } }),
-            json!({ "siteMods": { "neverOn": ["https://mybank.com/"] } }),
-            json!({ "siteMods": { "neverOn": ["*.mybank.com"] } }),
+            json!({ "config": "test", "siteMods": { "never": [] } }),
+            json!({ "config": "test", "siteMods": { "neverOn": "mybank.com" } }),
+            json!({ "config": "test", "siteMods": { "neverOn": ["https://mybank.com/"] } }),
+            json!({ "config": "test", "siteMods": { "neverOn": ["*.mybank.com"] } }),
         ],
         bad_for_us: vec![
             json!({ "config": "nowhere" }),
@@ -411,8 +410,8 @@ fn the_files_in_this_repository_fit_their_schemas() {
     let mut files: Vec<(&str, PathBuf)> = Vec::new();
     files.push(("shortcuts", repository().join("shortcuts.json")));
     let configs = [
-        "configs/default-modern",
-        "configs/default-traditional",
+        "templates/vertical-tabs",
+        "templates/horizontal-tabs",
         "test-config/configs/checklist",
         "test-config/configs/checklist-other",
         "examples/bookmarks-test/configs/bookmarks-test",
@@ -445,5 +444,38 @@ fn the_files_in_this_repository_fit_their_schemas() {
             .map(|error| error.to_string())
             .collect();
         assert!(errors.is_empty(), "{}: {errors:?}", file.display());
+    }
+}
+
+/// The browser never changes a config, so these have to be right in the templates already.
+#[gpui::test]
+fn the_templates_have_every_app_mod_and_every_shortcut(cx: &mut TestAppContext) {
+    let (setup, _) = open(None, cx);
+    let links = setup.folder.path().join("setup/reference/app-mod-links");
+    let built_in = read_json(&repository().join("shortcuts.json"));
+    for config in [
+        "templates/vertical-tabs",
+        "templates/horizontal-tabs",
+        "test-config/configs/checklist",
+        "test-config/configs/checklist-other",
+        "examples/bookmarks-test/configs/bookmarks-test",
+    ] {
+        let config = repository().join(config);
+        for link in fs::read_dir(&links).unwrap().flatten() {
+            for file in ["mod.json", "AGENTS.md", "CLAUDE.md"] {
+                let copy = config.join("mods").join(link.file_name()).join(file);
+                let expected = fs::read_to_string(link.path().join(file)).unwrap();
+                let text = fs::read_to_string(&copy).unwrap_or_default();
+                assert_eq!(text, expected, "{}", copy.display());
+            }
+        }
+        if config.starts_with(repository().join("templates")) {
+            let shortcuts = read_json(&config.join("shortcuts.json"));
+            for (key, action) in built_in.as_object().unwrap() {
+                if key != "$schema" {
+                    assert_eq!(&shortcuts[key], action, "{key} in {}", config.display());
+                }
+            }
+        }
     }
 }
