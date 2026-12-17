@@ -82,7 +82,7 @@ Compare at most three finds. For each:
 
 - **Does it do this, and from the start?** Popups and settings pages don't open here. So it must do the job with the settings it comes with. Read where it reads its settings.
 - **Would it run?** `check-before-adding` says so. Never change a stranger's manifest to make it pass.
-- **Which sites?** Only the site of the request is best. Every site is only for a request about every site.
+- **Which sites?** Only the site of the request is best. Every site is only for a request about every site. Before you add any mod for every site, also one that you wrote, say that it will run on the user's bank and email too, and wait for a yes.
 - **Can you read all of it?** A script of a few hundred lines, yes. A big extension with packed code, no.
 - **Where does it send things?** Search its code for `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon`, `http`. List the servers. For hiding something, the right number is none.
 - **Who else uses it, and is it looked after?** Many users, an update in the last year, Mozilla's recommendation, a licence.
@@ -99,7 +99,7 @@ Then take the **first** of these that fits:
 - **Filter rules**: `site.com##selector` becomes `selector { display: none !important; }`. `a:upward(b)` becomes `b:has(a)`. Leave out a rule with `:has-text(…)`, `:matches-path(…)` or `+js(…)`, or write a few lines of script for it.
 - **A userscript**: its `@match` lines become `"matches"`, and `@run-at document-start` becomes `"run_at": "document_start"`. `GM_addStyle(css)` becomes a `<style>` that you add to `document.documentElement`. A `@require` is a file to download and read too. If it needs `GM_xmlhttpRequest` or saved settings, rewrite the part you need, or go to way 2.
 - If the licence forbids changes or there is none, take only the facts, such as the names of elements, and write the code yourself.
-- Say where it came from in `mod.json`:
+- Say where it came from in `mod.json`, in this shape, also if a mod beside it does it differently:
 
 ```json
 "source": { "address": "https://greasyfork.org/scripts/437721", "version": "0.3", "licence": "GPL-3.0", "changed": true }
