@@ -2,7 +2,7 @@
 //! with `./open-test-config.sh`. Each test has the name of its step. It looks at the
 //! browser itself, and then at whether the checklist says the same.
 
-use super::{tests::*, tests_of_floating_panels::*};
+use super::{tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*};
 use crate::{
     browser::{LinkPress, PageEvent},
     fake_web_engine::make_icon_file,
@@ -1611,6 +1611,14 @@ fn a_mod_copies_the_path_of_the_setup_folder(cx: &mut TestAppContext) {
     wait_until_saves_are_noticed(cx);
     let opened = setup.web.calls(newest_tab(&setup)).pop().unwrap();
     assert!(opened.contains("setup"), "{opened}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn the_page_about_modifying_the_browser_opens_from_the_menu(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    open_page_from_menu(cx);
+    assert_eq!(copy_everything(&setup, cx), list_everything_to_copy(&setup));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

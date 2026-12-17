@@ -19,7 +19,9 @@ use crate::{
     installed_mods::InstalledMods,
     layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
-    menu_bar::{MenuBar, OpenAgainAfterQuitting, show_only_quit},
+    menu_bar::{
+        MenuBar, OpenAgainAfterQuitting, ShowHowToModifyBrowser, WhatFixedItemsCall, show_only_quit,
+    },
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{PageQuestion, ask_questions_of_pages},
@@ -49,6 +51,8 @@ use std::{
     time::Duration,
 };
 
+/// The built-in mod that explains how to modify the browser.
+const HOW_TO_MODIFY_BROWSER: &str = "mod://how-to-modify-browser";
 const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 
 /// What a browser needs from outside. Tests have their own.
@@ -418,6 +422,7 @@ fn connect_boxes(
     };
     cx.subscribe(&downloads, pass_on_download).detach();
 
+    let show_how_to_modify_browser = show_tab_from_menu(HOW_TO_MODIFY_BROWSER, &browser, window);
     let actions = Rc::new(Actions::new(
         browser,
         data_mods.clone(),
@@ -434,8 +439,11 @@ fn connect_boxes(
         actions.clone(),
         problems.clone(),
         &mod_finder,
-        count_running_downloads,
-        open_again_after_quitting,
+        WhatFixedItemsCall {
+            count_running_downloads,
+            open_again_after_quitting,
+            show_how_to_modify_browser,
+        },
         window.window_handle(),
         cx,
     );
@@ -520,6 +528,29 @@ async fn answer_questions(
         question.answer(answer);
     }
     Ok(())
+}
+
+/// For a menu item that shows what is at `address`, in the tab that has it already, if any.
+fn show_tab_from_menu(
+    address: &'static str,
+    browser: &Entity<Browser>,
+    window: &Window,
+) -> ShowHowToModifyBrowser {
+    let (browser, window) = (browser.downgrade(), window.window_handle());
+    Box::new(move |cx| {
+        let browser = browser.clone();
+        // The window may be busy while a menu item is chosen.
+        cx.defer(move |cx| {
+            let show = |_, window: &mut Window, cx: &mut App| {
+                let show = |browser: &mut Browser, cx: &mut Context<Browser>| {
+                    browser.show_or_open(address, Cause::browser(), window, cx)
+                };
+                browser.update(cx, show)
+            };
+            // Fails only if the window has closed, because a mod always opens.
+            window.update(cx, show).ok();
+        });
+    })
 }
 
 fn save_everything_before_quitting(
@@ -639,6 +670,8 @@ mod tests_of_floating_panels;
 mod tests_of_hooks;
 #[cfg(test)]
 mod tests_of_horizontal_tabs_template;
+#[cfg(test)]
+mod tests_of_how_to_modify_browser;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
 #[cfg(test)]
