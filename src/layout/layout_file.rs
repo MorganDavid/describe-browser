@@ -99,6 +99,20 @@ pub fn choose_layout(TextFile { path: file, text }: TextFile) -> ChosenLayout {
     }
 }
 
+impl ChosenLayout {
+    /// As if the file had nothing of these mods: no panels, and no menu items.
+    pub fn without_mods(mut self, is_left_out: impl Fn(&str) -> bool) -> Self {
+        self.tree.remove_panels(|panel| is_left_out(&panel.mod_id));
+        for items in [&mut self.menu.tabs, &mut self.menu.mods] {
+            items.retain(|item| {
+                let (mod_id, _) = item.runs.action.split_once('.').unwrap_or_default();
+                !is_left_out(mod_id)
+            });
+        }
+        self
+    }
+}
+
 /// Where an entry is in [`LayoutTree::entries`].
 pub(super) type EntryIndex = usize;
 
@@ -167,6 +181,11 @@ impl Shows {
         }
     }
 
+    /// A row or column without anything in it.
+    fn is_nothing(&self) -> bool {
+        matches!(self, Self::Split { children, .. } if children.is_empty())
+    }
+
     pub fn children(&self) -> &[EntryIndex] {
         match self {
             Self::Split { children, .. } => children,
@@ -183,6 +202,35 @@ impl LayoutTree {
             _ => None,
         });
         in_entries.chain(self.floating.iter().map(|floating| &floating.panel))
+    }
+
+    /// If nothing is left, the page gets the whole window.
+    fn remove_panels(&mut self, is_removed: impl Fn(&Panel) -> bool) {
+        self.floating
+            .retain(|floating| !is_removed(&floating.panel));
+        // What is in a row or column comes before it.
+        for index in 0..self.entries.len() {
+            let children = self.entries[index].shows.children().to_vec();
+            let left = children
+                .into_iter()
+                .filter(|&child| !self.entries[child].shows.is_nothing());
+            let left: Vec<_> = left.collect();
+            match &mut self.entries[index].shows {
+                Shows::Split { children, .. } => *children = left,
+                Shows::Mod(panel) if is_removed(panel) => {
+                    self.entries[index].shows = Shows::Split {
+                        axis: Axis::Horizontal,
+                        children: Vec::new(),
+                    };
+                }
+                Shows::Mod(_) | Shows::Pages => {}
+            }
+        }
+        if self.entries[self.root].shows.is_nothing() {
+            let only_pages = Self::with_only_pages();
+            self.entries = only_pages.entries;
+            self.root = only_pages.root;
+        }
     }
 
     /// Every panel that isn't floating or hidden, and isn't in something hidden.
@@ -991,6 +1039,36 @@ mod tests {
         assert_eq!(panels.len(), 1);
         assert!(layout.error.is_none());
         assert!(!layout.tree.shows_pages());
+    }
+
+    #[test]
+    fn mods_can_be_left_out() {
+        let file_with_mods = |name: &str| {
+            let text = r#"{ "row": [
+                { "mod": "a" },
+                { "column": [{ "mod": "b" }, { "mod": "b", "id": "c" }] },
+                PAGES
+              ],
+              "floating": [{ "mod": "b", "id": "d", "width": 9, "height": 9 }],
+              "menu": { "tabs": [
+                { "title": "A", "action": "a.go" }, { "title": "B", "action": "b.go" }
+              ] } }"#;
+            file("yours", &text.replace("PAGES", name))
+        };
+        let pages = r#"{ "pages": true }"#;
+        let layout = choose_layout(file_with_mods(pages)).without_mods(|mod_id| mod_id == "b");
+        let panels: Vec<_> = layout.tree.panels().map(|panel| &*panel.id).collect();
+        assert_eq!(panels, ["a"]);
+        assert_eq!(layout.tree.panels_on_screen().len(), 1);
+        assert_eq!(
+            layout.tree.entries[layout.tree.root].shows.children().len(),
+            2
+        );
+        assert_eq!(layout.menu.tabs.len(), 1);
+        assert!(layout.tree.shows_pages());
+
+        let nothing = choose_layout(file_with_mods(r#"{ "mod": "e" }"#)).without_mods(|_| true);
+        assert!(nothing.tree.shows_pages() && nothing.tree.panels().count() == 0);
     }
 
     #[test]
