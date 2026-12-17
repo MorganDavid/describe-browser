@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Favorites",
+  "description": "Remembers your favorite pages. The toolbar and the menu Favorites above the page show them.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

@@ -549,6 +549,8 @@ mod tests_of_default_modern;
 #[cfg(test)]
 mod tests_of_default_traditional;
 #[cfg(test)]
+mod tests_of_default_windows_98;
+#[cfg(test)]
 mod tests_of_downloads;
 #[cfg(test)]
 mod tests_of_floating_panels;
