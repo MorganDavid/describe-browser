@@ -73,7 +73,7 @@ export default class HowToModifyBrowser extends View {
   renderHowToOpenAgent() {
     const agent = AGENTS.find(({ id }) => id === this.chosenAgentId);
     const setupFolder = getSetupFolderPath();
-    return this.renderStep(1, "Open an agent in your setup folder")
+    return this.renderStep(1, "Open an agent in your config folder")
       .child(this.renderAgentChoice())
       .child(agent
         ? this.renderTextToPaste({
