@@ -23,14 +23,18 @@ writes that file at every start. You can't build without finding it.
 
 A config is one folder that says how the whole browser looks and behaves. The user can have several. Only the one in use runs.
 
-- `settings.json` names the config in use, as `"config"`. Without it, the config is `default-modern`.
-- A new user has `configs/my-config/`, which began as a copy of `default-modern`. Edit it directly: changes load as soon as you save. Until its first change, the browser replaces it when a new version has a better default.
+- `settings.json` names the config in use, as `"config"`.
+- A new user has `configs/my-config/`, a copy of the template that they chose the first time. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
-- `default-modern` runs from the app, and can't be edited. A copy is in `reference/configs/default-modern/`. Never edit anything in `reference/`.
-- If `settings.json` names a default, or nothing, you need a config to edit. If `configs/my-config/` exists, ask whether to use it or start a new one. To start one: `cp -R reference/configs/default-modern configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
+- The templates are `vertical-tabs` and `horizontal-tabs`. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
+- To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
+- To rename a config, change `name` in its `config.json`. Leave its folder as it is.
+- If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, and can't be edited. Ask which config the user wants, or start one.
 - Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart Browser.
-- The user can also switch without you, in Mods → Load Config. It lists every config by the `name` in its `config.json`, and the defaults. Choosing one sets `"config"` and restarts.
-- To undo everything, set `"config"` back to `default-modern`. The user's config stays.
+- The user can also switch without you, in Mods → Load Config. It lists every config by the `name` in its `config.json`. Choosing one sets `"config"` and restarts.
+- The user can make one too, in Mods → Create New Config from Template…, which restarts the browser with it.
+- To undo everything, start another config from the same template. The user's config stays.
+- If the window can't be used any more, the user can choose Mods → Restart in Safe Mode. It runs `horizontal-tabs` from the app until they choose Mods → Restart With Your Config.
 - Mods with the same name share their saved data in every config. See "Configs" in `SKILL.md`.
 
 ## To change something
@@ -39,8 +43,8 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Where panels are, their size, boxes over the page, the menus Tabs and Mods
 
-- Edit: `configs/<config>/layout.json`. Without one, the config uses default-modern's
-- Read first: `reference/schemas/layout.schema.json` and `reference/configs/default-modern/layout.json`
+- Edit: `configs/<config>/layout.json`. Never delete it: without one, only the page shows
+- Read first: `reference/schemas/layout.schema.json`, and the file itself
 
 ### Show a hidden panel when the mouse is at its edge
 
@@ -50,7 +54,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### Keyboard shortcuts
 
 - Edit: `configs/<config>/shortcuts.json`
-- Read first: `reference/schemas/shortcuts.schema.json` and `reference/defaults/shortcuts.json`
+- Read first: `reference/schemas/shortcuts.schema.json`, and the file itself
 
 ### Colours, font, text size
 
@@ -69,23 +73,23 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### What a panel shows or does
 
-- Edit: a copy of that mod in `configs/<config>/mods/<name>/`
+- Edit: that mod in `configs/<config>/mods/<name>/`. If its `mod.json` has `"use"`, it is only a link to the app: read the `AGENTS.md` in that folder first
 - Read first: "Write a mod" in `SKILL.md`, and the mod itself
 
 ### What is at the top of the window, beside the red, yellow and green buttons
 
-- Edit: a copy of the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/`
+- Edit: the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/` or `horizontal-tabs/`
 - Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved
 
 ### The start page, the search engine, what typed text means
 
-- Edit: a copy of `tab-opener` in `configs/<config>/mods/tab-opener/`
-- Read first: `reference/built-in-mods/tab-opener/main.js`
+- Edit: `configs/<config>/mods/tab-opener/main.js`
+- Read first: the same file
 
 ### Where new tabs go in the list
 
-- Edit: a copy of `tab-organizer` in `configs/<config>/mods/tab-organizer/`
-- Read first: `reference/built-in-mods/tab-organizer/main.js`
+- Edit: `tab-organizer` in `configs/<config>/mods/tab-organizer/`, which is a link at first. Its `AGENTS.md` says how to replace it with the code
+- Read first: `reference/app-mods/tab-organizer/main.js`
 
 ### Where links open, which tab is next after closing one, where downloads go
 
@@ -101,6 +105,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: a new `view` mod in `configs/<config>/mods/<name>/`, which opens at the address `mod://<name>`
 - Read first: "A mod in a tab" and "Write a mod" in `SKILL.md`, and `reference/schemas/mod.schema.json`
+
+### Turn a mod off or on
+
+- Edit: `configs/<config>/mods/<name>/mod.json`. Add `"enabled": false`, also in a link. Take the line out to turn it on
+- This is the only way: there is no switch in the window. Mods → Show All Mods… lists only mods that are on
 
 ### Something on websites
 
@@ -120,38 +129,47 @@ change-browse writes `reference/` again at every start. Never edit it.
 ### What the installed mods do
 
 - `reference/api/actions.d.ts` and `reference/api/data-mods.d.ts`: which installed mods have actions or data. They point to the code of each.
-- `reference/built-in-mods/<name>/`: read it before you change a panel that came with the browser, or for an example that works.
-- `reference/configs/default-modern/`: the default config, with its own copies of some mods. Read it before you change something while it is in use, and copy it as above.
+- `reference/app-mods/<name>/`: the code of each app mod. Read it before you change one, or for an example that works.
+- `reference/app-mod-links/<name>/`: a link to each app mod, to copy into a config that has none.
+- `reference/templates/`: what new configs begin as. Copy a file from there to get back what it was.
 
 ### Settings
 
 - `reference/schemas/`: every setting of each JSON file.
-- `reference/defaults/`: the built-in shortcuts and themes, which every config has.
+- `reference/defaults/`: the built-in themes, and the shortcuts of the browser and of app mods. Every config has them.
 
-## Mods that came with the browser
+## App mods
 
-Their code is in `reference/built-in-mods/`. They run in every config. A mod in `configs/<config>/mods/` with the same name is used instead, in that config. A config can't leave one out.
+These come with the app, which keeps them up to date. One runs only if the config has a folder with its name in `mods/`: a link, or the config's own code.
 
-default-modern has its own copies of `vertical-tabs` (with the address above the tabs), `search-box` (which also finds open tabs and visited pages), `downloads-list` and `tab-opener` (where `mod://history` opens `history-page`), in `reference/configs/default-modern/mods/`. It also has this mod of its own:
-
-- `history-page`: all visited pages, by day, in a tab at `mod://history-page`
+- **A link** is a `mod.json` with only `"use": "core/<name>"`, and perhaps `"enabled": false`. There is no code in that folder.
+- **To change one**, replace its folder with the code, as the `AGENTS.md` in it says: `rm -rf configs/<config>/mods/history && cp -R reference/app-mods/history configs/<config>/mods/history`. From then on, the app doesn't update it.
+- **To go back to the app's**, or to add one: `rm -rf configs/<config>/mods/history && cp -R reference/app-mod-links/history configs/<config>/mods/history`.
+- **Never rename one.** Its data, its shortcuts and other mods go by its name.
 
 ### View mods
 
-- `vertical-tabs`: the list of tabs, on the left
-- `address-bar`: the bar above the page
-- `search-box`: the box that Cmd+T opens
 - `find-in-page`: the box that Cmd+F opens
-- `downloads-list`: the list of downloads, on Cmd+Shift+J
-- `installed-mods-list`: the list of mods, in the menu Mods
+- `installed-mods-list`: the list of mods that are on, in the menu Mods
 
 ### Data mods
 
 - `tab-organizer`: the order, folders and pins of tabs
-- `tab-opener`: what a new tab shows, and whether typed text is an address or a search
 - `history`: visited pages and closed tabs
 - `downloads`: asks where to save each file, and remembers them
 
 ### Site mods
 
-- `ublock-origin-lite`: the ad blocker. It has no copy to read. Never copy or change it
+- `ublock-origin-lite`: the ad blocker. It has no copy to read. Never change it
+
+## Mods of the templates
+
+Their code is in the config itself, so edit it there. Each is in `mods/` of a template in `reference/templates/`.
+
+- `vertical-tabs`: the list of tabs, on the left, with the address above it. Only in the template with its name
+- `search-box`: the box that Cmd+T opens. It also finds open tabs and visited pages. Only in `vertical-tabs`
+- `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. Only in the template with its name
+- `new-tab`: what an empty new tab shows. Only in `horizontal-tabs`
+- `downloads-list`: the list of downloads, on Cmd+Shift+J. The app mod `downloads` opens it, so keep its name
+- `tab-opener`: what a new tab shows, and whether typed text is an address or a search. Parts of `core/component-library` use it, so keep its name and its actions
+- `history-page`: all visited pages, by day, in a tab at `mod://history-page`

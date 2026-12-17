@@ -1,5 +1,5 @@
 // One text field, to try a frameless floating panel with. What you type opens in a new tab. Below
-// it are the same suggestions as in default-modern, with another look: only names, to click.
+// it are the same suggestions as in the template vertical-tabs, with another look: only names, to click.
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";

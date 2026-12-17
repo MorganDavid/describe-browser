@@ -1,0 +1,5 @@
+{
+  "$schema": "../../reference/schemas/config.schema.json",
+  "name": "Vertical tabs",
+  "description": "Modern, Arc-inspired. Makes the most of your screen space."
+}

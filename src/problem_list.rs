@@ -99,7 +99,7 @@ pub struct Freeze {
     /// What the window shows. `None` if it was started again, because then there is
     /// nothing to see.
     pub in_window: Option<String>,
-    /// Whether a copy of it runs, the same or another.
+    /// Whether it runs now.
     pub runs_again: bool,
 }
 

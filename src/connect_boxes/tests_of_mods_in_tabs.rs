@@ -47,7 +47,7 @@ const SHORTCUTS: &str = r#"{
   "cmd-alt-4": { "action": "keys.openOther", "arguments": { "url": "mod://" } },
   "cmd-alt-5": { "action": "keys.openOther", "arguments": { "url": "mod://keys" } },
   "cmd-alt-6": { "action": "tab-opener.openTypedText", "arguments": { "text": "mod://mine" } },
-  "cmd-t": null, "cmd-f": null, "cmd-shift-j": null
+  "cmd-l": "address-bar.focusAddressField", "cmd-f": null
 }"#;
 
 fn prepare() -> TemporaryFolder {

@@ -15,10 +15,11 @@ use crate::{
     },
     data_mods::{DataModNews, DataMods},
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
+    first_start_screen::FirstStartScreen,
     installed_mods::InstalledMods,
     layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
-    menu_bar::{MenuBar, OpenAgainAfterQuitting},
+    menu_bar::{MenuBar, OpenAgainAfterQuitting, show_only_quit},
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{PageQuestion, ask_questions_of_pages},
@@ -39,9 +40,11 @@ use futures::{
     channel::mpsc::{UnboundedReceiver, unbounded},
     stream::select,
 };
-use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Task, Window, prelude::*};
+use gpui::{
+    AnyView, AnyWindowHandle, App, AsyncApp, Context, Entity, Render, Task, Window, prelude::*,
+};
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -73,12 +76,97 @@ pub struct OutsideWorld {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
 }
 
-const YOUR_MODS_ARE_OFF: &str = "Running without your mods: the browser is using its built-in default-modern config. Your own \
-     files are unchanged. To use them again, choose Mods → Restart With Your Mods.";
+const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
+     To use them again, choose Mods → Restart With Your Config.";
+
+const NOBODY_HAS_CHOSEN_YET: &str = "The browser is asking how to start, so there is no config yet. Ask the user to choose one \
+     of the cards in its window.";
+
+/// What is in the window: a browser, or the first start screen until a template is chosen.
+pub struct WindowContents(AnyView);
+
+impl Render for WindowContents {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+/// Fills `window` with a browser. A new user chooses a template first, and then gets the
+/// browser in the same window.
+pub fn fill_window(
+    mut outside_world: OutsideWorld,
+    print_problem: impl Fn(&str) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<WindowContents> {
+    if !outside_world.mod_finder.has_no_config_yet() {
+        let browser = connect_boxes(outside_world, print_problem, window, cx);
+        return cx.new(|_| WindowContents(browser.into()));
+    }
+    show_only_quit(cx);
+    let mod_finder = outside_world.mod_finder.clone();
+    let has_chosen = Rc::new(Cell::new(false));
+    outside_world.questions =
+        answer_until_there_is_a_browser(outside_world.questions, has_chosen.clone(), cx);
+    let waiting = Cell::new(Some((outside_world, print_problem)));
+    cx.new(|cx: &mut Context<WindowContents>| {
+        let contents = cx.entity().downgrade();
+        let templates = mod_finder.list_templates();
+        let use_template = move |template: &str, window: &mut Window, cx: &mut App| {
+            if has_chosen.get() {
+                return Ok(()); // A second click.
+            }
+            mod_finder.create_config_from_template(template)?;
+            has_chosen.set(true);
+            let Some((outside_world, print_problem)) = waiting.take() else {
+                return Ok(());
+            };
+            let contents = contents.clone();
+            // Later, because the screen is still using the window.
+            window.defer(cx, move |window, cx| {
+                let browser = connect_boxes(outside_world, print_problem, window, cx);
+                let show = |contents: &mut WindowContents, cx: &mut Context<WindowContents>| {
+                    contents.0 = browser.into();
+                    cx.notify();
+                };
+                contents.update(cx, show).ok();
+            });
+            Ok(())
+        };
+        let theme = cx.new(|cx| Theme::new(cx));
+        let screen = cx.new(|_| FirstStartScreen::new(templates, Box::new(use_template), theme));
+        WindowContents(screen.into())
+    })
+}
+
+/// Until then, says why there is nothing to check, so that no agent waits. Returns the
+/// questions from after that.
+fn answer_until_there_is_a_browser(
+    mut questions: UnboundedReceiver<Question>,
+    is_there: Rc<Cell<bool>>,
+    cx: &mut App,
+) -> UnboundedReceiver<Question> {
+    let (pass_on, for_the_browser) = unbounded();
+    cx.spawn(async move |_| {
+        while let Some(question) = questions.next().await {
+            if !is_there.get() {
+                question.answer(Answer {
+                    text: NOBODY_HAS_CHOSEN_YET.into(),
+                    exit_code: COULD_NOT_TELL,
+                    picture: Vec::new(),
+                });
+            } else if pass_on.unbounded_send(question).is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
+    for_the_browser
+}
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
-pub fn connect_boxes(
+fn connect_boxes(
     outside_world: OutsideWorld,
     print_problem: impl Fn(&str) + 'static,
     window: &mut Window,
@@ -107,7 +195,7 @@ pub fn connect_boxes(
     list_storage_news(storage_news, &problems, cx);
     if mod_finder.ignores_your_files() {
         problems.update(cx, |problems, cx| {
-            problems.set_notice(YOUR_MODS_ARE_OFF.into(), cx)
+            problems.set_notice(IN_SAFE_MODE.into(), cx)
         });
     }
     // In one line, so that there is only one dialog at a time.
@@ -541,15 +629,13 @@ mod tests_of_core_actions;
 #[cfg(test)]
 mod tests_of_core_page;
 #[cfg(test)]
-mod tests_of_default_modern;
-#[cfg(test)]
-mod tests_of_default_traditional;
-#[cfg(test)]
 mod tests_of_downloads;
 #[cfg(test)]
 mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_hooks;
+#[cfg(test)]
+mod tests_of_horizontal_tabs_template;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
 #[cfg(test)]
@@ -562,6 +648,8 @@ mod tests_of_shortcuts;
 mod tests_of_site_mods;
 #[cfg(test)]
 mod tests_of_test_config;
+#[cfg(test)]
+mod tests_of_vertical_tabs_template;
 
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]
@@ -580,6 +668,7 @@ mod tests {
     };
     use std::{
         cell::RefCell,
+        os::unix::fs::symlink,
         path::{Path, PathBuf},
     };
 
@@ -591,13 +680,13 @@ mod tests {
         problems: Rc<RefCell<Vec<String>>>,
         /// What Finder was asked to show.
         pub(super) shown_files: Rc<RefCell<Vec<PathBuf>>>,
-        /// For each time that the browser wanted to restart, whether without your mods.
+        /// For each time that the browser wanted to restart, whether in Safe Mode.
         pub(super) restarts: Rc<RefCell<Vec<bool>>>,
         storage: Storage,
     }
 
-    /// Opens a browser with the real shipped mods and layout and, if there is
-    /// one, your own copy of `vertical-tabs`.
+    /// Opens a browser with the usual mods and layout of tests and, if there is one, your own
+    /// `vertical-tabs`.
     pub(super) fn open<'a>(
         your_vertical_tabs: Option<&str>,
         cx: &'a mut TestAppContext,
@@ -609,7 +698,7 @@ mod tests {
         open_with(None, &mods, cx)
     }
 
-    /// Opens a browser with your own layout and mods, over the shipped ones.
+    /// Opens a browser with your own layout and mods, instead of the usual ones of tests.
     pub(super) fn open_with<'a>(
         your_layout: Option<&str>,
         your_mods: &[(&str, &str)],
@@ -629,12 +718,20 @@ mod tests {
     /// A browser that opens in a folder with this file uses only the shipped mods.
     pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
     /// The `shortcuts.json` of a test that has none. Cmd+N opens the start page at once.
-    /// Cmd+T, Cmd+F and Cmd+Shift+J are off, because each needs a box that few layouts of tests have.
-    pub(super) const CMD_N_OPENS_A_TAB: &str = r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null, "cmd-f": null, "cmd-shift-j": null }"#;
+    /// Cmd+F is off, because it needs a box that few layouts of tests have.
+    pub(super) const CMD_N_OPENS_A_TAB: &str = r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-l": "address-bar.focusAddressField", "cmd-s": "vertical-tabs.showOrHidePanel", "cmd-f": null }"#;
+    /// Simple mods that no template has. Their code is in `test-config/`.
+    const MODS_OF_TESTS: [&str; 5] = [
+        "address-bar",
+        "downloads-list",
+        "search-box",
+        "tab-opener",
+        "vertical-tabs",
+    ];
     /// Chooses the config `test`, at `setup/configs/test/`.
     pub(super) const SETTINGS_OF_TESTS: &str = r#"{ "config": "test" }"#;
     /// The `layout.json` of a test that has none: the one that the browser had before
-    /// default-modern, with an address bar.
+    /// there were templates, with an address bar.
     pub(super) const LAYOUT_OF_TESTS: &str = include_str!("../tests/layout-of-tests.json");
     /// A browser that opens in a folder with this file gets no config from the tests, as for
     /// someone who opens it for the first time.
@@ -698,6 +795,9 @@ mod tests {
         if !is_new_user && !setup.folder.path().join("setup/settings.json").exists() {
             setup.folder.write("setup/settings.json", SETTINGS_OF_TESTS);
         }
+        if !is_new_user && uses_the_config_of_tests(&setup.folder) {
+            give_mods_to_the_config_of_tests(&setup.folder);
+        }
         let files = [
             ("shortcuts.json", CMD_N_OPENS_A_TAB),
             ("layout.json", LAYOUT_OF_TESTS),
@@ -711,8 +811,7 @@ mod tests {
                 setup.folder.write(&path, contents);
             }
         }
-        // This repository is arranged like the app's own folder.
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+        let shipped = make_folder_of_the_app(&setup.folder);
         let mut mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped.clone());
         if setup.folder.path().join(IGNORE_YOUR_FILES).exists() {
             mod_finder = mod_finder.ignoring_your_files();
@@ -734,8 +833,8 @@ mod tests {
         let shown = setup.shown_files.clone();
         let show_file = move |file: &Path, _: &App| shown.borrow_mut().push(file.into());
         let restarts = setup.restarts.clone();
-        let open_again = move |_: &Path, without_your_mods: bool| {
-            restarts.borrow_mut().push(without_your_mods);
+        let open_again = move |_: &Path, in_safe_mode: bool| {
+            restarts.borrow_mut().push(in_safe_mode);
             Ok(())
         };
         let heard = setup.problems.clone();
@@ -758,14 +857,14 @@ mod tests {
                 storage_news,
                 open_again_after_quitting: Rc::new(open_again),
             };
-            OnlyChild(connect_boxes(outside_world, report, window, cx))
+            OnlyChild(fill_window(outside_world, report, window, cx))
         });
         cx.run_until_parked();
         (setup, cx)
     }
 
     /// Test windows need a view made on the spot.
-    struct OnlyChild(Entity<WindowLayout>);
+    struct OnlyChild(Entity<WindowContents>);
 
     impl Render for OnlyChild {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -812,10 +911,76 @@ export default class TestMod extends View {{
             return "test".into();
         };
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
-        settings["config"]
-            .as_str()
-            .unwrap_or("default-modern")
-            .into()
+        settings["config"].as_str().unwrap_or_default().into()
+    }
+
+    /// Like the app's own folder, `Resources`. This repository is arranged the same way, except
+    /// that `run.sh` adds the ad blocker. Here it is one that does nothing.
+    fn make_folder_of_the_app(folder: &TemporaryFolder) -> PathBuf {
+        let app = folder.path().join("app");
+        if app.exists() {
+            return app;
+        }
+        let ad_blocker = "app/mods/ublock-origin-lite";
+        let description = r#"{ "type": "site", "title": "uBlock Origin Lite" }"#;
+        folder.write(&format!("{ad_blocker}/mod.json"), description);
+        let manifest = r#"{ "manifest_version": 3, "name": "uBlock Origin Lite", "version": "1" }"#;
+        folder.write(&format!("{ad_blocker}/manifest.json"), manifest);
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for name in ["templates", "shortcuts.json", "themes"] {
+            symlink(repository.join(name), app.join(name)).unwrap();
+        }
+        for app_mod in std::fs::read_dir(repository.join("mods"))
+            .unwrap()
+            .flatten()
+        {
+            symlink(app_mod.path(), app.join("mods").join(app_mod.file_name())).unwrap();
+        }
+        app
+    }
+
+    /// Chooses a config that is a copy of this template, with its name.
+    pub(super) fn write_config_from_template(folder: &TemporaryFolder, template: &str) {
+        let settings = format!(r#"{{ "config": "{template}" }}"#);
+        folder.write("setup/settings.json", &settings);
+        let configs = folder.path().join("setup/configs");
+        std::fs::create_dir_all(&configs).unwrap();
+        let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+        let mut copy = std::process::Command::new("cp");
+        copy.arg("-R").arg(templates.join(template)).arg(configs);
+        assert!(copy.status().unwrap().success());
+    }
+
+    /// Those that its layout and most tests use, unless the test has its own: links to the app
+    /// mods without the ad blocker, and what `test-config/` has.
+    fn give_mods_to_the_config_of_tests(folder: &TemporaryFolder) {
+        let mods = folder.path().join("setup/configs/test/mods");
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for app_mod in std::fs::read_dir(repository.join("mods"))
+            .unwrap()
+            .flatten()
+        {
+            let name = app_mod.file_name().into_string().unwrap();
+            if !mods.join(&name).exists() {
+                let link = format!(r#"{{ "use": "core/{name}" }}"#);
+                folder.write(&format!("setup/configs/test/mods/{name}/mod.json"), &link);
+            }
+        }
+        for name in MODS_OF_TESTS {
+            if !mods.join(name).exists() {
+                put_back_mod_of_tests(folder, name);
+            }
+        }
+    }
+
+    /// Writes one of [`MODS_OF_TESTS`] in the config of tests, as it is in `test-config/`.
+    pub(super) fn put_back_mod_of_tests(folder: &TemporaryFolder, name: &str) {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mods = repository.join("test-config/configs/checklist/mods");
+        for file in ["main.js", "mod.json"] {
+            let text = std::fs::read_to_string(mods.join(name).join(file)).unwrap();
+            folder.write(&format!("setup/configs/test/mods/{name}/{file}"), &text);
+        }
     }
 
     fn uses_the_config_of_tests(folder: &TemporaryFolder) -> bool {
@@ -914,16 +1079,16 @@ export default class TestMod extends View {{
         cx.run_until_parked();
     }
 
-    /// In the shipped `vertical-tabs`, below its row "New tab", without pinned tabs.
+    /// In the usual `vertical-tabs`, below its row "New tab", without pinned tabs.
     const FIRST_ROW: f32 = 80.;
     const HEIGHT_OF_ROW: f32 = 38.;
 
-    /// The middle of a row of the shipped `vertical-tabs`, for a tab or folder.
+    /// The middle of a row of the usual `vertical-tabs`, for a tab or folder.
     pub(super) fn middle_of_row(number: usize) -> f32 {
         FIRST_ROW + HEIGHT_OF_ROW * (number as f32 + 0.5)
     }
 
-    /// Right-clicks a tab of the shipped `vertical-tabs`. Its menu opens below its `bottom`.
+    /// Right-clicks a tab of the usual `vertical-tabs`. Its menu opens below its `bottom`.
     pub(super) fn choose_in_menu(number: usize, x: f32, bottom: f32, cx: &mut VisualTestContext) {
         right_click(point(px(x), px(bottom - 10.)), cx);
         click_panel(bottom + 23. + 36. * number as f32, cx);
@@ -1294,7 +1459,7 @@ export default class TestMod extends View {{
     }
 
     #[gpui::test]
-    fn the_shipped_mod_takes_over_from_a_copy_that_does_not_load(cx: &mut TestAppContext) {
+    fn a_mod_that_does_not_load_says_why_until_it_is_fixed(cx: &mut TestAppContext) {
         for code in [
             "export default class {",
             r#"import { getTabs } from "core/tabs";"#,
@@ -1305,11 +1470,15 @@ export default class TestMod extends View {{
             let failure = setup.only_problem();
             assert!(failure.starts_with("vertical-tabs: "), "{failure}");
             assert!(failure.contains("setup/configs/test/mods/vertical-tabs/main.js"));
-            let bounds = cx.debug_bounds("mod-problems").unwrap();
+            assert!(cx.debug_bounds("mod-problems").is_some());
+            let (text, _) = setup.ask_for_problems(cx);
+            assert!(text.contains("vertical-tabs: nothing"), "{text}");
 
             press_keys("cmd-n", cx);
             let tabs = setup.web.open_tabs();
-            click_panel(f32::from(bounds.bottom()) + middle_of_row(0), cx);
+            put_back_mod_of_tests(&setup.folder, "vertical-tabs");
+            assert_eq!(setup.ask_for_problems(cx).1, 0);
+            click_panel(middle_of_row(0), cx);
             assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
         }
     }
@@ -1382,15 +1551,22 @@ export default class TestMod extends View {{
         assert_eq!(count_loads(&setup), 1);
         assert!(setup.take_problems().is_empty());
 
-        // Your copy goes, so the shipped one is back.
+        // Without its folder it stops, though the browser has shown it before.
         let yours = setup
             .folder
             .path()
             .join("setup/configs/test/mods/vertical-tabs");
         std::fs::remove_dir_all(yours).unwrap();
         wait_until_saves_are_noticed(cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("vertical-tabs: not installed"), "{text}");
+        put_back_mod_of_tests(&setup.folder, "vertical-tabs");
+        wait_until_saves_are_noticed(cx);
         press_keys("ctrl-tab", cx);
-        assert_eq!(click_every_row(&setup, cx), setup.web.open_tabs());
+        let tabs = setup.web.open_tabs();
+        click_panel(middle_of_row(0), cx);
+        assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
     }
 
     #[gpui::test]
@@ -1663,26 +1839,35 @@ export default class Field extends View {
     }
 
     #[gpui::test]
-    fn a_broken_layout_shows_why_and_the_shipped_one_is_used(cx: &mut TestAppContext) {
+    fn a_broken_layout_shows_why_and_only_the_page(cx: &mut TestAppContext) {
         let (setup, cx) = open_with(Some("{ \"row\": [\n oops"), &[], cx);
         {
             let problems = setup.problems.borrow();
             assert_eq!(problems.len(), 2, "{problems:?}");
             assert!(problems[0].contains("setup/configs/test/layout.json"));
             assert!(problems[0].contains("line 2"));
-            assert!(problems[1].starts_with("Using the layout in "));
+            assert!(problems[1].contains("only the page is shown"));
         }
+        assert!(cx.debug_bounds("panel vertical-tabs").is_none());
         let errors = bounds_of("layout-problems", cx);
-        let tabs = bounds_of("panel vertical-tabs", cx);
-        assert_eq!(tabs.top(), px(0.));
-        // That of default-modern.
-        assert_eq!(tabs.size.width, px(250.));
         let pages = bounds_of("pages", cx);
-        assert_eq!(pages.left(), tabs.right());
+        assert_eq!(pages.left(), px(0.));
         assert_eq!(
             (errors.left(), errors.bottom()),
             (pages.left(), pages.top())
         );
+
+        // The same without one.
+        std::fs::remove_file(setup.folder.path().join("setup/configs/test/layout.json")).unwrap();
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1, "{text}");
+        assert!(text.contains("layout.json: could not be read"), "{text}");
+
+        setup
+            .folder
+            .write("setup/configs/test/layout.json", LAYOUT_OF_TESTS);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+        assert!(cx.debug_bounds("panel vertical-tabs").is_some());
     }
 
     #[gpui::test]
@@ -2059,7 +2244,6 @@ export default { queries: { open }, actions: { open } };"#;
     fn a_mod_json_that_can_not_be_read_is_told_once(cx: &mut TestAppContext) {
         let folder = TemporaryFolder::new();
         // One is in the layout and one isn't, so that could be a data mod.
-        folder.write("setup/configs/test/mods/vertical-tabs/mod.json", "{");
         folder.write("setup/configs/test/mods/unknown/mod.json", "{");
         folder.write(
             "setup/configs/test/layout.json",
@@ -2072,8 +2256,6 @@ export default { queries: { open }, actions: { open } };"#;
             let file = format!("setup/configs/test/mods/{name}/mod.json");
             assert_eq!(text.matches(&file).count(), 1, "{text}");
         }
-        // The shipped copy says that it is a view mod, and no panel uses it.
-        assert!(!text.contains("vertical-tabs"), "{text}");
     }
 
     /// A browser with the data mod `numbers`, and two views that follow its query
@@ -2329,7 +2511,6 @@ export default class Counter extends View {
             r#"if (core.getOpenTabs().length > 1) while (true) {}
                core.openTab("https://example.com/");"#,
         );
-        // One that isn't shipped, or that copy would take over.
         let layout = r#"{ "row": [{ "mod": "mine", "size": 240 }, { "pages": true }] }"#;
         let (setup, cx) = open_with(Some(layout), &[("mine", &code)], cx);
         click_panel(100., cx);
@@ -2793,7 +2974,7 @@ export default class HorizontalTabs extends View {{
         )
     }
 
-    /// Opens four tabs, with the shipped `vertical-tabs` on the left and
+    /// Opens four tabs, with the usual `vertical-tabs` on the left and
     /// [`horizontal_tabs`] above the page.
     fn open_both_views(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
         let layout = r#"{ "row": [
@@ -2923,7 +3104,7 @@ export default class HorizontalTabs extends View {{
         assert!(text.contains("a folder can't go in a folder"), "{text}");
     }
 
-    /// The tabs in the shipped `vertical-tabs`, from the top, without folders or pins.
+    /// The tabs in the usual `vertical-tabs`, from the top, without folders or pins.
     fn read_rows(setup: &Setup, cx: &mut VisualTestContext) -> Vec<usize> {
         let mut all = setup.web.open_tabs();
         // Their IDs start with the time they were made.

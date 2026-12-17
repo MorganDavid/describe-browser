@@ -7,7 +7,7 @@ use crate::{
     causes::{Asker, Cause},
     data_mods::DataMods,
     layout::WindowLayout,
-    mod_finder::{ModFinder, ModKind, NAME_OF_THE_BROWSER},
+    mod_finder::{ModFinder, ModKind, NAME_OF_THE_BROWSER, say_it_is_turned_off},
     mod_runtime::ModRuntime,
     tabs::TabId,
 };
@@ -198,6 +198,26 @@ impl Actions {
         Ok(())
     }
 
+    /// Whether the config has the mod with this action, and it isn't turned off. Also if it is
+    /// the browser's own, or if the name makes no sense, which [`Self::check`] explains.
+    pub fn has_its_mod(&self, runs: &ActionToRun) -> bool {
+        self.mod_of(runs).is_none_or(|mod_id| {
+            !self.mod_finder.is_turned_off(mod_id) && self.mod_finder.list_mods().contains(mod_id)
+        })
+    }
+
+    /// Whether the mod with this action is turned off, so that nobody expects it to work.
+    pub fn is_turned_off(&self, runs: &ActionToRun) -> bool {
+        self.mod_of(runs)
+            .is_some_and(|mod_id| self.mod_finder.is_turned_off(mod_id))
+    }
+
+    /// `None` if it is the browser's own, or if the name makes no sense.
+    fn mod_of<'a>(&self, runs: &'a ActionToRun) -> Option<&'a str> {
+        let (mod_id, _) = split_name(&runs.action).ok()?;
+        (mod_id != NAME_OF_THE_BROWSER).then_some(mod_id)
+    }
+
     fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
         let (mod_id, action) = split_name(name)?;
         if mod_id == NAME_OF_THE_BROWSER {
@@ -255,6 +275,9 @@ impl Actions {
                 needs_arguments: found.needs_arguments,
             });
         }
+        if self.mod_finder.is_turned_off(mod_id) {
+            return Err(say_it_is_turned_off(mod_id));
+        }
         let installed = self.mod_finder.list_mods();
         if !installed.contains(mod_id) {
             let installed: Vec<_> = installed.into_iter().collect();
@@ -272,8 +295,7 @@ impl Actions {
     }
 
     fn find_kind(&self, mod_id: &str) -> Option<ModKind> {
-        let copies = self.mod_finder.find_mod_folders(mod_id);
-        Some(copies.iter().flatten().next()?.kind)
+        Some(self.mod_finder.find_mod(mod_id).ok()?.kind)
     }
 
     /// Runs an action just after what happens now, because that is using the window. Keep

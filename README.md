@@ -2,7 +2,7 @@
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](configs/default-modern/layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](templates/vertical-tabs/mods/vertical-tabs/main.js), and [`layout.json`](templates/vertical-tabs/layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
@@ -13,18 +13,15 @@ A macOS browser where almost everything around the web page is a mod. You ask an
 
 It blocks ads with [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home), which `run.sh` downloads the first time. After each start, pages can have ads for about 5 seconds. uBlock Origin Lite is made by Raymond Hill, under the GPL version 3.
 
-Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. The first time you open the browser, it gives you `configs/my-config`, a copy of `default-modern`, so you can change it at once. Until you do, it follows the default of each new version. `default-modern` itself is in the app and can't be edited. To use another config, choose it in **Mods → Load Config**. The browser restarts with your tabs. If you changed `settings.json` yourself, choose **Mods → Restart Browser**. Saved data, tabs and logins are the same in every config.
+Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. The first time you open the browser, it asks which [template](templates) to start with, and copies it to `configs/my-config`. It is yours: the browser never changes it. To make another one, choose **Mods → Create New Config from Template…**. To use another one, choose it in **Mods → Load Config**. The browser restarts with your tabs. If you changed `settings.json` yourself, choose **Mods → Restart Browser**. Saved data, tabs and logins are the same in every config.
 
-To change the tab list, copy `mods/vertical-tabs` into your config's `mods` folder, and edit `main.js`. Your copy is used instead of the built-in one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
+To change the tab list, edit `mods/vertical-tabs/main.js` in your config. Save, and the window updates without reloading any page. Some mods, such as `history`, are only a link to the app, which keeps them up to date. The `AGENTS.md` in such a folder says how to replace it with the code. A mod runs only if your config has a folder for it. If what you saved is broken, the last version that worked stays, with the error above it.
 
-To move things, or to add a mod, edit the `layout.json` in your config. Without one, the config uses default-modern's. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
+To move things, or to add a mod, edit the `layout.json` in your config. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
 
 ```json
 { "row": [
-  { "column": [
-    { "mod": "address-bar", "size": 44, "resizable": false },
-    { "pages": true }
-  ] },
+  { "pages": true },
   { "size": 240, "column": [
     { "mod": "vertical-tabs" },
     { "mod": "notes", "size": 120 }
@@ -32,9 +29,9 @@ To move things, or to add a mod, edit the `layout.json` in your config. Without 
 ] }
 ```
 
-The buttons and the address field of `address-bar` are in a [component library](component-library), so an agent can put them in any other mod. Yours replaces default-modern's [`layout.json`](configs/default-modern/layout.json) completely. So also copy the line of `downloads-list` from there, if you want to see your downloads.
+The buttons and the address field of the tab list are in a [component library](component-library), so an agent can put them in any other mod. What you leave out of `layout.json` is gone, so keep its lines in `floating` and `menu`.
 
-Drag the line between two panels to resize them, unless one of them has `"resizable": false`, like the address bar. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
+Drag the line between two panels to resize them, unless one of them has `"resizable": false`. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 
 To try a data mod, open the example with two bookmark panels that share one list. Your own setup isn't touched:
 
@@ -42,10 +39,10 @@ To try a data mod, open the example with two bookmark panels that share one list
 ./run.sh --config examples/bookmarks-test
 ```
 
-To change the defaults that ship with the browser, open them from this repository, and choose the one called `edit-…` in **Mods → Load Config** the first time. What you save in [`configs/`](configs) shows at once, and is in the app the next time it is built:
+To change the templates, open them from this repository, and choose the one called `edit-…` in **Mods → Load Config** the first time. What you save in [`templates/`](templates) shows at once, and is in the app the next time it is built:
 
 ```sh
-./run.sh --config edit-defaults
+./run.sh --config edit-templates
 ```
 
 To try every [hook](docs/12-hooks-plan.md#the-hooks) by hand, open the [test config](test-config). A checklist says what to do and what should happen, and ticks what worked. Below it is a log of every event. `cargo test` does the same steps:
@@ -54,7 +51,7 @@ To try every [hook](docs/12-hooks-plan.md#the-hooks) by hand, open the [test con
 ./open-test-config.sh
 ```
 
-If your mods break the browser, choose **Restart Without Your Mods** in the menu **Mods**, or start it with `--without-your-mods`. Your files and data stay as they are.
+If your config breaks the browser, choose **Restart in Safe Mode** in the menu **Mods**, or start it with `--safe-mode`. Your files and data stay as they are.
 
 ### For agents
 
@@ -71,7 +68,7 @@ Add `--config <folder>` if the browser was started with it. The exit code is 0 i
 
 Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` that lists everything an agent should or can read, and a `CLAUDE.md` that points to that. So to change your browser, start an agent in that folder: `cd ~/.config/change-browse && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
 
-The browser also writes everything that an agent looks up to `reference/` in that folder: the types of what mods can import, the component library, the shipped mods and files, and a [JSON Schema](schemas) for each JSON file. Those files name their schema on the first line, so an editor such as VS Code explains every setting. `check` doesn't use the schemas, but a test makes sure that the two agree.
+The browser also writes everything that an agent looks up to `reference/` in that folder: the types of what mods can import, the component library, the app mods, the templates, and a [JSON Schema](schemas) for each JSON file. Those files name their schema on the first line, so an editor such as VS Code explains every setting. `check` doesn't use the schemas, but a test makes sure that the two agree.
 
 To test how well an agent manages, give it a setup of its own:
 
