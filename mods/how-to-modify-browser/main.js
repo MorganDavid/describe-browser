@@ -17,6 +17,13 @@ const FONT_OF_COMMANDS = "Menlo";
 const MILLISECONDS_THAT_IT_SAYS_COPIED = 1500;
 /** Enough for “Copied”, so that the button stays as wide as it is. */
 const WIDTH_OF_COPY_BUTTON = 108;
+/** The numbers of the steps and the lock have this width, so that the titles beside them are level. */
+const WIDTH_OF_MARK = 24;
+/** From the edge of a box to its icon. */
+const PADDING_OF_BOX = 16;
+const PADDING_OF_QUIET_BUTTON = 10;
+const ICON_SIZE = 16;
+const GAP_AFTER_ICON = 10;
 
 export default class HowToModifyBrowser extends View {
   init() {
@@ -31,7 +38,7 @@ export default class HowToModifyBrowser extends View {
     return v_flex().id("how-to-modify-browser").size_full().overflow_y_scroll()
       .bg(theme.surface).text_color(theme.surface_foreground)
       .child(h_flex().flex_none().w_full().justify_center().px(24).pt(48).pb(72)
-        .child(v_flex().w_full().max_w(680).gap(44)
+        .child(v_flex().w_full().max_w(680).gap(48)
           .child(this.renderIntroduction())
           .child(this.renderHowToOpenAgent())
           .child(this.renderWhatToAskFor())));
@@ -39,16 +46,18 @@ export default class HowToModifyBrowser extends View {
 
   renderIntroduction() {
     const theme = getTheme();
-    const renderText = (text) => div().whitespace_normal().text_size(15).line_height(1.5)
+    const renderText = (text) => div().whitespace_normal().text_size(15).line_height("24px")
       .text_color(theme.muted_foreground).child(text);
     return v_flex().flex_none().gap(10)
       .child(div().whitespace_normal().text_size(26).line_height(1.25).font_semibold()
         .child("This browser has no settings menu"))
       .child(renderText("Change-browse has no settings menus, because nearly everything you see is a mod (short for modification) that your AI agent can replace. Tabs, address bar, history, downloads. It's all modifiable, just how you want it."))
-      .child(h_flex().items_start().gap(10).pt(10)
-        .child(svg("icons/lock.svg").flex_none().size(16).mt(3).text_color(theme.muted_foreground))
+      .child(h_flex().items_start().gap(GAP_AFTER_ICON).pt(14)
+        // As high as the first line of the text, so that the lock is at its middle.
+        .child(h_flex().flex_none().w(WIDTH_OF_MARK).h(24).items_center().justify_center()
+          .child(svg("icons/lock.svg").flex_none().size(18).text_color(theme.foreground)))
         .child(v_flex().flex_1().min_w_0()
-          .child(div().text_size(15).line_height(1.5).font_semibold().child("Change-browse is secure"))
+          .child(div().text_size(15).line_height("24px").font_semibold().child("Change-browse is secure"))
           .child(renderText("Your AI cannot touch core browser code. Only UI code can be changed."))));
   }
 
@@ -71,7 +80,8 @@ export default class HowToModifyBrowser extends View {
           copyButtonId: "copy-message",
           text: writeMessageForAnyAgent(setupFolder),
         }))
-      .child(h_flex().flex_none().flex_wrap().gap(4)
+      // Closer to the box that it belongs to, with the first icon below the one in the box.
+      .child(h_flex().flex_none().flex_wrap().gap(4).mt(-8).pl(PADDING_OF_BOX - PADDING_OF_QUIET_BUTTON)
         .child(this.renderQuietButton("show-in-finder", "folder-open", "Show in Finder",
           (event, cx) => this.showInFinder(setupFolder, cx)))
         .children(agent ? [this.renderLinkToDocumentation(agent)] : []))
@@ -83,7 +93,7 @@ export default class HowToModifyBrowser extends View {
   renderAgentChoice() {
     const choices = [...AGENTS, ANOTHER_AGENT];
     return RadioGroup.new("agents").axis("horizontal")
-      .flex().flex_wrap().gap(8).pb(4)
+      .flex().flex_wrap().gap(8)
       .children(choices.map(({ id, name }, index) =>
         this.renderAgentOption(id, name).set_position(index + 1, choices.length)));
   }
@@ -114,11 +124,11 @@ export default class HowToModifyBrowser extends View {
     const copyButton = /** @type {import("core/ui").ButtonElement} */ (
       renderCopyButton(copyButtonId, text, { label: "Copy" }));
     return this.renderBox()
-      .child(h_flex().flex_none().gap(8).pl(16).pr(10).py(8).border_b_1().border_color(theme.border)
-        .child(svg(`icons/${icon}.svg`).flex_none().size(15).text_color(theme.muted_foreground))
+      .child(h_flex().flex_none().gap(GAP_AFTER_ICON).pl(PADDING_OF_BOX).pr(8).py(8).border_b_1().border_color(theme.border)
+        .child(svg(`icons/${icon}.svg`).flex_none().size(ICON_SIZE).text_color(theme.muted_foreground))
         .child(div().flex_1().min_w_0().text_size(13).text_color(theme.muted_foreground).child(where))
         .child(copyButton.primary().min_w(WIDTH_OF_COPY_BUTTON)))
-      .child(div().px(16).py(16).whitespace_normal().text_size(14).line_height("22px")
+      .child(div().p(PADDING_OF_BOX).whitespace_normal().text_size(14).line_height("22px")
         .when(font !== "", (shown) => shown.font_family(font))
         .child(text));
   }
@@ -131,13 +141,13 @@ export default class HowToModifyBrowser extends View {
   renderQuietButton(id, icon, label, onClick) {
     const theme = getTheme();
     return PlainButton.new(id).accessibility_label(label)
-      .flex_none().items_center().gap(7).h(32).px(10).rounded(8)
+      .flex_none().items_center().gap(GAP_AFTER_ICON).h(32).px(PADDING_OF_QUIET_BUTTON).rounded(8)
       .border_1().border_color(theme.surface).text_color(theme.muted_foreground)
       .cursor_pointer()
       .hover((button) => button.bg(theme.accent))
       .focus((button) => button.border_color(theme.ring))
       .on_click(onClick)
-      .child(svg(`icons/${icon}.svg`).flex_none().size(15).text_color(theme.muted_foreground))
+      .child(svg(`icons/${icon}.svg`).flex_none().size(ICON_SIZE).text_color(theme.muted_foreground))
       .child(div().text_size(13).child(label));
   }
 
@@ -154,24 +164,24 @@ export default class HowToModifyBrowser extends View {
     const wasJustCopied = this.latestCopy?.request === request;
     return PlainButton.new(`copy-request-${request}`)
       .accessibility_label(wasJustCopied ? `Copied: ${request}` : `Copy: ${request}`)
-      .flex_1().min_w(280).items_center().justify_start().min_h(48).gap(12).px(14).py(10).rounded(12)
+      .flex_1().min_w(280).items_center().justify_start().min_h(48).gap(GAP_AFTER_ICON).px(PADDING_OF_BOX).py(10).rounded(12)
       .border_1().border_color(theme.border).bg(theme.background).text_color(theme.foreground)
       .cursor_pointer()
       .hover((row) => row.bg(theme.accent))
       .focus((row) => row.border_color(theme.ring))
       .on_click((event, cx) => this.copyRequest(request, cx))
-      .child(svg(`icons/${icon}.svg`).flex_none().size(16).text_color(theme.muted_foreground))
+      .child(svg(`icons/${icon}.svg`).flex_none().size(ICON_SIZE).text_color(theme.muted_foreground))
       .child(div().flex_1().min_w_0().whitespace_normal().text_size(14).line_height(1.4).child(request))
-      .child(svg(wasJustCopied ? "icons/check.svg" : "icons/copy.svg").flex_none().size(15)
+      .child(svg(wasJustCopied ? "icons/check.svg" : "icons/copy.svg").flex_none().size(ICON_SIZE)
         .text_color(wasJustCopied ? theme.primary : theme.muted_foreground));
   }
 
   /** @param {number} number @param {string} title */
   renderStep(number, title) {
     const theme = getTheme();
-    return v_flex().flex_none().gap(14)
-      .child(h_flex().flex_none().gap(10)
-        .child(h_flex().flex_none().size(24).justify_center().rounded_full().bg(theme.secondary)
+    return v_flex().flex_none().gap(16)
+      .child(h_flex().flex_none().gap(GAP_AFTER_ICON)
+        .child(h_flex().flex_none().size(WIDTH_OF_MARK).justify_center().rounded_full().bg(theme.secondary)
           .text_size(13).line_height(1).font_semibold().text_color(theme.secondary_foreground)
           .child(String(number)))
         .child(div().flex_1().min_w_0().text_size(18).line_height(1.35).font_semibold().child(title)));
