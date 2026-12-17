@@ -519,7 +519,7 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     let (title, message) = window.pending_prompt().unwrap();
     assert_eq!(title, "Create a new config from which template?");
     assert!(
-        message.contains("Horizontal tabs: Tabs in one bar"),
+        message.contains("Horizontal tabs: Traditional"),
         "{message}"
     );
     press_in_dialog("Cancel", window);
