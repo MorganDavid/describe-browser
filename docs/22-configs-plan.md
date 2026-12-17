@@ -13,7 +13,8 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 | 1. [Configs, chosen at the start](#step-1-configs-chosen-at-the-start-l) | L | **Done** |
 | 2. [Switch by restarting](#step-2-switch-by-restarting-s) | S | **Done** |
 | 3. [Explain old habits](#step-3-explain-old-habits-s) | S | **Done** |
-| Later: [default-traditional, sharing](#later) | | Not planned in detail |
+| 4. [Templates and app mods](#templates-and-app-mods) | L | **Done** |
+| Later: [sharing](#later) | | Not planned in detail |
 
 ## Templates and app mods
 
@@ -35,6 +36,7 @@ Either can have `"enabled": false` in its own `mod.json`, which turns it off in 
 **Templates** are whole configs in `templates/`: `vertical-tabs` and `horizontal-tabs`. Each has its code, its links, and every shortcut.
 
 - The browser copies one to make a config, and never changes a config after that.
+- **First start:** a new user sees "How should we start?", with a card and a drawing for each template. The choice is copied to `configs/my-config/`, and the browser opens in the same window. Until then nothing is written, and `check` says that the user has to choose.
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, with an error that says so.
 - `reference/templates/`, `reference/app-mods/` and `reference/app-mod-links/` are for reading and copying. They replace `reference/configs/` and `reference/built-in-mods/`.
 
@@ -153,7 +155,7 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 
 **Mods → Restart in Safe Mode** (`--safe-mode`) runs the template `horizontal-tabs` from the app, and ignores `settings.json` and the user's configs. Nothing is moved or written into configs.
 
-**A new user** (no `settings.json`, and no configs) gets `configs/my-config/`, a copy of default-modern, and a `settings.json` that names it. See [decision 16](#decided). If that can't be written, default-modern runs, with an error.
+**A new user** (no `settings.json`, and no configs) sees the [first start screen](#templates-and-app-mods), not a browser. If the copy can't be written, the screen says why and stays.
 
 ## The shipped defaults
 
@@ -278,8 +280,6 @@ The tests check the notice, the menu item and the dialog with the fake web engin
 
 Not planned here:
 
-- **default-traditional**, Chrome-like, with tabs on top. It is in the repository, in `configs/default-traditional/`, with its mods `horizontal-tabs` and `new-tab`, but the browser doesn't offer it yet. Once it is in `DEFAULT_CONFIGS` in `src/mod_finder.rs`, the finder writes it like default-modern. Then `src/mod_finder/index_for_agents.md` must list it and its mods. Until then, open it with `./run.sh --config edit-defaults`.
-- **The choice between the two defaults** at the first launch.
 - **Sharing configs on GitHub**, with a warning before using someone else's, and that the same mod name means the same data.
 
 ## Open questions

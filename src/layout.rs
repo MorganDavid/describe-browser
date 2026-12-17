@@ -9,7 +9,9 @@ mod room_for_window_buttons;
 mod where_mouse_is;
 
 pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
-pub use room_for_window_buttons::{describe_title_bar, find_window_buttons};
+pub use room_for_window_buttons::{
+    describe_title_bar, find_window_buttons, render_strip_that_moves_window,
+};
 
 use crate::{
     browser::Browser,

@@ -128,6 +128,12 @@ fn make_room_in(
     }
 }
 
+/// For a window without a layout: as wide as the window, and as high as the buttons.
+pub fn render_strip_that_moves_window() -> Stateful<gpui::Div> {
+    let strip = div().w_full().flex_none().h(CORNER.height);
+    move_window_with(strip, "strip that moves the window")
+}
+
 /// Dragging `area` moves the window, and a double-click does what the user chose in the
 /// settings of macOS. Nothing behind it hears of the mouse.
 pub(super) fn move_window_with(area: gpui::Div, id: &'static str) -> Stateful<gpui::Div> {

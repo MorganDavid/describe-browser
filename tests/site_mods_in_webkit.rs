@@ -2,7 +2,7 @@
 //! the test what they look like. It has its own setup, logins and data.
 //!
 //! Opening a browser takes seconds, so there is only one test, which opens it three times:
-//! at first, after a restart, and without your mods. Add a check to one of those. Mods can
+//! at first, after a restart, and in Safe Mode. Add a check to one of those. Mods can
 //! come and go while the browser is open.
 
 #[path = "../src/temporary_folder.rs"]
@@ -27,6 +27,23 @@ use temporary_folder::TemporaryFolder;
 /// named in a manifest.
 const SITE: &str = "127.0.0.1";
 const OTHER_SITE: &str = "localhost";
+
+/// What `layout-of-tests.json` shows, with code of the checklist.
+const MODS_OF_TESTS: [&str; 5] = [
+    "address-bar",
+    "downloads-list",
+    "search-box",
+    "tab-opener",
+    "vertical-tabs",
+];
+/// Links to mods of the app.
+const LINKS_TO_APP_MODS: [&str; 5] = [
+    "downloads",
+    "find-in-page",
+    "history",
+    "installed-mods-list",
+    "tab-organizer",
+];
 
 /// WebKit could show this, but the website says that it is for saving.
 const REPORT: &str = "A report.";
@@ -352,7 +369,7 @@ impl Browser {
         let contents = folder.path().join("change-browse.app/Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();
         fs::create_dir_all(contents.join("Resources")).unwrap();
-        for name in ["mods", "themes", "configs", "shortcuts.json"] {
+        for name in ["mods", "themes", "templates", "shortcuts.json"] {
             let resource = contents.join("Resources").join(name);
             std::os::unix::fs::symlink(repository.join(name), resource).unwrap();
         }
@@ -379,10 +396,29 @@ impl Browser {
             "setup/configs/test/layout.json",
             include_str!("layout-of-tests.json"),
         );
-        Self {
+        let browser = Self {
             folder,
             website,
             process: None,
+        };
+        browser.write_mods_of_tests();
+        browser
+    }
+
+    fn write_mods_of_tests(&self) {
+        let checklist =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config/configs/checklist/mods");
+        for name in MODS_OF_TESTS {
+            for file in fs::read_dir(checklist.join(name)).unwrap() {
+                let file = file.unwrap();
+                let contents = fs::read_to_string(file.path()).unwrap();
+                let file = file.file_name().into_string().unwrap();
+                self.write(&format!("mods/{name}/{file}"), &contents);
+            }
+        }
+        for name in LINKS_TO_APP_MODS {
+            let link = json!({ "use": format!("core/{name}") }).to_string();
+            self.write(&format!("mods/{name}/mod.json"), &link);
         }
     }
 
@@ -438,10 +474,16 @@ export default {{
     fn remove_site_mods(&self) {
         for site_mod in fs::read_dir(self.folder.path().join("setup/configs/test/mods")).unwrap() {
             let site_mod = site_mod.unwrap();
-            if site_mod.file_name() != "opener" {
+            let name = site_mod.file_name().into_string().unwrap();
+            let is_always_there = name == "opener"
+                || MODS_OF_TESTS.contains(&&*name)
+                || LINKS_TO_APP_MODS.contains(&&*name);
+            if !is_always_there {
                 fs::remove_dir_all(site_mod.path()).unwrap();
             }
         }
+        // Some checks write their own address bar.
+        self.write_mods_of_tests();
         self.write("settings.json", "{}");
         self.assert_no_problems();
         self.visit(SITE, "/page?clean");
@@ -775,7 +817,7 @@ fn site_mods_work_in_webkit() {
     browser.assert_no_problems();
 }
 
-/// In the place of the shipped address bar. It stops one download when a part has arrived.
+/// In the place of the address bar. It stops one download when a part has arrived.
 const CANCELER: &str = r#"import { View, div } from "gpui-kit";
 import { cancelDownload, getRunningDownloads } from "core/downloads";
 
@@ -1063,7 +1105,7 @@ fn icons_are_found_without_cookies(browser: &Browser) {
     assert!(!with_cookie.iter().any(is_icon), "{with_cookie:?}");
 }
 
-/// In the place of the shipped address bar. It goes to a page, back, and to another page, and
+/// In the place of the address bar. It goes to a page, back, and to another page, and
 /// says each time whether the tab can go back and forward. The page can't do this itself,
 /// because WebKit skips what a script opened without a click.
 const GOES_BACK: &str = r#"import { View, div } from "gpui-kit";

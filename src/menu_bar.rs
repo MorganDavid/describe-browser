@@ -373,7 +373,7 @@ impl MenuBar {
         mods.push(restart);
         let tabs = self.describe_items(&self.items.tabs, cx);
         let mut menus = vec![
-            Menu::new("change-browse").items([gpui::MenuItem::action("Quit change-browse", Quit)]),
+            describe_menu_of_the_app(),
             // macOS sends these to whatever has focus, including the page.
             Menu::new("Edit").items([
                 gpui::MenuItem::os_action("Cut", Cut, OsAction::Cut),
@@ -475,6 +475,17 @@ fn restart(
         Ok(()) => cx.quit(),
         Err(error) => eprintln!("{error:#}"),
     }
+}
+
+/// For a window without a browser in it. [`MenuBar::new`] replaces it.
+pub fn show_only_quit(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    cx.set_menus([describe_menu_of_the_app()]);
+}
+
+fn describe_menu_of_the_app() -> Menu {
+    Menu::new("change-browse").items([gpui::MenuItem::action("Quit change-browse", Quit)])
 }
 
 /// In the menu bar, because no mod can break that.
