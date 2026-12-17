@@ -232,7 +232,7 @@ fn without_history_there_is_no_button_to_reopen(cx: &mut TestAppContext) {
 fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
     let shipped = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/mods/tab-opener/main.js"
+        "/test-config/configs/checklist/mods/tab-opener/main.js"
     ));
     let yours = shipped
         .unwrap()
@@ -431,79 +431,6 @@ export default {
   actions: { openNewTab: never, showNextTab: never, showPreviousTab: never, reopenLastClosedTab: never },
   events: { "browser.onStart": never, "tab.onOpen": never, "tab.onClose": never },
 };"#;
-
-fn let_mods_freeze(times: usize, cx: &mut VisualTestContext) {
-    for _ in 0..times {
-        cx.executor()
-            .advance_clock(std::time::Duration::from_secs(11));
-        cx.run_until_parked();
-    }
-}
-
-#[gpui::test]
-fn the_shipped_data_mods_take_over_when_yours_freeze(cx: &mut TestAppContext) {
-    let names = ["history", "tab-opener", "tab-organizer"];
-    let (setup, cx) = open_with_data_mods(&names.map(|name| (name, STUCK)), cx);
-    assert!(setup.web.open_tabs().is_empty());
-    // The browser works meanwhile.
-    press_keys("cmd-n cmd-w", cx);
-    let_mods_freeze(2, cx);
-    press_keys("cmd-n", cx);
-    let_mods_freeze(2, cx);
-    let (text, exit_code) = setup.ask_for_problems(cx);
-    assert_eq!(exit_code, 1);
-    assert_eq!(
-        text.matches("The built-in copy runs instead").count(),
-        3,
-        "{text}"
-    );
-    for name in names {
-        assert!(
-            !text.contains(&format!("{name} (data mod): nothing")),
-            "{text}"
-        );
-        assert!(
-            !text.contains(&format!("setup/configs/test/mods/{name}\n")),
-            "{text}"
-        );
-    }
-    assert!(cx.debug_bounds("data-mod-problems").is_some());
-    press_keys("cmd-n cmd-w", cx);
-    let before = setup.web.open_tabs().len();
-    click_reopen(cx);
-    assert_eq!(setup.web.open_tabs().len(), before + 1);
-
-    // Saving yours gives it another chance.
-    write_mod_of_kind(&setup.folder, "data", "history", "export default {};");
-    let (text, _) = setup.ask_for_problems(cx);
-    assert!(text.contains("setup/configs/test/mods/history"), "{text}");
-    assert_eq!(
-        text.matches("The built-in copy runs instead").count(),
-        2,
-        "{text}"
-    );
-}
-
-#[gpui::test]
-fn the_shipped_view_takes_over_when_yours_freezes(cx: &mut TestAppContext) {
-    let code = test_mod("", "while (true) {}");
-    let (setup, cx) = open_with(None, &[("vertical-tabs", &code)], cx);
-    click_panel(100., cx);
-    setup.ask_for_problems(cx);
-    click_panel(100., cx);
-    let (text, exit_code) = setup.ask_for_problems(cx);
-    assert_eq!(exit_code, 1);
-    assert!(text.contains("The built-in copy runs instead"), "{text}");
-    assert!(!text.contains("vertical-tabs: nothing"), "{text}");
-    assert!(cx.debug_bounds("mod-problems").is_some());
-    press_keys("cmd-n cmd-w", cx);
-    click_reopen(cx);
-    assert_eq!(setup.web.open_tabs().len(), 2);
-
-    setup.write_mod("vertical-tabs", &test_mod("", ""));
-    assert_eq!(setup.ask_for_problems(cx).1, 0);
-    assert!(cx.debug_bounds("mod-problems").is_none());
-}
 
 #[gpui::test]
 fn your_mods_can_be_ignored(cx: &mut TestAppContext) {

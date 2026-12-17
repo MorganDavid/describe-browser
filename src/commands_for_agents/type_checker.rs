@@ -8,9 +8,9 @@ use std::{
     process::{Command, Output},
 };
 
-/// The browser wrote these, so they have no mistakes of yours. But they run actions of shipped
-/// mods, and yours may take the place of those and have others.
-const NOT_YOURS: [&str; 2] = ["reference/component-library/", "reference/built-in-mods/"];
+/// The browser wrote these, so they have no mistakes of yours. But they run actions of app mods,
+/// and the config may have changed those.
+const NOT_YOURS: [&str; 2] = ["reference/component-library/", "reference/app-mods/"];
 
 #[derive(Debug, PartialEq)]
 pub enum TypeCheck {
@@ -141,21 +141,21 @@ mod tests {
         for mods in all_mods {
             let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
             let mut copy = Command::new("cp");
-            copy.arg("-R")
+            copy.arg("-RL")
                 .arg(mods)
                 .arg(folder.path().join("configs/test"));
             assert!(copy.status().unwrap().success());
         }
     }
 
-    /// Its mods have the names of built-in ones, so they are checked on their own.
+    /// Its mods have the names of those in `test-config/`, so they are checked on their own.
     #[gpui::test]
     fn default_modern_has_no_mistakes(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
         copy_mods(&folder, &["configs/default-modern/mods"]);
-        // They use the built-in data mods.
+        // They use the app's data mods.
         let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
-        for copy in ["shipped/mods", "reference/built-in-mods"] {
+        for copy in ["shipped/mods", "reference/app-mods"] {
             std::fs::create_dir_all(folder.path().join(copy)).unwrap();
             let mut command = Command::new("cp");
             command
@@ -177,9 +177,10 @@ mod tests {
         copy_mods(
             &folder,
             &[
-                "mods",
                 "examples/bookmarks-test/configs/bookmarks-test/mods",
                 "test-config/configs/checklist/mods",
+                // Last, because the others link to these.
+                "mods",
             ],
         );
         // As if you had copied all of them, because mistakes in the library itself aren't told.

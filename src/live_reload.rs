@@ -10,7 +10,7 @@ use crate::{
         ChosenLayout, FloatingPanelClosed, Panel, PanelsInTabsChanged, WindowLayout, choose_layout,
     },
     menu_bar::MenuBar,
-    mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
+    mod_finder::{FilesSeen, ModFinder, ModKind},
     mod_runtime::{ModRuntime, SizeOfPanel},
     problem_list::{About, Freeze, LoadResult, ProblemList},
     shortcuts::Shortcuts,
@@ -69,9 +69,6 @@ pub struct LiveReload {
     frozen: RefCell<VecDeque<FrozenMod>>,
     /// When each mod froze lately, and was started again.
     restarts: RefCell<BTreeMap<About, Vec<Instant>>>,
-    /// Where the config's copy froze too often, so the built-in one is used until it is
-    /// saved.
-    use_the_shipped_copy: RefCell<BTreeSet<About>>,
     /// What the config is called that the window offers to restart into, if any.
     offered_restart_into: RefCell<Option<String>>,
     /// Why a new user has no config of their own, or an old version of it.
@@ -113,7 +110,6 @@ impl LiveReload {
             has_written_types: Cell::default(),
             frozen: RefCell::default(),
             restarts: RefCell::default(),
-            use_the_shipped_copy: RefCell::default(),
             offered_restart_into: RefCell::default(),
             problem_with_config_of_a_new_user: RefCell::default(),
         });
@@ -193,11 +189,11 @@ impl LiveReload {
         if !self.mod_runtime.is_shown(&panel.id, cx) || !self.panels(cx).contains(panel) {
             return Ok(());
         }
-        let copies = self.find_copies_to_try(&About::Panel(panel.id.clone()), &panel.mod_id);
+        let found = self.mod_finder.find_mod(&panel.mod_id);
         self.window.update(cx, |_, window, cx| {
             let view =
                 self.mod_runtime
-                    .start_mod_afresh(&panel.id, size_of(panel), copies, window, cx);
+                    .start_mod_afresh(&panel.id, size_of(panel), found, window, cx);
             self.window_layout
                 .update(cx, |layout, cx| layout.replace_view(panel, view, cx));
         })
@@ -238,11 +234,11 @@ impl LiveReload {
         let start = |panel: Panel| {
             // This panel may have had a mod that froze.
             self.forget_freezes(&About::Panel(panel.id.clone()));
-            let copies = self.mod_finder.find_mod_folders(&panel.mod_id);
+            let found = self.mod_finder.find_mod(&panel.mod_id);
             let size = size_of(&panel);
             let view = self
                 .mod_runtime
-                .start_mod(&panel.id, size, copies, window, cx);
+                .start_mod(&panel.id, size, found, window, cx);
             (panel.id, view)
         };
         panels.into_iter().map(start).collect()
@@ -359,15 +355,15 @@ impl LiveReload {
     ) {
         let about = About::DataMod(mod_id.into());
         let was_data_mod = self.data_mods.read(cx).installed().any(|id| id == mod_id);
-        let copies = self.find_copies_to_try(&about, mod_id);
+        let found = self.mod_finder.find_mod(mod_id);
         let is_installed = self.mod_finder.list_mods().contains(mod_id);
         let is_data_mod = is_installed
-            && match copies.iter().find_map(|copy| copy.as_ref().ok()) {
-                Some(found_mod) => found_mod.kind == ModKind::Data,
+            && match &found {
+                Ok(found_mod) => found_mod.kind == ModKind::Data,
                 // Its box tells what is wrong.
-                None if self.mod_finder.looks_like_a_site_mod(mod_id) => false,
+                Err(_) if self.mod_finder.looks_like_a_site_mod(mod_id) => false,
                 // A view mod's problem is told by its panel.
-                None => was_data_mod || !in_layout.contains(mod_id),
+                Err(_) => was_data_mod || !in_layout.contains(mod_id),
             };
         if !is_data_mod {
             if was_data_mod {
@@ -378,7 +374,7 @@ impl LiveReload {
             }
             return;
         }
-        let running = self.mod_runtime.start_data_mod(mod_id, copies, window, cx);
+        let running = self.mod_runtime.start_data_mod(mod_id, found, window, cx);
         self.data_mods.update(cx, |data_mods, cx| match running {
             Some(running) => {
                 let version = running.version().to_string();
@@ -390,44 +386,28 @@ impl LiveReload {
         });
     }
 
-    /// Starts or reloads this mod if it is a site mod, and stops it if it was one. Yours is
-    /// never replaced by another copy, because that could change other sites.
+    /// Starts or reloads this mod if it is a site mod, and stops it if it was one.
     fn load_if_site_mod(&self, mod_id: &str, cx: &mut App) {
         let was_site_mod = self.site_mods.read(cx).installed().any(|id| id == mod_id);
         let is_installed = self.mod_finder.list_mods().contains(mod_id);
-        let first_copy = self.mod_finder.find_mod_folders(mod_id).swap_remove(0);
+        let found = self.mod_finder.find_mod(mod_id);
         let is_site_mod = is_installed
-            && match &first_copy {
+            && match &found {
                 Ok(found_mod) => found_mod.kind == ModKind::Site,
                 Err(_) => was_site_mod || self.mod_finder.looks_like_a_site_mod(mod_id),
             };
         self.site_mods.update(cx, |site_mods, cx| {
             if is_site_mod {
-                site_mods.load(mod_id, first_copy, cx);
+                site_mods.load(mod_id, found, cx);
             } else if was_site_mod {
                 site_mods.remove(mod_id, cx);
             }
         });
     }
 
-    fn find_copies_to_try(&self, about: &About, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
-        let use_the_shipped_copy = self.use_the_shipped_copy.borrow().contains(about);
-        let shipped = use_the_shipped_copy
-            .then(|| {
-                self.mod_finder
-                    .find_built_in_copy_behind_the_configs(mod_id)
-            })
-            .flatten();
-        match shipped {
-            Some(shipped) => vec![shipped],
-            None => self.mod_finder.find_mod_folders(mod_id),
-        }
-    }
-
     /// Its files are different now, so it gets every chance again.
     fn forget_freezes(&self, about: &About) {
         self.restarts.borrow_mut().remove(about);
-        self.use_the_shipped_copy.borrow_mut().remove(about);
     }
 
     /// Call this when a mod took too long. It is dealt with soon.
@@ -439,8 +419,7 @@ impl LiveReload {
             .detach();
     }
 
-    /// Stops what froze, and starts it again if it may, or else the shipped copy. Returns whether anything had
-    /// frozen. Fails only if the window has closed.
+    /// Stops what froze, and starts it again if it may. Returns whether anything had frozen. Fails only if the window has closed.
     fn deal_with_freezes(&self, cx: &mut AsyncApp) -> Result<bool> {
         let mut any = false;
         loop {
@@ -493,19 +472,7 @@ impl LiveReload {
             let name = mod_id.clone().unwrap_or_else(|| "It".into());
             in_window = Some(say_it_froze(&name));
         }
-        let shipped_runs = match &mod_id {
-            Some(mod_id) if !runs_again => self.use_shipped_copy(&about, mod_id, cx)?,
-            _ => false,
-        };
-        let whose = self.say_whose_copy();
-        if let Some(mod_id) = mod_id.filter(|_| shipped_runs) {
-            in_window = Some(say_the_shipped_copy_runs(&mod_id, &whose));
-        }
-        let built_in_runs = format!(
-            "\nThe built-in copy runs instead, until {whose} is saved or the browser starts again."
-        );
         details.push_str(match (runs_again, start_again) {
-            _ if shipped_runs => &built_in_runs,
             (true, _) => "\nIt was started again. If it freezes again soon, it stays stopped.",
             (false, true) => "\nIt couldn't be started again.",
             (false, false) => {
@@ -515,36 +482,12 @@ impl LiveReload {
         let freeze = Freeze {
             details,
             in_window,
-            runs_again: runs_again || shipped_runs,
+            runs_again,
         };
         self.problems
             .update(cx, |problems, cx| problems.set_freeze(about, freeze, cx));
-        // The shipped copy may have other ones.
         cx.update(|cx| self.check_actions_again(cx));
         Ok(())
-    }
-
-    /// "your copy", or the copy in a default config, which isn't yours.
-    fn say_whose_copy(&self) -> String {
-        let config = self.mod_finder.choose_config_from_settings();
-        match config.runs_from_the_app {
-            true => format!("the copy in {}", config.name),
-            false => "your copy".into(),
-        }
-    }
-
-    /// Runs the built-in copy instead of the config's. Returns whether it runs now, which it
-    /// can't if there is none, or if it is the one that froze.
-    fn use_shipped_copy(&self, about: &About, mod_id: &str, cx: &mut AsyncApp) -> Result<bool> {
-        let shipped = self
-            .mod_finder
-            .find_built_in_copy_behind_the_configs(mod_id);
-        if shipped.is_none() || !self.use_the_shipped_copy.borrow_mut().insert(about.clone()) {
-            return Ok(false);
-        }
-        // Those were about yours.
-        self.restarts.borrow_mut().remove(about);
-        self.start_again(about, cx)
     }
 
     fn find_mod_in(&self, panel_id: &str, cx: &AsyncApp) -> Option<String> {
@@ -575,8 +518,8 @@ impl LiveReload {
                 let Some(mod_id) = self.find_mod_in(panel_id, cx) else {
                     return Ok(false);
                 };
-                let copies = self.find_copies_to_try(about, &mod_id);
-                let mods = vec![(panel_id.clone(), copies)];
+                let found = self.mod_finder.find_mod(&mod_id);
+                let mods = vec![(panel_id.clone(), found)];
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
                 Ok(self.mod_runtime.is_shown(panel_id, cx))
             }
@@ -656,7 +599,7 @@ impl LiveReload {
             .map(|panel| {
                 let about = About::Panel(panel.id.clone());
                 self.forget_freezes(&about);
-                (panel.id, self.mod_finder.find_mod_folders(&panel.mod_id))
+                (panel.id, self.mod_finder.find_mod(&panel.mod_id))
             })
             .collect();
         let shortcuts_have_changed = seen.shortcuts != before.shortcuts;
@@ -823,7 +766,6 @@ impl LiveReload {
         self.restarts
             .borrow_mut()
             .retain(|about, _| is_there(about));
-        self.use_the_shipped_copy.borrow_mut().retain(is_there);
         self.problems.update(cx, |problems, cx| {
             problems.keep_only_panels(|id| panel_ids.iter().any(|panel| panel == id), cx);
         });
@@ -847,13 +789,6 @@ fn size_of(panel: &Panel) -> SizeOfPanel {
 fn look_at_every_mod(mod_finder: &ModFinder, mut mod_ids: BTreeSet<String>) -> FilesSeen {
     mod_ids.extend(mod_finder.list_mods());
     mod_finder.look_at_files(mod_ids)
-}
-
-fn say_the_shipped_copy_runs(mod_id: &str, whose: &str) -> String {
-    format!(
-        "Mod frozen: {whose} of {mod_id} stopped responding. The built-in version runs until you \
-         save a fix. For details, ask your agent to run `change-browse config-problems`."
-    )
 }
 
 fn say_which_layout_is_used(file: Option<&Path>) -> String {

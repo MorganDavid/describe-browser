@@ -69,23 +69,23 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### What a panel shows or does
 
-- Edit: a copy of that mod in `configs/<config>/mods/<name>/`
+- Edit: that mod in `configs/<config>/mods/<name>/`. If its `mod.json` has `"use"`, it is only a link to the app: read the `AGENTS.md` in that folder first
 - Read first: "Write a mod" in `SKILL.md`, and the mod itself
 
 ### What is at the top of the window, beside the red, yellow and green buttons
 
-- Edit: a copy of the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/`
+- Edit: the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/`
 - Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved
 
 ### The start page, the search engine, what typed text means
 
-- Edit: a copy of `tab-opener` in `configs/<config>/mods/tab-opener/`
-- Read first: `reference/built-in-mods/tab-opener/main.js`
+- Edit: `configs/<config>/mods/tab-opener/main.js`
+- Read first: the same file
 
 ### Where new tabs go in the list
 
-- Edit: a copy of `tab-organizer` in `configs/<config>/mods/tab-organizer/`
-- Read first: `reference/built-in-mods/tab-organizer/main.js`
+- Edit: `tab-organizer` in `configs/<config>/mods/tab-organizer/`, which is a link at first. Its `AGENTS.md` says how to replace it with the code
+- Read first: `reference/app-mods/tab-organizer/main.js`
 
 ### Where links open, which tab is next after closing one, where downloads go
 
@@ -120,7 +120,8 @@ change-browse writes `reference/` again at every start. Never edit it.
 ### What the installed mods do
 
 - `reference/api/actions.d.ts` and `reference/api/data-mods.d.ts`: which installed mods have actions or data. They point to the code of each.
-- `reference/built-in-mods/<name>/`: read it before you change a panel that came with the browser, or for an example that works.
+- `reference/app-mods/<name>/`: the code of each app mod. Read it before you change one, or for an example that works.
+- `reference/app-mod-links/<name>/`: a link to each app mod, to copy into a config that has none.
 - `reference/configs/default-modern/`: the default config, with its own copies of some mods. Read it before you change something while it is in use, and copy it as above.
 
 ### Settings
@@ -128,30 +129,36 @@ change-browse writes `reference/` again at every start. Never edit it.
 - `reference/schemas/`: every setting of each JSON file.
 - `reference/defaults/`: the built-in shortcuts and themes, which every config has.
 
-## Mods that came with the browser
+## App mods
 
-Their code is in `reference/built-in-mods/`. They run in every config. A mod in `configs/<config>/mods/` with the same name is used instead, in that config. A config can't leave one out.
+These come with the app, which keeps them up to date. One runs only if the config has a folder with its name in `mods/`: a link, or the config's own code.
 
-default-modern has its own copies of `vertical-tabs` (with the address above the tabs), `search-box` (which also finds open tabs and visited pages), `downloads-list` and `tab-opener` (where `mod://history` opens `history-page`), in `reference/configs/default-modern/mods/`. It also has this mod of its own:
-
-- `history-page`: all visited pages, by day, in a tab at `mod://history-page`
+- **A link** is a `mod.json` with only `"use": "core/<name>"`. There is no code in that folder.
+- **To change one**, replace its folder with the code, as the `AGENTS.md` in it says: `rm -rf configs/<config>/mods/history && cp -R reference/app-mods/history configs/<config>/mods/history`. From then on, the app doesn't update it.
+- **To go back to the app's**, or to add one: `rm -rf configs/<config>/mods/history && cp -R reference/app-mod-links/history configs/<config>/mods/history`.
+- **Never rename one.** Its data, its shortcuts and other mods go by its name.
 
 ### View mods
 
-- `vertical-tabs`: the list of tabs, on the left
-- `address-bar`: the bar above the page
-- `search-box`: the box that Cmd+T opens
 - `find-in-page`: the box that Cmd+F opens
-- `downloads-list`: the list of downloads, on Cmd+Shift+J
 - `installed-mods-list`: the list of mods, in the menu Mods
 
 ### Data mods
 
 - `tab-organizer`: the order, folders and pins of tabs
-- `tab-opener`: what a new tab shows, and whether typed text is an address or a search
 - `history`: visited pages and closed tabs
 - `downloads`: asks where to save each file, and remembers them
 
 ### Site mods
 
-- `ublock-origin-lite`: the ad blocker. It has no copy to read. Never copy or change it
+- `ublock-origin-lite`: the ad blocker. It has no copy to read. Never change it
+
+## Mods of the default config
+
+Their code is in the config itself, so edit it there. default-modern has them in `reference/configs/default-modern/mods/`.
+
+- `vertical-tabs`: the list of tabs, on the left, with the address above it
+- `search-box`: the box that Cmd+T opens. It also finds open tabs and visited pages
+- `downloads-list`: the list of downloads, on Cmd+Shift+J. The app mod `downloads` opens it, so keep its name
+- `tab-opener`: what a new tab shows, and whether typed text is an address or a search. Parts of `core/component-library` use it, so keep its name and its actions
+- `history-page`: all visited pages, by day, in a tab at `mod://history-page`

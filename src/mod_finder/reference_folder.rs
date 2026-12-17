@@ -2,7 +2,7 @@
 //! change the browser. `check` and editors use parts of it too. The browser itself never
 //! reads it.
 
-use super::{is_site_mod_folder, write_file};
+use super::{START_OF_APP_MODS, is_site_mod_folder, write_file};
 use anyhow::{Context as _, Result};
 use std::{
     fs,
@@ -105,15 +105,18 @@ impl ReferenceFolder {
             &defaults.join("shortcuts.json"),
         )?;
         copy_if_there(&shipped_folder.join("themes"), &defaults.join("themes"))?;
-        let built_in_mods = self.make_empty_folder("built-in-mods")?;
+        let app_mods = self.make_empty_folder("app-mods")?;
+        let links = self.make_empty_folder("app-mod-links")?;
         for mod_folder in list_folder(&shipped_folder.join("mods"))? {
+            let name = mod_folder.file_name().unwrap_or_default();
+            let is_site_mod = is_site_mod_folder(&mod_folder);
             // Those are large, and nobody should change the ad blocker.
-            if !is_site_mod_folder(&mod_folder) {
-                let name = mod_folder.file_name().unwrap_or_default();
-                let copy = built_in_mods.join(name);
+            if !is_site_mod {
+                let copy = app_mods.join(name);
                 copy_if_there(&mod_folder, &copy)?;
                 put_schema_of_a_mod_in_a_config(&copy.join("mod.json"))?;
             }
+            write_link(&links.join(name), &name.to_string_lossy(), is_site_mod)?;
         }
         // Their `$schema` paths are those of `configs/<name>/`, so that a copy works as it is.
         let configs = self.make_empty_folder("configs")?;
@@ -153,7 +156,29 @@ impl ReferenceFolder {
     }
 }
 
-/// The built-in mods are at `mods/<name>/` in the app, and their copies should work in
+/// Writes a folder that a config can have in its `mods/` to run this mod of the app.
+fn write_link(folder: &Path, name: &str, is_site_mod: bool) -> Result<()> {
+    fs::create_dir(folder).with_context(|| format!("could not create {}", folder.display()))?;
+    let description = format!(
+        "{{\n  \"$schema\": \"../../../../reference/schemas/mod.schema.json\",\n  \
+         \"use\": \"{START_OF_APP_MODS}{name}\"\n}}\n"
+    );
+    let note = match is_site_mod {
+        false => format!(
+            "This runs `{name}` from the app, so there is no code here. To change it, overwrite \
+             this folder with its code:\n`rm -rf configs/<config>/mods/{name} && cp -R \
+             reference/app-mods/{name} configs/<config>/mods/{name}`\n"
+        ),
+        true => format!(
+            "This runs `{name}` from the app, so there is no code here. It can't be changed.\n"
+        ),
+    };
+    write_file(&folder.join("mod.json"), &description)?;
+    write_file(&folder.join("AGENTS.md"), &note)?;
+    write_file(&folder.join("CLAUDE.md"), &note)
+}
+
+/// The app mods are at `mods/<name>/` in the app, and their copies should work in
 /// `configs/<config>/mods/<name>/`.
 fn put_schema_of_a_mod_in_a_config(description: &Path) -> Result<()> {
     let Ok(text) = fs::read_to_string(description) else {

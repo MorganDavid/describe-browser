@@ -131,7 +131,7 @@ impl Shortcuts {
     fn use_what_makes_sense(&mut self, is_new_version: bool, cx: &mut Context<Self>) {
         let mut problems = Vec::new();
         let mut decided: BTreeMap<String, Option<ActionToRun>> = BTreeMap::new();
-        for file in [&self.yours, &self.shipped] {
+        for (file, is_yours) in [(&self.yours, true), (&self.shipped, false)] {
             let path = &file.path;
             let unreadable = file.unreadable.iter();
             let errors = unreadable.chain(&file.understood.errors);
@@ -140,10 +140,12 @@ impl Shortcuts {
                 if decided.contains_key(key) {
                     continue;
                 }
-                let checked = line
-                    .runs
-                    .as_ref()
-                    .map_or(Ok(()), |runs| self.actions.check(runs, cx));
+                let runs = line.runs.as_ref();
+                // The shipped file is for every config, also one without this mod.
+                if !is_yours && runs.is_some_and(|runs| !self.actions.has_its_mod(runs)) {
+                    continue;
+                }
+                let checked = runs.map_or(Ok(()), |runs| self.actions.check(runs, cx));
                 match checked {
                     Ok(()) => {
                         decided.insert(key.clone(), line.runs.clone());

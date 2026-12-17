@@ -198,6 +198,14 @@ impl Actions {
         Ok(())
     }
 
+    /// Whether the mod that has this action is in the config. Also if it is the browser's own,
+    /// or if the name makes no sense, which [`Self::check`] explains.
+    pub fn has_its_mod(&self, runs: &ActionToRun) -> bool {
+        split_name(&runs.action).map_or(true, |(mod_id, _)| {
+            mod_id == NAME_OF_THE_BROWSER || self.mod_finder.list_mods().contains(mod_id)
+        })
+    }
+
     fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
         let (mod_id, action) = split_name(name)?;
         if mod_id == NAME_OF_THE_BROWSER {
@@ -272,8 +280,7 @@ impl Actions {
     }
 
     fn find_kind(&self, mod_id: &str) -> Option<ModKind> {
-        let copies = self.mod_finder.find_mod_folders(mod_id);
-        Some(copies.iter().flatten().next()?.kind)
+        Some(self.mod_finder.find_mod(mod_id).ok()?.kind)
     }
 
     /// Runs an action just after what happens now, because that is using the window. Keep

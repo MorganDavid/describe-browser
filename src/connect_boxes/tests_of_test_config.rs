@@ -589,17 +589,32 @@ fn edits_to_a_default_config_are_explained(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_config_uses_the_built_in_mods(cx: &mut TestAppContext) {
+fn a_config_links_to_a_mod_of_the_app(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    let config = setup.folder.path().join("setup/configs/checklist");
-    assert!(!config.join("mods/vertical-tabs").exists());
-    assert!(cx.debug_bounds("panel vertical-tabs").is_some());
-    let (text, _) = setup.ask_for_problems(cx);
-    let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/vertical-tabs");
-    assert!(
-        text.contains(&format!("vertical-tabs: {}", built_in.display())),
-        "{text}"
-    );
+    let mods = setup.folder.path().join("setup/configs/checklist/mods");
+    assert!(!mods.join("find-in-page/main.js").exists());
+    press_keys("cmd-f", cx);
+    assert!(cx.debug_bounds("panel floating find-in-page").is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let in_the_app = setup.folder.path().join("app/mods/find-in-page");
+    let expected = format!("\"floating find-in-page\"): {}", in_the_app.display());
+    assert!(text.contains(&expected), "{text}");
+
+    // Without its folder it doesn't run, though the app still has it.
+    fs::rename(mods.join("find-in-page"), setup.folder.path().join("away")).unwrap();
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    let expected = "cp -R reference/app-mod-links/find-in-page configs/checklist/mods/find-in-page";
+    assert!(text.contains(expected), "{text}");
+    // Nobody wrote cmd-f in this config, so that isn't a mistake.
+    assert!(!text.contains("cmd-f"), "{text}");
+
+    // What the message says puts it back.
+    let link = setup.folder.path().join("setup/reference/app-mod-links");
+    fs::rename(link.join("find-in-page"), mods.join("find-in-page")).unwrap();
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
 }
 
 #[gpui::test]
@@ -942,6 +957,8 @@ fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
     let ad_blocker = String::from_utf8(output.stdout).unwrap();
 
     let (setup, cx) = open_test_config(cx);
+    let link = "setup/configs/checklist/mods/ublock-origin-lite";
+    fs::remove_dir_all(setup.folder.path().join(link)).unwrap();
     let mut copy = Command::new("cp");
     copy.args(["-R", ad_blocker.trim()]);
     copy.arg(
@@ -3096,7 +3113,7 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
     for path in &paths {
         let path = path
             .replace("core-<module>", "core-tabs")
-            .replace("<name>", "vertical-tabs");
+            .replace("<name>", "history");
         assert!(folder.join(&path).exists(), "{path}");
     }
     for entry in fs::read_dir(folder.join("reference")).unwrap() {
@@ -3109,7 +3126,7 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
         let is_listed = paths.iter().any(|path| path.starts_with(&start));
         assert!(is_listed, "{name}");
     }
-    for shipped in fs::read_dir(folder.join("reference/built-in-mods")).unwrap() {
+    for shipped in fs::read_dir(folder.join("reference/app-mods")).unwrap() {
         let name = shipped.unwrap().file_name().into_string().unwrap();
         assert!(index.contains(&format!("\n- `{name}`: ")), "{name}");
     }
