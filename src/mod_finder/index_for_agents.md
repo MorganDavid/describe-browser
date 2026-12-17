@@ -28,6 +28,7 @@ A config is one folder that says how the whole browser looks and behaves. The us
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
 - The templates are `vertical-tabs` and `horizontal-tabs`. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
 - To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
+- To rename a config, change `name` in its `config.json`. Leave its folder as it is.
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, and can't be edited. Ask which config the user wants, or start one.
 - Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart Browser.
 - The user can also switch without you, in Mods → Load Config. It lists every config by the `name` in its `config.json`. Choosing one sets `"config"` and restarts.
