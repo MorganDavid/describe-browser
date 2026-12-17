@@ -124,7 +124,7 @@ change-browse writes `reference/` again at every start. Never edit it.
 
 - `reference/api/core-<module>.d.ts`: read it before you import `core/<module>`. Each is short, so read all of it.
 - `reference/api/gpui.d.ts`: elements and styles. It is huge: search it, never read all of it.
-- `reference/component-library/`: read it before you make a button, an address field, suggestions for typed text, a context menu, also on right-click, or a blank part that moves the window. Import these from `core/component-library`. Only copy one into your mod if it must look or work differently.
+- `reference/component-library/`: read it before you make a button, an address field, a button that copies text, suggestions for typed text, a context menu, also on right-click, or a blank part that moves the window. Import these from `core/component-library`. Only copy one into your mod if it must look or work differently.
 
 ### What the installed mods do
 

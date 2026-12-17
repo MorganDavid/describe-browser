@@ -1597,6 +1597,24 @@ fn a_mod_shows_that_it_is_busy(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_mod_copies_the_path_of_the_setup_folder(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    click_in("panel component-library-panel", 274., 24., cx);
+    let folder = setup.folder.path().join("setup");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard()?.text());
+    assert_eq!(copied.as_deref(), folder.to_str());
+    // It goes where Cmd+V looks.
+    click(bounds_of("panel address-bar", cx).center(), cx);
+    press_keys("cmd-a", cx);
+    press_keys("cmd-v", cx);
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    let opened = setup.web.calls(newest_tab(&setup)).pop().unwrap();
+    assert!(opened.contains("setup"), "{opened}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn back_and_forward_fade_when_there_is_nowhere_to_go(cx: &mut TestAppContext) {
     const BACK: f32 = 22.;
     const FORWARD: f32 = 54.;

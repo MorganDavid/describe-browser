@@ -482,7 +482,7 @@ The events `browser.onIdle` and those for `download`, with the `downloads` mod, 
 
 > **Decided: code that runs in pages isn't part of hooks.** User scripts are [a system of their own](13-site-mods-plan.md), with their own permissions. They cover dark mode, reader view, site fixes and ad blocking.
 
-gpui-shell can allow network, folders and the clipboard for each mod separately. Today we allow none.
+gpui-shell can allow network, folders and the clipboard for each mod separately. Today view mods may write to the clipboard, and nothing else is allowed.
 
 **Never given to mods:** cookies and passwords, answers to camera or location questions, certificate errors, and the true address of a page.
 

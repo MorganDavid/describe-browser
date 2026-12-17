@@ -5,6 +5,6 @@ import { Button } from "core/ui";
 export function renderReloadButton() {
   const tab = getShownTab();
   const isLoading = tab?.live === "loading";
-  return Button.new("own-reload").w(140).label(isLoading ? "Loading…" : "Reload").disabled(!tab || isLoading)
+  return Button.new("own-reload").w(110).label(isLoading ? "Loading…" : "Reload").disabled(!tab || isLoading)
     .on_click(() => reloadTab(tab.id));
 }
