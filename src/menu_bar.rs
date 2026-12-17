@@ -1,7 +1,7 @@
 //! The menus of the app. It is the only box that sets them: the fixed items, which no mod
 //! or layout can change, and those that `layout.json` adds. What an item does is up to the
 //! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also lists the
-//! configs, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
+//! configs, makes new ones from templates, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},
@@ -31,8 +31,8 @@ actions!(
     change_browse,
     [
         Quit,
-        RestartWithoutYourMods,
-        RestartWithYourMods,
+        RestartInSafeMode,
+        RestartWithYourConfig,
         /// Nothing listens to this one, and that is what makes an item grey. macOS asks
         /// whether someone does, and ignores that GPUI turned the item off.
         NotAvailable
@@ -57,6 +57,14 @@ struct LoadConfig {
     owner: EntityId,
     name: String,
     title: String,
+}
+
+/// Asks for a template, copies it to a new config, and restarts the browser to use that.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = change_browse, no_json)]
+struct CreateConfigFromTemplate {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
 }
 
 /// Restarts the browser as it is, to use the config that `settings.json` names now.
@@ -136,6 +144,15 @@ impl MenuBar {
             }
             menu_bar.update(cx, Self::restart_browser).ok();
         });
+        let menu_bar = this.downgrade();
+        cx.on_action(move |chosen: &CreateConfigFromTemplate, cx| {
+            if chosen.owner != menu_bar.entity_id() {
+                return cx.propagate();
+            }
+            menu_bar
+                .update(cx, Self::ask_for_template_of_new_config)
+                .ok();
+        });
         this.update(cx, |this, cx| this.show_menus(cx));
         this
     }
@@ -212,19 +229,69 @@ impl MenuBar {
         .detach();
     }
 
+    fn ask_for_template_of_new_config(&mut self, cx: &mut Context<Self>) {
+        let templates = self.mod_finder.list_templates();
+        let described = templates
+            .iter()
+            .map(|it| format!("{}: {}", it.title, it.description));
+        let message = format!(
+            "{}\n\nIt will be a new config, yours to change. Your other configs stay as they are. \
+             The browser restarts to load it.",
+            described.collect::<Vec<_>>().join("\n\n")
+        );
+        let window = self.window;
+        // Later, because a menu item may be chosen while the window is busy.
+        cx.spawn(async move |this, cx| {
+            let buttons = templates
+                .iter()
+                .map(|it| PromptButton::new(it.title.clone()));
+            let buttons: Vec<_> = buttons.chain([PromptButton::cancel("Cancel")]).collect();
+            let asked = window.update(cx, |_, window, cx| {
+                let title = "Create a new config from which template?";
+                window.prompt(PromptLevel::Info, title, Some(&message), &buttons, cx)
+            });
+            let Ok(answer) = asked else {
+                return; // The window has closed.
+            };
+            // Cancel comes after the templates.
+            let chosen = answer.await.ok();
+            if let Some(template) = chosen.and_then(|index| templates.get(index)).cloned() {
+                this.update(cx, |this, cx| this.create_config_and_restart(template, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn create_config_and_restart(&mut self, template: ListedConfig, cx: &mut Context<Self>) {
+        let create = move |this: &mut Self, cx: &mut Context<Self>| match this
+            .mod_finder
+            .create_config_from_template(&template.name)
+        {
+            Ok(()) => this.restart_with_your_config(cx),
+            Err(error) => this.say_why_not("Could not create a config", &error, cx),
+        };
+        self.ask_if_downloads_would_stop("Restart to load the new config?".into(), create, cx);
+    }
+
     /// If it can't be named, nothing restarts, and a dialog says why.
     fn name_config_and_restart(&mut self, name: &str, needs_restart: bool, cx: &mut Context<Self>) {
-        let error = match self.mod_finder.name_config_in_settings(name) {
-            Ok(()) if needs_restart => {
-                let setup_folder = self.mod_finder.setup_folder();
-                return restart(&self.open_again_after_quitting, setup_folder, false, cx);
-            }
-            Ok(()) => return,
-            Err(error) => format!("{error:#}"),
-        };
+        match self.mod_finder.name_config_in_settings(name) {
+            Ok(()) if needs_restart => self.restart_with_your_config(cx),
+            Ok(()) => {}
+            Err(error) => self.say_why_not("Could not load this config", &error, cx),
+        }
+    }
+
+    fn restart_with_your_config(&self, cx: &mut Context<Self>) {
+        let setup_folder = self.mod_finder.setup_folder();
+        restart(&self.open_again_after_quitting, setup_folder, false, cx);
+    }
+
+    fn say_why_not(&self, title: &'static str, error: &anyhow::Error, cx: &mut Context<Self>) {
+        let error = format!("{error:#}");
         let window = self.window;
         cx.spawn(async move |_, cx| {
-            let title = "Could not load this config";
             let buttons = [PromptButton::ok("OK")];
             let asked = window.update(cx, |_, window, cx| {
                 window.prompt(PromptLevel::Warning, title, Some(&error), &buttons, cx)
@@ -282,8 +349,8 @@ impl MenuBar {
 
     fn show_menus(&self, cx: &mut Context<Self>) {
         let restart = match self.ignores_your_files {
-            true => gpui::MenuItem::action("Restart With Your Mods", RestartWithYourMods),
-            false => gpui::MenuItem::action("Restart Without Your Mods", RestartWithoutYourMods),
+            true => gpui::MenuItem::action("Restart With Your Config", RestartWithYourConfig),
+            false => gpui::MenuItem::action("Restart in Safe Mode", RestartInSafeMode),
         };
         let mut mods = self.describe_items(&self.items.mods, cx);
         if !mods.is_empty() {
@@ -294,6 +361,11 @@ impl MenuBar {
             mods.push(gpui::MenuItem::submenu(configs));
         }
         let owner = cx.entity_id();
+        mods.push(gpui::MenuItem::action(
+            "Create New Config from Template…",
+            CreateConfigFromTemplate { owner },
+        ));
+        mods.push(gpui::MenuItem::separator());
         mods.push(gpui::MenuItem::action(
             "Restart Browser",
             RestartBrowser { owner },
@@ -396,10 +468,10 @@ impl MenuBar {
 fn restart(
     open_again_after_quitting: &OpenAgainAfterQuitting,
     setup_folder: &Path,
-    without_your_mods: bool,
+    in_safe_mode: bool,
     cx: &mut App,
 ) {
-    match open_again_after_quitting(setup_folder, without_your_mods) {
+    match open_again_after_quitting(setup_folder, in_safe_mode) {
         Ok(()) => cx.quit(),
         Err(error) => eprintln!("{error:#}"),
     }
@@ -411,15 +483,15 @@ fn listen_to_fixed_items(
     open_again_after_quitting: &OpenAgainAfterQuitting,
     cx: &mut App,
 ) {
-    let restart_here = |without_your_mods: bool| {
+    let restart_here = |in_safe_mode: bool| {
         let setup_folder = mod_finder.setup_folder().to_path_buf();
         let open_again = open_again_after_quitting.clone();
-        move |cx: &mut App| restart(&open_again, &setup_folder, without_your_mods, cx)
+        move |cx: &mut App| restart(&open_again, &setup_folder, in_safe_mode, cx)
     };
-    let (without_your_mods, with_your_mods) = (restart_here(true), restart_here(false));
+    let (in_safe_mode, with_your_config) = (restart_here(true), restart_here(false));
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.on_action(move |_: &RestartWithoutYourMods, cx| without_your_mods(cx));
-    cx.on_action(move |_: &RestartWithYourMods, cx| with_your_mods(cx));
+    cx.on_action(move |_: &RestartInSafeMode, cx| in_safe_mode(cx));
+    cx.on_action(move |_: &RestartWithYourConfig, cx| with_your_config(cx));
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-x", Cut, None),

@@ -162,7 +162,7 @@ fn main() -> ExitCode {
 fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
     let arguments = understand_arguments(std::env::args_os().skip(1))?;
     let mut mod_finder = ModFinder::for_setup_folder(arguments.setup_folder)?;
-    if arguments.without_your_mods {
+    if arguments.in_safe_mode {
         mod_finder = mod_finder.ignoring_your_files();
     }
     Ok((arguments.command, mod_finder))

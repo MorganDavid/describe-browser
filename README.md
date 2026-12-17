@@ -13,7 +13,7 @@ A macOS browser where almost everything around the web page is a mod. You ask an
 
 It blocks ads with [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home), which `run.sh` downloads the first time. After each start, pages can have ads for about 5 seconds. uBlock Origin Lite is made by Raymond Hill, under the GPL version 3.
 
-Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. The first time you open the browser, it gives you `configs/my-config`, a copy of a [template](templates). It is yours: the browser never changes it. To use another config, choose it in **Mods → Load Config**. The browser restarts with your tabs. If you changed `settings.json` yourself, choose **Mods → Restart Browser**. Saved data, tabs and logins are the same in every config.
+Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. The first time you open the browser, it gives you `configs/my-config`, a copy of a [template](templates). It is yours: the browser never changes it. To make another one, choose **Mods → Create New Config from Template…**. To use another one, choose it in **Mods → Load Config**. The browser restarts with your tabs. If you changed `settings.json` yourself, choose **Mods → Restart Browser**. Saved data, tabs and logins are the same in every config.
 
 To change the tab list, edit `mods/vertical-tabs/main.js` in your config. Save, and the window updates without reloading any page. Some mods, such as `history`, are only a link to the app, which keeps them up to date. The `AGENTS.md` in such a folder says how to replace it with the code. A mod runs only if your config has a folder for it. If what you saved is broken, the last version that worked stays, with the error above it.
 
@@ -51,7 +51,7 @@ To try every [hook](docs/12-hooks-plan.md#the-hooks) by hand, open the [test con
 ./open-test-config.sh
 ```
 
-If your mods break the browser, choose **Restart Without Your Mods** in the menu **Mods**, or start it with `--without-your-mods`. Your files and data stay as they are.
+If your config breaks the browser, choose **Restart in Safe Mode** in the menu **Mods**, or start it with `--safe-mode`. Your files and data stay as they are.
 
 ### For agents
 

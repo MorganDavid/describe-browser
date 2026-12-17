@@ -451,9 +451,7 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert!(
-        text.contains(
-            "\n\nRunning without your mods: the browser is using a template from the app."
-        ),
+        text.contains("\n\nSafe Mode: the browser runs a template from the app."),
         "{text}"
     );
     assert!(!text.contains("setup/"), "{text}");

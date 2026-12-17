@@ -508,6 +508,88 @@ fn restart_into_another_config(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
+    const ITEM: &str = "Create New Config from Template…";
+    const CONFIG: &str = "setup/configs/my-config/config.json";
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    let settings = setup.folder.read("setup/settings.json");
+    let is_there = |setup: &Setup| setup.folder.path().join(CONFIG).exists();
+    choose_menu_item("Mods", ITEM, window);
+    let (title, message) = window.pending_prompt().unwrap();
+    assert_eq!(title, "Create a new config from which template?");
+    assert!(
+        message.contains("Horizontal tabs: Tabs in one bar"),
+        "{message}"
+    );
+    press_in_dialog("Cancel", window);
+    assert!(!is_there(&setup) && setup.restarts.borrow().is_empty());
+
+    // Nothing is made before every question has an answer.
+    send_file(&setup, "a.txt", window);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, window);
+    choose_menu_item("Mods", ITEM, window);
+    press_in_dialog("Horizontal tabs", window);
+    let title = "Restart to load the new config?";
+    assert_dialog(title, "1 download will stop.", window);
+    press_in_dialog("Cancel", window);
+    assert!(!is_there(&setup) && setup.restarts.borrow().is_empty());
+    assert_eq!(setup.folder.read("setup/settings.json"), settings);
+
+    // Nor with a mistake in the settings.
+    setup.folder.write("setup/settings.json", "{ oops");
+    choose_menu_item("Mods", ITEM, window);
+    press_in_dialog("Horizontal tabs", window);
+    press_in_dialog("Restart", window);
+    assert_eq!(
+        window.pending_prompt().unwrap().0,
+        "Could not create a config"
+    );
+    press_in_dialog("OK", window);
+    assert!(!is_there(&setup) && setup.restarts.borrow().is_empty());
+
+    setup.folder.write("setup/settings.json", &settings);
+    choose_menu_item("Mods", ITEM, window);
+    press_in_dialog("Horizontal tabs", window);
+    press_in_dialog("Restart", window);
+    assert_eq!(*setup.restarts.borrow(), [false]);
+    // What the new process does.
+    let (setup, cx) = open_again(setup, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let expected = "Config in use: My config (configs/my-config)";
+    assert!(text.starts_with(expected), "{text}");
+    assert!(cx.debug_bounds("panel horizontal-tabs").is_some());
+    assert!(read_configs_in_menu(cx).contains(&("My config".into(), true)));
+}
+
+#[gpui::test]
+fn restart_in_safe_mode(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    setup.folder.write(
+        "setup/configs/checklist/mods/vertical-tabs/main.js",
+        "broken(",
+    );
+    choose_menu_item("Mods", "Restart in Safe Mode", window);
+    assert_eq!(*setup.restarts.borrow(), [true]);
+    // What the new process does.
+    setup.folder.write(IGNORE_YOUR_FILES, "");
+    let (setup, cx) = open_again(setup, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(
+        text.contains("Safe Mode: the browser runs a template"),
+        "{text}"
+    );
+    assert!(cx.debug_bounds("panel horizontal-tabs").is_some());
+    assert!(cx.debug_bounds(CHECKLIST).is_none());
+    choose_menu_item("Mods", "Restart With Your Config", cx);
+    assert_eq!(*setup.restarts.borrow(), [false]);
+}
+
+#[gpui::test]
 fn a_restart_asks_about_downloads(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     send_file(&setup, "a.txt", cx);
@@ -2441,7 +2523,7 @@ fn a_wrong_menu_item_is_explained(cx: &mut TestAppContext) {
     wait_until_saves_are_noticed(cx);
     assert!(!can_choose("Tabs", "Reopen Closed Tab", cx));
     assert!(can_choose("Tabs", "New Tab", cx));
-    assert!(can_choose("Mods", "Restart Without Your Mods", cx));
+    assert!(can_choose("Mods", "Restart in Safe Mode", cx));
     assert!(cx.debug_bounds("menu-problems").is_some());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);

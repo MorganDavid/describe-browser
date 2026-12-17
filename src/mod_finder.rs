@@ -453,7 +453,7 @@ impl ModFinder {
 
     fn say_which_configs_there_are(&self) -> String {
         match &*self.list_your_configs().join(", ") {
-            "" => "There are no others in configs/".into(),
+            "" => "To make one, choose Mods → Create New Config from Template…".into(),
             names => format!("There are: {names}"),
         }
     }

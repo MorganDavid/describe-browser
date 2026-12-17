@@ -468,7 +468,7 @@ const STEPS = [
     id: "a_wrong_menu_item_is_explained",
     title: "Misspell a menu item",
     todo: "Change an action in \"menu\" in test-config/configs/checklist/layout.json to \"history.reopenLastTab\", and look in the menu. Then change it back.",
-    expected: "That item is grey, and a bar above the page names it and says why. “Restart Without Your Mods” is still in the menu Mods.",
+    expected: "That item is grey, and a bar above the page names it and says why. “Restart in Safe Mode” is still in the menu Mods.",
   },
   {
     id: "open_a_box_over_the_page",
@@ -637,6 +637,18 @@ const STEPS = [
     title: "Restart into another config",
     todo: "Choose Mods → Load Config → Checklist Other. Then set \"config\" in test-config/settings.json to \"checklist\", and choose Mods → Restart Browser.",
     expected: "The browser opens again with the tabs on the right and without these panels, and with the same tabs. Then it opens with the checklist again.",
+  },
+  {
+    id: "make_a_new_config_from_a_template",
+    title: "Make a new config from a template",
+    todo: "Choose Mods → Create New Config from Template…, and then “Horizontal tabs”. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
+    expected: "The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
+  },
+  {
+    id: "restart_in_safe_mode",
+    title: "Restart in Safe Mode",
+    todo: "Choose Mods → Restart in Safe Mode. Then choose Mods → Restart With Your Config.",
+    expected: "The browser opens with the tabs in a bar above the page, and a blue bar says that this is Safe Mode. Then the checklist is back.",
   },
   {
     id: "a_missing_config_is_not_offered",

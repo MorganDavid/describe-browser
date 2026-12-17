@@ -73,8 +73,8 @@ pub struct OutsideWorld {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
 }
 
-const YOUR_MODS_ARE_OFF: &str = "Running without your mods: the browser is using a template from the app. Your own \
-     files are unchanged. To use them again, choose Mods → Restart With Your Mods.";
+const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
+     To use them again, choose Mods → Restart With Your Config.";
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
@@ -107,7 +107,7 @@ pub fn connect_boxes(
     list_storage_news(storage_news, &problems, cx);
     if mod_finder.ignores_your_files() {
         problems.update(cx, |problems, cx| {
-            problems.set_notice(YOUR_MODS_ARE_OFF.into(), cx)
+            problems.set_notice(IN_SAFE_MODE.into(), cx)
         });
     }
     // In one line, so that there is only one dialog at a time.
@@ -592,7 +592,7 @@ mod tests {
         problems: Rc<RefCell<Vec<String>>>,
         /// What Finder was asked to show.
         pub(super) shown_files: Rc<RefCell<Vec<PathBuf>>>,
-        /// For each time that the browser wanted to restart, whether without your mods.
+        /// For each time that the browser wanted to restart, whether in Safe Mode.
         pub(super) restarts: Rc<RefCell<Vec<bool>>>,
         storage: Storage,
     }
@@ -745,8 +745,8 @@ mod tests {
         let shown = setup.shown_files.clone();
         let show_file = move |file: &Path, _: &App| shown.borrow_mut().push(file.into());
         let restarts = setup.restarts.clone();
-        let open_again = move |_: &Path, without_your_mods: bool| {
-            restarts.borrow_mut().push(without_your_mods);
+        let open_again = move |_: &Path, in_safe_mode: bool| {
+            restarts.borrow_mut().push(in_safe_mode);
             Ok(())
         };
         let heard = setup.problems.clone();
