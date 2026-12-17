@@ -98,7 +98,12 @@ Then take the **first** of these that fits:
 - Prefer CSS. It also works on what the page adds later.
 - **Filter rules**: `site.com##selector` becomes `selector { display: none !important; }`. `a:upward(b)` becomes `b:has(a)`. Leave out a rule with `:has-text(…)`, `:matches-path(…)` or `+js(…)`, or write a few lines of script for it.
 - **A userscript**: its `@match` lines become `"matches"`, and `@run-at document-start` becomes `"run_at": "document_start"`. `GM_addStyle(css)` becomes a `<style>` that you add to `document.documentElement`. A `@require` is a file to download and read too. If it needs `GM_xmlhttpRequest` or saved settings, rewrite the part you need, or go to way 2.
-- Put where it came from in `mod.json`, as `"source"`: the address, the version or date, and the licence. If the licence forbids changes or there is none, take only the facts, such as the names of elements, and write the code yourself.
+- If the licence forbids changes or there is none, take only the facts, such as the names of elements, and write the code yourself.
+- Say where it came from in `mod.json`:
+
+```json
+"source": { "address": "https://greasyfork.org/scripts/437721", "version": "0.3", "licence": "GPL-3.0", "changed": true }
+```
 
 ### 2. Add as it is: the whole extension, after the user said yes
 
@@ -117,8 +122,10 @@ Shall I add it? Otherwise I can <the other way, if there is one>.
 After a yes:
 
 1. Move `files` to `configs/<config>/mods/<name>/`, unchanged.
-2. Add `mod.json`, with `"type": "site"` and `"source"`: the address, the version and the hash of the download.
+2. Add `mod.json`, with `"type": "site"` and `"source"`, with `"sha256"` of the download and `"changed": false`.
 3. `site:access:all` only if it is for every site, and the user heard "every website you visit, including banks and email".
+
+**An extension that the user gives you**, as a folder, a file or a link, gets the same treatment: they chose it, but they haven't read it. Check it, read it, and tell them what you found before you add it.
 
 If no find would run, say which one came closest and why it can't run, then go on with way 1 or 3. Don't work around a refusal.
 
