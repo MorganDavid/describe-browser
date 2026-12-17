@@ -599,7 +599,7 @@ const STEPS = [
   {
     id: "turn_a_mod_off_and_on",
     title: "Turn a mod off, and on again",
-    todo: "Choose “Show All Mods…” in the menu Mods, and turn off “Address bar”. Then turn it on again.",
+    todo: "Add \"enabled\": false to test-config/configs/checklist/mods/address-bar/mod.json, and save. Then take it out again.",
     expected: "The address bar goes within 2 seconds, and the page gets its place. Cmd+L does nothing, and no error shows. Then it is back.",
   },
   {

@@ -108,7 +108,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### Turn a mod off or on
 
 - Edit: `configs/<config>/mods/<name>/mod.json`. Add `"enabled": false`, also in a link. Take the line out to turn it on
-- The user can do the same with the switches in Mods → Show All Mods…. Never turn off `installed-mods-list`, which has them
+- This is the only way: there is no switch in the window. Mods → Show All Mods… lists only mods that are on
 
 ### Something on websites
 
@@ -149,7 +149,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 ### View mods
 
 - `find-in-page`: the box that Cmd+F opens
-- `installed-mods-list`: the list of mods, in the menu Mods, with a switch for each
+- `installed-mods-list`: the list of mods that are on, in the menu Mods
 
 ### Data mods
 

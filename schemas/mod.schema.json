@@ -14,7 +14,7 @@
       "pattern": "^core/[^/]+$"
     },
     "enabled": {
-      "description": "`false` turns the mod off in this config, also in a link: nothing of it runs, its panels and menu items are gone, and shortcuts for it do nothing. The switches in Mods → Show All Mods… write this.",
+      "description": "`false` turns the mod off in this config, also in a link: nothing of it runs, its panels and menu items are gone, and shortcuts for it do nothing.",
       "type": "boolean",
       "default": true
     },
