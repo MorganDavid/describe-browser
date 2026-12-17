@@ -16,10 +16,13 @@ const FOR_BLOCK_RULES: [&str; 2] = [
     "declarativeNetRequestWithHostAccess",
 ];
 /// The mod runs without these.
-const NOT_YET: [&str; 6] = [
+const NOT_YET: [&str; 9] = [
     "activeTab",
     "clipboardWrite",
     "contextMenus",
+    "fontSettings",
+    "menus",
+    "notifications",
     "tabs",
     "webNavigation",
     "webRequest",
@@ -491,7 +494,7 @@ mod tests {
         let allowed = decide(
             &[],
             json!({
-                "permissions": ["storage", "tabs", "activeTab"],
+                "permissions": ["storage", "tabs", "activeTab", "fontSettings"],
                 "optional_permissions": ["cookies"],
                 "optional_host_permissions": ["<all_urls>"],
             }),
@@ -499,8 +502,8 @@ mod tests {
         let allowed = allowed.unwrap();
         assert_eq!(allowed.permissions, ["storage"]);
         assert!(allowed.sites.is_empty());
-        assert_eq!(allowed.warnings.len(), 4, "{:?}", allowed.warnings);
-        for gone in ["tabs", "activeTab", "cookies", "all_urls"] {
+        assert_eq!(allowed.warnings.len(), 5, "{:?}", allowed.warnings);
+        for gone in ["tabs", "activeTab", "fontSettings", "cookies", "all_urls"] {
             assert!(!allowed.manifest.contains(gone), "{}", allowed.manifest);
         }
     }
