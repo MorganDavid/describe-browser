@@ -1,4 +1,4 @@
-//! What a new user sees instead of a browser: "How should we start?", with a card for each
+//! What a new user sees instead of a browser: "This is just the beginning", with a card for each
 //! template. It only asks. What choosing one does is up to whoever opens it, so it knows no
 //! files and no browser. See docs/22-configs-plan.md#templates-and-app-mods.
 
@@ -244,7 +244,7 @@ impl Render for FirstStartScreen {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(32.))
+                    .gap(px(20.))
                     .pb(px(44.))
                     .child(
                         div()
@@ -256,12 +256,20 @@ impl Render for FirstStartScreen {
                                 div()
                                     .text_size(px(28.))
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .child("How should we start?"),
+                                    .child("This is just the beginning"),
                             )
-                            .child(div().text_size(px(16.)).text_color(quiet).child(
-                                "This is just the beginning. Your agent can change anything \
-                                 about change-browse's behaviour.",
-                            )),
+                            .child(
+                                div().text_size(px(16.)).text_color(quiet).child(
+                                    "Your agent can change anything you see in change-browse.",
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(22.))
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("For now, choose how you'd like to start:"),
+                            ),
                     )
                     .child(
                         div()
