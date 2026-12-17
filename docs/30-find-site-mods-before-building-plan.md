@@ -1,6 +1,15 @@
 # 30. Find site mods before building them: plan
 
-Written on 17 December 2026. Nothing is built. A draft of the skill exists and was tried with agents: [what the tests showed](#what-the-tests-showed). The [decisions](#decisions-to-make-first) at the end are yours.
+**Decided and built on 17 December 2026**, simpler than this plan. Where they differ, the [skill](../.claude/skills/change-site-mod-finding/SKILL.md) is right:
+
+- Adapting is fine, but stays as close to the original as possible.
+- The agent always explains and asks before it adds anything from other people, whole or adapted. So adapting needs a yes too. This comes before the pop-up of plan 13.
+- The skill is in `reference/changing-websites.md`, and the index and the guide point to it.
+- There is no `check-before-adding`. The agent reads the manifest in a temporary folder, the guide says what is refused, and `check` decides. So `.gitignore` didn't change either.
+- `"source"` in `mod.json` is only an address.
+- `fontSettings`, `menus` and `notifications` are ignored with a warning instead of refused.
+
+The rest is the plan as it was written, before those decisions. At that time, nothing was built. A draft of the skill exists and was tried with agents: [what the tests showed](#what-the-tests-showed). The [decisions](#decisions-to-make-first) at the end are yours.
 
 **The goal: you say "hide youtube shorts", and your agent first finds what other people already made for this.** Only when nothing fits does it build from nothing, and then with facts it looked up, not from memory.
 

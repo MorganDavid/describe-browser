@@ -68,7 +68,7 @@ Add `--config <folder>` if the browser was started with it. The exit code is 0 i
 
 Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` that lists everything an agent should or can read, and a `CLAUDE.md` that points to that. So to change your browser, start an agent in that folder: `cd ~/.config/change-browse && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
 
-The browser also writes everything that an agent looks up to `reference/` in that folder: the types of what mods can import, the component library, the app mods, the templates, and a [JSON Schema](schemas) for each JSON file. Those files name their schema on the first line, so an editor such as VS Code explains every setting. `check` doesn't use the schemas, but a test makes sure that the two agree.
+The browser also writes everything that an agent looks up to `reference/` in that folder: the types of what mods can import, the component library, the app mods, the templates, [how to find and add changes to websites](.claude/skills/change-site-mod-finding/SKILL.md) that other people made, and a [JSON Schema](schemas) for each JSON file. Those files name their schema on the first line, so an editor such as VS Code explains every setting. `check` doesn't use the schemas, but a test makes sure that the two agree.
 
 To test how well an agent manages, give it a setup of its own:
 

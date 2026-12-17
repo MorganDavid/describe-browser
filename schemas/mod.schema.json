@@ -30,6 +30,10 @@
       "description": "`view` draws a panel, and needs a place in `layout.json` or opens in a tab at `mod://<name>`. `data` keeps data and reacts to events. `site` changes websites, and needs a `manifest.json` of a web extension beside this file. Data and site mods start by themselves.",
       "enum": ["view", "data", "site"]
     },
+    "source": {
+      "description": "The address of what the mod was made from, if other people made it. For people and agents: the browser doesn't use it.",
+      "type": "string"
+    },
     "entry": {
       "description": "The JavaScript file in this folder to start, usually `main.js`. Needed for `view` and `data`, and not allowed for `site`.",
       "type": "string"
@@ -47,7 +51,8 @@
   "if": { "required": ["use"] },
   "then": {
     "properties": {
-      "title": false, "description": false, "type": false, "entry": false, "core": false, "permissions": false
+      "title": false, "description": false, "type": false, "source": false, "entry": false, "core": false,
+      "permissions": false
     }
   },
   "else": {

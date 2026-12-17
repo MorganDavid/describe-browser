@@ -113,8 +113,8 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Something on websites
 
-- Edit: a new `site` mod in `configs/<config>/mods/<name>/`
-- Read first: "Site mods" in `SKILL.md`
+- Edit: a `site` mod in `configs/<config>/mods/<name>/`
+- Read first: all of `reference/changing-websites.md`, then "Site mods" in `SKILL.md`. Search for what others already made before you write anything, and ask the user before you use it
 
 ## To look something up
 

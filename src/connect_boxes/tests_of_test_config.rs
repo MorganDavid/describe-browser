@@ -998,6 +998,11 @@ fn a_site_mod_hides_and_shows_text(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert!(text.contains("hide-text (site mod): "), "{text}");
+    // Many extensions from other people ask for more than they need.
+    assert!(
+        text.contains("the permission \"fontSettings\" isn't there yet"),
+        "{text}"
+    );
     let running = setup.web.site_mods.running.borrow();
     let site_mod = &running["hide-text"];
     assert_eq!(site_mod.sites, ["https://example.com/*"]);
@@ -3388,6 +3393,19 @@ fn your_own_instructions_for_agents_are_kept(cx: &mut TestAppContext) {
     setup.folder.write(file, "Always answer in French.");
     let (setup, _) = open_again(setup, cx);
     assert_eq!(setup.folder.read(file), "Always answer in French.");
+}
+
+/// What an agent does can't be tested here, only that the index and the guide lead it to the
+/// instructions, and that those say to ask.
+#[gpui::test]
+fn an_agent_looks_for_a_site_mod_and_asks(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(cx);
+    let file = "reference/changing-websites.md";
+    for pointer in ["setup/AGENTS.md", "setup/SKILL.md"] {
+        assert!(setup.folder.read(pointer).contains(file), "{pointer}");
+    }
+    let instructions = setup.folder.read(&format!("setup/{file}"));
+    assert!(instructions.contains("Shall I add it?"));
 }
 
 /// macOS draws it, so this only checks that the app is built with the icon that it names.
