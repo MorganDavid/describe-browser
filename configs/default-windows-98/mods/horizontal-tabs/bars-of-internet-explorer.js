@@ -71,26 +71,7 @@ export class BarsOfInternetExplorer {
       .bg(titleBarColors()).text_color(getTheme().primary_foreground)
       .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
       .child(Image.new("windows-98/icons/html-16.png").size(16))
-      .child(div().flex_1().min_w_0().truncate().font_bold().child(name))
-      .child(this.renderWindowButtons());
-  }
-
-  /** One picture of all three, with a place to click over each. */
-  renderWindowButtons() {
-    const renderPlace = (id, tooltip, left, press) =>
-      div().id(id).role("button").absolute().top(0).left(left).w(16).h(15).tooltip(tooltip)
-        // The title bar behind it would move the window.
-        .on_mouse_down("left", (event, cx) => cx.stop_propagation())
-        .active((place) => place.shadow(sunken()))
-        .on_click(press);
-    return div().relative().flex_none().w(50).h(15)
-      .child(Image.new("windows-98/from-screenshot/window-buttons.png").w(50).h(15))
-      .child(renderPlace("minimize", "Minimize", 0, () => window.minimize_window()))
-      .child(renderPlace("maximize", "Maximize", 16, () => window.zoom_window()))
-      .child(renderPlace("close", "Close this tab", 34, () => {
-        const tab = getShownTab();
-        if (tab) closeTab(tab.id);
-      }));
+      .child(div().flex_1().min_w_0().truncate().font_bold().child(name));
   }
 
   // The menus.
