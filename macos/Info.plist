@@ -16,6 +16,7 @@
     <string>change-browse</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <!-- make-app.sh sets both to the version in Cargo.toml. -->
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
     <key>CFBundleVersion</key>
