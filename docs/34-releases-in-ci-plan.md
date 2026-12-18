@@ -58,7 +58,7 @@ One file at the top of the repository, newest first:
 
 `release.sh` takes the section of the version that it releases, and that becomes the text of the GitHub release.
 
-Why a file and not GitHub's release page: it's written and reviewed with the code in the same commit, an agent can write it from the commits, and it stays in the repository if you ever leave GitHub. The website can show the same file later.
+Decided: `CHANGELOG.md`. Why a file and not GitHub's release page: it's written and reviewed with the code in the same commit, an agent can write it from the commits, and it stays in the repository if you ever leave GitHub. The website can show the same file later.
 
 ## What `release.sh` does
 
@@ -73,7 +73,7 @@ The part of `run.sh` that makes the `.app` moves to `make-app.sh`, which both us
 7. **Disk image:** `change-browse.dmg` with a link to Applications, signed too.
 8. **Notarise and staple:** `xcrun notarytool submit … --wait`, then `xcrun stapler staple`. On failure it prints `notarytool log`.
 9. **Check like a stranger's Mac:** `spctl` on the image and on the app inside.
-10. **Publish, only with `--publish`:** `gh release create v0.2.0 change-browse.dmg --title 0.2.0 --notes-file <the section>`. This also makes the tag, on the commit that was built.
+10. **Publish, only with `--publish`.** Decided: published at once, not as a draft. `gh release create v0.2.0 change-browse.dmg --title 0.2.0 --notes-file <the section>`. This also makes the tag, on the commit that was built.
 
 ### Locally
 
@@ -152,7 +152,7 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 - **Private repository, Free plan:** 2,000 minutes a month, and a minute of macOS counts as 10. So **about 200 minutes of macOS a month** ([GitHub's billing docs](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions)). Some posts say GitHub changed this into a dollar amount in 2026; I couldn't confirm it, so check [the billing page](https://docs.github.com/en/billing/concepts/product-billing/github-actions) before relying on it.
 - What that means while private (inferred, measure the first run):
   - A release: about 15–30 minutes, of which notarising is a few. The Rust cache makes later ones shorter.
-  - **`unit-tests.yml` also runs on macOS, on every push to `main`.** At 10–15 minutes each, that is the whole month in about 15 pushes, and then releases fail too. So, decided: while the repository is private, `unit-tests.yml` runs only on pull requests and with its button, not on pushes to `main`. A push to `release` runs the unit tests anyway, inside `release.sh`, so every release is tested. When the repository is public, turn pushes to `main` back on.
+  - **`unit-tests.yml` also runs on macOS, on every push to `main`.** At 10–15 minutes each, that is the whole month in about 15 pushes, and then releases fail too. So, decided: while the repository is private, `unit-tests.yml` runs only with its button. The unit tests run in CI only as part of a release, inside `release.sh`, so every release is still tested. You run them locally while working. When the repository is public, turn on pushes to `main` and pull requests again.
   - Out of minutes: run `./release.sh --publish` on your Mac.
 - Other limits are far away: a file in a release can be 2 GB, the cache 10 GB, and a job 6 hours.
 
@@ -164,8 +164,8 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads.
 5. `CHANGELOG.md`, and `--publish`.
 6. `put-certificate-in-ci-keychain.sh`, `release.yml`, the environment and its secrets.
-7. Change `unit-tests.yml` to pull requests and its button only. Then a first release, `0.2.0`, and measure its minutes.
-8. The website's Download button, and a link to the releases page.
+7. Change `unit-tests.yml` to its button only. Then a first release, `0.2.0`, and measure its minutes.
+8. When describebrowser.com exists: its Download button, and a link to the releases page. Until then, the releases page is where people download it.
 9. README: how to make a release, in a few lines.
 
 **Test:** the checks of step 1 of the script are a small shell function each; try them by hand (a tag that exists, no notes). A release is its own test: `spctl` must pass, and the image is opened on another account. Nothing here changes `src/`, so no boxes or interfaces change.
@@ -173,6 +173,5 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 ## Questions
 
 1. **Private downloads:** make the repository public before the first release, or a second public repository only for releases until then?
-2. **Publish at once, or as a draft?** A draft lets you read it and press Publish on GitHub. I'd publish at once, since you already wrote the notes in `CHANGELOG.md`.
-3. **`CHANGELOG.md` for the notes**, as above? Or would you rather write them on GitHub?
-4. **Is the website in another repository?** Then its Download button is a change there, and I'd need to know where.
+
+Decided on 18 December 2026: the unit tests run in CI only for releases, a release is published at once, the notes go in `CHANGELOG.md`, and the website will be describebrowser.com, which doesn't exist yet.
