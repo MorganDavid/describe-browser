@@ -19,8 +19,7 @@
       { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
     ],
     "mods": [
-      { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" },
-      { "title": "Show Crash Reports and Logs…", "action": "browser.showLogFolder" }
+      { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" }
     ]
   }
 }

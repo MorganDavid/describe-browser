@@ -142,7 +142,7 @@ change-browse writes `reference/` again at every start. Never edit it.
 
 - `~/Library/Logs/change-browse/browser.log`: what the browser said lately, with the time
 - `~/Library/Logs/change-browse/crash-<time>.txt`: one for each crash
-- Read only. The user can attach them to an issue. `browser.showLogFolder` opens the folder
+- Read only. The user can attach them to an issue
 
 ### Settings
 

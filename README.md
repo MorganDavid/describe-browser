@@ -78,6 +78,15 @@ To test how well an agent manages, give it a setup of its own:
 
 This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
 
+## Crash reports and logs
+
+Everything is in `~/Library/Logs/change-browse/`, which Console also lists:
+
+- `browser.log`: what the browser said lately, with the time. At 5 MB it becomes `browser.1.log`, and three are kept.
+- `crash-<time>.txt`: one for each crash, with a backtrace and the versions of the browser and macOS. After a crash, the window says where it is at the next start.
+
+They hold only the website of each address, never the whole address, so you can attach them to an issue. A release build that crashes also gets a report from macOS, in `~/Library/Logs/DiagnosticReports/`. To try it, run `./open-test-config.sh --crash-on-purpose`, which works only in a debug build.
+
 ## Tests
 
 While the repository is private, GitHub runs the unit tests only when you press **Run workflow** on [the workflow](.github/workflows/unit-tests.yml), and in every release. They use a fake web engine and GPUI's test windows, so they need no screen:

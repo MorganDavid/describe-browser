@@ -3,7 +3,7 @@
 //! docs/architecture.html.
 
 use crate::{
-    actions::{ActionToRun, Actions, ShowLogFolder, WhyItDidNotRun},
+    actions::{ActionToRun, Actions, WhyItDidNotRun},
     browser::{Browser, BrowserEvent, PageEvent, WebEngine},
     causes::Cause,
     commands_for_agents::{
@@ -84,8 +84,6 @@ pub struct OutsideWorld {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
     /// How short memory is, from macOS, each time it changes.
     pub memory_levels: UnboundedReceiver<HowShortMemoryIs>,
-    /// For the action `browser.showLogFolder`.
-    pub show_log_folder: ShowLogFolder,
     /// Such as that the browser crashed last time. For the window, while this run lasts.
     pub notice_about_last_run: Option<String>,
 }
@@ -214,7 +212,6 @@ fn connect_boxes(
         storage_news,
         open_again_after_quitting,
         memory_levels,
-        show_log_folder,
         notice_about_last_run,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
@@ -474,7 +471,6 @@ fn connect_boxes(
         mod_runtime.clone(),
         window_layout.clone(),
         mod_finder.clone(),
-        show_log_folder,
         window.window_handle(),
     ));
     actions_for_mods.set(Rc::downgrade(&actions)).ok();
@@ -793,8 +789,6 @@ mod tests {
         pub(super) shown_files: Rc<RefCell<Vec<PathBuf>>>,
         /// For each time that the browser wanted to restart, whether in Safe Mode.
         pub(super) restarts: Rc<RefCell<Vec<bool>>>,
-        /// How often the folder with logs and crash reports was opened.
-        pub(super) log_folder_was_shown: Rc<Cell<usize>>,
         /// Each dialog with a text field, and what you type in the next ones. With no answer
         /// waiting, you cancel.
         pub(super) text_dialogs: Rc<RefCell<Vec<TextDialog>>>,
@@ -915,7 +909,6 @@ mod tests {
             problems: Rc::default(),
             shown_files: Rc::default(),
             restarts: Rc::default(),
-            log_folder_was_shown: Rc::default(),
             text_dialogs: Rc::default(),
             typed_texts: Rc::default(),
             storage: storage.clone(),
@@ -969,8 +962,6 @@ mod tests {
         };
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
-        let shown = setup.log_folder_was_shown.clone();
-        let show_log_folder = move |_: &App| shown.set(shown.get() + 1);
         let (dialogs, typed) = (setup.text_dialogs.clone(), setup.typed_texts.clone());
         let ask_for_text = move |dialog: TextDialog, _: &mut Window| {
             dialogs.borrow_mut().push(dialog);
@@ -999,7 +990,6 @@ mod tests {
                 storage_news,
                 open_again_after_quitting: Rc::new(open_again),
                 memory_levels,
-                show_log_folder: Rc::new(show_log_folder),
                 notice_about_last_run,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
