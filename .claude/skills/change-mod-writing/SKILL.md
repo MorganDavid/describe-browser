@@ -351,6 +351,15 @@ Use one for data that belongs to the browser rather than to one panel, and for r
 
 A data mod can't read another data mod. It saves with `saveItem()`, not in files. Never edit the saved data on disk.
 
+## Unloaded tabs
+
+The browser unloads the page of a tab that isn't shown, to save memory: after `unloadTabsNotShownForMinutes`, when more than `maximumLoadedTabs` are loaded, and sooner when macOS says memory is short. Both are in `"tabs"` in `settings.json`. A tab that is loading, plays a video or sound, or uses the camera or microphone stays.
+
+- Its `live` is `"unloaded"`. Draw it dimmed, as the templates do.
+- Showing it brings the page back where it was. Text typed into it and not sent may be lost.
+- Data mods hear `tab.onUnload`, with why.
+- Mods can't unload a tab, or keep one loaded.
+
 ## Site mods
 
 **First read all of `reference/adding-or-building-site-mods.md`.** Someone has usually made it already, and it says how to find that and when to ask the user. This section is only about the files.

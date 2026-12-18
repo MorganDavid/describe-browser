@@ -76,39 +76,38 @@ Page.new(tab.id).size_full()
 
 ## Page lifecycle
 
+Changed on 18 December 2026 by [plan 32](32-unloading-idle-tabs-plan.md), which is built.
+
 ```mermaid
 stateDiagram-v2
-    [*] --> Unloaded: restored from disk
+    [*] --> NotLoaded: restored from disk
     [*] --> Visible: opened in front
     [*] --> Hidden: opened in background
-    Unloaded --> Visible: shown
+    NotLoaded --> Visible: shown
     Visible --> Hidden: another tab shown
     Hidden --> Visible: shown
-    Hidden --> Parked: idle for a while
-    Parked --> Visible: shown
-    Parked --> Unloaded: memory needed, or putTabToSleep
-    Hidden --> Unloaded: putTabToSleep
+    Hidden --> Unloaded: not shown for a while, too many loaded, or memory short
+    Unloaded --> Visible: shown, where it was
     Visible --> Crashed: page process ends
     Hidden --> Crashed: page process ends
-    Parked --> Crashed: page process ends
     Crashed --> Visible: reload
 ```
 
-- **Parked:** the page is kept but detached, so WebKit can slow or suspend it.
-- **Unloaded:** only saved state and a small picture remain.
-- The core unloads pages by itself **only when memory is short**, least recently viewed first. "Sleep tabs after an hour" is a choice, so it belongs in a mod that calls `putTabToSleep`.
-- It skips tabs that are using the camera, downloading, playing media, or have form edits. Detecting the last two may need private API or a page script. **If the core can't tell, it doesn't unload the page.**
+- **Unloaded:** the page is dropped. Only its saved state (`interactionState`) and zoom stay, in memory.
+- The core unloads by itself: after `unloadTabsNotShownForMinutes` (60), when more than `maximumLoadedTabs` (25) are loaded, and sooner when macOS says memory is short. Both are in `settings.json`. The rules are in `src/deciding_which_tabs_to_unload.rs`.
+- It skips tabs that are shown, loading, playing a `<video>` or `<audio>`, or using the camera or microphone. Text typed into a page and not sent may be lost.
+- Mods can't unload a tab or keep one loaded. There is no "Parked" state: WebKit already slows pages that aren't in the window.
 
 How this maps to `tab.live`, which mods see:
 
 | Page state | `tab.live` |
 |---|---|
-| Visible, Hidden or Parked | `loading` or `ready` |
-| Unloaded after being open | `asleep` |
+| Visible or Hidden | `loading` or `ready` |
+| Unloaded after being open | `unloaded` |
 | Never loaded since the restart | `none` |
-| Crashed | `crashed` |
+| Crashed | `crashed` (not built) |
 
-After a restart, tabs begin unloaded and only visible ones load.
+After a restart, tabs begin not loaded and only the shown one loads. A tab that was unloaded is `none` then, because its saved state is only in memory.
 
 ## When a site opens a new window
 
