@@ -50,6 +50,10 @@ const NOTE_IN_LIBRARY: &str = "\
 /// Inside the folder itself, so that Git ignores it whatever your own `.gitignore` says.
 const GIT_IGNORE: &str = "# change-browse writes this folder again at every start.\n*\n";
 
+/// How to change websites. Beside the guide, because it is long and few requests need it.
+const GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS: &str =
+    include_str!("../../.claude/skills/change-site-mod-finding/SKILL.md");
+
 /// For an agent that comes here without having read the index in the folder above.
 const NOTE_FOR_AGENTS: &str = include_str!("note_in_reference_folder.md");
 /// Claude Code reads this file, and not `AGENTS.md`.
@@ -86,6 +90,10 @@ impl ReferenceFolder {
         write_file(&self.folder.join(".gitignore"), GIT_IGNORE)?;
         write_file(&self.folder.join("AGENTS.md"), NOTE_FOR_AGENTS)?;
         write_file(&self.folder.join("CLAUDE.md"), NOTE_FOR_CLAUDE)?;
+        write_file(
+            &self.folder.join("adding-or-building-site-mods.md"),
+            GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS,
+        )?;
 
         let api = self.make_empty_folder("api")?;
         for (name, text) in types {
