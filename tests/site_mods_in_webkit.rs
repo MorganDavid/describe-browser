@@ -92,6 +92,27 @@ setTimeout(() => {
 }, 200);
 </script>"##;
 
+/// Plays a tone in a loop, so quiet that nobody hears it. It is made here, so the website
+/// needs no sound file. If WebKit refuses to play it, the page says why.
+const SOUND: &str = r#"<script>
+const rate = 8000, samples = rate;
+const wave = new DataView(new ArrayBuffer(44 + samples * 2));
+const writeText = (at, text) => [...text].forEach((letter, index) => wave.setUint8(at + index, letter.charCodeAt(0)));
+writeText(0, "RIFF"); wave.setUint32(4, 36 + samples * 2, true); writeText(8, "WAVEfmt ");
+wave.setUint32(16, 16, true); wave.setUint16(20, 1, true); wave.setUint16(22, 1, true);
+wave.setUint32(24, rate, true); wave.setUint32(28, rate * 2, true); wave.setUint16(32, 2, true);
+wave.setUint16(34, 16, true); writeText(36, "data"); wave.setUint32(40, samples * 2, true);
+for (let sample = 0; sample < samples; sample++) {
+  wave.setInt16(44 + sample * 2, Math.round(Math.sin(sample / rate * 2 * Math.PI * 440) * 3), true);
+}
+const sound = document.createElement("audio");
+sound.id = "sound";
+sound.loop = true;
+sound.src = URL.createObjectURL(new Blob([wave.buffer], { type: "audio/wav" }));
+document.documentElement.append(sound);
+sound.play().catch((error) => { document.documentElement.dataset.soundRefused = error.name; });
+</script>"#;
+
 const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// Says what it looks like, and then goes where the test wants.
 /// It has a style of its own, because WebKit leaves out the styles of site mods in a page
@@ -130,6 +151,7 @@ const look = () => ({
       range.startContainer.data.slice(range.startOffset, range.endOffset)),
   })),
   scrolledBy: scrollY,
+  isPlaying: ((sound) => sound ? !sound.paused && sound.currentTime > 0 : null)(document.querySelector("#sound")),
   historyLength: history.length,
   boxIsScrolledBy: document.querySelector("#box")?.scrollTop,
   html: document.querySelector("#text")?.outerHTML,
@@ -277,6 +299,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
                     text.replace("OTHER_SITE", &format!("{OTHER_SITE}:{port}"))
                 }
                 "/login" => LOGIN.into(),
+                "/sound" => SOUND.into(),
                 "/frame-with-text" => "<p>A needle in a frame.</p>".into(),
                 "/ads" => format!(
                     "<script>window.loaded = [];</script>{}{}<script src=\"/swap.js\"></script>",
@@ -761,7 +784,7 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 14] = [
+    let checks: [(&str, Check); 15] = [
         ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
         ("back and forward", a_tab_knows_whether_it_can_go_back),
@@ -781,6 +804,10 @@ fn site_mods_work_in_webkit() {
         (
             "an unloaded tab comes back",
             an_unloaded_tab_comes_back_where_it_was,
+        ),
+        (
+            "a tab playing sound stays loaded",
+            a_tab_playing_sound_stays_loaded,
         ),
     ];
     for (name, check) in checks {
@@ -1002,6 +1029,59 @@ fn an_unloaded_tab_comes_back_where_it_was(browser: &Browser) {
     );
     let page = browser.wait_until_page(|page| page["scrolledBy"] == 500);
     assert_eq!(page["address"], "/text?unloading", "{page}");
+}
+
+/// Opens each pressed link in a new tab, which is shown, with an address of its own. When the
+/// tab before is unloaded, it says whether the tab that plays is still loaded.
+const SOUND_WATCHER: &str = r#"import { getOpenTabs } from "core/tabs";
+let opened = 0;
+const findTab = (search) => getOpenTabs().find((tab) => tab.url.endsWith(search));
+export default {
+  events: {
+    "tab.onUnload": ({ tabId, because }) => {
+      const tab = getOpenTabs().find((tab) => tab.id === tabId);
+      console.log(`unloaded ${new URL(tab.url).search} ${because}`);
+      if (tab.url.endsWith("?after-sound-1")) console.log(`the tab that plays is ${findTab("/sound?playing").live}`);
+    },
+  },
+  decisions: {
+    "link.onPressDecision": ({ url }) =>
+      url.endsWith("?another-tab") ? { where: "newTab", url: url.replace("another-tab", `after-sound-${++opened}`) } : undefined,
+  },
+};"#;
+
+/// With real WebKit: a hidden tab that plays sound isn't unloaded, although it was shown
+/// longest ago. The tab after it goes instead. No clock is needed: going over the maximum
+/// makes the browser decide at once.
+fn a_tab_playing_sound_stays_loaded(browser: &Browser) {
+    let describe = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/tab-switcher/mod.json", describe);
+    browser.write("mods/tab-switcher/main.js", SOUND_WATCHER);
+    browser.write("settings.json", r#"{ "tabs": { "maximumLoadedTabs": 2 } }"#);
+    browser.assert_no_problems();
+    browser.visit(SITE, "/sound?playing");
+    let page = browser.wait_until_page(|page| {
+        page["isPlaying"] == true || page["marks"]["soundRefused"].is_string()
+    });
+    assert_eq!(page["isPlaying"], true, "WebKit didn't play: {page}");
+    browser.click("#another-tab");
+    browser.wait_for_page("/page?after-sound-1");
+    browser.click("#another-tab");
+    browser.wait_for_page("/page?after-sound-2");
+    browser.wait_for_log("unloaded ?after-sound-1 tooManyLoaded");
+    browser.wait_for_log("the tab that plays is ready");
+    assert!(
+        !browser.log().contains("unloaded ?playing"),
+        "{}",
+        browser.log()
+    );
+    let website = browser.website.0.lock().unwrap();
+    let times_asked = website
+        .requests
+        .iter()
+        .filter(|request| request.ends_with("/sound?playing"))
+        .count();
+    assert_eq!(times_asked, 1, "the tab that plays loaded again");
 }
 
 /// Says what it found, and colours it. It is a data mod, so the colours stay.
