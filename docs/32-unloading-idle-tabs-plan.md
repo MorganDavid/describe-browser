@@ -17,6 +17,7 @@ On 18 December 2026:
 - Mods see **"unloaded"**, not "asleep". They can't unload a tab or keep one loaded. Those can come later without breaking anything.
 - No "Unload Tab" menu item and no shortcut.
 - A tab that plays sound is never unloaded. The browser finds out with WebKit's **public** method, not the private one.
+- Text that you typed into a page and didn't send **may be lost** when it is unloaded. No protection for it.
 
 ## How others do it
 
@@ -34,7 +35,7 @@ On 18 December 2026:
 | Question | Answer |
 |---|---|
 | Can the state of a page be saved and put in a new `WKWebView`? | **Yes**, with `interactionState`, public since macOS 12. **Tested:** it is `NSData`, 137 bytes for a small page. A new view with it loads the same address, at the same scroll position, with the same back/forward list |
-| Does it keep what you typed in a form? | **Tested: not text that a script put in a field.** Apple's header says "form data". Real typing is not tested yet: step 0 |
+| Does it keep what you typed in a form? | **Probably not.** Tested: not text that a script put in a field. Reading `interactionState` doesn't ask the page's process, and WebKit records form text mostly when you leave a page. Accepted: see [Decided](#decided) |
 | What is lost anyway? | Everything that only lived in the page: scripts' state, where a video was, a chat that isn't saved, a page that came from a form (it may load again or ask to send again). Inferred |
 | Does the zoom come back? | **No**, it belongs to the view. The browser must keep it and set it again. Inferred from `src/browser.rs` |
 | Does a page say that it plays sound? | **Public, when asked:** `requestMediaPlaybackState`, which answers `none`, `paused`, `suspended` or `playing` for the page's `<video>` and `<audio>`. It misses sound that scripts make themselves (Web Audio), mostly games. Private, and not used: `_isPlayingAudio` |
@@ -60,7 +61,6 @@ Every minute, and at once when macOS says memory is short, the browser unloads e
 4. It isn't loading.
 5. Its `<video>` or `<audio>` isn't playing. A paused video can be unloaded.
 6. It doesn't use the camera or the microphone.
-7. You haven't typed in it since it loaded. Only if step 0 shows that typed text is lost: see step 4.
 
 ### The limit on loaded tabs
 
@@ -68,7 +68,7 @@ The timer doesn't help if you open 50 tabs in ten minutes, and memory pressure o
 
 - It is checked whenever a page is made (a tab is shown or opened, or a page opens one), as well as every minute.
 - While more than 25 tabs have a page, the one shown longest ago is unloaded first, until there are 25 again.
-- Rules 1, 2 and 4 to 7 still apply; only rule 3, the time, doesn't. So a tab that is shown, plays a video or uses the camera is never unloaded for the limit. If too many tabs are protected, there are more than 25. It never breaks a call to stay under it.
+- Rules 1, 2 and 4 to 6 still apply; only rule 3, the time, doesn't. So a tab that is shown, plays a video or uses the camera is never unloaded for the limit. If too many tabs are protected, there are more than 25. It never breaks a call to stay under it.
 - It counts tabs, not memory: one heavy page can use as much as 20 light ones. It is a rough guard, and the timer and memory pressure do the rest.
 
 **This changes [the browser view](02-browser-view.md#page-lifecycle).** It said that the core unloads only when memory is short, and that a timer belongs in a mod. The reasons to change it: pages in the background use the battery and the processor, data mods have no timer, and a setting is simpler than a mod. The "Parked" state there is not built: WebKit already slows hidden pages.
@@ -140,7 +140,6 @@ pub struct FactsAboutOneTab {
     pub is_loading: bool,
     pub is_playing_video_or_audio: bool,
     pub is_using_camera_or_microphone: bool,
-    pub has_text_typed_since_it_loaded: bool,
     /// `last_viewed_at`, or `opened_at` if it was never shown.
     pub last_shown_at: SystemTime,
 }
@@ -188,29 +187,21 @@ The question about video is asynchronous, so the browser waits for every answer 
 
 Each works without the next.
 
-### Step 0: find out (S)
-
-With a small Swift app, as for the test above: does `interactionState` keep text that you really typed? Does a page that came from a form send it again? How large is the state of a long page with a long history? Does `requestMediaPlaybackState` say `playing` for a YouTube video in a view that isn't in the window?
-
 ### Step 1: the box that decides (S)
 
 `src/deciding_which_tabs_to_unload.rs` with every rule and the limit, and its tests. Nothing uses it yet.
 
 ### Step 2: unloading and loading again (M)
 
-`Live::Unloaded`, `save_state`, `open_page` with a state, zoom kept, the question about video, camera and microphone, `tab.onUnload`, the timer, the limit and the settings with their schema. The templates dim unloaded tabs.
+`Live::Unloaded`, `save_state`, `open_page` with a state, zoom kept, the question about video, camera and microphone, `tab.onUnload`, the timer, the limit and the settings with their schema. The templates dim unloaded tabs. Check first that `requestMediaPlaybackState` says `playing` for a YouTube video in a view that isn't in the window.
 
 ### Step 3: memory pressure (S)
 
 The Memory pressure box, and the browser hearing it.
 
-### Step 4: don't lose what you typed (S, if step 0 says so)
-
-A script of the browser, in its own JavaScript world like `key_in_login_fields.js`, tells the browser when you type in a field (`isTrusted` `input` events) and when the form is sent. That becomes the fact `has_text_typed_since_it_loaded`. Not needed if step 0 shows that `interactionState` keeps typed text.
-
 ## Tests
 
-- **The rules, in the new box:** plain unit tests, with no windows, engine or waiting: facts in, tabs to unload out. One test for each rule: unloaded after the time, not before; not the shown tab; not while loading; not with a video playing, but with one paused; not with the camera or microphone; not with typed text; 10 minutes when memory is short, and all but the shown one when very short; with 26 loaded, the one shown longest ago, but not if it is protected, and a protected 26th stays; each setting off with `None`; the order of the answer.
+- **The rules, in the new box:** plain unit tests, with no windows, engine or waiting: facts in, tabs to unload out. One test for each rule: unloaded after the time, not before; not the shown tab; not while loading; not with a video playing, but with one paused; not with the camera or microphone; 10 minutes when memory is short, and all but the shown one when very short; with 26 loaded, the one shown longest ago, but not if it is protected, and a protected 26th stays; each setting off with `None`; the order of the answer.
 - **The browser, with the fake web engine** (`src/fake_web_engine.rs`): only that it does what the box answers. `FakeWeb` gets `set_playing_video_or_audio(tab, on)`, `set_using_camera_or_microphone(tab, on)`, a page that never answers, and a saved state that is the text `"state of <url>"`, so a test can see that the new page got it. Tests: a tab not shown for 61 minutes is unloaded by the timer; a 26th page unloads one at once; a page that doesn't answer stays; shown again loads with the saved state and the zoom; an unloaded tab after a restart is `none`; `tab.onUnload` with each `because`; the facts it gives the box match the tab store.
 - **The checklist:** the test config sets `"maximumLoadedTabs": 2`. A step in `hooks-checklist`: "Open three pages in tabs, scroll the first, and show the third." Expected: the first is dimmed and `tab.onUnload` is in the log. Show it again: it is where you scrolled. A second step: play a video in the first tab, then open two more; it stays loaded.
 - **In `tests/site_mods_in_webkit.rs`,** in the browser that is already open, with the limit at 2: scroll a page, open two more, show it again, and check `scrollY` and `canGoBack`. One check, no new browser.
@@ -220,6 +211,7 @@ Also update `src/mod_finder/index_for_agents.md`, `.claude/skills/change-mod-wri
 ## Not now
 
 - Letting mods unload a tab or keep one loaded, such as for an "unload other tabs" button or a list of sites to keep. It can be added without changing anything here: a request from a mod wouldn't go through the box.
+- Keeping a tab with typed text loaded, as Chrome does: a script in each page would tell the browser when you type.
 - Saving the page state to disk, so the back/forward list survives a restart.
 - Showing a small picture of an unloaded page.
 - Sound from Web Audio, and sharing the screen. Both can only be seen with private methods.
