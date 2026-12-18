@@ -152,7 +152,7 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 - **Private repository, Free plan:** 2,000 minutes a month, and a minute of macOS counts as 10. So **about 200 minutes of macOS a month** ([GitHub's billing docs](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions)). Some posts say GitHub changed this into a dollar amount in 2026; I couldn't confirm it, so check [the billing page](https://docs.github.com/en/billing/concepts/product-billing/github-actions) before relying on it.
 - What that means while private (inferred, measure the first run):
   - A release: about 15–30 minutes, of which notarising is a few. The Rust cache makes later ones shorter.
-  - **`unit-tests.yml` also runs on macOS, on every push to `main`.** At 10–15 minutes each, that is the whole month in about 15 pushes, and then releases fail too. Until the repository is public, run it only on pull requests and on `release` (or with its button), not on every push.
+  - **`unit-tests.yml` also runs on macOS, on every push to `main`.** At 10–15 minutes each, that is the whole month in about 15 pushes, and then releases fail too. So, decided: while the repository is private, `unit-tests.yml` runs only on pull requests and with its button, not on pushes to `main`. A push to `release` runs the unit tests anyway, inside `release.sh`, so every release is tested. When the repository is public, turn pushes to `main` back on.
   - Out of minutes: run `./release.sh --publish` on your Mac.
 - Other limits are far away: a file in a release can be 2 GB, the cache 10 GB, and a job 6 hours.
 
@@ -164,7 +164,7 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads.
 5. `CHANGELOG.md`, and `--publish`.
 6. `put-certificate-in-ci-keychain.sh`, `release.yml`, the environment and its secrets.
-7. A first release, `0.2.0`. Then measure its minutes, and change `unit-tests.yml` if the repository is still private.
+7. Change `unit-tests.yml` to pull requests and its button only. Then a first release, `0.2.0`, and measure its minutes.
 8. The website's Download button, and a link to the releases page.
 9. README: how to make a release, in a few lines.
 
@@ -173,7 +173,6 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 ## Questions
 
 1. **Private downloads:** make the repository public before the first release, or a second public repository only for releases until then?
-2. **Unit tests on every push to `main`:** fine to limit them to pull requests and releases while the repository is private, because of the minutes?
-3. **Publish at once, or as a draft?** A draft lets you read it and press Publish on GitHub. I'd publish at once, since you already wrote the notes in `CHANGELOG.md`.
-4. **`CHANGELOG.md` for the notes**, as above? Or would you rather write them on GitHub?
-5. **Is the website in another repository?** Then its Download button is a change there, and I'd need to know where.
+2. **Publish at once, or as a draft?** A draft lets you read it and press Publish on GitHub. I'd publish at once, since you already wrote the notes in `CHANGELOG.md`.
+3. **`CHANGELOG.md` for the notes**, as above? Or would you rather write them on GitHub?
+4. **Is the website in another repository?** Then its Download button is a change there, and I'd need to know where.
