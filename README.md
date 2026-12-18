@@ -170,3 +170,7 @@ The evidence, with file and line references, is in [docs/research](docs/research
 | **Pane** | One part of the `pages` area, showing one tab. You can split, drag and close panes |
 
 Requirements are numbered by document, such as `TAB-3`. **Must** means the first usable version needs it ([Phase 1](docs/08-roadmap.md#phase-1-smallest-real-browser), which is after the MVP), **Should** means soon after, and **Later** means the design leaves room for it.
+
+## Licence
+
+change-browse is under the [Apache License 2.0](LICENSE). What it comes with has its own licence, in [`licenses/`](licenses): the Inter font (SIL Open Font License), Lucide's icons (ISC), and uBlock Origin Lite (GPL version 3), which is shipped unchanged beside the browser and not built into it.
