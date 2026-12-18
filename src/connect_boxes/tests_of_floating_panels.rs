@@ -201,6 +201,7 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
         ("How to Modify Your Browser…".into(), true),
         ("-".into(), false),
         ("Show All Mods…".into(), true),
+        ("Show Crash Reports and Logs…".into(), true),
         ("-".into(), false),
         ("Load Config".into(), true),
         ("New Config from Template".into(), true),

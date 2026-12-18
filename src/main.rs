@@ -14,6 +14,7 @@ mod first_start_screen;
 mod installed_mods;
 mod layout;
 mod live_reload;
+mod logging;
 mod memory_pressure;
 mod menu_bar;
 mod mod_finder;
@@ -50,8 +51,20 @@ use storage::{IsInUse, Storage};
 use styled_components_for_mods::Icons;
 use web::WebKit;
 
+/// Only in a debug build: the browser panics as soon as it has started logging, to try the
+/// crash report.
+#[cfg(debug_assertions)]
+const CRASH_ON_PURPOSE: &str = "--crash-on-purpose";
+
 fn main() -> ExitCode {
-    let (command, mod_finder) = match understand_command_line() {
+    let mut arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(debug_assertions)]
+    let crashes_on_purpose = {
+        let count = arguments.len();
+        arguments.retain(|argument| argument != CRASH_ON_PURPOSE);
+        arguments.len() < count
+    };
+    let (command, mod_finder) = match understand_command_line(arguments) {
         Ok(understood) => understood,
         Err(error) => {
             eprintln!("{error:#}");
@@ -64,6 +77,20 @@ fn main() -> ExitCode {
             mod_finder.setup_folder(),
             &mod_finder.typescript_folder(),
         ));
+    }
+    let log_folder = logging::find_log_folder();
+    let started_logging = log_folder.as_deref().map(logging::start_logging);
+    let notice_about_last_run = match started_logging {
+        Some(Ok(started)) => started.notice_about_crash,
+        Some(Err(error)) => {
+            eprintln!("the browser can't write its log: {error}");
+            None
+        }
+        None => None,
+    };
+    #[cfg(debug_assertions)]
+    if crashes_on_purpose {
+        panic!("crashed on purpose, with {CRASH_ON_PURPOSE}");
     }
     let data_folder = match mod_finder.data_folder() {
         Ok(folder) => folder,
@@ -142,6 +169,7 @@ fn main() -> ExitCode {
                     page_events,
                     icon_events,
                     page_questions,
+                    ask_for_text: Rc::new(page_questions::ask_for_text_with_appkit),
                     file_events,
                     folders_for_downloads,
                     show_file: Box::new(|file, cx| cx.reveal_path(file)),
@@ -152,6 +180,12 @@ fn main() -> ExitCode {
                     storage_news,
                     open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
                     memory_levels,
+                    show_log_folder: Rc::new(move |cx: &App| {
+                        if let Some(folder) = &log_folder {
+                            cx.open_with_system(folder);
+                        }
+                    }),
+                    notice_about_last_run,
                 };
                 let report_problem = |problem: &str| eprintln!("{problem}");
                 fill_window(outside_world, report_problem, window, cx)
@@ -168,8 +202,10 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
-    let arguments = understand_arguments(std::env::args_os().skip(1))?;
+fn understand_command_line(
+    arguments: Vec<std::ffi::OsString>,
+) -> Result<(Option<Command>, ModFinder)> {
+    let arguments = understand_arguments(arguments)?;
     let mut mod_finder = ModFinder::for_setup_folder(arguments.setup_folder)?;
     if arguments.in_safe_mode {
         mod_finder = mod_finder.ignoring_your_files();

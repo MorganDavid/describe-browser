@@ -78,7 +78,13 @@ const STEPS = [
     id: "a_page_that_fails_is_heard",
     hook: "page.onLoadFail",
     todo: "Open the test page again, and click “Broken link”.",
-    expected: "No page loads. The reason appears here.",
+    expected: "A page says why it failed. The reason appears here too.",
+  },
+  {
+    id: "a_page_that_cannot_load_shows_why",
+    title: "See why a page failed",
+    todo: "On that page, press “Try Again”. Then press Back.",
+    expected: "The page says that the website's address wasn't found, with the address and “NSURLErrorDomain -1003”, light or dark like the browser. The address bar shows the broken address. Try Again shows the same page again, and Back goes to the test page.",
   },
   {
     id: "a_mod_opens_a_link_in_the_background",
@@ -465,10 +471,28 @@ const STEPS = [
     expected: "The button says “You agreed”, and then “You canceled”.",
   },
   {
+    id: "a_website_asks_you_to_type_text",
+    title: "Type an answer for a website",
+    todo: "On the test page, press “Type a name”, type a name and press OK. Press the button again, and then Cancel.",
+    expected: "The dialog says which page asks, and its field already has “Ada”. The button says “Hello, ” and your name, and then “You canceled”.",
+  },
+  {
     id: "a_website_asks_for_camera_and_microphone",
     title: "Let a website use your camera",
     todo: "Open webcamtests.com and press “Test my cam”. Choose “Don't Allow”. Load the page again, and choose “Allow”.",
     expected: "First the website says that it may not. Then macOS may ask too, and you see yourself.",
+  },
+  {
+    id: "show_crash_reports_and_logs",
+    title: "Find crash reports and logs",
+    todo: "Choose Mods → Show Crash Reports and Logs….",
+    expected: "Finder opens the folder Library/Logs/change-browse in your home folder, with browser.log in it. Its last lines are what the terminal shows, with the time, and with only the website of each address.",
+  },
+  {
+    id: "a_crash_is_reported_at_the_next_start",
+    title: "Hear about a crash",
+    todo: "Quit, and run ./open-test-config.sh --crash-on-purpose, which crashes at once. Then run ./open-test-config.sh.",
+    expected: "The window says that change-browse quit unexpectedly last time, and where the report is. That file says “crashed on purpose”, with a backtrace and the versions of the browser and macOS. Run it a third time: the notice is gone.",
   },
   {
     id: "a_page_fills_the_screen",

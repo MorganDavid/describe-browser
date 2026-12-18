@@ -40,6 +40,30 @@ pub(super) fn describe_yes_or_no(
     }
 }
 
+/// The page gets `null` if you cancel.
+pub(super) fn describe_request_for_text(
+    frame: &WKFrameInfo,
+    message: &NSString,
+    default_text: Option<&NSString>,
+    handler: &DynBlock<dyn Fn(*mut NSString)>,
+) -> PageQuestion {
+    let handler = handler.copy();
+    PageQuestion {
+        site: name_site(&*unsafe { frame.securityOrigin() }),
+        asks: Asks::TypeText {
+            message: message.to_string(),
+            default_text: default_text.map(NSString::to_string).unwrap_or_default(),
+            answer: WaitingAnswer::new(move |text: Option<String>| match text {
+                Some(text) => {
+                    let text = NSString::from_str(&text);
+                    handler.call((ptr::from_ref(&*text).cast_mut(),));
+                }
+                None => handler.call((ptr::null_mut(),)),
+            }),
+        },
+    }
+}
+
 pub(super) fn describe_choice_of_files(
     frame: &WKFrameInfo,
     wanted: &WKOpenPanelParameters,

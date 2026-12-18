@@ -1,10 +1,14 @@
-//! What a website asks of you: to read a message, to agree, to choose files, to say where a
-//! download goes, or to let it use your camera and microphone. It shows the dialogs of the system, one at a time. GPUI has
-//! those for every system, so nothing here knows which one this is.
+//! What a website asks of you: to read a message, to agree, to type something, to choose
+//! files, to say where a download goes, or to let it use your camera and microphone. It shows
+//! the dialogs of the system, one at a time. GPUI has those for every system, except one with
+//! a text field, which [`AskForText`] shows.
 
-use futures::{Stream, StreamExt};
+mod native_text_dialog;
+
+use futures::{Stream, StreamExt, channel::oneshot};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
-use std::path::PathBuf;
+pub use native_text_dialog::ask_for_text_with_appkit;
+use std::{path::PathBuf, rc::Rc};
 
 /// A website chooses how long its messages are, and a dialog has to fit on the screen.
 const MOST_CHARACTERS: usize = 1_000;
@@ -28,6 +32,14 @@ pub enum Asks {
     Agree {
         message: String,
         answer: WaitingAnswer<bool>,
+    },
+    /// `prompt()` of a website.
+    TypeText {
+        message: String,
+        /// What the field has at first.
+        default_text: String,
+        /// `None` if you canceled.
+        answer: WaitingAnswer<Option<String>>,
     },
     ChooseFiles {
         can_be_several: bool,
@@ -59,6 +71,18 @@ pub enum Devices {
 }
 
 type Reply<Answer> = Box<dyn FnOnce(Answer)>;
+
+/// A dialog with a text field, on the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextDialog {
+    pub title: String,
+    pub message: String,
+    pub default_text: String,
+}
+
+/// Shows the dialog, and gives what you typed, or `None` if you canceled. GPUI's dialogs have
+/// no text field.
+pub type AskForText = Rc<dyn Fn(TextDialog, &mut Window) -> oneshot::Receiver<Option<String>>>;
 
 /// Answers a page exactly once. If this is dropped, the answer is the one that gives the
 /// website nothing: no, or no files.
@@ -92,19 +116,24 @@ impl<Answer: Default> Drop for WaitingAnswer<Answer> {
 /// can't cover the screen with dialogs.
 pub fn ask_questions_of_pages(
     mut questions: impl Stream<Item = PageQuestion> + Unpin + 'static,
+    ask_for_text: AskForText,
     window: &mut Window,
     cx: &mut App,
 ) {
     window
         .spawn(cx, async move |cx| {
             while let Some(question) = questions.next().await {
-                ask(question, cx).await;
+                ask(question, &ask_for_text, cx).await;
             }
         })
         .detach();
 }
 
-async fn ask(PageQuestion { site, asks }: PageQuestion, cx: &mut AsyncWindowContext) {
+async fn ask(
+    PageQuestion { site, asks }: PageQuestion,
+    ask_for_text: &AskForText,
+    cx: &mut AsyncWindowContext,
+) {
     let site = match site.is_empty() {
         true => "This page".into(),
         false => site,
@@ -119,6 +148,21 @@ async fn ask(PageQuestion { site, asks }: PageQuestion, cx: &mut AsyncWindowCont
             let title = format!("{site} asks");
             let buttons = [PromptButton::ok("OK"), PromptButton::cancel("Cancel")];
             answer.give(show_dialog(&title, &message, &buttons, cx).await == Some(0));
+        }
+        Asks::TypeText {
+            message,
+            default_text,
+            answer,
+        } => {
+            let dialog = TextDialog {
+                title: format!("{site} asks"),
+                message: shorten(&message),
+                default_text,
+            };
+            let Ok(typed) = cx.update(|window, _| ask_for_text(dialog, window)) else {
+                return; // The window has closed.
+            };
+            answer.give(typed.await.ok().flatten());
         }
         Asks::UseDevices { devices, answer } => {
             let devices = match devices {

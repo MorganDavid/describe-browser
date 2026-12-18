@@ -3,7 +3,7 @@
 //! docs/architecture.html.
 
 use crate::{
-    actions::{ActionToRun, Actions, WhyItDidNotRun},
+    actions::{ActionToRun, Actions, ShowLogFolder, WhyItDidNotRun},
     browser::{Browser, BrowserEvent, PageEvent, WebEngine},
     causes::Cause,
     commands_for_agents::{
@@ -26,7 +26,7 @@ use crate::{
     },
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
-    page_questions::{PageQuestion, ask_questions_of_pages},
+    page_questions::{AskForText, PageQuestion, ask_questions_of_pages},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     shortcuts::{Shortcuts, reserve_shortcuts},
@@ -66,6 +66,8 @@ pub struct OutsideWorld {
     pub icon_downloader: Rc<dyn IconDownloader>,
     /// From the same web engine, for you.
     pub page_questions: UnboundedReceiver<PageQuestion>,
+    /// For those of them with a text field.
+    pub ask_for_text: AskForText,
     /// From the same web engine.
     pub file_events: UnboundedReceiver<FileEvent>,
     pub folders_for_downloads: FoldersForDownloads,
@@ -82,6 +84,10 @@ pub struct OutsideWorld {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
     /// How short memory is, from macOS, each time it changes.
     pub memory_levels: UnboundedReceiver<HowShortMemoryIs>,
+    /// For the action `browser.showLogFolder`.
+    pub show_log_folder: ShowLogFolder,
+    /// Such as that the browser crashed last time. For the window, while this run lasts.
+    pub notice_about_last_run: Option<String>,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -196,6 +202,7 @@ fn connect_boxes(
         icon_events,
         icon_downloader,
         page_questions,
+        ask_for_text,
         file_events,
         folders_for_downloads,
         show_file,
@@ -207,19 +214,27 @@ fn connect_boxes(
         storage_news,
         open_again_after_quitting,
         memory_levels,
+        show_log_folder,
+        notice_about_last_run,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
     let problems = cx.new(|_| ProblemList::new(move |line| print(line)));
     list_storage_news(storage_news, &problems, cx);
-    if mod_finder.ignores_your_files() {
+    let in_safe_mode = mod_finder.ignores_your_files().then_some(IN_SAFE_MODE);
+    let notices: Vec<_> = notice_about_last_run
+        .as_deref()
+        .into_iter()
+        .chain(in_safe_mode)
+        .collect();
+    if !notices.is_empty() {
         problems.update(cx, |problems, cx| {
-            problems.set_notice(IN_SAFE_MODE.into(), cx)
+            problems.set_notice(notices.join(" "), cx)
         });
     }
     // In one line, so that there is only one dialog at a time.
     let (questions_of_downloads, asked) = unbounded();
-    ask_questions_of_pages(select(page_questions, asked), window, cx);
+    ask_questions_of_pages(select(page_questions, asked), ask_for_text, window, cx);
     let downloads = Downloads::start(
         file_events,
         questions_of_downloads,
@@ -459,6 +474,7 @@ fn connect_boxes(
         mod_runtime.clone(),
         window_layout.clone(),
         mod_finder.clone(),
+        show_log_folder,
         window.window_handle(),
     ));
     actions_for_mods.set(Rc::downgrade(&actions)).ok();
@@ -749,7 +765,9 @@ mod tests {
     use super::*;
     use crate::{
         fake_web_engine::{FakeWeb, REFUSED_ADDRESS},
-        layout, styled_components_for_mods,
+        layout,
+        page_questions::TextDialog,
+        styled_components_for_mods,
         tabs::TabId,
         temporary_folder::TemporaryFolder,
     };
@@ -760,6 +778,7 @@ mod tests {
     };
     use std::{
         cell::RefCell,
+        collections::VecDeque,
         os::unix::fs::symlink,
         path::{Path, PathBuf},
     };
@@ -774,6 +793,12 @@ mod tests {
         pub(super) shown_files: Rc<RefCell<Vec<PathBuf>>>,
         /// For each time that the browser wanted to restart, whether in Safe Mode.
         pub(super) restarts: Rc<RefCell<Vec<bool>>>,
+        /// How often the folder with logs and crash reports was opened.
+        pub(super) log_folder_was_shown: Rc<Cell<usize>>,
+        /// Each dialog with a text field, and what you type in the next ones. With no answer
+        /// waiting, you cancel.
+        pub(super) text_dialogs: Rc<RefCell<Vec<TextDialog>>>,
+        pub(super) typed_texts: Rc<RefCell<VecDeque<Option<String>>>>,
         storage: Storage,
         /// Stands in for macOS.
         pub(super) memory_levels: UnboundedSender<HowShortMemoryIs>,
@@ -835,6 +860,9 @@ mod tests {
     pub(super) const NEW_USER: &str = "new-user";
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
+    /// A browser that opens in a folder with this file is told what it says, as logging says
+    /// that the last run crashed.
+    pub(super) const NOTICE_ABOUT_LAST_RUN: &str = "notice-about-last-run";
 
     pub(super) fn open_in(
         folder: TemporaryFolder,
@@ -887,6 +915,9 @@ mod tests {
             problems: Rc::default(),
             shown_files: Rc::default(),
             restarts: Rc::default(),
+            log_folder_was_shown: Rc::default(),
+            text_dialogs: Rc::default(),
+            typed_texts: Rc::default(),
             storage: storage.clone(),
         };
         // Every test has a config of its own, unless it chose another.
@@ -938,6 +969,17 @@ mod tests {
         };
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
+        let shown = setup.log_folder_was_shown.clone();
+        let show_log_folder = move |_: &App| shown.set(shown.get() + 1);
+        let (dialogs, typed) = (setup.text_dialogs.clone(), setup.typed_texts.clone());
+        let ask_for_text = move |dialog: TextDialog, _: &mut Window| {
+            dialogs.borrow_mut().push(dialog);
+            let (sender, answer) = futures::channel::oneshot::channel();
+            sender.send(typed.borrow_mut().pop_front().flatten()).ok();
+            answer
+        };
+        let notice_about_last_run =
+            std::fs::read_to_string(setup.folder.path().join(NOTICE_ABOUT_LAST_RUN)).ok();
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
@@ -945,6 +987,7 @@ mod tests {
                 icon_events,
                 icon_downloader,
                 page_questions,
+                ask_for_text: Rc::new(ask_for_text),
                 file_events,
                 folders_for_downloads,
                 show_file: Box::new(show_file),
@@ -956,6 +999,8 @@ mod tests {
                 storage_news,
                 open_again_after_quitting: Rc::new(open_again),
                 memory_levels,
+                show_log_folder: Rc::new(show_log_folder),
+                notice_about_last_run,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });
