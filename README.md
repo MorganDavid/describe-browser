@@ -78,6 +78,23 @@ To test how well an agent manages, give it a setup of its own:
 
 This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
 
+## Tests
+
+GitHub runs the unit tests on every push to `main` and every pull request ([the workflow](.github/workflows/unit-tests.yml)). They use a fake web engine and GPUI's test windows, so they need no screen:
+
+```sh
+cargo test --bin change-browse
+```
+
+**The browser tests only run on your Mac.** [`tests/site_mods_in_webkit.rs`](tests/site_mods_in_webkit.rs) opens the real browser, with real WebKit, so it needs a logged-in Mac with a screen. Run it before you merge a change to pages, site mods or starting the browser:
+
+```sh
+pgrep -f site_mods_in_webkit   # only one run at a time: two delete each other's data
+cargo test --test site_mods_in_webkit
+```
+
+A plain `cargo test` runs both. Also try your change by hand in the [test config](test-config), with `./open-test-config.sh`.
+
 ## The idea in one picture
 
 ```mermaid

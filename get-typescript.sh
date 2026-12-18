@@ -27,6 +27,8 @@ if [ ! -d "$folder" ]; then
     cd "$work/unpacked/package"
     cp package.json LICENSE.txt ThirdPartyNoticeText.txt "$work/kept/"
     cp lib/tsc.js lib/_tsc.js lib/lib.*.d.ts lib/lib.d.ts "$work/kept/lib/"
-    mv "$work/kept" "$folder"
+    # Tests run this several times at once. Unlike mv, rename() never puts it inside a
+    # folder that another run has just finished, and fails instead, which is fine.
+    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$work/kept" "$folder" || [ -d "$folder" ]
 fi
 echo "$folder"
