@@ -3354,6 +3354,11 @@ fn a_new_user_gets_a_config_of_their_own(cx: &mut TestAppContext) {
             assert!(text.contains(&file), "{file}: {text}");
         }
         assert!(cx.debug_bounds(panel).is_some() && cx.debug_bounds(other_panel).is_none());
+        // The first tab is the page about modifying the browser, and there is no other.
+        assert!(setup.web.open_tabs().is_empty());
+        cx.simulate_resize(size(px(1700.), px(2600.)));
+        cx.run_until_parked();
+        assert!(!copy_what_is_at_the_right(cx).is_empty());
         assert!(!folder.join("configs/my-config-2").exists());
         for nothing in ["layout.json", "mods"] {
             assert!(!folder.join(nothing).exists(), "{nothing}");

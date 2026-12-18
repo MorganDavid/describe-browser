@@ -247,7 +247,7 @@ const boxes = {
     job:'What a new user sees instead of a browser: a card with a drawing for each template. No other box but the theme and the mod finder exists until one is chosen.',
     hides:'how the cards and the small drawings look.', swap:'one that also shows pictures of themes.',
     ins:[['Every template: its name, title and description','From the mod finder, through src/connect_boxes.rs'],['Colours and font','From a theme box of its own, the standard light one'],['A click on a card','From the user']],
-    outs:[['use_template(name)','Through src/connect_boxes.rs: the mod finder copies the template to configs/my-config/, and then the browser is made in the same window. If the copy fails, the screen says why and stays.']]},
+    outs:[['use_template(name)','Through src/connect_boxes.rs: the mod finder copies the template to configs/my-config/, and then the browser is made in the same window, with the page about modifying the browser as its first tab. If the copy fails, the screen says why and stays.']]},
   engine: {x:670,y:750,name:'Web engine',short:'Runs web pages',file:'src/web.rs and its folder',
     job:'Creates live web pages and reports what they do.',
     hides:'everything about WebKit, including cookies and logins, which WebKit saves itself. Also how a file is downloaded, which goes on when its page closes. And filling the screen, swiping back and forward, and pinching to zoom, which WebKit does. And how text is found and coloured: a script in every frame, in a world that the website can\'t reach. It never changes the content of the page.', swap:'the fake engine our tests already use. One day, Chromium.',
