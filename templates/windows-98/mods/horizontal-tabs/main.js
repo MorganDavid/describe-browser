@@ -248,7 +248,10 @@ export default class HorizontalTabs extends View {
       .hover((box) => box.bg(theme.accent))
       .child(this.renderIconOfTab(tab))
       .child(h_flex().relative().flex_1().min_w_0().h_full().items_center().overflow_hidden()
-        .child(div().flex_1().min_w_0().pr(8).truncate().child(title))
+        // Grey, like a disabled item: its page was unloaded to save memory, and comes back when it is shown.
+        .child(div().flex_1().min_w_0().pr(8).truncate()
+          .when(tab.live === "unloaded", (text) => text.text_color(theme.muted_foreground))
+          .child(title))
         .child(this.renderCloseButton(id).absolute().top(6).right(8).opacity(0).group_hover("tab", (button) => button.opacity(1))))
       .on_click(() => this.showClickedTab(tab));
   }

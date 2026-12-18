@@ -1059,7 +1059,7 @@ fn read_config_in_settings(file: &TextFile) -> (Option<String>, Vec<String>, Vec
     let mut warnings = Vec::new();
     for key in settings.keys() {
         match key.as_str() {
-            "$schema" | "config" | "siteMods" => {}
+            "$schema" | "config" | "siteMods" | "tabs" => {}
             "theme" => warnings.push(format!(
                 "{path}: \"theme\" is ignored here. It is in the config's config.json now"
             )),

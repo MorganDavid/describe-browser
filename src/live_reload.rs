@@ -4,8 +4,10 @@
 //! up to the boxes it asks.
 
 use crate::{
+    browser::Browser,
     config_images::ConfigImages,
     data_mods::{DataMods, say_it_froze},
+    deciding_which_tabs_to_unload::read_settings_for_unloading_tabs,
     installed_mods::InstalledMods,
     layout::{
         ChosenLayout, FloatingPanelClosed, Panel, PanelsInTabsChanged, WindowLayout, choose_layout,
@@ -60,6 +62,8 @@ pub struct LiveReload {
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
     site_mods: Entity<SiteMods>,
+    /// Only for the settings of unloading tabs.
+    browser: Entity<Browser>,
     installed_mods: Entity<InstalledMods>,
     shortcuts: Entity<Shortcuts>,
     menu_bar: Entity<MenuBar>,
@@ -91,6 +95,7 @@ impl LiveReload {
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
         site_mods: Entity<SiteMods>,
+        browser: Entity<Browser>,
         installed_mods: Entity<InstalledMods>,
         shortcuts: Entity<Shortcuts>,
         menu_bar: Entity<MenuBar>,
@@ -107,6 +112,7 @@ impl LiveReload {
             window_layout,
             data_mods,
             site_mods,
+            browser,
             installed_mods,
             shortcuts,
             menu_bar,
@@ -128,6 +134,7 @@ impl LiveReload {
         this.describe_installed_mods(cx);
         // They start in the background, so the sooner the better.
         this.read_settings_of_site_mods(cx);
+        this.read_settings_for_unloading_tabs(cx);
         for mod_id in this.mod_finder.list_mods() {
             this.load_if_site_mod(&mod_id, cx);
         }
@@ -326,6 +333,26 @@ impl LiveReload {
         self.site_mods.update(cx, |site_mods, cx| {
             site_mods.read_settings(settings.as_ref(), cx);
         });
+    }
+
+    /// With a mistake in the file, the settings before it stay, or the defaults.
+    fn read_settings_for_unloading_tabs(&self, cx: &mut App) {
+        let file = self.mod_finder.read_settings_file();
+        let settings = read_settings_for_unloading_tabs(file.as_ref());
+        let result = LoadResult {
+            problems: settings.as_ref().err().cloned().into_iter().collect(),
+            used_instead: Some("The settings for unloading tabs before stay.".into()),
+            is_new_version: settings.is_ok(),
+            ..Default::default()
+        };
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::TabSettings, result, cx);
+        });
+        if let Ok(settings) = settings {
+            self.browser.update(cx, |browser, cx| {
+                browser.set_settings_for_unloading_tabs(settings, cx);
+            });
+        }
     }
 
     /// With a mistake in any of the files, what was shown before stays. `at_start`
@@ -597,7 +624,10 @@ impl LiveReload {
             cx.update(|cx| self.load_images(cx));
         }
         if seen.settings != before.settings {
-            cx.update(|cx| self.read_settings_of_site_mods(cx));
+            cx.update(|cx| {
+                self.read_settings_of_site_mods(cx);
+                self.read_settings_for_unloading_tabs(cx);
+            });
         }
         // Also when nothing was saved, because an edit in `reference/` isn't watched.
         cx.update(|cx| self.report_config(cx));

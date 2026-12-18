@@ -8,10 +8,12 @@ declare module "core/tabs" {
     /** `mod://bookmarks-page` if the tab shows the view mod `bookmarks-page`, and not a page. */
     readonly url: string;
     /**
-     * `none`: the tab is from before the browser was closed, and its page loads when
+     * `none`: the tab is from before the browser was closed, and its page loads afresh when
      * it is shown.
+     * `unloaded`: its page was unloaded to save memory, because it wasn't shown for a while
+     * or too many were loaded. Showing it brings the page back where you were. Draw it dimmed.
      */
-    readonly live: "none" | "loading" | "ready";
+    readonly live: "none" | "loading" | "ready" | "unloaded";
     /**
      * Whether `goBackInTab()` has somewhere to go. After a restart it is `false`, because the
      * earlier pages of a tab aren't saved.

@@ -37,7 +37,7 @@ interface Tab {
   lastViewedAt?: number;     // missing: never viewed
   closedAt?: number;         // present: in the closed list
 
-  live: "none" | "loading" | "ready" | "asleep" | "crashed";
+  live: "none" | "loading" | "ready" | "unloaded" | "crashed";
   audible?: boolean;         // missing when the engine can't tell
   muted?: boolean;
   capturing: ("camera" | "microphone" | "screen")[];
@@ -80,7 +80,7 @@ goBackInTab(id);  goForwardInTab(id)                     // MVP
 // openModInTab() became openTab("mod://bookmarks-page")
 closeTabs(ids)             // one undo for the whole batch
 reopenTab(id);  duplicateTab(id)
-putTabToSleep(id);  setTabMuted(id, on)
+setTabMuted(id, on)        // mods can't unload a tab: see docs/32-unloading-idle-tabs-plan.md
 forgetClosedTabs(ids)      // permanently remove from the closed list
 ```
 

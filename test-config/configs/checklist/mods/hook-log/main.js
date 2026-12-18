@@ -23,6 +23,7 @@ const dataMod = {
     "tab.onShow": ({ tabId }) => note("tab.onShow", { title: findTitle(tabId) }),
     "tab.onClose": ({ tab, closedBy, wasShown }) =>
       note("tab.onClose", { title: tab.title || tab.url, closedBy, wasShown }),
+    "tab.onUnload": ({ tabId, because }) => note("tab.onUnload", { title: findTitle(tabId), because }),
     "link.onPress": ({ url, modifiers, mouseButton, where }) =>
       note("link.onPress", { where, url, modifiers, mouseButton }),
     "page.onNavigate": ({ url }) => note("page.onNavigate", { url }),
