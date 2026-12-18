@@ -167,11 +167,11 @@ On 18 December 2026:
   - Made with Keychain Access, which macOS now hides: `open -a "Keychain Access"`, then in the menu bar Keychain Access → Certificate Assistant → Request a Certificate From a Certificate Authority, saved to disk, and uploaded at developer.apple.com as Developer ID Application, G2 Sub-CA.
   - Exported with its key to a `.p12`, for CI.
 - **The notarisation key.** An App Store Connect API team key with the role Developer. Its Key ID is `TMFQBWPMZ4`.
+- **Notarising from your Mac.** The keychain profile `change-browse-notary` holds the API key, so `release.sh` uses `--keychain-profile change-browse-notary` locally. `xcrun notarytool history --keychain-profile change-browse-notary` works (tested). Only Command Line Tools are needed, not Xcode: `xcrun notarytool`.
 - **The GitHub secrets**, as repository secrets, because the repository is private on the Free plan (see [Secrets](#secrets)): `DEVELOPER_ID_CERTIFICATE_P12_BASE64`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `NOTARY_API_KEY_P8_BASE64`, `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID` (tested with `gh secret list`).
 
 Not done yet:
 
-- **Notarising from your Mac.** `xcrun notarytool store-credentials change-browse-notary --key <the .p8> --key-id TMFQBWPMZ4 --issuer <Issuer ID>`. Then `xcrun notarytool history --keychain-profile change-browse-notary` tests it without uploading anything.
 - **Put the `.p8` and the `.p12` with its password in your password manager, and delete the files.** Apple lets you download the `.p8` only once.
 - Before the repository is public: move the secrets into the `release` environment.
 
