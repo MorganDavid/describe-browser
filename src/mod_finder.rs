@@ -1643,9 +1643,12 @@ mod tests {
         assert!(reference(".gitignore").ends_with("\n*\n"));
         assert!(reference("AGENTS.md").contains("Never edit anything in this folder."));
         assert_eq!(reference("CLAUDE.md"), "@AGENTS.md\n");
-        assert!(reference("changing-websites.md").contains("name: change-site-mod-finding\n"));
+        assert!(
+            reference("adding-or-building-site-mods.md")
+                .contains("name: change-site-mod-finding\n")
+        );
         for guide in [MOD_WRITING_SKILL, INSTRUCTIONS_FOR_AGENTS] {
-            assert!(guide.contains("`reference/changing-websites.md`"));
+            assert!(guide.contains("`reference/adding-or-building-site-mods.md`"));
         }
         let mods = folder.path().join("setup/reference/app-mods");
         assert!(!mods.join("gone").exists() && !mods.join("blocker").exists());

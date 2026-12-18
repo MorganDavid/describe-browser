@@ -51,7 +51,7 @@ const NOTE_IN_LIBRARY: &str = "\
 const GIT_IGNORE: &str = "# change-browse writes this folder again at every start.\n*\n";
 
 /// How to change websites. Beside the guide, because it is long and few requests need it.
-const GUIDE_TO_CHANGING_WEBSITES: &str =
+const GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS: &str =
     include_str!("../../.claude/skills/change-site-mod-finding/SKILL.md");
 
 /// For an agent that comes here without having read the index in the folder above.
@@ -91,8 +91,8 @@ impl ReferenceFolder {
         write_file(&self.folder.join("AGENTS.md"), NOTE_FOR_AGENTS)?;
         write_file(&self.folder.join("CLAUDE.md"), NOTE_FOR_CLAUDE)?;
         write_file(
-            &self.folder.join("changing-websites.md"),
-            GUIDE_TO_CHANGING_WEBSITES,
+            &self.folder.join("adding-or-building-site-mods.md"),
+            GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS,
         )?;
 
         let api = self.make_empty_folder("api")?;
