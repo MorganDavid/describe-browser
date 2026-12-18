@@ -525,7 +525,10 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
             _ => "-".into(),
         })
         .collect();
-    assert_eq!(templates, ["Vertical tabs…", "Horizontal tabs…", "Windows 98…"]);
+    assert_eq!(
+        templates,
+        ["Vertical tabs…", "Horizontal tabs…", "Windows 98…"]
+    );
     choose_menu_item(MENU, ITEM, window);
     let (title, message) = window.pending_prompt().unwrap();
     assert_eq!(title, "Create a new config from Horizontal tabs?");

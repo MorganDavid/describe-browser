@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "settings.json",
-  "description": "What is personal, and the same in every config: which config is in use, and where site mods stay off. It is at the top of the setup folder. The browser writes it once a new user has chosen a template, with the config `my-config`. `config` must be there.",
+  "description": "What is personal, and the same in every config: which config is in use, where site mods stay off, and when tabs are unloaded to save memory. It is at the top of the setup folder. The browser writes it once a new user has chosen a template, with the config `my-config`. `config` must be there.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -27,6 +27,25 @@
         }
       },
       "additionalProperties": false
+    },
+    "tabs": {
+      "type": "object",
+      "description": "When the browser unloads the page of a tab that isn't shown, to save memory. Showing the tab again brings the page back where you were, but text typed into it and not sent may be lost. A tab that is loading, plays a video or sound, or uses the camera or microphone is never unloaded. When macOS says memory is short, tabs are also unloaded sooner, whatever this says. A change applies at once.",
+      "properties": {
+        "unloadTabsNotShownForMinutes": {
+          "description": "Unload a tab that hasn't been shown for this many minutes. `null` turns this off.",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "default": 60
+        },
+        "maximumLoadedTabs": {
+          "description": "At most this many tabs keep their page loaded. With one more, the tab shown longest ago is unloaded. Protected tabs can make it more. `null` turns this off.",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "default": 25
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["config"],
@@ -35,7 +54,8 @@
     {
       "$schema": "./reference/schemas/settings.schema.json",
       "config": "my-config",
-      "siteMods": { "neverOn": ["mybank.com"] }
+      "siteMods": { "neverOn": ["mybank.com"] },
+      "tabs": { "unloadTabsNotShownForMinutes": 60, "maximumLoadedTabs": 25 }
     }
   ]
 }

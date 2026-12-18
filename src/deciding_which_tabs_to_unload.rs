@@ -2,6 +2,10 @@
 //! no timer and no WebKit, and changes nothing. Facts go in, tabs to unload come out. See
 //! docs/32-unloading-idle-tabs-plan.md#the-rules.
 
+mod settings_file;
+
+pub use settings_file::read_settings_for_unloading_tabs;
+
 use crate::tabs::TabId;
 use std::time::{Duration, SystemTime};
 
@@ -114,7 +118,10 @@ pub fn decide_which_tabs_to_unload(
             other => other,
         };
         how_many_too_many = how_many_too_many.saturating_sub(1);
-        answer.push(TabToUnload { tab: tab.tab, because });
+        answer.push(TabToUnload {
+            tab: tab.tab,
+            because,
+        });
     }
     answer
 }
@@ -163,7 +170,10 @@ mod tests {
     }
 
     fn unloads(tab: &FactsAboutOneTab, because: ReasonForUnloadingTab) -> TabToUnload {
-        TabToUnload { tab: tab.tab, because }
+        TabToUnload {
+            tab: tab.tab,
+            because,
+        }
     }
 
     #[test]
@@ -257,13 +267,18 @@ mod tests {
         };
         let answer =
             decide_which_tabs_to_unload(&[tab.clone()], now(), HowShortMemoryIs::Short, &settings);
-        assert_eq!(answer, [unloads(&tab, ReasonForUnloadingTab::MemoryIsShort)]);
+        assert_eq!(
+            answer,
+            [unloads(&tab, ReasonForUnloadingTab::MemoryIsShort)]
+        );
     }
 
     #[test]
     fn with_one_too_many_loaded_the_tab_shown_longest_ago_goes() {
         let settings = SettingsForUnloadingTabs::default();
-        let mut tabs: Vec<_> = (0..26).map(|minutes| tab_shown_minutes_ago(minutes)).collect();
+        let mut tabs: Vec<_> = (0..26)
+            .map(|minutes| tab_shown_minutes_ago(minutes))
+            .collect();
         tabs[0].is_shown_or_closing = true;
         let oldest = tabs[25].clone();
         assert_eq!(
@@ -276,12 +291,17 @@ mod tests {
 
     #[test]
     fn a_protected_tab_is_skipped_for_the_limit_and_the_next_goes() {
-        let mut tabs: Vec<_> = (0..26).map(|minutes| tab_shown_minutes_ago(minutes)).collect();
+        let mut tabs: Vec<_> = (0..26)
+            .map(|minutes| tab_shown_minutes_ago(minutes))
+            .collect();
         tabs[25].is_playing_video_or_audio = true;
         let next_oldest = tabs[24].clone();
         assert_eq!(
             decide_with(&tabs, SettingsForUnloadingTabs::default()),
-            [unloads(&next_oldest, ReasonForUnloadingTab::TooManyTabsLoaded)]
+            [unloads(
+                &next_oldest,
+                ReasonForUnloadingTab::TooManyTabsLoaded
+            )]
         );
     }
 
@@ -298,7 +318,9 @@ mod tests {
 
     #[test]
     fn the_limit_unloads_as_many_as_are_too_many() {
-        let tabs: Vec<_> = (0..5).map(|minutes| tab_shown_minutes_ago(minutes)).collect();
+        let tabs: Vec<_> = (0..5)
+            .map(|minutes| tab_shown_minutes_ago(minutes))
+            .collect();
         let settings = SettingsForUnloadingTabs {
             minutes_before_unloading_a_tab_not_shown: None,
             maximum_tabs_with_a_loaded_page: Some(2),
@@ -311,7 +333,11 @@ mod tests {
 
     #[test]
     fn tabs_unloaded_by_time_count_towards_the_limit() {
-        let tabs = [tab_shown_minutes_ago(90), tab_shown_minutes_ago(1), tab_shown_minutes_ago(2)];
+        let tabs = [
+            tab_shown_minutes_ago(90),
+            tab_shown_minutes_ago(1),
+            tab_shown_minutes_ago(2),
+        ];
         let settings = SettingsForUnloadingTabs {
             minutes_before_unloading_a_tab_not_shown: Some(60),
             maximum_tabs_with_a_loaded_page: Some(2),
@@ -324,7 +350,9 @@ mod tests {
 
     #[test]
     fn each_setting_turns_off_with_none() {
-        let tabs: Vec<_> = (0..30).map(|minutes| tab_shown_minutes_ago(minutes * 10)).collect();
+        let tabs: Vec<_> = (0..30)
+            .map(|minutes| tab_shown_minutes_ago(minutes * 10))
+            .collect();
         let off = SettingsForUnloadingTabs {
             minutes_before_unloading_a_tab_not_shown: None,
             maximum_tabs_with_a_loaded_page: None,

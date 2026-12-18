@@ -45,6 +45,8 @@ pub enum Live {
     NotLoadedYet,
     Loading,
     Ready,
+    /// Its page was dropped to save memory. Showing the tab brings it back where it was.
+    Unloaded,
 }
 
 #[derive(Clone, Debug, PartialEq)]
