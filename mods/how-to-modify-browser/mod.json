@@ -1,0 +1,8 @@
+{
+  "$schema": "../../reference/schemas/mod.schema.json",
+  "title": "How to Modify Your Browser",
+  "description": "Shows how to change this browser with an AI agent: where its files are, how to open an agent there, and what to ask for.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

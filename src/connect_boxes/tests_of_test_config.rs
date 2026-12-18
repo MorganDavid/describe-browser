@@ -2,7 +2,7 @@
 //! with `./open-test-config.sh`. Each test has the name of its step. It looks at the
 //! browser itself, and then at whether the checklist says the same.
 
-use super::{tests::*, tests_of_floating_panels::*};
+use super::{tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*};
 use crate::{
     browser::{LinkPress, PageEvent},
     fake_web_engine::make_icon_file,
@@ -1593,6 +1593,35 @@ fn a_mod_shows_that_it_is_busy(cx: &mut TestAppContext) {
             watch_for(2200, cx);
         }
     }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_mod_copies_the_path_of_the_setup_folder(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    click_in("panel component-library-panel", 274., 24., cx);
+    let folder = setup.folder.path().join("setup");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard()?.text());
+    assert_eq!(copied.as_deref(), folder.to_str());
+    // It goes where Cmd+V looks.
+    click(bounds_of("panel address-bar", cx).center(), cx);
+    press_keys("cmd-a", cx);
+    press_keys("cmd-v", cx);
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    let opened = setup.web.calls(newest_tab(&setup)).pop().unwrap();
+    assert!(opened.contains("setup"), "{opened}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn the_page_about_modifying_the_browser_opens_from_the_menu(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    open_page_from_menu(cx);
+    // That every button copies the right text is tested beside this, in each default.
+    let copied = copy_what_is_at_the_right(cx);
+    assert!(copied.len() > 4, "{copied:?}");
+    assert!(copied.is_subset(&list_everything_to_copy(&setup)));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -3325,6 +3354,11 @@ fn a_new_user_gets_a_config_of_their_own(cx: &mut TestAppContext) {
             assert!(text.contains(&file), "{file}: {text}");
         }
         assert!(cx.debug_bounds(panel).is_some() && cx.debug_bounds(other_panel).is_none());
+        // The first tab is the page about modifying the browser, and there is no other.
+        assert!(setup.web.open_tabs().is_empty());
+        cx.simulate_resize(size(px(1700.), px(2600.)));
+        cx.run_until_parked();
+        assert!(!copy_what_is_at_the_right(cx).is_empty());
         assert!(!folder.join("configs/my-config-2").exists());
         for nothing in ["layout.json", "mods"] {
             assert!(!folder.join(nothing).exists(), "{nothing}");
