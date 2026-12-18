@@ -46,3 +46,6 @@ When implementing: make a worktree with a feature name outside of the repo in de
 **Only one agent at a time may run `tests/site_mods_in_webkit.rs`**, which a plain `cargo test` includes. Two runs delete each other's WebKit data, so tests fail at random although the code is fine. Check first with `pgrep -f site_mods_in_webkit`. `cargo test --bin change-browse` is always safe.
 
 **Open the real browser as rarely as possible in tests.** Opening and closing it is the slow part. Put as many checks as you can into one page, and into a browser that is already open. Open it again only to test starting itself, such as after a restart.
+
+# Mod Philosphy
+Mods are first class citizens. All functionality should go through mods where possible. This gives the user the most power to edit their browser however they want. Avoid hard coding anything in Rust, especially UI.
