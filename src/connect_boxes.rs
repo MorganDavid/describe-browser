@@ -15,6 +15,7 @@ use crate::{
         tell_data_mods, tell_data_mods_about_download, tell_data_mods_that_the_browser_started,
     },
     data_mods::{DataModNews, DataMods},
+    deciding_which_tabs_to_unload::HowShortMemoryIs,
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
     first_start_screen::FirstStartScreen,
     installed_mods::InstalledMods,
@@ -79,6 +80,8 @@ pub struct OutsideWorld {
     pub storage_news: UnboundedReceiver<String>,
     /// For the menus.
     pub open_again_after_quitting: OpenAgainAfterQuitting,
+    /// How short memory is, from macOS, each time it changes.
+    pub memory_levels: UnboundedReceiver<HowShortMemoryIs>,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -203,6 +206,7 @@ fn connect_boxes(
         storage,
         storage_news,
         open_again_after_quitting,
+        memory_levels,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -224,6 +228,7 @@ fn connect_boxes(
         cx,
     );
     let browser = cx.new(|cx| Browser::new(engine, page_events, reserve_shortcuts, window, cx));
+    tell_browser_how_short_memory_is(memory_levels, &browser, cx);
 
     let listed = problems.clone();
     let tell_if_not_saved = move |problem: Option<String>, cx: &mut App| {
@@ -558,6 +563,26 @@ async fn answer_questions(
 }
 
 /// For a menu item that shows what is at `address`, in the tab that has it already, if any.
+/// Until the browser has gone.
+fn tell_browser_how_short_memory_is(
+    mut levels: UnboundedReceiver<HowShortMemoryIs>,
+    browser: &Entity<Browser>,
+    cx: &mut App,
+) {
+    let browser = browser.downgrade();
+    cx.spawn(async move |cx| {
+        while let Some(level) = levels.next().await {
+            let heard = browser.update(cx, |browser, cx| {
+                browser.hear_how_short_memory_is(level, cx);
+            });
+            if heard.is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 fn show_tab_from_menu(
     address: &'static str,
     browser: &Entity<Browser>,
@@ -712,6 +737,8 @@ mod tests_of_site_mods;
 #[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]
+mod tests_of_unloading_tabs;
+#[cfg(test)]
 mod tests_of_vertical_tabs_template;
 #[cfg(test)]
 mod tests_of_windows_98_template;
@@ -748,6 +775,8 @@ mod tests {
         /// For each time that the browser wanted to restart, whether in Safe Mode.
         pub(super) restarts: Rc<RefCell<Vec<bool>>>,
         storage: Storage,
+        /// Stands in for macOS.
+        pub(super) memory_levels: UnboundedSender<HowShortMemoryIs>,
     }
 
     /// Opens a browser with the usual mods and layout of tests and, if there is one, your own
@@ -849,7 +878,9 @@ mod tests {
             layout::init(cx);
         });
         let (sender, questions) = unbounded();
+        let (memory_level_sender, memory_levels) = unbounded();
         let setup = Setup {
+            memory_levels: memory_level_sender,
             web,
             questions: sender,
             folder,
@@ -924,6 +955,7 @@ mod tests {
                 storage,
                 storage_news,
                 open_again_after_quitting: Rc::new(open_again),
+                memory_levels,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });
