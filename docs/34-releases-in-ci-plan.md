@@ -158,9 +158,26 @@ GitHub sends this to the newest release's file of that name (read), so the websi
   - Out of minutes: run `./release.sh --publish` on your Mac.
 - Other limits are far away: a file in a release can be 2 GB, the cache 10 GB, and a job 6 hours.
 
+## Done so far
+
+On 18 December 2026:
+
+- **The certificate.** "Developer ID Application" is in the login keychain of your Mac, with its private key, until 17 January 2028. `security find-identity -v -p codesigning` finds it (tested).
+  - It wasn't valid at first: Apple's intermediate certificate was missing. `DeveloperIDG2CA.cer` from apple.com/certificateauthority, imported into the login keychain, fixed it.
+  - Made with Keychain Access, which macOS now hides: `open -a "Keychain Access"`, then in the menu bar Keychain Access → Certificate Assistant → Request a Certificate From a Certificate Authority, saved to disk, and uploaded at developer.apple.com as Developer ID Application, G2 Sub-CA.
+  - Exported with its key to a `.p12`, for CI.
+- **The notarisation key.** An App Store Connect API team key with the role Developer. Its Key ID is `TMFQBWPMZ4`.
+- **The GitHub secrets**, as repository secrets, because the repository is private on the Free plan (see [Secrets](#secrets)): `DEVELOPER_ID_CERTIFICATE_P12_BASE64`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `NOTARY_API_KEY_P8_BASE64`, `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER_ID` (tested with `gh secret list`).
+
+Not done yet:
+
+- **Notarising from your Mac.** `xcrun notarytool store-credentials change-browse-notary --key <the .p8> --key-id TMFQBWPMZ4 --issuer <Issuer ID>`. Then `xcrun notarytool history --keychain-profile change-browse-notary` tests it without uploading anything.
+- **Put the `.p8` and the `.p12` with its password in your password manager, and delete the files.** Apple lets you download the `.p8` only once.
+- Before the repository is public: move the secrets into the `release` environment.
+
 ## Steps
 
-1. Apple, once (you, as the account holder): the Developer ID certificate and its `.p12` (plan 31), and the API key.
+1. Apple, once (you, as the account holder): the Developer ID certificate and its `.p12` (plan 31), and the API key. **Done**, see [Done so far](#done-so-far).
 2. `make-app.sh`, shared by `run.sh` and `release.sh`. Check that `run.sh` works as before.
 3. `macos/entitlements.plist`, and `release.sh` without `--publish`. Try it on your Mac: the image opens on another user account without a warning.
 4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads.
