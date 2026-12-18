@@ -416,6 +416,7 @@ fn the_files_in_this_repository_fit_their_schemas() {
     let configs = [
         "templates/vertical-tabs",
         "templates/horizontal-tabs",
+        "templates/windows-98",
         "test-config/configs/checklist",
         "test-config/configs/checklist-other",
         "examples/bookmarks-test/configs/bookmarks-test",

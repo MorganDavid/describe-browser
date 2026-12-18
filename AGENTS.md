@@ -17,7 +17,7 @@ A new config is a copy of a template in `templates/`. The user opens them for ed
 - The window updates by itself. Then run `target/debug/change-browse.app/Contents/MacOS/change-browse check --config edit-templates`.
 - Configs that were made before keep what they have. The browser never changes a user's config.
 - A change to an app mod in `mods/` reaches every config with a link to it, and needs `run.sh` again. Ask whether it should be there, or only in a template, with the code in the place of its link.
-- A template has a link to every app mod, and every line of the built-in `shortcuts.json`. If you add either, add it to both templates.
+- A template has a link to every app mod, and every line of the built-in `shortcuts.json`. If you add either, add it to every template.
 - If a template gets or loses a mod, update `src/mod_finder/index_for_agents.md`.
 
 For a new template, also add it to `TEMPLATES` in `src/mod_finder.rs`, and its link: `ln -s ../../templates/<template> edit-templates/configs/edit-<template>`.

@@ -280,6 +280,7 @@ The tests check the notice, the menu item and the dialog with the fake web engin
 
 Not planned here:
 
+- **The pictures of the template windows-98** belong to Microsoft (see `SOURCES.md` beside them in `templates/windows-98/images/`). Decide about those before the browser is given to others.
 - **Sharing configs on GitHub**, with a warning before using someone else's, and that the same mod name means the same data.
 
 ## Open questions

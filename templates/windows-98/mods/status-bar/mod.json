@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Status bar",
+  "description": "The bar below the page, as in Internet Explorer: whether the page has loaded, and where it is from.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

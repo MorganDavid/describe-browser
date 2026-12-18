@@ -1,9 +1,10 @@
-//! Chooses the config at the start, and then loads its themes, layout with its menu items,
+//! Chooses the config at the start, and then loads its themes, images, layout with its menu items,
 //! shortcuts and mods: all of them at the start, and afterwards whatever you save. It decides when to load and in which order, and whether a mod
 //! that froze gets another chance. Whether a new version is good enough to be used is
 //! up to the boxes it asks.
 
 use crate::{
+    config_images::ConfigImages,
     data_mods::{DataMods, say_it_froze},
     installed_mods::InstalledMods,
     layout::{
@@ -54,6 +55,7 @@ pub struct FrozenMod {
 pub struct LiveReload {
     mod_finder: ModFinder,
     theme: Entity<Theme>,
+    config_images: Entity<ConfigImages>,
     mod_runtime: Rc<ModRuntime>,
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
@@ -84,6 +86,7 @@ impl LiveReload {
     pub fn start(
         mod_finder: ModFinder,
         theme: Entity<Theme>,
+        config_images: Entity<ConfigImages>,
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
@@ -99,6 +102,7 @@ impl LiveReload {
         let this = Rc::new(Self {
             mod_finder,
             theme,
+            config_images,
             mod_runtime,
             window_layout,
             data_mods,
@@ -129,6 +133,7 @@ impl LiveReload {
         }
         SiteMods::let_pages_load_when_ready(&this.site_mods, cx);
         this.load_themes(true, cx);
+        this.load_images(cx);
         let turned_off = this.list_mods_turned_off();
         let layout = choose_layout(this.mod_finder.read_layout_file())
             .without_mods(|mod_id| turned_off.contains(mod_id));
@@ -348,6 +353,13 @@ impl LiveReload {
             self.theme
                 .update(cx, |theme, cx| theme.set_themes(themes, cx));
         }
+    }
+
+    /// A mod that shows one which can't be used says so itself.
+    fn load_images(&self, cx: &mut App) {
+        let folder = self.mod_finder.images_folder();
+        self.config_images
+            .update(cx, |images, cx| images.read_folder(folder, cx));
     }
 
     fn load_shortcuts(&self, cx: &mut App) {
@@ -579,6 +591,10 @@ impl LiveReload {
         };
         if seen.themes != before.themes {
             cx.update(|cx| self.load_themes(false, cx));
+        }
+        // Before the mods, which may show a new one.
+        if seen.images != before.images {
+            cx.update(|cx| self.load_images(cx));
         }
         if seen.settings != before.settings {
             cx.update(|cx| self.read_settings_of_site_mods(cx));

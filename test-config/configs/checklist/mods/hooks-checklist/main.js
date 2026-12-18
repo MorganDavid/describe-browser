@@ -369,6 +369,18 @@ const STEPS = [
     expected: "It turns evenly. Then it slows down and stops upright. If you click while it slows down, it turns on from where it is.",
   },
   {
+    id: "a_mod_shows_images_of_the_config",
+    title: "See images from the config",
+    todo: "Look at the row with four coloured squares, above this list. Press “Open test page”, click “Ordinary link”, and then click the green arrow in that row.",
+    expected: "The squares are there twice, small and larger, and both are sharp. The arrow has hard, square pixels, and is faded while you can't go back. The click goes back.",
+  },
+  {
+    id: "an_image_that_is_not_there_is_explained",
+    title: "Take an image away",
+    todo: "Rename test-config/configs/checklist/images/four-squares.svg. Look at the row, and give the file its name back.",
+    expected: "Gray boxes are in the place of the squares, and the window says which file isn't there. The rest of the row stays. With the old name, the squares are back by themselves and the message is gone.",
+  },
+  {
     id: "a_mod_copies_the_path_of_the_setup_folder",
     title: "Copy text from a mod",
     todo: "In the panel with the small buttons, press the copy button, after the three dots. Paste into the address bar.",
@@ -653,8 +665,8 @@ const STEPS = [
   {
     id: "make_a_new_config_from_a_template",
     title: "Make a new config from a template",
-    todo: "Choose Mods → Create New Config from Template…, and then “Horizontal tabs”. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
-    expected: "The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
+    todo: "Choose Mods → New Config from Template → Horizontal tabs…, read what it says, and press Create. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
+    expected: "The menu also has Windows 98. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
   },
   {
     id: "restart_in_safe_mode",

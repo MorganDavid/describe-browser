@@ -1,7 +1,10 @@
 //! Short ways to describe a component to gpui-shell: what makes one, and its methods.
 //! The descriptions end up in the types, where agents read them.
 
-use gpui::{AnyElement, App, IntoElement, Refineable as _, Styled, Window};
+use gpui::{
+    AbsoluteLength, AnyElement, App, DefiniteLength, IntoElement, Length, Pixels, Refineable as _,
+    Styled, Window,
+};
 use gpui_shell::{
     ArgumentDescriptor, ArgumentSchema, ComponentArgument, ComponentDescriptor,
     ComponentMaterializer, ComponentPayload, ConstructorDescriptor, MaterializeRequest,
@@ -211,6 +214,17 @@ pub fn describe_selected_method(description: &'static str) -> MethodDescriptor {
 pub fn read_made<'a, Made: Any + Clone>(request: &MaterializeRequest<'a>) -> anyhow::Result<Made> {
     let made = request.payload().downcast_ref::<Made>().cloned();
     made.ok_or_else(|| anyhow::anyhow!("this was made by another component"))
+}
+
+/// A width or height that the mod asked for. `None` if that depends on what is around it.
+pub fn read_length(length: Option<Length>, rem: Pixels) -> Option<Pixels> {
+    match length? {
+        Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Pixels(length))) => Some(length),
+        Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Rems(length))) => {
+            Some(length.to_pixels(rem))
+        }
+        _ => None,
+    }
 }
 
 /// What the mod asked for with methods, in the order it did.
