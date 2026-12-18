@@ -2,7 +2,7 @@
 
 Written on 18 December 2026. Nothing is built yet.
 
-**The goal: a tab that you haven't looked at for a while gives back its memory, and when you show it again, it comes back where you were.** The core does it by itself, with one setting. Mods can see which tabs are asleep, and can put a tab to sleep or keep one awake.
+**The goal: a tab that you haven't looked at for a while gives back its memory, and when you show it again, it comes back where you were.** The core does it by itself, with one setting. Mods can see which tabs are unloaded, and can unload a tab or keep one loaded.
 
 Today nothing is unloaded. Every page that has been shown since the start keeps its `WKWebView`, and its web process, until the tab closes. With 50 tabs that is several GB.
 
@@ -18,7 +18,7 @@ In this document, **tested** means on this Mac (macOS 27.3) on 18 December 2026,
 - **Safari** has no setting. WebKit ends a web process that uses far too much memory, and Safari reloads the page with a note. (Read in reports.)
 - **Arc** archives (closes) old tabs after 12 hours to 30 days. That is closing, not unloading.
 
-**What we take:** a timer, sooner when memory is short, a few protections, a mark that mods can draw, and an API like Chrome's `discard` and `autoDiscardable`. **What we leave out:** scores, freezing, a site list (a mod can keep tabs awake by site), pinned tabs (the core has none).
+**What we take:** a timer, sooner when memory is short, a few protections, a mark that mods can draw, and an API like Chrome's `discard` and `autoDiscardable`. **What we leave out:** scores, freezing, a site list (a mod can keep tabs loaded by site), pinned tabs (the core has none).
 
 ## What WebKit gives us
 
@@ -40,7 +40,7 @@ Private names are checked with `respondsToSelector:` first, as for passwords. **
 
 Every minute, and at once when macOS says memory is short, the browser looks at each tab. It unloads a tab when all of these are true:
 
-1. It has a live web page. Tabs with a mod, and tabs that are asleep or not loaded yet, are skipped.
+1. It has a live web page. Tabs with a mod, and tabs that are unloaded or not loaded yet, are skipped.
 2. It isn't shown, and isn't the tab that is just closing.
 3. It hasn't been shown for long enough. "Since" is `lastViewedAt`, or `openedAt` if it never was shown. How long:
    - normally, the setting `unloadTabsNotShownForMinutes`, 60 by default.
@@ -50,7 +50,7 @@ Every minute, and at once when macOS says memory is short, the browser looks at 
 5. It doesn't play sound, and hasn't for the last minute. A song between two tracks is still playing.
 6. It doesn't use the camera, microphone or screen.
 7. You haven't typed in it since it loaded. See step 4.
-8. No mod keeps it awake.
+8. No mod keeps it loaded.
 
 That is all, apart from the limit below. No scores.
 
@@ -60,7 +60,7 @@ The timer doesn't help if you open 50 tabs in ten minutes, and memory pressure o
 
 - It is checked whenever a page is made (a tab is shown, opened, or a page opens one), and not only every minute.
 - While more than 25 tabs have a page, the one shown longest ago is unloaded first (`lastViewedAt`, or `openedAt` if it never was shown), until there are 25 again.
-- Rules 1, 2 and 4 to 8 still apply; only rule 3, the time, doesn't. So a tab that is shown, plays sound, uses the camera or is kept awake is never unloaded for the limit. If too many tabs are protected, there are more than 25. It never breaks a call to stay under it.
+- Rules 1, 2 and 4 to 8 still apply; only rule 3, the time, doesn't. So a tab that is shown, plays sound, uses the camera or is kept loaded is never unloaded for the limit. If too many tabs are protected, there are more than 25. It never breaks a call to stay under it.
 - It counts tabs, not memory: one heavy page can use as much as 20 light ones. It is a rough guard, and the timer and memory pressure do the rest.
 - `null` turns it off.
 
@@ -68,26 +68,26 @@ The timer doesn't help if you open 50 tabs in ten minutes, and memory pressure o
 
 ## What happens
 
-**Putting a tab to sleep:**
+**Unloading a tab:**
 
 1. The browser asks the page for its saved state (`interactionState`) and its zoom.
 2. It keeps both in memory, next to the tab, and drops the page. Its web process ends.
-3. The tab's `live` becomes `asleep`. Its title, address, icon and `canGoBack` stay as they were.
-4. Mods hear `tab.onSleep`.
+3. The tab's `live` becomes `unloaded`. Its title, address, icon and `canGoBack` stay as they were.
+4. Mods hear `tab.onUnload`.
 
 **Showing it again:** the browser makes a page from the saved state, the same way as a tab from before a restart (`load_restored_page`, so the saved title stays until the page has one). It sets the zoom. `live` becomes `loading`, then `ready`, and `page.onLoad` comes as for any load. If the saved state doesn't work, it loads the address.
 
-**After a restart:** tabs already start unloaded (`live: "none"`), and only the shown one loads. That stays. The saved states are only in memory, so after a restart a tab that was asleep is `none`, and has no back/forward list, as today. Saving `interactionState` to disk could fix both later, but it holds form text, so it is a decision of its own.
+**After a restart:** tabs already start without a page (`live: "none"`), and only the shown one loads. That stays. The saved states are only in memory, so after a restart a tab that was unloaded is `none`, and has no back/forward list, as today. Saving `interactionState` to disk could fix both later, but it holds form text, so it is a decision of its own.
 
 ## The tab record
 
 In `src/tabs.rs`, in the tab store:
 
-- `Live::Asleep`, next to `NotLoadedYet`, `Loading` and `Ready`.
+- `Live::Unloaded`, next to `NotLoadedYet`, `Loading` and `Ready`.
 - `is_playing_audio: Option<bool>`: `None` when the engine can't tell.
 - `capturing: Vec<Capture>`, with `Camera`, `Microphone`, `Screen`.
 - `last_played_sound_at: Option<SystemTime>`: when it last stopped playing sound, for rule 5. The browser sets it when `is_playing_audio` goes from true to false.
-- `is_kept_awake: bool`. Saved, so that a mod's choice lasts. (Open question 3.)
+- `is_kept_loaded: bool`. Saved, so that a mod's choice lasts. (Open question 2.)
 
 The saved state and zoom are **not** in the tab record. They belong to the browser box, in a map next to `pages`, because only it uses them and they aren't plain data for mods.
 
@@ -96,29 +96,33 @@ The saved state and zoom are **not** in the tab record. They belong to the brows
 In `types/core-tabs.d.ts`, as [the tabs doc](03-tabs.md#the-tab-record) already planned:
 
 ```ts
-readonly live: "none" | "loading" | "ready" | "asleep";
+/**
+ * "none": not loaded since the browser started. Showing it loads the address afresh.
+ * "unloaded": its page was unloaded to save memory. Showing it brings back where you were.
+ */
+readonly live: "none" | "loading" | "ready" | "unloaded";
 /** Missing when the browser can't tell. */
 readonly audible?: boolean;
 readonly capturing: readonly ("camera" | "microphone" | "screen")[];
-/** A mod asked to keep it awake. */
-readonly keptAwake: boolean;
+/** A mod asked to keep it loaded. */
+readonly keptLoaded: boolean;
 
 /** Unloads the page now. Not the tab on screen. Returns whether it did. */
-export function putTabToSleep(tabId: string): boolean;
+export function unloadTab(tabId: string): boolean;
 /** While on, the browser never unloads it by itself. */
-export function keepTabAwake(tabId: string, keepAwake: boolean): void;
+export function keepTabLoaded(tabId: string, keepLoaded: boolean): void;
 ```
 
-`putTabToSleep` is a request from you, so it skips rules 3 to 7. It refuses only the shown tab and tabs without a page.
+`unloadTab` is a request from you, so it skips rules 3 to 7. It refuses only the shown tab and tabs without a page.
 
 In `types/core-data-events.d.ts`:
 
 ```ts
 /** A tab's page was unloaded. It loads again when the tab is shown. */
-"tab.onSleep"?(event: { tabId: string, because: "notShownForAWhile" | "memoryIsShort" | "tooManyLoaded" | Asker }): void | Promise<void>;
+"tab.onUnload"?(event: { tabId: string, because: "notShownForAWhile" | "memoryIsShort" | "tooManyLoaded" | Asker }): void | Promise<void>;
 ```
 
-No `tab.onWake`: waking is `tab.onShow`, then `page.onLoad`.
+No event for loading it again: that is `tab.onShow`, then `page.onLoad`.
 
 In `settings.json`, and in `schemas/settings.schema.json`:
 
@@ -128,7 +132,7 @@ In `settings.json`, and in `schemas/settings.schema.json`:
 
 `null` turns the timer or the limit off. Memory pressure still unloads. It is in `settings.json` because how much memory a Mac has is personal, not part of a config.
 
-**Templates:** `vertical-tabs` and the others dim a tab whose `live` is `asleep`. A "Put to Sleep" item in a tab's right-click menu is a choice for you (open question 4).
+**Templates:** `vertical-tabs` and the others dim a tab whose `live` is `unloaded`. An "Unload Tab" item in a tab's right-click menu is a choice for you (open question 3).
 
 ## The boxes
 
@@ -147,7 +151,7 @@ pub struct FactsAboutOneTab {
     pub last_played_sound_at: Option<SystemTime>,
     pub is_using_camera_microphone_or_screen: bool,
     pub has_text_typed_since_it_loaded: bool,
-    pub is_kept_awake_by_a_mod: bool,
+    pub is_kept_loaded_by_a_mod: bool,
     /// `last_viewed_at`, or `opened_at` if it was never shown.
     pub last_shown_at: SystemTime,
 }
@@ -173,20 +177,20 @@ pub fn decide_which_tabs_to_unload(
 ) -> Vec<TabToUnload>;
 ```
 
-Its answer is ordered, the tab shown longest ago first. Changing a rule, adding a protection or changing the limit only touches this box. A request from a mod, `putTabToSleep`, doesn't go through it.
+Its answer is ordered, the tab shown longest ago first. Changing a rule, adding a protection or changing the limit only touches this box. A request from a mod, `unloadTab`, doesn't go through it.
 
 ### What changes in each box
 
 | Box | Change |
 |---|---|
 | **Deciding which tabs to unload**, new | All the rules, as above |
-| **Tab store** (`src/tabs.rs`) | `Live::Asleep` and the new facts. Plain data, as before |
-| **Browser** (`src/browser.rs`) | Doesn't decide. It owns the timer and the memory level, makes the facts from the tab store, asks the new box, and unloads what it answers. Keeps the saved states. New: `put_tab_to_sleep`, `keep_tab_awake`, `unload_tabs_that_should_be_unloaded(now)`, `hear_how_short_memory_is(level)`, `set_settings_for_unloading_tabs`. New `Happened::TabPutToSleep { tab, because }` |
+| **Tab store** (`src/tabs.rs`) | `Live::Unloaded` and the new facts. Plain data, as before |
+| **Browser** (`src/browser.rs`) | Doesn't decide. It owns the timer and the memory level, makes the facts from the tab store, asks the new box, and unloads what it answers. Keeps the saved states. New: `unload_tab`, `keep_tab_loaded`, `unload_tabs_that_should_be_unloaded(now)`, `hear_how_short_memory_is(level)`, `set_settings_for_unloading_tabs`. New `Happened::TabUnloaded { tab, because }` |
 | **Web engine** (`src/web.rs`) | `WebPage::save_state() -> SavedPageState` (bytes and zoom). `WebEngine::open_page` takes an optional `&SavedPageState`. `PageState` gets `is_playing_audio` and `capturing`, observed with KVO, so `PageEvent::Changed` comes when they change |
 | **Memory pressure**, new (`src/memory_pressure.rs`) | Listens to the dispatch source, and sends `Normal`, `Short` or `VeryShort` on a channel. Knows nothing of tabs. About 40 lines of FFI, or the `dispatch2` crate |
 | **Connect boxes** | Sends memory levels and the setting to the browser |
-| **Core API** | `live: "asleep"`, `audible`, `capturing`, `keptAwake`, `putTabToSleep`, `keepTabAwake`, `tab.onSleep` |
-| **Tab saver, Storage** | Saves `is_kept_awake`. `Asleep` is saved as nothing, like `live` today |
+| **Core API** | `live: "unloaded"`, `audible`, `capturing`, `keptLoaded`, `unloadTab`, `keepTabLoaded`, `tab.onUnload` |
+| **Tab saver, Storage** | Saves `is_kept_loaded`. `Unloaded` is saved as nothing, like `live` today |
 
 **What crosses:** the saved state goes from the engine to the browser and back, as an opaque value; only the engine can read it. The memory level goes from the new box to the browser. Facts about sound and capture go from the engine to the tab store, through the browser, as the title does. Update [the map](architecture.html) in the same change.
 
@@ -200,9 +204,9 @@ Each works without the next.
 
 With a small Swift app, as for the test above: does `interactionState` keep text that you really typed? Does a page that came from a form send it again? How large is the state of a long page with a long history? Does a YouTube video in a hidden view report `_isPlayingAudio`?
 
-### Step 1: put a tab to sleep and wake it (M)
+### Step 1: unload a tab, and load it again when shown (M)
 
-`Live::Asleep`, `save_state`, `open_page` with a state, zoom kept, `putTabToSleep`, `tab.onSleep`, and the templates dim sleeping tabs. You can unload by hand, from a mod.
+`Live::Unloaded`, `save_state`, `open_page` with a state, zoom kept, `unloadTab`, `tab.onUnload`, and the templates dim unloaded tabs. You can unload by hand, from a mod.
 
 ### Step 2: sound and capture (S)
 
@@ -210,36 +214,35 @@ With a small Swift app, as for the test above: does `interactionState` keep text
 
 ### Step 3: the timer, memory pressure and the setting (M)
 
-The box that decides, with every rule and the limit on loaded tabs; the Memory pressure box; `keepTabAwake`; and the settings with their schema. Write the box and its tests first, before the browser uses it.
+The box that decides, with every rule and the limit on loaded tabs; the Memory pressure box; `keepTabLoaded`; and the settings with their schema. Write the box and its tests first, before the browser uses it.
 
 ### Step 4: don't lose what you typed (S, if step 0 says so)
 
-A script of the browser, in its own JavaScript world like `key_in_login_fields.js`, tells the browser when you type in a field (`isTrusted` `input` events) and when the form is sent. The browser keeps a tab with typing awake. Not needed if step 0 shows that `interactionState` keeps typed text.
+A script of the browser, in its own JavaScript world like `key_in_login_fields.js`, tells the browser when you type in a field (`isTrusted` `input` events) and when the form is sent. The browser keeps a tab with typing loaded. Not needed if step 0 shows that `interactionState` keeps typed text.
 
 ## Tests
 
-- **The rules, in the new box:** plain unit tests, with no windows, engine or waiting: facts in, tabs to unload out. One test for each rule: unloaded after the time, not before; not the shown tab; not while loading; not with sound, nor within a minute after; not when the engine can't tell about sound; not with the camera; not when kept awake; 10 minutes when memory is short, and all but the shown one when very short; with 26 loaded, the one shown longest ago, but not if it is protected, and a protected 26th stays; each setting off with `None`; the order of the answer.
-- **The browser, with the fake web engine** (`src/fake_web_engine.rs`): only that it does what the box answers. `FakeWeb` gets `set_playing_audio(tab, on)`, `set_capturing(tab, …)`, and a saved state that is the text `"state of <url>"`, so a test can see that the new page got it. Tests: a tab not shown for 61 minutes is unloaded by the timer; a 26th page unloads one at once; shown again loads with the saved state and the zoom; a sleeping tab after a restart is `none`; `tab.onSleep` with each `because`; the facts it gives the box match the tab store.
-- **The checklist:** a step in `hooks-checklist`: "Open example.com in the background, scroll it, then press Put to Sleep." Expected: the tab dims, and when shown it is at the same place. A second step: play a video in a background tab, and set the time to one minute; it stays awake.
-- **In `tests/site_mods_in_webkit.rs`,** in the page that is already open: scroll, put to sleep, show, and check `scrollY` and `canGoBack`. One check, no new browser.
+- **The rules, in the new box:** plain unit tests, with no windows, engine or waiting: facts in, tabs to unload out. One test for each rule: unloaded after the time, not before; not the shown tab; not while loading; not with sound, nor within a minute after; not when the engine can't tell about sound; not with the camera; not when kept loaded; 10 minutes when memory is short, and all but the shown one when very short; with 26 loaded, the one shown longest ago, but not if it is protected, and a protected 26th stays; each setting off with `None`; the order of the answer.
+- **The browser, with the fake web engine** (`src/fake_web_engine.rs`): only that it does what the box answers. `FakeWeb` gets `set_playing_audio(tab, on)`, `set_capturing(tab, …)`, and a saved state that is the text `"state of <url>"`, so a test can see that the new page got it. Tests: a tab not shown for 61 minutes is unloaded by the timer; a 26th page unloads one at once; shown again loads with the saved state and the zoom; an unloaded tab after a restart is `none`; `tab.onUnload` with each `because`; the facts it gives the box match the tab store.
+- **The checklist:** a step in `hooks-checklist`: "Open example.com in the background, scroll it, then press Unload Tab." Expected: the tab dims, and when shown it is at the same place. A second step: play a video in a background tab, and set the time to one minute; it stays awake.
+- **In `tests/site_mods_in_webkit.rs`,** in the page that is already open: scroll, unload, show, and check `scrollY` and `canGoBack`. One check, no new browser.
 
 Also update `src/mod_finder/index_for_agents.md`, `.claude/skills/change-mod-writing/SKILL.md`, `docs/02-browser-view.md` and `docs/03-tabs.md`.
 
 ## Not now
 
 - Saving the page state to disk, so the back/forward list survives a restart.
-- Showing a small picture of a sleeping page.
-- A list of sites that never sleep. A data mod can call `keepTabAwake` on `tab.onOpen` and `page.onNavigate`.
+- Showing a small picture of an unloaded page.
+- A list of sites that are never unloaded. A data mod can call `keepTabLoaded` on `tab.onOpen` and `page.onNavigate`.
 - Tabs with a mod: they have no web page, and their view is cheap.
 - More places showing pages. Today one tab is shown at a time. When panes can show several, rule 2 becomes "not shown in any pane".
 
 ## Open questions
 
-Decided on 18 December 2026: the timer is in the core, for the battery and the processor; the limit is 25 loaded tabs; the rules are a black box of their own.
+Decided on 18 December 2026: the timer is in the core, for the battery and the processor; the limit is 25 loaded tabs; the rules are a black box of their own; mods see "unloaded", not "asleep".
 
 1. **60 minutes by default?** Edge uses 2 hours. Chrome doesn't say.
-2. **"Asleep" or "unloaded"** in what mods see (`live: "asleep"`, `putTabToSleep`, `tab.onSleep`)?
-3. **Is `keepTabAwake` needed now,** and should it last after a restart?
-4. **A "Put to Sleep" item** in the templates' tab menu, and a shortcut for it?
-5. **Should `putTabToSleep` unload a tab that plays sound,** if a mod asks? This plan says yes, because a mod asks for you.
-6. **Private `_isPlayingAudio`, or only the public `requestMediaPlaybackState`?** The public one misses Web Audio, such as some games and music sites.
+2. **Is `keepTabLoaded` needed now,** and should it last after a restart?
+3. **An "Unload Tab" item** in the templates' tab menu, and a shortcut for it?
+4. **Should `unloadTab` unload a tab that plays sound,** if a mod asks? This plan says yes, because a mod asks for you.
+5. **Private `_isPlayingAudio`, or only the public `requestMediaPlaybackState`?** The public one misses Web Audio, such as some games and music sites.
