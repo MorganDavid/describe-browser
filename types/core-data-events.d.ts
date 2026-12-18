@@ -49,7 +49,10 @@ declare module "core/data" {
     "page.onNavigate"?(event: { tabId: string, url: string }): void | Promise<void>;
     /** A page has finished loading, which took `milliseconds`. `title` may be empty, and may change later. */
     "page.onLoad"?(event: { tabId: string, url: string, title: string, milliseconds: number }): void | Promise<void>;
-    /** A page couldn't load. `problem` says why, in words for people. */
+    /**
+     * A page couldn't load. `problem` says why, in words for people. The tab then shows a
+     * page of the browser that says why, at the address that failed.
+     */
     "page.onLoadFail"?(event: { tabId: string, url: string, problem: string }): void | Promise<void>;
     /** A download has a place, and arrives there now. Not if you canceled the save dialog. */
     "download.onStart"?(event: { download: Download }): void | Promise<void>;
