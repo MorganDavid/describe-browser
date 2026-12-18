@@ -106,6 +106,7 @@ const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" 
 <a id="slow" href="/slow.bin" download></a>
 <a id="late" href="/late.txt" download></a>
 <button id="move" onclick="history.pushState(null, '', '/elsewhere/page')"></button>
+<a id="another-tab" href="/page?another-tab"></a>
 <script>
 document.cookie = "who=you; path=/";
 window.loaded = window.loaded ?? [];
@@ -129,6 +130,7 @@ const look = () => ({
       range.startContainer.data.slice(range.startOffset, range.endOffset)),
   })),
   scrolledBy: scrollY,
+  historyLength: history.length,
   boxIsScrolledBy: document.querySelector("#box")?.scrollTop,
   html: document.querySelector("#text")?.outerHTML,
 });
@@ -142,6 +144,10 @@ async function obey() {
     const order = await (await fetch("/order?" + id)).text();
     if (order === "look highlights") mayReadHighlights = true;
     if (order.startsWith("look")) await tell();
+    else if (order.startsWith("scroll ")) {
+      scrollTo(0, Number(order.slice(7)));
+      await tell();
+    }
     else if (order.startsWith("click ")) {
       document.querySelector(order.slice(6))?.click();
       await tell();
@@ -755,7 +761,7 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 13] = [
+    let checks: [(&str, Check); 14] = [
         ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
         ("back and forward", a_tab_knows_whether_it_can_go_back),
@@ -772,6 +778,7 @@ fn site_mods_work_in_webkit() {
         ("text is found and coloured", text_is_found_and_coloured),
         ("the never list", a_site_on_the_never_list_is_untouched),
         ("websites can't open a mod", websites_can_not_open_a_mod),
+        ("an unloaded tab comes back", an_unloaded_tab_comes_back_where_it_was),
     ];
     for (name, check) in checks {
         let began = Instant::now();
@@ -946,6 +953,48 @@ export default class TabPage extends View { render() { return div(); } }"#,
     );
     let (report, _) = browser.ask_for_problems();
     assert!(!report.contains("mods/tab-page"), "{report}");
+}
+
+/// Opens `#another-tab` in a new tab that is shown. After the second, shows the tab of
+/// `/text?unloading` again.
+const TAB_SWITCHER: &str = r#"import { getOpenTabs, showTab } from "core/tabs";
+let opened = 0;
+export default {
+  events: {
+    "tab.onUnload": ({ tabId, because }) => {
+      const tab = getOpenTabs().find((tab) => tab.id === tabId);
+      console.log(`unloaded ${new URL(tab.url).search} ${tab.live} ${because}`);
+    },
+    "page.onLoad": ({ url }) => {
+      if (!url.endsWith("?another-tab") || ++opened < 2) return;
+      showTab(getOpenTabs().find((tab) => tab.url.endsWith("/text?unloading")).id);
+    },
+  },
+  decisions: {
+    "link.onPressDecision": ({ url }) => url.endsWith("?another-tab") ? { where: "newTab", url } : undefined,
+  },
+};"#;
+
+/// With real WebKit: where a page was, and its back list, come back with it.
+fn an_unloaded_tab_comes_back_where_it_was(browser: &Browser) {
+    let describe = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/tab-switcher/mod.json", describe);
+    browser.write("mods/tab-switcher/main.js", TAB_SWITCHER);
+    browser.write("settings.json", r#"{ "tabs": { "maximumLoadedTabs": 2 } }"#);
+    browser.assert_no_problems();
+    browser.visit(SITE, "/text?before-unloading");
+    let page = browser.visit(SITE, "/text?unloading");
+    let history_length = page["historyLength"].as_u64().unwrap();
+    assert_eq!(browser.order("scroll 500")["scrolledBy"], 500);
+    browser.click("#another-tab");
+    browser.wait_for_page("/page?another-tab");
+    browser.click("#another-tab");
+    browser.wait_for_log("unloaded ?unloading unloaded tooManyLoaded");
+    // The mod shows it again, and it loads where it was.
+    let page = browser.wait_for(|told| told["address"] == "/text?unloading");
+    assert_eq!(page["historyLength"].as_u64().unwrap(), history_length, "{page}");
+    let page = browser.wait_until_page(|page| page["scrolledBy"] == 500);
+    assert_eq!(page["address"], "/text?unloading", "{page}");
 }
 
 /// Says what it found, and colours it. It is a data mod, so the colours stay.
