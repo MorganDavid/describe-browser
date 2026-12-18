@@ -3,7 +3,7 @@
 Never edit anything in this folder. It doesn't change the browser, and change-browse writes the
 folder again at every start, so your edits are lost.
 
-To change a built-in mod or theme, copy it into `configs/<the config in use>/mods/` or `themes/` in the folder above, and edit it there. `settings.json` there names the config in use.
+To change an app mod, put its folder from `app-mods/` in the place of its folder in `configs/<the config in use>/mods/` in the folder above, and edit it there. Copy a theme into `themes/` there. `settings.json` there names the config in use.
 
 `configs/default-modern/` here is only to read, or to start another config from. `AGENTS.md` in the folder above says how.
 

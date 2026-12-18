@@ -5,7 +5,9 @@ use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::color_a
 use crate::temporary_folder::TemporaryFolder;
 use gpui::{Modifiers, NavigationDirection, Rgba, TestAppContext, VisualTestContext, point, px};
 
-/// Opens with your `shortcuts.json`, the shipped layout and these mods of yours: the
+const CMD_T_OPENS_A_BOX: &str = r#"{ "cmd-t": "search-box.openFloatingPanel" }"#;
+
+/// Opens with your `shortcuts.json`, the usual layout of tests and these mods of yours: the
 /// kind, name and code of each.
 fn open_with_shortcuts<'a>(
     shortcuts: &str,
@@ -72,7 +74,7 @@ fn the_shipped_shortcuts_of_the_browser_work(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn cmd_t_asks_what_to_open(cx: &mut TestAppContext) {
-    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let (setup, cx) = open_with_shortcuts(CMD_T_OPENS_A_BOX, &[], cx);
     for (typed, expected) in [
         ("typed.example/page", "load https://typed.example/page"),
         ("two words", "load https://duckduckgo.com/?q=two%20words"),
@@ -125,7 +127,7 @@ fn shortcuts_work_without_an_area_for_pages(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn shortcuts_win_while_you_type(cx: &mut TestAppContext) {
-    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let (setup, cx) = open_with_shortcuts(CMD_N_OPENS_A_TAB, &[], cx);
     let tab = setup.web.open_tabs()[0];
     press_keys("cmd-l", cx);
     cx.simulate_input("half an addr");
@@ -136,7 +138,7 @@ fn shortcuts_win_while_you_type(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn enter_in_the_address_bar_loads_a_page_once(cx: &mut TestAppContext) {
-    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let (setup, cx) = open_with_shortcuts(CMD_N_OPENS_A_TAB, &[], cx);
     let tab = setup.web.open_tabs()[0];
     press_keys("cmd-l", cx);
     cx.simulate_input("typed.example");
@@ -147,7 +149,7 @@ fn enter_in_the_address_bar_loads_a_page_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_side_buttons_of_the_mouse_are_like_keys(cx: &mut TestAppContext) {
     use NavigationDirection::{Back, Forward};
-    let (setup, cx) = open_with_shortcuts("{}", &[], cx);
+    let (setup, cx) = open_with_shortcuts(CMD_T_OPENS_A_BOX, &[], cx);
     let tab = setup.web.open_tabs()[0];
     let on_page = point(px(700.), px(400.));
     let none = Modifiers::default();
@@ -193,7 +195,7 @@ fn an_action_can_be_told_something(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_wrong_line_leaves_the_shipped_one(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_shortcuts(
-        r#"{ "cmd-t": "tab-opener.nothing", "cmd-r": "nobody.reload", "cmd-w": "hide.it",
+        r#"{ "cmd-f": "tab-opener.nothing", "cmd-r": "nobody.reload", "cmd-w": "hide.it",
              "cmd-[": "browser.quit", "cmd-]": 5, "cmd-1": "browser.reloadPage" }"#,
         &[],
         cx,
@@ -201,7 +203,7 @@ fn a_wrong_line_leaves_the_shipped_one(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     for expected in [
-        "\"cmd-t\": the mod \"tab-opener\" has no action \"nothing\". It has: openNewTab",
+        "\"cmd-f\": the mod \"tab-opener\" has no action \"nothing\". It has: openNewTab",
         "\"cmd-r\": there is no mod \"nobody\". Installed: address-bar, ",
         "\"cmd-[\": the browser has no action \"quit\". It has: closeShownTab, goBack,",
         "\"cmd-]\": write an action",
@@ -212,7 +214,7 @@ fn a_wrong_line_leaves_the_shipped_one(cx: &mut TestAppContext) {
     press_keys("cmd-[ cmd-] cmd-r cmd-1", cx);
     let expected = ["back", "forward", "reload", "reload"];
     assert_eq!(setup.web.calls(tab)[1..], expected);
-    press_keys("cmd-t", cx);
+    press_keys("cmd-f", cx);
     assert!(is_floating_panel_open(cx));
     press_keys("escape cmd-w", cx);
     assert!(setup.web.open_tabs().is_empty());

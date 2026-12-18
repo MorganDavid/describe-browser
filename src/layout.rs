@@ -9,7 +9,9 @@ mod room_for_window_buttons;
 mod where_mouse_is;
 
 pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
-pub use room_for_window_buttons::{describe_title_bar, find_window_buttons};
+pub use room_for_window_buttons::{
+    describe_title_bar, find_window_buttons, render_strip_that_moves_window,
+};
 
 use crate::{
     browser::Browser,
@@ -1319,11 +1321,11 @@ mod tests {
     }
 
     fn understand(layout: &str) -> ChosenLayout {
-        let layout = choose_layout(vec![TextFile {
+        let layout = choose_layout(TextFile {
             path: "layout.json".into(),
             text: Ok(layout.into()),
-        }]);
-        assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        });
+        assert_eq!(layout.error, None);
         layout
     }
 

@@ -1,12 +1,22 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "mod.json",
-  "description": "Says what a mod is. It is in `configs/<config>/mods/<name>/`, and the folder's name is the mod's ID, which can't be `browser`. A mod with the name of a built-in one replaces it in that config. Mods with the same name share their saved data in every config.",
+  "description": "Says what a mod is. It is in `configs/<config>/mods/<name>/`, and the folder's name is the mod's ID, which can't be `browser`. A mod runs only if the config has a folder for it. It has its own code, or is a link to a mod of the app, with only `use` and perhaps `enabled`. Mods with the same name share their saved data in every config.",
   "type": "object",
   "properties": {
     "$schema": {
       "type": "string",
       "description": "The path to this schema. Keep it as the first line."
+    },
+    "use": {
+      "description": "Runs a mod from the app: `core/` and its name, which must be the name of this folder. Then there is no code here, and only `enabled` is allowed beside it. To change the mod, replace the folder with a copy of `reference/app-mods/<name>/`.",
+      "type": "string",
+      "pattern": "^core/[^/]+$"
+    },
+    "enabled": {
+      "description": "`false` turns the mod off in this config, also in a link: nothing of it runs, its panels and menu items are gone, and shortcuts for it do nothing.",
+      "type": "boolean",
+      "default": true
     },
     "title": {
       "description": "A short name for people. It is also the title of a floating panel.",
@@ -19,6 +29,10 @@
     "type": {
       "description": "`view` draws a panel, and needs a place in `layout.json` or opens in a tab at `mod://<name>`. `data` keeps data and reacts to events. `site` changes websites, and needs a `manifest.json` of a web extension beside this file. Data and site mods start by themselves.",
       "enum": ["view", "data", "site"]
+    },
+    "source": {
+      "description": "The address of what the mod was made from, if other people made it. For people and agents: the browser doesn't use it.",
+      "type": "string"
     },
     "entry": {
       "description": "The JavaScript file in this folder to start, usually `main.js`. Needed for `view` and `data`, and not allowed for `site`.",
@@ -34,10 +48,19 @@
       "items": { "const": "site:access:all" }
     }
   },
-  "required": ["title", "description", "type"],
-  "if": { "properties": { "type": { "const": "site" } } },
-  "then": { "properties": { "entry": false, "core": false } },
-  "else": { "required": ["entry", "core"], "properties": { "permissions": false } },
+  "if": { "required": ["use"] },
+  "then": {
+    "properties": {
+      "title": false, "description": false, "type": false, "source": false, "entry": false, "core": false,
+      "permissions": false
+    }
+  },
+  "else": {
+    "required": ["title", "description", "type"],
+    "if": { "properties": { "type": { "const": "site" } } },
+    "then": { "properties": { "entry": false, "core": false } },
+    "else": { "required": ["entry", "core"], "properties": { "permissions": false } }
+  },
   "additionalProperties": false,
   "examples": [
     {
@@ -53,6 +76,10 @@
       "title": "Hide Shorts",
       "description": "Hides Shorts on YouTube.",
       "type": "site"
+    },
+    {
+      "$schema": "../../../../reference/schemas/mod.schema.json",
+      "use": "core/history"
     }
   ]
 }

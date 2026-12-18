@@ -85,8 +85,8 @@ fn compare(files: Files, cx: &mut TestAppContext) {
     assert!(!examples.is_empty());
     for example in examples {
         assert!(validator.is_valid(&example), "{example}");
-        // That one needs a `manifest.json` too.
-        if example["type"] != "site" {
+        // Those need a `manifest.json` too, or a folder with another name.
+        if example["type"] != "site" && example["use"].is_null() {
             let complains = browser_complains(&setup, files.file, &example, cx);
             assert!(!complains, "{example}");
         }
@@ -272,19 +272,18 @@ fn the_schema_of_settings_agrees_with_the_browser(cx: &mut TestAppContext) {
         schema: "settings",
         file: "settings.json",
         good: vec![
-            json!({ "$schema": "./reference/schemas/settings.schema.json" }),
-            json!({ "config": "test" }),
-            json!({ "config": "default-modern" }),
-            json!({ "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
+            json!({ "$schema": "./reference/schemas/settings.schema.json", "config": "test" }),
+            json!({ "config": "test", "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
         ],
         bad: vec![
-            json!({ "themes": {} }),
-            json!({ "theme": { "dark": "default-light" } }),
+            json!({ "siteMods": {} }),
+            json!({ "config": "test", "themes": {} }),
+            json!({ "config": "test", "theme": { "dark": "default-light" } }),
             json!({ "config": 1 }),
-            json!({ "siteMods": { "never": [] } }),
-            json!({ "siteMods": { "neverOn": "mybank.com" } }),
-            json!({ "siteMods": { "neverOn": ["https://mybank.com/"] } }),
-            json!({ "siteMods": { "neverOn": ["*.mybank.com"] } }),
+            json!({ "config": "test", "siteMods": { "never": [] } }),
+            json!({ "config": "test", "siteMods": { "neverOn": "mybank.com" } }),
+            json!({ "config": "test", "siteMods": { "neverOn": ["https://mybank.com/"] } }),
+            json!({ "config": "test", "siteMods": { "neverOn": ["*.mybank.com"] } }),
         ],
         bad_for_us: vec![
             json!({ "config": "nowhere" }),
@@ -377,6 +376,9 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({})),
             describe(json!({ "$schema": "../../../../reference/schemas/mod.schema.json" })),
             describe(json!({ "type": "view" })),
+            describe(json!({ "enabled": true })),
+            describe(json!({ "source": "https://example.com/a-mod" })),
+            describe(json!({ "enabled": false })),
         ],
         bad: vec![
             describe(json!({ "type": null })),
@@ -384,10 +386,19 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "entry": null })),
             describe(json!({ "core": null })),
             describe(json!({ "title": 5 })),
+            describe(json!({ "enabled": "no" })),
             // A site mod has neither `entry` nor `core`.
             describe(json!({ "type": "site" })),
+            // A link has nothing else.
+            describe(json!({ "use": "core/history" })),
+            json!({ "use": "history" }),
         ],
-        bad_for_us: vec![describe(json!({ "entry": "../main.js" }))],
+        // It can't know the name of the folder, or which mods the app has.
+        bad_for_us: vec![
+            describe(json!({ "entry": "../main.js" })),
+            json!({ "use": "core/history" }),
+            json!({ "use": "core/mine" }),
+        ],
         // The browser works without these, but the list of mods looks bad.
         bad_for_schema: vec![
             describe(json!({ "title": null })),
@@ -403,10 +414,11 @@ fn the_files_in_this_repository_fit_their_schemas() {
     let mut files: Vec<(&str, PathBuf)> = Vec::new();
     files.push(("shortcuts", repository().join("shortcuts.json")));
     let configs = [
-        "configs/default-modern",
-        "configs/default-traditional",
-        "configs/default-windows-98",
+        "templates/vertical-tabs",
+        "templates/horizontal-tabs",
+        "templates/windows-98",
         "test-config/configs/checklist",
+        "test-config/configs/checklist-other",
         "examples/bookmarks-test/configs/bookmarks-test",
     ];
     for config in configs {
@@ -437,5 +449,38 @@ fn the_files_in_this_repository_fit_their_schemas() {
             .map(|error| error.to_string())
             .collect();
         assert!(errors.is_empty(), "{}: {errors:?}", file.display());
+    }
+}
+
+/// The browser never changes a config, so these have to be right in the templates already.
+#[gpui::test]
+fn the_templates_have_every_app_mod_and_every_shortcut(cx: &mut TestAppContext) {
+    let (setup, _) = open(None, cx);
+    let links = setup.folder.path().join("setup/reference/app-mod-links");
+    let built_in = read_json(&repository().join("shortcuts.json"));
+    for config in [
+        "templates/vertical-tabs",
+        "templates/horizontal-tabs",
+        "test-config/configs/checklist",
+        "test-config/configs/checklist-other",
+        "examples/bookmarks-test/configs/bookmarks-test",
+    ] {
+        let config = repository().join(config);
+        for link in fs::read_dir(&links).unwrap().flatten() {
+            for file in ["mod.json", "AGENTS.md", "CLAUDE.md"] {
+                let copy = config.join("mods").join(link.file_name()).join(file);
+                let expected = fs::read_to_string(link.path().join(file)).unwrap();
+                let text = fs::read_to_string(&copy).unwrap_or_default();
+                assert_eq!(text, expected, "{}", copy.display());
+            }
+        }
+        if config.starts_with(repository().join("templates")) {
+            let shortcuts = read_json(&config.join("shortcuts.json"));
+            for (key, action) in built_in.as_object().unwrap() {
+                if key != "$schema" {
+                    assert_eq!(&shortcuts[key], action, "{key} in {}", config.display());
+                }
+            }
+        }
     }
 }

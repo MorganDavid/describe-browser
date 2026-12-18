@@ -9,6 +9,7 @@ mod data_mods;
 mod downloads;
 #[cfg(test)]
 mod fake_web_engine;
+mod first_start_screen;
 mod installed_mods;
 mod layout;
 mod live_reload;
@@ -36,7 +37,7 @@ use anyhow::Result;
 use commands_for_agents::{
     COULD_NOT_TELL, Command, listen_for_questions, run_command, understand_arguments,
 };
-use connect_boxes::{OutsideWorld, connect_boxes};
+use connect_boxes::{OutsideWorld, fill_window};
 use downloads::FoldersForDownloads;
 use gpui::{App, QuitMode, WindowOptions};
 use mod_finder::ModFinder;
@@ -146,7 +147,7 @@ fn main() -> ExitCode {
                     open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
                 };
                 let report_problem = |problem: &str| eprintln!("{problem}");
-                connect_boxes(outside_world, report_problem, window, cx)
+                fill_window(outside_world, report_problem, window, cx)
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
@@ -163,7 +164,7 @@ fn main() -> ExitCode {
 fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
     let arguments = understand_arguments(std::env::args_os().skip(1))?;
     let mut mod_finder = ModFinder::for_setup_folder(arguments.setup_folder)?;
-    if arguments.without_your_mods {
+    if arguments.in_safe_mode {
         mod_finder = mod_finder.ignoring_your_files();
     }
     Ok((arguments.command, mod_finder))

@@ -1,6 +1,0 @@
-{
-  "$schema": "../../reference/schemas/config.schema.json",
-  "name": "Default Windows 98",
-  "description": "Looks like Internet Explorer on Windows 98: menus, a toolbar with pictures, the address, then tabs in a row. Works like Default traditional: a new tab is blank, and you type in the address.",
-  "theme": { "light": "windows-98" }
-}

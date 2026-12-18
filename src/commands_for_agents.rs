@@ -15,10 +15,10 @@ use std::{
 use type_checker::{TypeCheck, check_types};
 
 const USAGE: &str = "usage: change-browse [config-problems | check | shot [file.png]] [--config <folder>]\n       \
-     change-browse [--config <folder>] [--without-your-mods]";
+     change-browse [--config <folder>] [--safe-mode]";
 
 /// Opens the browser with only the shipped mods and layout.
-pub const WITHOUT_YOUR_MODS: &str = "--without-your-mods";
+pub const SAFE_MODE: &str = "--safe-mode";
 
 /// Nothing is wrong.
 pub const ALL_IS_WELL: u8 = 0;
@@ -34,7 +34,7 @@ pub struct Arguments {
     /// From `--config`.
     pub setup_folder: Option<PathBuf>,
     /// Only for opening the browser.
-    pub without_your_mods: bool,
+    pub in_safe_mode: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -50,15 +50,15 @@ pub enum Command {
 pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Arguments> {
     let mut arguments = arguments.into_iter();
     let mut setup_folder = None;
-    let mut without_your_mods = false;
+    let mut in_safe_mode = false;
     let mut words = Vec::new();
     while let Some(argument) = arguments.next() {
         if argument == "--config" {
             let folder = arguments.next().map(PathBuf::from);
             ensure!(folder.is_some() && setup_folder.is_none(), USAGE);
             setup_folder = folder;
-        } else if argument == WITHOUT_YOUR_MODS {
-            without_your_mods = true;
+        } else if argument == SAFE_MODE {
+            in_safe_mode = true;
         } else {
             words.push(argument);
         }
@@ -73,11 +73,11 @@ pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Re
         }
         _ => bail!(USAGE),
     };
-    ensure!(command.is_none() || !without_your_mods, USAGE);
+    ensure!(command.is_none() || !in_safe_mode, USAGE);
     Ok(Arguments {
         command,
         setup_folder,
-        without_your_mods,
+        in_safe_mode,
     })
 }
 
@@ -184,15 +184,15 @@ mod tests {
         let nothing = Arguments {
             command: None,
             setup_folder: None,
-            without_your_mods: false,
+            in_safe_mode: false,
         };
         assert_eq!(understand("").unwrap(), nothing);
-        let alone = understand("--config a/b --without-your-mods").unwrap();
-        assert!(alone.without_your_mods && alone.command.is_none());
+        let alone = understand("--config a/b --safe-mode").unwrap();
+        assert!(alone.in_safe_mode && alone.command.is_none());
         for wrong in [
             "errors",
             "config-problems now",
-            "check --without-your-mods",
+            "check --safe-mode",
             "shot a.txt",
             "--config",
             "--config a --config b",

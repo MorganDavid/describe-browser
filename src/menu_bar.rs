@@ -1,7 +1,7 @@
 //! The menus of the app. It is the only box that sets them: the fixed items, which no mod
 //! or layout can change, and those that `layout.json` adds. What an item does is up to the
 //! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also lists the
-//! configs, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
+//! configs, makes new ones from templates, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},
@@ -26,13 +26,22 @@ pub type CountRunningDownloads = Box<dyn Fn(&App) -> usize>;
 /// Makes sure that a browser with this setup folder opens once this one has quit. Whether
 /// that one ignores your files comes second.
 pub type OpenAgainAfterQuitting = Rc<dyn Fn(&Path, bool) -> anyhow::Result<()>>;
+/// Shows the page that explains how to modify the browser.
+pub type ShowHowToModifyBrowser = Box<dyn Fn(&mut App)>;
+
+/// What the fixed items need from other boxes.
+pub struct WhatFixedItemsCall {
+    pub count_running_downloads: CountRunningDownloads,
+    pub open_again_after_quitting: OpenAgainAfterQuitting,
+    pub show_how_to_modify_browser: ShowHowToModifyBrowser,
+}
 
 actions!(
     change_browse,
     [
         Quit,
-        RestartWithoutYourMods,
-        RestartWithYourMods,
+        RestartInSafeMode,
+        RestartWithYourConfig,
         /// Nothing listens to this one, and that is what makes an item grey. macOS asks
         /// whether someone does, and ignores that GPUI turned the item off.
         NotAvailable
@@ -59,10 +68,31 @@ struct LoadConfig {
     title: String,
 }
 
+/// Says what a new config from this template is, copies the template to it if you agree, and
+/// restarts the browser to use that.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = change_browse, no_json)]
+struct CreateConfigFromTemplate {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+    name: String,
+    title: String,
+    description: String,
+}
+
 /// Restarts the browser as it is, to use the config that `settings.json` names now.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = change_browse, no_json)]
 struct RestartBrowser {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+}
+
+/// Shows the page that explains how to modify the browser. It is a fixed item, so that
+/// everyone can find it, also with a layout of their own.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = change_browse, no_json)]
+struct HowToModifyBrowser {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
 }
@@ -80,6 +110,8 @@ pub struct MenuBar {
     failed: Vec<(MenuItem, String)>,
     /// Those in the menu Load Config. Empty until [`Self::show_configs`] is called.
     configs: Vec<ListedConfig>,
+    /// Those in the menu New Config from Template. The app's files don't change while it runs.
+    templates: Vec<ListedConfig>,
     count_running_downloads: CountRunningDownloads,
     open_again_after_quitting: OpenAgainAfterQuitting,
     mod_finder: ModFinder,
@@ -93,11 +125,15 @@ impl MenuBar {
         actions: Rc<Actions>,
         problems: Entity<ProblemList>,
         mod_finder: &ModFinder,
-        count_running_downloads: CountRunningDownloads,
-        open_again_after_quitting: OpenAgainAfterQuitting,
+        what_fixed_items_call: WhatFixedItemsCall,
         window: AnyWindowHandle,
         cx: &mut App,
     ) -> Entity<Self> {
+        let WhatFixedItemsCall {
+            count_running_downloads,
+            open_again_after_quitting,
+            show_how_to_modify_browser,
+        } = what_fixed_items_call;
         listen_to_fixed_items(mod_finder, &open_again_after_quitting, cx);
         let this = cx.new(|_| Self {
             actions,
@@ -108,6 +144,7 @@ impl MenuBar {
             unavailable: Vec::new(),
             failed: Vec::new(),
             configs: Vec::new(),
+            templates: mod_finder.list_templates(),
             count_running_downloads,
             open_again_after_quitting,
             mod_finder: mod_finder.clone(),
@@ -136,6 +173,23 @@ impl MenuBar {
             }
             menu_bar.update(cx, Self::restart_browser).ok();
         });
+        let menu_bar = this.downgrade();
+        cx.on_action(move |chosen: &CreateConfigFromTemplate, cx| {
+            if chosen.owner != menu_bar.entity_id() {
+                return cx.propagate();
+            }
+            let ask = |this: &mut Self, cx: &mut Context<Self>| {
+                this.ask_before_creating_config_from_template(chosen, cx)
+            };
+            menu_bar.update(cx, ask).ok();
+        });
+        let menu_bar = this.entity_id();
+        cx.on_action(move |chosen: &HowToModifyBrowser, cx| {
+            if chosen.owner != menu_bar {
+                return cx.propagate();
+            }
+            show_how_to_modify_browser(cx);
+        });
         this.update(cx, |this, cx| this.show_menus(cx));
         this
     }
@@ -161,9 +215,9 @@ impl MenuBar {
     }
 
     fn load_config(&mut self, config: &LoadConfig, cx: &mut Context<Self>) {
-        let is_in_use = self.mod_finder.choose_config_from_settings().name == config.name;
+        let in_use = self.mod_finder.choose_config_from_settings();
         let name = config.name.clone();
-        if is_in_use && !self.ignores_your_files {
+        if in_use.name == name && !in_use.runs_from_the_app {
             return self.name_config_and_restart(&name, false, cx);
         }
         let title = format!("Restart to load {}?", config.title);
@@ -212,19 +266,65 @@ impl MenuBar {
         .detach();
     }
 
+    fn ask_before_creating_config_from_template(
+        &mut self,
+        template: &CreateConfigFromTemplate,
+        cx: &mut Context<Self>,
+    ) {
+        let title = format!("Create a new config from {}?", template.title);
+        let message = format!(
+            "{}\n\nIt will be a new config, yours to change. Your other configs stay as they are. \
+             The browser restarts to load it.",
+            template.description
+        );
+        let name = template.name.clone();
+        let window = self.window;
+        // Later, because a menu item may be chosen while the window is busy.
+        cx.spawn(async move |this, cx| {
+            let buttons = [PromptButton::ok("Create"), PromptButton::cancel("Cancel")];
+            let asked = window.update(cx, |_, window, cx| {
+                window.prompt(PromptLevel::Info, &title, Some(&message), &buttons, cx)
+            });
+            let Ok(answer) = asked else {
+                return; // The window has closed.
+            };
+            if answer.await == Ok(0) {
+                this.update(cx, |this, cx| this.create_config_and_restart(name, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn create_config_and_restart(&mut self, template: String, cx: &mut Context<Self>) {
+        let create = move |this: &mut Self, cx: &mut Context<Self>| match this
+            .mod_finder
+            .create_config_from_template(&template)
+        {
+            Ok(()) => this.restart_with_your_config(cx),
+            Err(error) => this.say_why_not("Could not create a config", &error, cx),
+        };
+        self.ask_if_downloads_would_stop("Restart to load the new config?".into(), create, cx);
+    }
+
     /// If it can't be named, nothing restarts, and a dialog says why.
     fn name_config_and_restart(&mut self, name: &str, needs_restart: bool, cx: &mut Context<Self>) {
-        let error = match self.mod_finder.name_config_in_settings(name) {
-            Ok(()) if needs_restart => {
-                let setup_folder = self.mod_finder.setup_folder();
-                return restart(&self.open_again_after_quitting, setup_folder, false, cx);
-            }
-            Ok(()) => return,
-            Err(error) => format!("{error:#}"),
-        };
+        match self.mod_finder.name_config_in_settings(name) {
+            Ok(()) if needs_restart => self.restart_with_your_config(cx),
+            Ok(()) => {}
+            Err(error) => self.say_why_not("Could not load this config", &error, cx),
+        }
+    }
+
+    fn restart_with_your_config(&self, cx: &mut Context<Self>) {
+        let setup_folder = self.mod_finder.setup_folder();
+        restart(&self.open_again_after_quitting, setup_folder, false, cx);
+    }
+
+    fn say_why_not(&self, title: &'static str, error: &anyhow::Error, cx: &mut Context<Self>) {
+        let error = format!("{error:#}");
         let window = self.window;
         cx.spawn(async move |_, cx| {
-            let title = "Could not load this config";
             let buttons = [PromptButton::ok("OK")];
             let asked = window.update(cx, |_, window, cx| {
                 window.prompt(PromptLevel::Warning, title, Some(&error), &buttons, cx)
@@ -282,18 +382,25 @@ impl MenuBar {
 
     fn show_menus(&self, cx: &mut Context<Self>) {
         let restart = match self.ignores_your_files {
-            true => gpui::MenuItem::action("Restart With Your Mods", RestartWithYourMods),
-            false => gpui::MenuItem::action("Restart Without Your Mods", RestartWithoutYourMods),
+            true => gpui::MenuItem::action("Restart With Your Config", RestartWithYourConfig),
+            false => gpui::MenuItem::action("Restart in Safe Mode", RestartInSafeMode),
         };
-        let mut mods = self.describe_items(&self.items.mods, cx);
-        if !mods.is_empty() {
+        let owner = cx.entity_id();
+        let mut mods = vec![
+            gpui::MenuItem::action("How to Modify Your Browser…", HowToModifyBrowser { owner }),
+            gpui::MenuItem::separator(),
+        ];
+        if !self.items.mods.is_empty() {
+            mods.extend(self.describe_items(&self.items.mods, cx));
             mods.push(gpui::MenuItem::separator());
         }
         if !self.configs.is_empty() {
             let configs = Menu::new("Load Config").items(self.describe_configs(cx));
             mods.push(gpui::MenuItem::submenu(configs));
         }
-        let owner = cx.entity_id();
+        let templates = Menu::new("New Config from Template").items(self.describe_templates(cx));
+        mods.push(gpui::MenuItem::submenu(templates));
+        mods.push(gpui::MenuItem::separator());
         mods.push(gpui::MenuItem::action(
             "Restart Browser",
             RestartBrowser { owner },
@@ -301,7 +408,7 @@ impl MenuBar {
         mods.push(restart);
         let tabs = self.describe_items(&self.items.tabs, cx);
         let mut menus = vec![
-            Menu::new("change-browse").items([gpui::MenuItem::action("Quit change-browse", Quit)]),
+            describe_menu_of_the_app(),
             // macOS sends these to whatever has focus, including the page.
             Menu::new("Edit").items([
                 gpui::MenuItem::os_action("Cut", Cut, OsAction::Cut),
@@ -317,9 +424,8 @@ impl MenuBar {
         cx.set_menus(menus);
     }
 
-    /// Yours, a line, and the defaults.
     fn describe_configs(&self, cx: &Context<Self>) -> Vec<gpui::MenuItem> {
-        let in_use = &self.mod_finder.choose_config_from_settings().name;
+        let in_use = self.mod_finder.choose_config_from_settings();
         let describe = |config: &ListedConfig| {
             let mut same_title = self.configs.iter().filter(|it| it.title == config.title);
             let title = match same_title.nth(1) {
@@ -332,16 +438,23 @@ impl MenuBar {
                 name: config.name.clone(),
                 title: title.clone(),
             };
-            gpui::MenuItem::action(title, load).checked(config.name == *in_use)
+            let is_in_use = config.name == in_use.name && !in_use.runs_from_the_app;
+            gpui::MenuItem::action(title, load).checked(is_in_use)
         };
-        let (defaults, yours): (Vec<_>, Vec<_>) =
-            self.configs.iter().partition(|config| config.is_default);
-        let mut items: Vec<_> = yours.into_iter().map(describe).collect();
-        if !items.is_empty() && !defaults.is_empty() {
-            items.push(gpui::MenuItem::separator());
-        }
-        items.extend(defaults.into_iter().map(describe));
-        items
+        self.configs.iter().map(describe).collect()
+    }
+
+    fn describe_templates(&self, cx: &Context<Self>) -> Vec<gpui::MenuItem> {
+        let describe = |template: &ListedConfig| {
+            let create = CreateConfigFromTemplate {
+                owner: cx.entity_id(),
+                name: template.name.clone(),
+                title: template.title.clone(),
+                description: template.description.clone(),
+            };
+            gpui::MenuItem::action(format!("{}…", template.title), create)
+        };
+        self.templates.iter().map(describe).collect()
     }
 
     fn describe_items(&self, items: &[MenuItem], cx: &Context<Self>) -> Vec<gpui::MenuItem> {
@@ -403,13 +516,24 @@ impl MenuBar {
 fn restart(
     open_again_after_quitting: &OpenAgainAfterQuitting,
     setup_folder: &Path,
-    without_your_mods: bool,
+    in_safe_mode: bool,
     cx: &mut App,
 ) {
-    match open_again_after_quitting(setup_folder, without_your_mods) {
+    match open_again_after_quitting(setup_folder, in_safe_mode) {
         Ok(()) => cx.quit(),
         Err(error) => eprintln!("{error:#}"),
     }
+}
+
+/// For a window without a browser in it. [`MenuBar::new`] replaces it.
+pub fn show_only_quit(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    cx.set_menus([describe_menu_of_the_app()]);
+}
+
+fn describe_menu_of_the_app() -> Menu {
+    Menu::new("change-browse").items([gpui::MenuItem::action("Quit change-browse", Quit)])
 }
 
 /// In the menu bar, because no mod can break that.
@@ -418,15 +542,15 @@ fn listen_to_fixed_items(
     open_again_after_quitting: &OpenAgainAfterQuitting,
     cx: &mut App,
 ) {
-    let restart_here = |without_your_mods: bool| {
+    let restart_here = |in_safe_mode: bool| {
         let setup_folder = mod_finder.setup_folder().to_path_buf();
         let open_again = open_again_after_quitting.clone();
-        move |cx: &mut App| restart(&open_again, &setup_folder, without_your_mods, cx)
+        move |cx: &mut App| restart(&open_again, &setup_folder, in_safe_mode, cx)
     };
-    let (without_your_mods, with_your_mods) = (restart_here(true), restart_here(false));
+    let (in_safe_mode, with_your_config) = (restart_here(true), restart_here(false));
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.on_action(move |_: &RestartWithoutYourMods, cx| without_your_mods(cx));
-    cx.on_action(move |_: &RestartWithYourMods, cx| with_your_mods(cx));
+    cx.on_action(move |_: &RestartInSafeMode, cx| in_safe_mode(cx));
+    cx.on_action(move |_: &RestartWithYourConfig, cx| with_your_config(cx));
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-x", Cut, None),

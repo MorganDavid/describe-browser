@@ -1,0 +1,9 @@
+# change-browse writes these again at every start.
+/reference/
+/jsconfig.json
+/AGENTS.md
+/CLAUDE.md
+/SKILL.md
+# Yours, and not for this repository. settings.json says which template is open.
+/AGENTS.user.md
+/settings.json

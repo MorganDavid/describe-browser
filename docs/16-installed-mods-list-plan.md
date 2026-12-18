@@ -64,15 +64,17 @@ In `layout.json`, beside the `row` that is there now:
 | **change-browse** | Quit. macOS always shows this menu first, with the app's name |
 | **Edit** | Cut, copy, paste and select all, as today. Nothing can be added |
 | **Tabs** | Your items from `"tabs"`. Without any, the menu isn't there |
-| **Mods** | Your items from `"mods"`. Below them, always, "Restart Without Your Mods", which moves here from the first menu |
+| **Mods** | Always first, "How to Modify Your Browser…". Then your items from `"mods"`. Below them, always, "Restart Without Your Mods", which moves here from the first menu |
 
 ```text
  change-browse   Edit   Tabs   Mods
-                              ┌───────────────────────────┐
-                              │ Show All Mods…            │  from layout.json
-                              ├───────────────────────────┤
-                              │ Restart Without Your Mods │  always there
-                              └───────────────────────────┘
+                              ┌─────────────────────────────┐
+                              │ How to Modify Your Browser… │  always there
+                              ├─────────────────────────────┤
+                              │ Show All Mods…              │  from layout.json
+                              ├─────────────────────────────┤
+                              │ Restart Without Your Mods   │  always there
+                              └─────────────────────────────┘
 ```
 
 | | Rule |

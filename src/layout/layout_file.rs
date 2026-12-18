@@ -11,10 +11,10 @@ pub struct ChosenLayout {
     pub(super) tree: LayoutTree,
     /// What you add to the menu bar.
     pub menu: MenuItems,
-    /// The file it came from, or `None` if none could be used.
+    /// The file it came from, or `None` if it couldn't be used.
     pub file: Option<PathBuf>,
-    /// Why files before that one were refused.
-    pub errors: Vec<String>,
+    /// Why it couldn't.
+    pub error: Option<String>,
     /// About settings that were ignored.
     pub warnings: Vec<String>,
 }
@@ -70,36 +70,46 @@ pub(super) enum FloatingPosition {
 const NAMES_OF_POSITIONS: &str =
     "\"center\", \"topLeft\", \"topRight\", \"bottomLeft\" or \"bottomRight\"";
 
-/// Uses the first file that makes sense. If none does, the page gets the whole
-/// window, so there is always something to show.
-pub fn choose_layout(files: Vec<TextFile>) -> ChosenLayout {
-    let mut errors = Vec::new();
-    for TextFile { path: file, text } in files {
-        let path = file.display();
-        match text.and_then(|text| understand_layout(&text)) {
-            Ok(UnderstoodLayout {
+/// If the file makes no sense, the page gets the whole window, so there is always something to
+/// show.
+pub fn choose_layout(TextFile { path: file, text }: TextFile) -> ChosenLayout {
+    let path = file.display();
+    match text.and_then(|text| understand_layout(&text)) {
+        Ok(UnderstoodLayout {
+            tree,
+            menu,
+            warnings,
+        }) => {
+            let warnings = warnings.iter().map(|warning| format!("{path}: {warning}"));
+            ChosenLayout {
                 tree,
                 menu,
-                warnings,
-            }) => {
-                let warnings = warnings.iter().map(|warning| format!("{path}: {warning}"));
-                return ChosenLayout {
-                    tree,
-                    menu,
-                    errors,
-                    warnings: warnings.collect(),
-                    file: Some(file),
-                };
+                error: None,
+                warnings: warnings.collect(),
+                file: Some(file),
             }
-            Err(error) => errors.push(format!("Layout error in {path}: {error}")),
         }
+        Err(error) => ChosenLayout {
+            tree: LayoutTree::with_only_pages(),
+            menu: MenuItems::default(),
+            error: Some(format!("Layout error in {path}: {error}")),
+            warnings: Vec::new(),
+            file: None,
+        },
     }
-    ChosenLayout {
-        tree: LayoutTree::with_only_pages(),
-        menu: MenuItems::default(),
-        file: None,
-        errors,
-        warnings: Vec::new(),
+}
+
+impl ChosenLayout {
+    /// As if the file had nothing of these mods: no panels, and no menu items.
+    pub fn without_mods(mut self, is_left_out: impl Fn(&str) -> bool) -> Self {
+        self.tree.remove_panels(|panel| is_left_out(&panel.mod_id));
+        for items in [&mut self.menu.tabs, &mut self.menu.mods] {
+            items.retain(|item| {
+                let (mod_id, _) = item.runs.action.split_once('.').unwrap_or_default();
+                !is_left_out(mod_id)
+            });
+        }
+        self
     }
 }
 
@@ -171,6 +181,11 @@ impl Shows {
         }
     }
 
+    /// A row or column without anything in it.
+    fn is_nothing(&self) -> bool {
+        matches!(self, Self::Split { children, .. } if children.is_empty())
+    }
+
     pub fn children(&self) -> &[EntryIndex] {
         match self {
             Self::Split { children, .. } => children,
@@ -187,6 +202,35 @@ impl LayoutTree {
             _ => None,
         });
         in_entries.chain(self.floating.iter().map(|floating| &floating.panel))
+    }
+
+    /// If nothing is left, the page gets the whole window.
+    fn remove_panels(&mut self, is_removed: impl Fn(&Panel) -> bool) {
+        self.floating
+            .retain(|floating| !is_removed(&floating.panel));
+        // What is in a row or column comes before it.
+        for index in 0..self.entries.len() {
+            let children = self.entries[index].shows.children().to_vec();
+            let left = children
+                .into_iter()
+                .filter(|&child| !self.entries[child].shows.is_nothing());
+            let left: Vec<_> = left.collect();
+            match &mut self.entries[index].shows {
+                Shows::Split { children, .. } => *children = left,
+                Shows::Mod(panel) if is_removed(panel) => {
+                    self.entries[index].shows = Shows::Split {
+                        axis: Axis::Horizontal,
+                        children: Vec::new(),
+                    };
+                }
+                Shows::Mod(_) | Shows::Pages => {}
+            }
+        }
+        if self.entries[self.root].shows.is_nothing() {
+            let only_pages = Self::with_only_pages();
+            self.entries = only_pages.entries;
+            self.root = only_pages.root;
+        }
     }
 
     /// Every panel that isn't floating or hidden, and isn't in something hidden.
@@ -795,11 +839,9 @@ mod tests {
         }
     }
 
-    const SHIPPED: &str = r#"{ "row": [{ "mod": "shipped" }, { "pages": true }] }"#;
-
-    /// The panels' IDs and mods, from your file or else the shipped one.
+    /// The panels' IDs and mods.
     fn choose(yours: &str) -> (Vec<(String, String)>, ChosenLayout) {
-        let layout = choose_layout(vec![file("yours", yours), file("shipped", SHIPPED)]);
+        let layout = choose_layout(file("yours", yours));
         let panels = layout.tree.panels().cloned();
         let panels = panels.map(|panel| (panel.id, panel.mod_id)).collect();
         (panels, layout)
@@ -815,12 +857,12 @@ mod tests {
         );
         let expected = [("tabs", "tabs"), ("more-tabs", "tabs")];
         assert_eq!(panels, expected.map(|(id, name)| (id.into(), name.into())));
-        assert!(layout.errors.is_empty());
+        assert!(layout.error.is_none());
         assert!(layout.warnings.is_empty());
     }
 
     #[test]
-    fn a_layout_with_a_mistake_is_refused_and_the_next_one_is_used() {
+    fn a_layout_with_a_mistake_is_refused_and_only_the_page_is_shown() {
         for (yours, expected) in [
             ("", "line 1"),
             (
@@ -900,11 +942,11 @@ mod tests {
             ),
         ] {
             let (panels, layout) = choose(yours);
-            assert_eq!(panels, [("shipped".into(), "shipped".into())], "{yours}");
-            assert_eq!(layout.errors.len(), 1, "{yours}");
-            assert!(layout.errors[0].starts_with("Layout error in yours: "));
-            assert!(layout.errors[0].contains(expected), "{}", layout.errors[0]);
-            assert_eq!(layout.file, Some("shipped".into()));
+            assert!(panels.is_empty() && layout.tree.shows_pages(), "{yours}");
+            let error = layout.error.expect(yours);
+            assert!(error.starts_with("Layout error in yours: "));
+            assert!(error.contains(expected), "{error}");
+            assert_eq!(layout.file, None);
         }
     }
 
@@ -919,7 +961,7 @@ mod tests {
                 ]
             }"#,
         );
-        assert!(layout.errors.is_empty() && layout.warnings.is_empty());
+        assert!(layout.error.is_none() && layout.warnings.is_empty());
         let expected = [("a", "a"), ("floating a", "a"), ("small", "a")];
         assert_eq!(panels, expected.map(|(id, name)| (id.into(), name.into())));
         assert_eq!(layout.tree.panels_on_screen().len(), 1);
@@ -938,7 +980,7 @@ mod tests {
                 { "mod": "b", "frameless": true, "width": 9 }
             ] }"#,
         );
-        assert!(layout.errors.is_empty());
+        assert!(layout.error.is_none());
         let [a, b] = &layout.tree.floating[..] else {
             panic!("there are two");
         };
@@ -966,7 +1008,7 @@ mod tests {
             .collect();
         let arguments = serde_json::json!({ "text": "x" });
         assert_eq!(tabs, [("Z", "a.z", &Value::Null), ("A", "a.a", &arguments)]);
-        assert!(layout.menu.mods.is_empty() && layout.errors.is_empty());
+        assert!(layout.menu.mods.is_empty() && layout.error.is_none());
         assert_eq!(layout.warnings.len(), 1);
         assert!(layout.warnings[0].contains("no menu \"history\""));
     }
@@ -980,7 +1022,7 @@ mod tests {
             ] }"#,
         );
         assert_eq!(panels, [("a".into(), "a".into())]);
-        assert!(layout.errors.is_empty());
+        assert!(layout.error.is_none());
         assert_eq!(layout.warnings.len(), 4);
         for (warning, name) in layout
             .warnings
@@ -995,27 +1037,57 @@ mod tests {
     fn pages_can_be_left_out() {
         let (panels, layout) = choose(r#"{ "mod": "a" }"#);
         assert_eq!(panels.len(), 1);
-        assert!(layout.errors.is_empty());
+        assert!(layout.error.is_none());
         assert!(!layout.tree.shows_pages());
     }
 
     #[test]
-    fn with_no_usable_layout_the_page_is_still_shown() {
-        let unreadable = TextFile {
-            path: "shipped".into(),
-            text: Err("permission denied".into()),
+    fn mods_can_be_left_out() {
+        let file_with_mods = |name: &str| {
+            let text = r#"{ "row": [
+                { "mod": "a" },
+                { "column": [{ "mod": "b" }, { "mod": "b", "id": "c" }] },
+                PAGES
+              ],
+              "floating": [{ "mod": "b", "id": "d", "width": 9, "height": 9 }],
+              "menu": { "tabs": [
+                { "title": "A", "action": "a.go" }, { "title": "B", "action": "b.go" }
+              ] } }"#;
+            file("yours", &text.replace("PAGES", name))
         };
-        let layout = choose_layout(vec![file("yours", "{"), unreadable]);
+        let pages = r#"{ "pages": true }"#;
+        let layout = choose_layout(file_with_mods(pages)).without_mods(|mod_id| mod_id == "b");
+        let panels: Vec<_> = layout.tree.panels().map(|panel| &*panel.id).collect();
+        assert_eq!(panels, ["a"]);
+        assert_eq!(layout.tree.panels_on_screen().len(), 1);
+        assert_eq!(
+            layout.tree.entries[layout.tree.root].shows.children().len(),
+            2
+        );
+        assert_eq!(layout.menu.tabs.len(), 1);
         assert!(layout.tree.shows_pages());
-        assert_eq!(layout.file, None);
-        assert_eq!(layout.errors.len(), 2);
-        assert!(layout.errors[1].contains("permission denied"));
-        assert!(choose_layout(Vec::new()).tree.shows_pages());
+
+        let nothing = choose_layout(file_with_mods(r#"{ "mod": "e" }"#)).without_mods(|_| true);
+        assert!(nothing.tree.shows_pages() && nothing.tree.panels().count() == 0);
+    }
+
+    #[test]
+    fn with_no_usable_layout_the_page_is_still_shown() {
+        let missing = TextFile {
+            path: "yours".into(),
+            text: Err("No such file".into()),
+        };
+        for (file, expected) in [(file("yours", "{"), "EOF"), (missing, "No such file")] {
+            let layout = choose_layout(file);
+            assert!(layout.tree.shows_pages() && layout.tree.panels().count() == 0);
+            assert_eq!(layout.file, None);
+            assert!(layout.error.unwrap().contains(expected));
+        }
     }
 
     fn edge_of(mod_id: &str, layout: &str) -> Option<EdgeOfWindow> {
         let (_, layout) = choose(layout);
-        assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        assert_eq!(layout.error, None);
         let tree = layout.tree;
         tree.find_edge_that_a_panel_touches(tree.find_docked_panel(mod_id).unwrap())
     }

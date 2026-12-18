@@ -1,0 +1,4 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "use": "core/tab-organizer"
+}

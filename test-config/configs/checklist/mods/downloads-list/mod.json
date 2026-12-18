@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Downloads",
+  "description": "Lists the files that are being downloaded, and those you downloaded before.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

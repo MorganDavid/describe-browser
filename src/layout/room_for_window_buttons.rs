@@ -128,6 +128,12 @@ fn make_room_in(
     }
 }
 
+/// For a window without a layout: as wide as the window, and as high as the buttons.
+pub fn render_strip_that_moves_window() -> Stateful<gpui::Div> {
+    let strip = div().w_full().flex_none().h(CORNER.height);
+    move_window_with(strip, "strip that moves the window")
+}
+
 /// Dragging `area` moves the window, and a double-click does what the user chose in the
 /// settings of macOS. Nothing behind it hears of the mouse.
 pub(super) fn move_window_with(area: gpui::Div, id: &'static str) -> Stateful<gpui::Div> {
@@ -176,11 +182,11 @@ pub(super) mod tests {
 
     /// The rooms, by the order of the entries on screen.
     fn rooms_in(layout: &str) -> Vec<Room> {
-        let layout = choose_layout(vec![TextFile {
+        let layout = choose_layout(TextFile {
             path: "layout.json".into(),
             text: Ok(layout.into()),
-        }]);
-        assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        });
+        assert_eq!(layout.error, None);
         let rooms = make_room(&layout.tree);
         let mut in_order = Vec::new();
         add_in_order(&layout.tree, layout.tree.root, &rooms, &mut in_order);
