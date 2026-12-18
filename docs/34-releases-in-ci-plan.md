@@ -142,7 +142,7 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 
 **But only once the repository is public.** Releases of a private repository need a login with access (read). Three choices:
 
-1. **Make the repository public before the first release.** Nothing else to build. You said it will be open source soon. *(Recommended.)*
+1. **Make the repository public before the first release.** Nothing else to build. You said it will be open source soon. *(Decided: the repository stays private until then. Releases made before that are only for you.)*
 2. **A second, public repository only for releases**, such as `MorganDavid/change-browse-releases`, with no code. The workflow publishes there with a fine-grained token that can only write to that repository. The link becomes `…/change-browse-releases/releases/latest/download/change-browse.dmg`. Switch back when the code is public. About an hour more work.
 3. Put the file on the website's own hosting. More parts, and a third place to keep in step. Not worth it.
 
@@ -172,6 +172,6 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 
 ## Questions
 
-1. **Private downloads:** make the repository public before the first release, or a second public repository only for releases until then?
+None left.
 
-Decided on 18 December 2026: the unit tests run in CI only for releases, a release is published at once, the notes go in `CHANGELOG.md`, and the website will be describebrowser.com, which doesn't exist yet.
+Decided on 18 December 2026: the repository stays private for now, and releases go to its own releases page, where only you can download them. That is enough to build and try the whole process before anything is released to the public. When the repository is public, the same link works for everyone, with no change. The unit tests run in CI only for releases, a release is published at once, the notes go in `CHANGELOG.md`, and the website will be describebrowser.com, which doesn't exist yet.
