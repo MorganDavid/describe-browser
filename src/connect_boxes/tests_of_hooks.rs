@@ -1074,6 +1074,10 @@ const dataMod = {
 };
 export default dataMod;"#;
     let folder = TemporaryFolder::new();
+    folder.write(
+        "setup/settings.json",
+        SETTINGS_OF_TESTS_THAT_NEVER_UNLOAD_TABS,
+    );
     write_mod_of_kind(&folder, "data", "at-most-20", code);
     let (setup, cx) = open_in(folder, cx);
     wait_until_saves_are_noticed(cx);

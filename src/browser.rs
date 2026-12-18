@@ -478,6 +478,8 @@ impl Browser {
             self.put_in_window(new_tab.id, page, None, window, cx)?;
         }
         self.add_tab(new_tab, cause, window, cx);
+        // There may be one page too many now.
+        self.unload_tabs_that_should_be_unloaded(SystemTime::now(), cx);
         Ok(())
     }
 
@@ -867,6 +869,8 @@ impl Browser {
         self.put_in_window(tab, page, last_url, window, cx)?;
         self.tabs.update(tab, cx, |tab| tab.url = url.into());
         self.refresh_tab(tab, cx);
+        // There may be one page too many now.
+        self.unload_tabs_that_should_be_unloaded(SystemTime::now(), cx);
         Ok(())
     }
 
@@ -891,17 +895,6 @@ impl Browser {
             sent_by: None,
         };
         self.pages.insert(tab, page);
-        // There may be one too many now, once its tab is in the store.
-        cx.spawn(async move |browser, cx| {
-            let now = SystemTime::now();
-            // Fails only if the browser has gone.
-            browser
-                .update(cx, |browser, cx| {
-                    browser.unload_tabs_that_should_be_unloaded(now, cx)
-                })
-                .ok();
-        })
-        .detach();
         Ok(())
     }
 
@@ -926,7 +919,11 @@ impl Browser {
                     show: true,
                 };
                 match self.put_in_window(id, page, None, window, cx) {
-                    Ok(()) => self.add_tab(new_tab, Cause::page(), window, cx),
+                    Ok(()) => {
+                        self.add_tab(new_tab, Cause::page(), window, cx);
+                        // There may be one page too many now.
+                        self.unload_tabs_that_should_be_unloaded(SystemTime::now(), cx);
+                    }
                     Err(error) => eprintln!("could not open the new tab: {error:#}"),
                 }
             }
