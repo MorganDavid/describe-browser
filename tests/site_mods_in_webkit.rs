@@ -784,8 +784,9 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 15] = [
+    let checks: [(&str, Check); 16] = [
         ("files are downloaded", files_are_downloaded),
+        ("a page that fails shows why", a_page_that_fails_shows_why),
         ("icons are found", icons_are_found_without_cookies),
         ("back and forward", a_tab_knows_whether_it_can_go_back),
         ("pages follow the theme", pages_are_as_dark_as_the_theme),
@@ -873,6 +874,53 @@ export default class Canceler extends View {
   }
 }
 "#;
+
+/// Looks for the text of the failure page, and then leaves it for `AFTER`.
+const FAILURE_WATCHER: &str = r#"import { wait } from "core/data";
+import { findInPage } from "core/page";
+import { getOpenTabs, navigateTab } from "core/tabs";
+
+export default {
+  events: {
+    async "page.onLoadFail"({ tabId, url }) {
+      if (!url.includes("/unreachable")) return;
+      for (let tries = 0; tries < 100; tries++) {
+        const { count } = await findInPage({ tabId, text: "The website didn't let the browser connect" });
+        if (count > 0) {
+          const shown = getOpenTabs().find((tab) => tab.id === tabId).url;
+          console.log(`failure page shown at ${shown}`);
+          break;
+        }
+        await wait(100);
+      }
+      navigateTab(tabId, "AFTER");
+    },
+  },
+};
+"#;
+
+/// Not a site mod either. WebKit shows the failure page at the address that failed.
+fn a_page_that_fails_shows_why(browser: &Browser) {
+    // Nobody listens there anymore.
+    let closed_port = TcpListener::bind((SITE, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let unreachable = format!("http://{SITE}:{closed_port}/unreachable");
+    let port = browser.website.0.lock().unwrap().port;
+    let after = format!("http://{SITE}:{port}/page?after-failure");
+    let data = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/failure-watcher/mod.json", data);
+    browser.write(
+        "mods/failure-watcher/main.js",
+        &FAILURE_WATCHER.replace("AFTER", &after),
+    );
+    browser.assert_no_problems();
+    let page = browser.order(&unreachable);
+    assert_eq!(page["address"], "/page?after-failure", "{page}");
+    browser.wait_for_log(&format!("failure page shown at {unreachable}"));
+}
 
 /// Not a site mod either. The first one was saved by a tab that had nothing else to show.
 fn files_are_downloaded(browser: &Browser) {

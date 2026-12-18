@@ -412,6 +412,7 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 - A mod that froze twice stays stopped until you save it.
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
 - If the window can't be used any more, the user can choose **Mods → Restart in Safe Mode**. Their files and data stay.
+- If the browser crashed or acts strangely, read `~/Library/Logs/change-browse/`: `browser.log` has what it said lately, and `crash-<time>.txt` what it was doing when it crashed. Never edit these files.
 
 ## Not possible yet
 
