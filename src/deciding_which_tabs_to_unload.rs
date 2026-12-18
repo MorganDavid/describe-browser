@@ -265,8 +265,12 @@ mod tests {
             minutes_before_unloading_a_tab_not_shown: None,
             maximum_tabs_with_a_loaded_page: None,
         };
-        let answer =
-            decide_which_tabs_to_unload(&[tab.clone()], now(), HowShortMemoryIs::Short, &settings);
+        let answer = decide_which_tabs_to_unload(
+            std::slice::from_ref(&tab),
+            now(),
+            HowShortMemoryIs::Short,
+            &settings,
+        );
         assert_eq!(
             answer,
             [unloads(&tab, ReasonForUnloadingTab::MemoryIsShort)]
@@ -276,9 +280,7 @@ mod tests {
     #[test]
     fn with_one_too_many_loaded_the_tab_shown_longest_ago_goes() {
         let settings = SettingsForUnloadingTabs::default();
-        let mut tabs: Vec<_> = (0..26)
-            .map(|minutes| tab_shown_minutes_ago(minutes))
-            .collect();
+        let mut tabs: Vec<_> = (0..26).map(tab_shown_minutes_ago).collect();
         tabs[0].is_shown_or_closing = true;
         let oldest = tabs[25].clone();
         assert_eq!(
@@ -291,9 +293,7 @@ mod tests {
 
     #[test]
     fn a_protected_tab_is_skipped_for_the_limit_and_the_next_goes() {
-        let mut tabs: Vec<_> = (0..26)
-            .map(|minutes| tab_shown_minutes_ago(minutes))
-            .collect();
+        let mut tabs: Vec<_> = (0..26).map(tab_shown_minutes_ago).collect();
         tabs[25].is_playing_video_or_audio = true;
         let next_oldest = tabs[24].clone();
         assert_eq!(
@@ -318,9 +318,7 @@ mod tests {
 
     #[test]
     fn the_limit_unloads_as_many_as_are_too_many() {
-        let tabs: Vec<_> = (0..5)
-            .map(|minutes| tab_shown_minutes_ago(minutes))
-            .collect();
+        let tabs: Vec<_> = (0..5).map(tab_shown_minutes_ago).collect();
         let settings = SettingsForUnloadingTabs {
             minutes_before_unloading_a_tab_not_shown: None,
             maximum_tabs_with_a_loaded_page: Some(2),

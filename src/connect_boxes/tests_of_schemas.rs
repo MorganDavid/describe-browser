@@ -274,6 +274,9 @@ fn the_schema_of_settings_agrees_with_the_browser(cx: &mut TestAppContext) {
         good: vec![
             json!({ "$schema": "./reference/schemas/settings.schema.json", "config": "test" }),
             json!({ "config": "test", "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
+            json!({ "config": "test", "tabs": { "unloadTabsNotShownForMinutes": 30, "maximumLoadedTabs": 10 } }),
+            json!({ "config": "test", "tabs": { "unloadTabsNotShownForMinutes": null, "maximumLoadedTabs": null } }),
+            json!({ "config": "test", "tabs": {} }),
         ],
         bad: vec![
             json!({ "siteMods": {} }),
@@ -284,6 +287,10 @@ fn the_schema_of_settings_agrees_with_the_browser(cx: &mut TestAppContext) {
             json!({ "config": "test", "siteMods": { "neverOn": "mybank.com" } }),
             json!({ "config": "test", "siteMods": { "neverOn": ["https://mybank.com/"] } }),
             json!({ "config": "test", "siteMods": { "neverOn": ["*.mybank.com"] } }),
+            json!({ "config": "test", "tabs": { "maximumLoadedTabs": 0 } }),
+            json!({ "config": "test", "tabs": { "maximumLoadedTabs": "25" } }),
+            json!({ "config": "test", "tabs": { "unloadTabsNotShownForMinutes": -1 } }),
+            json!({ "config": "test", "tabs": { "unloadAfterMinutes": 60 } }),
         ],
         bad_for_us: vec![
             json!({ "config": "nowhere" }),
