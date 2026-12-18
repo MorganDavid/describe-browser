@@ -1,0 +1,46 @@
+# Makes a release when you push to the branch release: `git push origin main:release`.
+# release.sh does all of it, and also works on your Mac. See README.md and
+# docs/34-releases-in-ci-plan.md.
+name: Release
+
+on:
+  push:
+    branches: [release]
+  # To try again without a new commit. Only on the branch release, by the `if` below.
+  workflow_dispatch:
+
+# Never two at once.
+concurrency: release
+
+permissions:
+  # To make the tag and the release.
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/release'
+    # Apple Silicon, like unit-tests.yml.
+    runs-on: macos-15
+    # While the repository is private, the secrets are repository secrets, because
+    # environments need a paid plan there. Before it is public, move them into an
+    # environment called release that only the branch release may use, and add:
+    # environment: release
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # rustup reads the version from rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Put the certificate in a keychain of its own
+        run: ./put-certificate-in-ci-keychain.sh
+        env:
+          DEVELOPER_ID_CERTIFICATE_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12_BASE64 }}
+          DEVELOPER_ID_CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+      - name: Test, build, sign, notarise and publish
+        run: ./release.sh --publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTARY_API_KEY_P8_BASE64: ${{ secrets.NOTARY_API_KEY_P8_BASE64 }}
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}

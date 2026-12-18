@@ -2,10 +2,14 @@
 # real WebKit, which needs a logged-in Mac with a screen, so it is run locally: see README.md.
 name: Unit tests
 
+# While the repository is private, only with the Run workflow button: macOS minutes are
+# few on the Free plan, and every release runs these tests in release.sh. When it is public,
+# turn on pushes to main and pull requests again:
+#   push:
+#     branches: [main]
+#   pull_request:
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   unit-tests:
