@@ -2785,6 +2785,31 @@ fn the_panes_follow_the_pointer(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+#[gpui::test]
+fn double_click_a_line_to_put_back_its_size(cx: &mut TestAppContext) {
+    const TABS: &str = "panel vertical-tabs";
+    let (setup, cx) = open_test_config(cx);
+    let (tabs, pages) = (bounds_of(TABS, cx), bounds_of("pages", cx));
+    let line = point(pages.left(), pages.center().y);
+    drag_to(line, line + point(px(70.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(70.));
+    let moved_line = line + point(px(70.), px(0.));
+    for click_count in [1, 2] {
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: MouseButton::Left,
+            position: moved_line,
+            modifiers: Modifiers::default(),
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_mouse_up(moved_line, MouseButton::Left, Modifiers::default());
+    }
+    cx.run_until_parked();
+    assert_eq!(bounds_of(TABS, cx), tabs);
+    assert_eq!(bounds_of("pages", cx), pages);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// Returns what was in the file before.
 fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
     let before = setup.folder.read("setup/configs/checklist/layout.json");
