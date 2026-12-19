@@ -6,7 +6,7 @@ import { getOpenTabs, getShownTab, openTab, showTab } from "core/tabs";
  * @typedef {object} SuggestionRow
  * @property {"typed" | "tab" | "page" | "visit"} type What was typed, an open tab, the page of that tab
  *   to open once more, or a visited page. After each `tab` comes its `page`, for who doesn't want to switch.
- * @property {string} id
+ * @property {string} id For a visited page, its address.
  * @property {string} title
  * @property {string} url Empty for typed text.
  * @property {string} website Such as `example.com`. Empty for typed text, and without a website.
@@ -28,7 +28,7 @@ export class SearchSuggestions {
     this.mostRows = mostRows;
     this.mostTabs = mostTabs;
     /** The last results, to show until those for the new text are there. */
-    this.latestVisits = [];
+    this.latestPages = [];
     /** @type {"address" | "search"} */
     this.latestKind = "search";
   }
@@ -93,21 +93,17 @@ export class SearchSuggestions {
   }
 
   /**
-   * Pages that aren't open now.
+   * Pages that aren't open now. Those visited most, and most lately, come first.
    * @returns {SuggestionRow[]}
    */
   findVisitedPages(text) {
-    const { data } = readFromDataMod("history", "visits", { search: text, limit: 100 });
-    if (data) this.latestVisits = data;
-    const seen = new Set(getOpenTabs().map(({ url }) => url));
-    return this.latestVisits
-      .filter(({ url }) => {
-        if (seen.has(url)) return false;
-        seen.add(url);
-        return true;
-      })
+    const { data } = readFromDataMod("history", "pages", { search: text, limit: 100 });
+    if (data) this.latestPages = data;
+    const open = new Set(getOpenTabs().map(({ url }) => url));
+    return this.latestPages
+      .filter(({ url }) => !open.has(url))
       .slice(0, this.mostRows)
-      .map(({ id, title, url }) => describePage("visit", id, title, url));
+      .map(({ title, url }) => describePage("visit", url, title, url));
   }
 }
 
