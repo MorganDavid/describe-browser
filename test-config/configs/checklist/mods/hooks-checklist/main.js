@@ -333,6 +333,12 @@ const STEPS = [
     expected: "The window says: loop detected: run-actions-panel is behaving badly and keeps repeating calls. Everything still works, also that panel.",
   },
   {
+    id: "clear_cookies_and_site_data",
+    title: "Clear cookies and site data",
+    todo: "Log in on a website, such as github.com. Press “Cookies” at the right, and reload the page. Log in again, and press “Site data”. Reload the page, and open example.com.",
+    expected: "The panel says “Cookies cleared”, and after the reload you are logged out. The same for “Site data”. The ad blocker still works, and example.com still has its “Hide the text” button, because what site mods keep stays.",
+  },
+  {
     id: "the_address_bar_keeps_its_height",
     title: "Try to resize the address bar",
     todo: "Drag the line between the address bar and the page. Then drag the line between the list of tabs and the page.",

@@ -3,7 +3,7 @@
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
-use crate::temporary_folder::TemporaryFolder;
+use crate::{browser::WebsiteData, temporary_folder::TemporaryFolder};
 use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
@@ -141,6 +141,48 @@ fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppConte
     click(bounds_of(VISITED_ICON, cx).center(), cx);
     let opened = address_of_newest_tab(&setup);
     assert_eq!(opened, format!("load {VISITED_PAGE}"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// “Clear…” opens a menu, and each choice asks once more. Only the history goes with “Clear
+/// history”.
+#[gpui::test]
+fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppContext) {
+    const VISITED_ICON: &str = "letter of https://apple.example/visited";
+    let (setup, cx) = open_vertical_tabs(cx);
+    visit_two_pages_about_apples(&setup, cx);
+    press_keys("cmd-y", cx);
+    let pages = bounds_of("pages", cx);
+    let half_width = (f32::from(pages.size.width) - 48.).min(820.) / 2.;
+    let right = f32::from(pages.center().x) + half_width;
+    let click_at = |from_right: f32, from_top: f32, cx: &mut VisualTestContext| {
+        click(point(px(right - from_right), pages.top() + px(from_top)), cx);
+        cx.run_until_parked();
+    };
+    // “Clear…”, a choice in its menu, and then the button that does it, where “Clear…” was.
+    let clear = |choice: usize, cx: &mut VisualTestContext| {
+        click_at(10., 58., cx);
+        click_at(60., 96. + 36. * choice as f32, cx);
+    };
+    let confirm = |cx: &mut VisualTestContext| click_at(10., 58., cx);
+    let website_data = setup.web.website_data.clone();
+    clear(1, cx);
+    assert!(website_data.cleared().is_empty());
+    confirm(cx);
+    assert_eq!(website_data.cleared(), [WebsiteData::Cookies]);
+    website_data.finish(cx);
+    clear(2, cx);
+    confirm(cx);
+    let both = [WebsiteData::Cookies, WebsiteData::Everything];
+    assert_eq!(website_data.cleared(), both);
+    website_data.finish(cx);
+    assert!(cx.debug_bounds(VISITED_ICON).is_some());
+    clear(0, cx);
+    assert!(cx.debug_bounds(VISITED_ICON).is_some());
+    confirm(cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(cx.debug_bounds(VISITED_ICON).is_none());
+    assert_eq!(website_data.cleared(), both);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

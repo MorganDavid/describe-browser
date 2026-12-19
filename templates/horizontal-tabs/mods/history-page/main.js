@@ -1,9 +1,12 @@
 // The pages you visited, by day, in a tab at `mod://history-page`. The data mod `history`
 // remembers them. The menu Tabs, Cmd+Y and typing `mod://history` (see `tab-opener`) open it.
+// “Clear…” opens a menu: history, cookies or everything that websites keep. Each asks once more,
+// and says what it does.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
+import { ContextMenu } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { openTab } from "core/tabs";
 import { getTheme } from "core/theme";
@@ -14,15 +17,37 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
   "September", "October", "November", "December"];
 /** How many visits to show at first, and how many more each time you ask. */
 const VISITS_AT_ONCE = 200;
+/** What “Clear…” offers, and what it asks before it does it. */
+const WHAT_CAN_BE_CLEARED = {
+  history: {
+    label: "Clear history", icon: "history",
+    question: "Forget all pages and closed tabs?", button: "Clear history",
+  },
+  cookies: {
+    label: "Clear cookies", icon: "cookie",
+    question: "Log out of every website?", button: "Clear cookies",
+  },
+  siteData: {
+    label: "Clear all website data", icon: "database",
+    question: "Log out everywhere, and remove what websites saved?", button: "Clear all",
+  },
+};
+/** @typedef {keyof typeof WHAT_CAN_BE_CLEARED} NameOfWhatCanBeCleared */
 
 /** @typedef {{ id: string, url: string, title: string, visitedAt: number }} Visit */
 
 export default class HistoryPage extends View {
   init() {
     this.problem = "";
+    /** What was cleared last, or is being cleared. */
+    this.said = "";
     this.limit = VISITS_AT_ONCE;
-    /** Whether it asks if you really want to forget everything. */
-    this.isAsking = false;
+    this.menu = new ContextMenu();
+    /**
+     * What it asks whether to clear, by its name in `WHAT_CAN_BE_CLEARED`, or `null`.
+     * @type {NameOfWhatCanBeCleared | null}
+     */
+    this.isAskingAbout = null;
     /** The last result, to show until the next one is there. @type {Visit[]} */
     this.latest = [];
     this.search = TextFieldState.new("Search your history");
@@ -44,6 +69,8 @@ export default class HistoryPage extends View {
       .child(this.renderTop())
       .when(problem !== "", (page) => page.child(this.renderColumn(
         div().pb(12).whitespace_normal().text_color(theme.destructive).child(problem))))
+      .when(problem === "" && this.said !== "", (page) => page.child(this.renderColumn(
+        div().pb(12).whitespace_normal().text_color(theme.muted_foreground).child(this.said))))
       .child(v_flex().id("visits").flex_1().min_h_0().overflow_y_scroll()
         .child(this.renderColumn(v_flex().pb(40).gap(24)
           .children(groupByDay(visits).map((day) => this.renderDay(day)))
@@ -66,27 +93,55 @@ export default class HistoryPage extends View {
       .child(this.renderColumn(v_flex().gap(16).pt(40).pb(20)
         .child(h_flex().items_center().h(36).gap(8)
           .child(div().flex_1().min_w_0().text_size(26).font_semibold().child("History"))
-          .children(this.isAsking ? this.renderQuestion() : [
-            Button.new("clear").icon("trash").label("Clear history").on_click((event, cx) => {
-              this.isAsking = true;
-              cx.notify();
-            }),
+          .children(this.isAskingAbout ? this.renderQuestion(this.isAskingAbout) : [
+            this.menu.renderBelow("clear", Button.new("clear").icon("trash").label("Clear…")
+              .on_click((event, cx) => this.menu.open("clear", cx)), () => this.listWhatCanBeCleared(),
+            // Its right edge below that of the button.
+            { width: 240, left: -146 }),
           ]))
         .child(TextField.new(this.search).accessibility_label("Search your history").h(40))));
   }
 
-  renderQuestion() {
+  listWhatCanBeCleared() {
+    const names = /** @type {NameOfWhatCanBeCleared[]} */ (Object.keys(WHAT_CAN_BE_CLEARED));
+    return names.map((name) => ({
+      label: WHAT_CAN_BE_CLEARED[name].label,
+      icon: WHAT_CAN_BE_CLEARED[name].icon,
+      onChoose: (cx) => {
+        this.isAskingAbout = name;
+        cx.notify();
+      },
+    }));
+  }
+
+  /** @param {NameOfWhatCanBeCleared} name */
+  renderQuestion(name) {
+    const { question, button } = WHAT_CAN_BE_CLEARED[name];
     return [
-      div().flex_none().text_color(getTheme().muted_foreground).child("Forget all pages and closed tabs?"),
+      div().flex_none().text_color(getTheme().muted_foreground).child(question),
       Button.new("keep").label("Cancel").on_click((event, cx) => {
-        this.isAsking = false;
+        this.isAskingAbout = null;
         cx.notify();
       }),
-      Button.new("forget").primary().label("Clear").on_click((event, cx) => {
-        this.isAsking = false;
-        this.forget(cx, {});
+      Button.new("clear-now").primary().label(button).on_click((event, cx) => {
+        this.isAskingAbout = null;
+        this.clear(name, cx);
       }),
     ];
+  }
+
+  /** @param {NameOfWhatCanBeCleared} name */
+  clear(name, cx) {
+    if (name === "history") {
+      this.said = "";
+      this.forget(cx, {});
+    } else if (name === "cookies") {
+      this.clearWebsiteData(cx, "browser.clearCookies", "cookies",
+        "Cookies cleared. You are logged out of every website.");
+    } else {
+      this.clearWebsiteData(cx, "browser.clearSiteData", "website data",
+        "Website data cleared: cookies, saved data and caches. You are logged out of every website.");
+    }
   }
 
   renderEmpty(search) {
@@ -130,6 +185,26 @@ export default class HistoryPage extends View {
         this.problem = "";
       } catch (error) {
         this.problem = `Could not change your history: ${error.message}`;
+      }
+      cx.notify();
+    });
+  }
+
+  /**
+   * Clearing can take a moment, so it says so until the browser is done.
+   * @param {"browser.clearCookies" | "browser.clearSiteData"} action
+   */
+  clearWebsiteData(cx, action, what, done) {
+    this.said = `Clearing ${what}…`;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await runAction(action);
+        this.problem = "";
+        this.said = done;
+      } catch (error) {
+        this.said = "";
+        this.problem = `Could not clear ${what}: ${error.message}`;
       }
       cx.notify();
     });

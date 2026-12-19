@@ -3,7 +3,7 @@
 //! runs it. It knows no keys. See plans/15-shortcuts-plan.md.
 
 use crate::{
-    browser::{Browser, ZoomChange},
+    browser::{Browser, WebsiteData, ZoomChange},
     causes::{Asker, Cause},
     data_mods::DataMods,
     layout::WindowLayout,
@@ -59,6 +59,14 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 8] = [
             Ok(())
         },
     ),
+];
+
+/// What the browser can do for every website, also without a tab. Each is done when the web
+/// engine says so, which can take a while. They don't ask first: a mod that offers them
+/// should.
+const ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA: [(&str, WebsiteData); 2] = [
+    ("clearCookies", WebsiteData::Cookies),
+    ("clearSiteData", WebsiteData::Everything),
 ];
 
 /// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
@@ -221,7 +229,7 @@ impl Actions {
     fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
         let (mod_id, action) = split_name(name)?;
         if mod_id == NAME_OF_THE_BROWSER {
-            let names = ACTIONS_OF_THE_BROWSER.map(|(known, _)| known.to_string());
+            let names = list_names_of_browser_actions();
             return match names.iter().any(|known| known == action) {
                 true => Ok(FoundAction::Exists {
                     needs_arguments: false,
@@ -399,6 +407,13 @@ impl Actions {
         };
         // Before any mod, so that none can take its place.
         if mod_id == NAME_OF_THE_BROWSER {
+            if let Some(kind) = find_website_data_to_clear(action) {
+                let when_done = Box::new(move || tell_answer(Ok(Value::Null)));
+                return self
+                    .browser
+                    .read(cx)
+                    .clear_website_data(kind, when_done);
+            }
             let acted = self.run_action_of_browser(action, cause, window, cx);
             return tell_answer(acted.map(|()| Value::Null));
         }
@@ -458,7 +473,7 @@ impl Actions {
     ) -> Result<(), String> {
         let mut known = ACTIONS_OF_THE_BROWSER.iter();
         let Some((_, act)) = known.find(|(known, _)| *known == action) else {
-            let names = ACTIONS_OF_THE_BROWSER.map(|(known, _)| known.to_string());
+            let names = list_names_of_browser_actions();
             return Err(say_what_there_is("the browser", action, &names));
         };
         let acted = self.browser.update(cx, |browser, cx| {
@@ -493,6 +508,17 @@ pub fn list_actions_given_to_panels() -> impl Iterator<Item = (&'static str, &'s
     [(OPEN_FLOATING_PANEL, "every mod in \"floating\"")]
         .into_iter()
         .chain(of_docked)
+}
+
+fn list_names_of_browser_actions() -> Vec<String> {
+    let about_tab = ACTIONS_OF_THE_BROWSER.iter().map(|(name, _)| name);
+    let clearing = ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA.iter().map(|(name, _)| name);
+    about_tab.chain(clearing).map(|name| name.to_string()).collect()
+}
+
+fn find_website_data_to_clear(action: &str) -> Option<WebsiteData> {
+    let mut known = ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA.into_iter();
+    Some(known.find(|(known, _)| *known == action)?.1)
 }
 
 fn find_action_of_docked_panel(action: &str) -> Option<ActOnDockedPanel> {
