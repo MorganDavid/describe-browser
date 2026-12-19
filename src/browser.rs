@@ -52,6 +52,20 @@ pub trait WebEngine {
     /// Whether websites are told that you like them dark, in open pages and in all that open
     /// later. They are light until this is called, whatever macOS says.
     fn set_dark_mode(&self, is_dark: bool);
+    /// Removes what websites keep in the store that all pages share, from the beginning of
+    /// time. `when_done` is called once the engine says that it has. Open pages stay, and
+    /// what site mods keep isn't touched.
+    fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>);
+}
+
+/// What [`WebEngine::clear_website_data`] removes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WebsiteData {
+    /// You are logged out everywhere. Everything else that websites keep stays.
+    Cookies,
+    /// Everything that websites keep: cookies, local storage, IndexedDB, caches and service
+    /// workers.
+    Everything,
 }
 
 /// One live page. Dropping it closes the page.
@@ -780,6 +794,11 @@ impl Browser {
     /// Call this when the theme has changed. Websites that can be dark follow it.
     pub fn set_dark_mode(&self, is_dark: bool) {
         self.engine.set_dark_mode(is_dark);
+    }
+
+    /// For every website, and doesn't ask first. `when_done` is called once it is gone.
+    pub fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
+        self.engine.clear_website_data(kind, when_done);
     }
 
     /// Call this when the theme has changed. `colors` are all that a highlight can have.
