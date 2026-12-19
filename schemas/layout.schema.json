@@ -122,7 +122,7 @@
           "minimum": 0
         },
         "resizable": {
-          "description": "Whether the user can drag its edge.",
+          "description": "Whether the user can drag its edge. Double-clicking the edge puts back the `size` from this file.",
           "type": "boolean",
           "default": true
         },
