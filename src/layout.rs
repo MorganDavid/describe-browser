@@ -1,5 +1,5 @@
 //! Decides where everything in the window sits, and draws it there. It knows
-//! that a mod has a panel, but not what the mod is for. See docs/05-ui.md.
+//! that a mod has a panel, but not what the mod is for. See plans/05-ui.md.
 
 mod layout_file;
 mod mouse_at_edges;
@@ -147,7 +147,7 @@ struct Line {
 
 /// Everything beside the line, pages too, resizes as the pointer moves. A heavy page
 /// draws its new size less often than the panels, so the gap behind it has the colour
-/// of the theme. See docs/research/live-resize-test.md.
+/// of the theme. See plans/research/live-resize-test.md.
 struct LineDrag {
     line: Line,
     started_at: Pixels,

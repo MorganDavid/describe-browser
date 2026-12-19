@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>change-browse</string>
+    <string>describe-browser</string>
     <!-- Never change this: WebKit's storage folder is named after it. -->
     <key>CFBundleIdentifier</key>
-    <string>dev.changebrowse.browser</string>
+    <string>com.describebrowser.browser</string>
     <!-- Drawn after logo.png, with the margin that macOS expects around it. -->
     <key>CFBundleIconFile</key>
-    <string>change-browse.icns</string>
+    <string>describe-browser.icns</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>change-browse</string>
+    <string>Describe</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <!-- make-app.sh sets both to the version in Cargo.toml. -->

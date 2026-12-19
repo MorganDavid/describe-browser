@@ -1,6 +1,6 @@
 //! Which files are being downloaded now, and where each goes. It asks where, cleans names,
 //! and moves complete files to their place. The web engine does the downloading, and data
-//! mods remember what ended. See docs/20-downloads-plan.md.
+//! mods remember what ended. See plans/20-downloads-plan.md.
 
 mod complete_files;
 mod folders;

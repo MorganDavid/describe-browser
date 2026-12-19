@@ -1,6 +1,6 @@
 //! Which key, or button on the side of a mouse, runs which action. It is the only box that
 //! knows keys: it understands `shortcuts.json`, yours and the shipped one, and tells GPUI
-//! about them. What an action does is up to the actions box. See docs/15-shortcuts-plan.md.
+//! about them. What an action does is up to the actions box. See plans/15-shortcuts-plan.md.
 
 mod shortcut_files;
 
@@ -21,7 +21,7 @@ use std::{collections::BTreeMap, rc::Rc};
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
 /// whole kinds of actions, whatever their keys are.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct RunShortcut {
     /// The [`Shortcuts`] it belongs to.
     owner: EntityId,

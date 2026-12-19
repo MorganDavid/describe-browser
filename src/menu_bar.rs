@@ -1,7 +1,7 @@
 //! The menus of the app. It is the only box that sets them: the fixed items, which no mod
 //! or layout can change, and those that `layout.json` adds. What an item does is up to the
-//! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also lists the
-//! configs, makes new ones from templates, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
+//! actions box. See plans/16-installed-mods-list-plan.md#menu-items. It also lists the
+//! configs, makes new ones from templates, and restarts the browser into the one you choose: see plans/22-configs-plan.md.
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},
@@ -37,7 +37,7 @@ pub struct WhatFixedItemsCall {
 }
 
 actions!(
-    change_browse,
+    describe_browser,
     [
         Quit,
         RestartInSafeMode,
@@ -51,7 +51,7 @@ actions!(
 /// What GPUI runs for every item of yours. It has the whole item, so that what runs is what
 /// the menu showed, even if the layout was saved in between.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct RunMenuItem {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
@@ -60,7 +60,7 @@ struct RunMenuItem {
 
 /// Names a config in `settings.json`, and restarts the browser to use it.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct LoadConfig {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
@@ -71,7 +71,7 @@ struct LoadConfig {
 /// Says what a new config from this template is, copies the template to it if you agree, and
 /// restarts the browser to use that.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct CreateConfigFromTemplate {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
@@ -82,7 +82,7 @@ struct CreateConfigFromTemplate {
 
 /// Restarts the browser as it is, to use the config that `settings.json` names now.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct RestartBrowser {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
@@ -91,7 +91,7 @@ struct RestartBrowser {
 /// Shows the page that explains how to modify the browser. It is a fixed item, so that
 /// everyone can find it, also with a layout of their own.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct HowToModifyBrowser {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
@@ -533,7 +533,7 @@ pub fn show_only_quit(cx: &mut App) {
 }
 
 fn describe_menu_of_the_app() -> Menu {
-    Menu::new("change-browse").items([gpui::MenuItem::action("Quit change-browse", Quit)])
+    Menu::new("Describe").items([gpui::MenuItem::action("Quit Describe", Quit)])
 }
 
 /// In the menu bar, because no mod can break that.

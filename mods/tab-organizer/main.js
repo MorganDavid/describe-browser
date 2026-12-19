@@ -1,6 +1,6 @@
 // Remembers how your tabs are arranged: their order, folders and pins. Any view can
 // show that in its own way, so nothing here may depend on how it looks. See
-// docs/07-core-mods.md.
+// plans/07-core-mods.md.
 
 import { deleteItem, getAllItems, saveItem } from "core/data";
 import { getOpenTabs, getShownTab, showTab } from "core/tabs";

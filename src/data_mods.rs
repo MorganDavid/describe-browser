@@ -4,7 +4,7 @@
 //!
 //! It never calls a data mod. Each asks for its next request, and answers it
 //! later. Only plain data goes through, so where they run can change without
-//! changing this. See docs/11-data-mods-plan.md.
+//! changing this. See plans/11-data-mods-plan.md.
 
 use crate::{
     actions::OfferedAction,
@@ -1135,7 +1135,7 @@ fn describe_request(given: &GivenRequest) -> String {
 pub fn say_it_froze(data_mod: &str) -> String {
     format!(
         "Mod frozen: {data_mod} stopped responding and was shut down. For details, ask your agent \
-         to run `change-browse config-problems`."
+         to run `describe-browser config-problems`."
     )
 }
 

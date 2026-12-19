@@ -25,6 +25,6 @@ jobs:
       # Some tests download uBlock Origin Lite and TypeScript, and check types with Node,
       # which the runner has.
       - name: Unit tests
-        run: cargo test --locked --bin change-browse
+        run: cargo test --locked --bin describe-browser
       - name: Versions that must move together
         run: cargo test --locked --test pinned_versions

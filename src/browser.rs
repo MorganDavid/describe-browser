@@ -1,6 +1,6 @@
 //! Everything you can do with tabs. It keeps the tab store and the live pages
 //! in step, and is the only code that changes either. A tab that shows a mod has no page:
-//! the layout draws it. See docs/19-mods-in-tabs-plan.md.
+//! the layout draws it. See plans/19-mods-in-tabs-plan.md.
 
 mod text_in_page;
 mod unloading_tabs;
@@ -150,6 +150,8 @@ pub enum PageEvent {
     },
     /// The page closed itself.
     Closed(TabId),
+    /// You pressed the button of a floating video that puts it back in its page.
+    VideoReturnsFromPictureInPicture(TabId),
     /// You clicked a link, and the page waits for what to do with it.
     LinkPressed {
         tab: TabId,
@@ -950,6 +952,13 @@ impl Browser {
                 // Otherwise a mod has taken its place since.
                 if self.pages.contains_key(&tab) {
                     self.close(tab, Cause::page(), window, cx);
+                }
+            }
+            PageEvent::VideoReturnsFromPictureInPicture(tab) => {
+                // Otherwise the video would go back to a page that you can't see.
+                if self.pages.contains_key(&tab) {
+                    self.show(tab, false, Cause::page(), window, cx);
+                    window.activate_window();
                 }
             }
             PageEvent::LinkPressed { tab, press, link } => {

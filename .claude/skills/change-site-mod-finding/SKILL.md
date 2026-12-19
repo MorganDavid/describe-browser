@@ -1,6 +1,6 @@
 ---
 name: change-site-mod-finding
-description: How to change websites in the change-browse browser. Use when asked to hide, restyle, block, redirect or add something on a website, such as "hide youtube shorts", or to add an extension or userscript.
+description: How to change websites in the Describe browser. Use when asked to hide, restyle, block, redirect or add something on a website, such as "hide youtube shorts", or to add an extension or userscript.
 ---
 
 # Changing websites: find before you build

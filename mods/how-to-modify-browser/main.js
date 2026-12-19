@@ -51,7 +51,7 @@ export default class HowToModifyBrowser extends View {
         .child("This browser has no settings menu"))
       .child(div().whitespace_normal().text_size(15).line_height("24px")
         .text_color(theme.muted_foreground)
-        .child("Change-browse has no settings menus, because nearly everything you see is a mod (short for modification) that your AI agent can replace. Tabs, address bar, history, downloads. It's all modifiable, just how you want it."))
+        .child("Describe has no settings menus, because nearly everything you see is a mod (short for modification) that your AI agent can replace. Tabs, address bar, history, downloads. It's all modifiable, just how you want it."))
       .child(this.renderWhatIsOffLimits());
   }
 

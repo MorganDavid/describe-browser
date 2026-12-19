@@ -1,6 +1,6 @@
 # Makes a release when you push to the branch release: `git push origin main:release`.
 # release.sh does all of it, and also works on your Mac. See README.md and
-# docs/34-releases-in-ci-plan.md.
+# plans/34-releases-in-ci-plan.md.
 name: Release
 
 on:

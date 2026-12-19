@@ -23,7 +23,7 @@ impl TemporaryFolder {
         // leaves its folders. Only the random end of this one, because paths of sockets
         // must be short.
         let (_, random) = Uuid::now_v7().as_u64_pair();
-        let path = parent.join(format!("change-browse-test-{random:016x}"));
+        let path = parent.join(format!("describe-browser-test-{random:016x}"));
         fs::create_dir(&path).unwrap();
         Self {
             path,

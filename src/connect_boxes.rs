@@ -1127,7 +1127,7 @@ export default class TestMod extends View {{
             write_mod_in(&self.folder, name, code);
         }
 
-        /// What `change-browse config-problems` would print, and its exit code.
+        /// What `describe-browser config-problems` would print, and its exit code.
         pub(super) fn ask_for_problems(&self, cx: &mut VisualTestContext) -> (String, u8) {
             let (question, answer) = Question::new(Request::ConfigProblems);
             self.questions.unbounded_send(question).unwrap();
@@ -2307,7 +2307,7 @@ export default { queries: { open }, actions: { open } };"#;
             assert!(caught.iter().any(in_view), "{expected}: {caught:?}");
             assert!(text.contains(expected), "{expected}: {text}");
         }
-        for hidden in ["start-", "change-browse-data-mods"] {
+        for hidden in ["start-", "describe-browser-data-mods"] {
             assert!(!text.contains(hidden), "{text}");
         }
         // Above the one that asked.
@@ -2387,7 +2387,7 @@ export default { queries: { open }, actions: { open } };"#;
                 text.contains("setup/configs/test/mods/numbers/main.js"),
                 "{text}"
             );
-            assert!(!text.contains("change-browse-data-mods"), "{text}");
+            assert!(!text.contains("describe-browser-data-mods"), "{text}");
         }
     }
 

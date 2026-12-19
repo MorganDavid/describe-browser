@@ -131,7 +131,7 @@ const STEPS = [
   {
     id: "the_config_in_use_is_named",
     title: "See which config is in use",
-    todo: "In a terminal, run target/debug/change-browse.app/Contents/MacOS/change-browse config-problems --config test-config.",
+    todo: "In a terminal, run target/debug/Describe.app/Contents/MacOS/describe-browser config-problems --config test-config.",
     expected: "The answer begins with “Config in use: Checklist (configs/checklist)”.",
   },
   {
@@ -438,7 +438,7 @@ const STEPS = [
     id: "a_mod_chooses_the_folder_of_a_file",
     hook: "download.onStartDecision",
     todo: "On the test page, click “Download into a folder”, twice.",
-    expected: "Nothing asks you. The folder “change-browse test” in your Downloads folder has the file, and a second one with the number 2.",
+    expected: "Nothing asks you. The folder “Describe test” in your Downloads folder has the file, and a second one with the number 2.",
   },
   {
     id: "a_started_download_is_heard",
@@ -492,13 +492,13 @@ const STEPS = [
     id: "a_crash_is_reported_at_the_next_start",
     title: "Hear about a crash",
     todo: "Quit, and run ./open-test-config.sh --crash-on-purpose, which crashes at once. Then run ./open-test-config.sh.",
-    expected: "The window says that change-browse quit unexpectedly last time, and where the report is. That file says “crashed on purpose”, with a backtrace and the versions of the browser and macOS. Run it a third time: the notice is gone.",
+    expected: "The window says that Describe quit unexpectedly last time, and where the report is. That file says “crashed on purpose”, with a backtrace and the versions of the browser and macOS. Run it a third time: the notice is gone.",
   },
   {
     id: "a_page_fills_the_screen",
     title: "Fill the screen, or float a video",
-    todo: "On the test page, press “Fill the screen”. Press Escape. Do the same with a video on youtube.com. Then press the picture in picture button of the video, switch to another app, and close the floating video with its ×.",
-    expected: "The page fills the screen, and comes back in the same place. You can click and type in it afterwards. The video floats over other apps, and goes back into the page when it is closed.",
+    todo: "On the test page, press “Fill the screen”. Press Escape. Do the same with a video on youtube.com. Then press the picture in picture button of the video, switch to another tab and then to another app, and press the button of the floating video that puts it back. Float it again, and close it with its ×.",
+    expected: "The page fills the screen, and comes back in the same place. You can click and type in it afterwards. The video floats over other apps. Putting it back shows its tab, in front of the other app. The × only closes it.",
   },
   {
     id: "zoom_only_the_page",
@@ -719,7 +719,7 @@ const STEPS = [
   {
     id: "files_at_the_top_are_explained",
     title: "Put a mod where it isn't read",
-    todo: "Make the folder test-config/mods/x/, and run target/debug/change-browse.app/Contents/MacOS/change-browse check --config test-config. Delete the folder afterwards.",
+    todo: "Make the folder test-config/mods/x/, and run target/debug/Describe.app/Contents/MacOS/describe-browser check --config test-config. Delete the folder afterwards.",
     expected: "It warns that mods/ at the top of the setup folder isn't read, and says to move it into configs/checklist/mods.",
   },
   {
@@ -886,7 +886,7 @@ const dataMod = {
       results.a_finished_download_is_heard = { worked: true, happened: `“${fileName}” is complete.` };
       // It has a number if you did this before.
       if (!fileName.startsWith(FILE_FOR_A_FOLDER.replace(".txt", ""))) return;
-      const worked = file.endsWith(`/Downloads/change-browse test/${fileName}`);
+      const worked = file.endsWith(`/Downloads/Describe test/${fileName}`);
       results.a_mod_chooses_the_folder_of_a_file = { worked, happened: `It is ${file}` };
     }),
 
@@ -911,7 +911,7 @@ const dataMod = {
     },
 
     "download.onStartDecision"({ fileName }) {
-      if (fileName === FILE_FOR_A_FOLDER) return { where: "folder", folder: "~/Downloads/change-browse test" };
+      if (fileName === FILE_FOR_A_FOLDER) return { where: "folder", folder: "~/Downloads/Describe test" };
     },
   },
 };

@@ -1171,7 +1171,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "change-browse"
+name = "describe-browser"
 version = "0.1.0"
 dependencies = [
  "anyhow",

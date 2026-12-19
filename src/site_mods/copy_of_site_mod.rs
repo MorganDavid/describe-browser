@@ -18,7 +18,7 @@ pub(super) struct FolderForCopies(PathBuf);
 
 impl FolderForCopies {
     pub fn new() -> Self {
-        let name = format!("change-browse-site-mods-{}", Uuid::now_v7());
+        let name = format!("describe-browser-site-mods-{}", Uuid::now_v7());
         Self(std::env::temp_dir().join(name))
     }
 

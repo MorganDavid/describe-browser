@@ -1,5 +1,5 @@
 //! Keeps what the browser says, and what happened when it crashed, in
-//! `~/Library/Logs/change-browse/`, where Console also finds them. Someone with a problem
+//! `~/Library/Logs/describe-browser/`, where Console also finds them. Someone with a problem
 //! can attach them to an issue, so they never hold whole addresses: only the website's host.
 //!
 //! - `browser.log`: everything that goes to the terminal, with the time. At most
@@ -33,7 +33,7 @@ const LONGEST_WAIT_FOR_LAST_LINES: Duration = Duration::from_millis(300);
 /// Where the logs are, from `HOME`.
 pub fn find_log_folder() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(Path::new(&home).join("Library/Logs/change-browse"))
+    Some(Path::new(&home).join("Library/Logs/describe-browser"))
 }
 
 /// What logging found when it started.
@@ -62,7 +62,7 @@ pub fn start_logging(folder: &Path) -> io::Result<StartedLogging> {
     Ok(StartedLogging {
         notice_about_crash: crash.map(|report| {
             format!(
-                "change-browse quit unexpectedly last time. The report is in {}. Please attach \
+                "Describe quit unexpectedly last time. The report is in {}. Please attach \
                  it, and browser.log beside it, if you tell us about the problem.",
                 report.display()
             )
@@ -87,7 +87,7 @@ fn find_crash_since_last_start(folder: &Path) -> Option<PathBuf> {
 /// The version of the browser and of macOS.
 fn describe_this_run() -> String {
     let macos = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersionString();
-    format!("change-browse {}, macOS {macos}", env!("CARGO_PKG_VERSION"))
+    format!("Describe {}, macOS {macos}", env!("CARGO_PKG_VERSION"))
 }
 
 /// The log file that is being written, which turns over when it is full.
@@ -234,7 +234,7 @@ fn describe_crash(panic: &PanicHookInfo, about_this_run: &str) -> String {
     let thread = thread.name().unwrap_or("(no name)");
     let backtrace = std::backtrace::Backtrace::force_capture();
     let report = format!(
-        "change-browse crashed: {message}\nAt: {place}\nThread: {thread}\nWhen: {}\nRunning: \
+        "Describe crashed: {message}\nAt: {place}\nThread: {thread}\nWhen: {}\nRunning: \
          {about_this_run}\n\nBacktrace:\n{backtrace}\n",
         format_time(c"%Y-%m-%d %H:%M:%S %z")
     );

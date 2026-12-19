@@ -406,7 +406,7 @@ impl Browser {
         let folder = TemporaryFolder::new();
         let website = open_website();
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let contents = folder.path().join("change-browse.app/Contents");
+        let contents = folder.path().join("Describe.app/Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();
         fs::create_dir_all(contents.join("Resources")).unwrap();
         for name in ["mods", "themes", "templates", "shortcuts.json"] {
@@ -415,7 +415,7 @@ impl Browser {
         }
         // So that it can't touch the logins of a real one, and has no icon in the Dock.
         let details = fs::read_to_string(repository.join("macos/Info.plist")).unwrap();
-        let name = "dev.changebrowse.browser";
+        let name = "com.describebrowser.browser";
         assert!(details.contains(name));
         let details = details.replace(name, &choose_bundle_id());
         let details = details.replace(
@@ -423,8 +423,8 @@ impl Browser {
             "<dict>\n<key>LSUIElement</key><true/>\n    <key>CFB",
         );
         fs::write(contents.join("Info.plist"), details).unwrap();
-        let program = contents.join("MacOS/change-browse");
-        fs::copy(env!("CARGO_BIN_EXE_change-browse"), program).unwrap();
+        let program = contents.join("MacOS/describe-browser");
+        fs::copy(env!("CARGO_BIN_EXE_describe-browser"), program).unwrap();
         let mut sign = Command::new("codesign");
         sign.args(["--force", "--sign", "-"])
             .arg(contents.parent().unwrap());
@@ -470,7 +470,7 @@ impl Browser {
         let errors = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{errors}");
         let ad_blocker = String::from_utf8(output.stdout).unwrap();
-        let resources = "change-browse.app/Contents/Resources";
+        let resources = "Describe.app/Contents/Resources";
         let mods = self.folder.path().join(resources).join("mods");
         // Only a link until now.
         fs::remove_file(&mods).unwrap();
@@ -567,7 +567,7 @@ export default {{
     }
 
     fn command(&self) -> Command {
-        let program = "change-browse.app/Contents/MacOS/change-browse";
+        let program = "Describe.app/Contents/MacOS/describe-browser";
         let mut command = Command::new(self.folder.path().join(program));
         command.env("HOME", self.folder.path().join("home"));
         command
@@ -722,7 +722,7 @@ export default {{
         }
     }
 
-    /// What `change-browse config-problems` prints, and its exit code.
+    /// What `describe-browser config-problems` prints, and its exit code.
     fn ask_for_problems(&self) -> (String, i32) {
         let output = self.command().arg("config-problems").output().unwrap();
         let text = String::from_utf8(output.stdout).unwrap();
@@ -733,7 +733,7 @@ export default {{
 /// WebKit saves everything under this. Another run of these tests, perhaps in another copy
 /// of the repository, must not delete it.
 fn choose_bundle_id() -> String {
-    format!("dev.changebrowse.tests-{}", std::process::id())
+    format!("com.describebrowser.tests-{}", std::process::id())
 }
 
 impl Drop for Browser {
@@ -986,7 +986,7 @@ fn files_are_downloaded(browser: &Browser) {
         names
     };
     // The name of the data folder depends on where the setup folder is.
-    let setups = "home/Library/Application Support/dev.changebrowse.browser/other-setups";
+    let setups = "home/Library/Application Support/com.describebrowser.browser/other-setups";
     let unfinished: Vec<_> = fs::read_dir(browser.folder.path().join(setups))
         .unwrap()
         .map(|folder| folder.unwrap().path().join("unfinished-downloads"))

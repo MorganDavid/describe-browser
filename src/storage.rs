@@ -1,6 +1,6 @@
 //! Keeps data on disk: one database for each data mod, and `core.db` for the
 //! browser's own. Nothing else opens these files or knows SQL, and this knows
-//! nothing about what is in a mod's items. See docs/11-data-mods-plan.md.
+//! nothing about what is in a mod's items. See plans/11-data-mods-plan.md.
 //!
 //! Everything runs in the order it was asked for, on a thread of its own. So what
 //! reads after a save always sees it, and a slow disk doesn't stop the window.
@@ -659,7 +659,7 @@ fn set_up(connection: &mut Connection, owner: &Owner) -> Result<()> {
     let steps = owner.steps();
     if version > steps.len() {
         bail!(
-            "{} was saved by a newer version of change-browse, and this one can't read it",
+            "{} was saved by a newer version of Describe, and this one can't read it",
             owner.describe()
         );
     }
@@ -1215,7 +1215,7 @@ mod tests {
         let before = fs::read(&file).unwrap();
         let (storage, _) = open(&folder);
         let error = save(&storage, "notes", None, json!({})).unwrap_err();
-        assert!(error.contains("newer version of change-browse"), "{error}");
+        assert!(error.contains("newer version of Describe"), "{error}");
         assert_eq!(fs::read(&file).unwrap(), before);
     }
 }

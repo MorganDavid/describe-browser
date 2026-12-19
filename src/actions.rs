@@ -1,6 +1,6 @@
 //! Every action there is, by its name: what the browser, data mods and view mods can do
 //! when you or a view mod ask for it. It knows whether an action needs arguments, and who
-//! runs it. It knows no keys. See docs/15-shortcuts-plan.md.
+//! runs it. It knows no keys. See plans/15-shortcuts-plan.md.
 
 use crate::{
     browser::{Browser, WebsiteData, ZoomChange},

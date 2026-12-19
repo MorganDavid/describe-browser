@@ -1,6 +1,6 @@
 //! Site mods change websites. They are web extensions, and the web engine runs them in its
 //! own processes. This decides what each one may do, and hides how that is read, checked
-//! and copied. The web engine only does as it is told. See docs/13-site-mods-plan.md.
+//! and copied. The web engine only does as it is told. See plans/13-site-mods-plan.md.
 //!
 //! Site mods have no connection to other mods or the core.
 

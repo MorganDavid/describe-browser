@@ -48,7 +48,7 @@ const NOTE_IN_LIBRARY: &str = "\
 ";
 
 /// Inside the folder itself, so that Git ignores it whatever your own `.gitignore` says.
-const GIT_IGNORE: &str = "# change-browse writes this folder again at every start.\n*\n";
+const GIT_IGNORE: &str = "# Describe writes this folder again at every start.\n*\n";
 
 /// How to change websites. Beside the guide, because it is long and few requests need it.
 const GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS: &str =

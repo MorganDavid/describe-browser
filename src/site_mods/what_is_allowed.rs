@@ -1,5 +1,5 @@
 //! Decides what a site mod may do, from what its two files ask for. A mod gets only what
-//! both allow, and only what is known here. See docs/13-site-mods-plan.md#the-rules.
+//! both allow, and only what is known here. See plans/13-site-mods-plan.md#the-rules.
 
 use super::{block_rules::FileWithRules, sites::SitePattern};
 use serde_json::{Map, Value};
