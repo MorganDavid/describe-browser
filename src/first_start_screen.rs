@@ -259,7 +259,7 @@ impl Render for FirstStartScreen {
                                     .child("This is just the beginning"),
                             )
                             .child(div().text_size(px(16.)).text_color(quiet).child(
-                                "Your AI agent can change anything you see in change-browse.",
+                                "Your AI agent can change anything you see in Describe.",
                             ))
                             .child(
                                 div()

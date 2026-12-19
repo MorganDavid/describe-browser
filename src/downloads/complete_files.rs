@@ -121,7 +121,7 @@ fn mark_as_downloaded(file: &Path) -> Result<()> {
         ],
         &[
             ns_string!("LSQuarantineTypeWebDownload"),
-            ns_string!("change-browse"),
+            ns_string!("Describe"),
         ],
     );
     let details: &AnyObject = details.as_ref();

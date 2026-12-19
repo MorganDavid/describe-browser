@@ -10,7 +10,7 @@ export const LINKS = {
 };
 
 /** A decision in `main.js` chooses a folder for a file with this name. */
-export const FILE_FOR_A_FOLDER = "change-browse folder test.txt";
+export const FILE_FOR_A_FOLDER = "Describe folder test.txt";
 
 /** The mod `pretend-ad-blocker` blocks it. */
 const PRETEND_AD = "https://example.com/?pretend-ad";
@@ -24,7 +24,7 @@ export const TEST_PAGE = makePage("Test page", `
   <p><a href="${LINKS.redirected}">Redirected link</a></p>
   <p><a href="mod://counter-page">Link to a mod</a>,
     <a href="mod://counter-page" target="_blank">and one in a new tab</a></p>
-  <p><a href="data:text/plain,It%20works." download="change-browse test.txt">Download a file</a></p>
+  <p><a href="data:text/plain,It%20works." download="Describe test.txt">Download a file</a></p>
   <p><a href="data:text/plain,It%20works." download="${FILE_FOR_A_FOLDER}">Download into a folder</a></p>
   <p><label>Files: <input type="file" multiple></label></p>
   <form onsubmit="return false">

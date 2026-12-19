@@ -31,7 +31,7 @@ A **site mod** changes websites. It is the third type of mod:
 A site mod is an ordinary web extension, plus a `mod.json`:
 
 ```text
-~/.config/change-browse/mods/hide-shorts/
+~/.config/describe-browser/mods/hide-shorts/
     mod.json         { "type": "site" }
     manifest.json    an ordinary web extension, manifest version 3
     style.css

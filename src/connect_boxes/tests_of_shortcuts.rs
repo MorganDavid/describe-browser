@@ -347,7 +347,7 @@ fn a_view_mod_of_yours_can_have_shortcuts(cx: &mut TestAppContext) {
     ] {
         assert_has(&text, expected);
     }
-    assert!(!text.contains("change-browse-mods-"), "{text}");
+    assert!(!text.contains("describe-browser-mods-"), "{text}");
 }
 
 #[gpui::test]

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>change-browse plan</title>
+<title>Describe plan</title>
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#1f2328;--muted:#656d76;--line:#d8dee4;--soft:#f6f8fa;--link:#0b5cad;--toc:#fafbfc}
 @media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#d8dce1;--muted:#8b949e;--line:#2c3138;--soft:#1e2127;--link:#79b0f2;--toc:#1a1d21}}
@@ -52,7 +52,7 @@ main{margin-left:0;padding:1.2rem 1rem 4rem}
 <body>
 <nav id="toc" aria-label="Contents"><details open><summary>Contents</summary>
 <ol>
-<li><a href="#doc-readme">change-browse</a><ul><li><a href="#doc-readme--the-idea-in-one-picture">The idea in one picture</a></li><li><a href="#doc-readme--principles">Principles</a></li><li><a href="#doc-readme--main-decisions">Main decisions</a></li><li><a href="#doc-readme--reading-order">Reading order</a></li><li><a href="#doc-readme--words-used-here">Words used here</a></li></ul></li>
+<li><a href="#doc-readme">Describe</a><ul><li><a href="#doc-readme--the-idea-in-one-picture">The idea in one picture</a></li><li><a href="#doc-readme--principles">Principles</a></li><li><a href="#doc-readme--main-decisions">Main decisions</a></li><li><a href="#doc-readme--reading-order">Reading order</a></li><li><a href="#doc-readme--words-used-here">Words used here</a></li></ul></li>
 <li><a href="#doc-docs-01-architecture">1. Architecture</a><ul><li><a href="#doc-docs-01-architecture--layers">Layers</a></li><li><a href="#doc-docs-01-architecture--subsystems">Subsystems</a></li><li><a href="#doc-docs-01-architecture--what-is-core-and-what-is-a-mod">What is core and what is a mod?</a></li><li><a href="#doc-docs-01-architecture--what-the-core-draws">What the core draws</a></li><li><a href="#doc-docs-01-architecture--a-change-from-start-to-finish">A change from start to finish</a></li><li><a href="#doc-docs-01-architecture--threads">Threads</a></li><li><a href="#doc-docs-01-architecture--trust">Trust</a></li><li><a href="#doc-docs-01-architecture--where-things-live">Where things live</a></li><li><a href="#doc-docs-01-architecture--requirements">Requirements</a></li></ul></li>
 <li><a href="#doc-docs-02-browser-view">2. Browser view</a><ul><li><a href="#doc-docs-02-browser-view--what-webkit-gives-us">What WebKit gives us</a></li><li><a href="#doc-docs-02-browser-view--layering-menus-over-pages">Layering: menus over pages</a></li><li><a href="#doc-docs-02-browser-view--the-page-element">The page element</a></li><li><a href="#doc-docs-02-browser-view--page-lifecycle">Page lifecycle</a></li><li><a href="#doc-docs-02-browser-view--when-a-site-opens-a-new-window">When a site opens a new window</a></li><li><a href="#doc-docs-02-browser-view--engine-adapter">Engine adapter</a></li><li><a href="#doc-docs-02-browser-view--features-and-gaps">Features and gaps</a></li><li><a href="#doc-docs-02-browser-view--security-rules">Security rules</a></li><li><a href="#doc-docs-02-browser-view--requirements">Requirements</a></li></ul></li>
 <li><a href="#doc-docs-03-tabs">3. Tabs</a><ul><li><a href="#doc-docs-03-tabs--how-the-pieces-relate">How the pieces relate</a></li><li><a href="#doc-docs-03-tabs--the-tab-record">The tab record</a></li><li><a href="#doc-docs-03-tabs--functions">Functions</a></li><li><a href="#doc-docs-03-tabs--panes">Panes</a></li><li><a href="#doc-docs-03-tabs--order-and-folders">Order and folders</a></li><li><a href="#doc-docs-03-tabs--attaching-data-to-a-tab">Attaching data to a tab</a></li><li><a href="#doc-docs-03-tabs--closing-and-restoring">Closing and restoring</a></li><li><a href="#doc-docs-03-tabs--requirements">Requirements</a></li></ul></li>
@@ -70,9 +70,9 @@ main{margin-left:0;padding:1.2rem 1rem 4rem}
 </ol></details></nav>
 <main>
 <section class="doc" id="doc-readme">
-<h1 id="doc-readme--change-browse">change-browse</h1>
+<h1 id="doc-readme--describe-browser">Describe</h1>
 <p>A macOS browser where everything you see is a mod. You ask an AI agent for a change, it edits a mod, and the window updates.</p>
-<p><strong>Status (2026-12-12): stages 0 to 3 of the <a href="#doc-docs-10-mvp">MVP</a> are built.</strong> Tabs and live pages work, all in Rust. Mods come next, in stage 4. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.</p>
+<p><strong>Status (2026-12-12): stages 0 to 3 of the <a href="#doc-docs-10-mvp">MVP</a> are built.</strong> Tabs and live pages work, all in Rust. Mods come next, in stage 4. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "describe-browser" is a working name.</p>
 <h2 id="doc-readme--the-idea-in-one-picture">The idea in one picture</h2>
 <div class="diagram"><pre class="mermaid">flowchart TB
     person["You"] --&gt;|"ask for a change"| agent["AI agent in any terminal"]
@@ -290,10 +290,10 @@ main{margin-left:0;padding:1.2rem 1rem 4rem}
 <li><strong>An agent in a terminal runs as you.</strong> The browser's rules can't fully contain it.</li>
 </ul>
 <h2 id="doc-docs-01-architecture--where-things-live">Where things live</h2>
-<pre><code class="language-text">change-browse.app/Contents/Resources/
+<pre><code class="language-text">Describe.app/Contents/Resources/
     mods/                                       shipped mods, read-only
     defaults.json                               default settings and shortcuts
-~/.config/change-browse/
+~/.config/describe-browser/
     mods/&lt;id&gt;/                                  your mods and edited copies
     settings.json                               your changes: chosen data mods, shortcuts, limits
     AGENTS.md, jsconfig.json, types/            regenerated on every start, ignored by Git
@@ -1333,7 +1333,7 @@ mods/bookmarks/              a data mod
 <div class="scroll"><table>
 <thead><tr><th>To share</th><th>Do this</th><th>Others use it with</th></tr></thead>
 <tbody>
-<tr><td>Your whole setup</td><td>Push <code>~/.config/change-browse/</code></td><td><code>change-browse --config &lt;folder&gt;</code>, which leaves their own setup alone</td></tr>
+<tr><td>Your whole setup</td><td>Push <code>~/.config/describe-browser/</code></td><td><code>describe-browser --config &lt;folder&gt;</code>, which leaves their own setup alone</td></tr>
 <tr><td>One mod, in its own repository</td><td>Push the mod's folder</td><td><code>browser add alice/fancy-tabs</code></td></tr>
 <tr><td>One mod from a setup</td><td>Nothing more</td><td><code>browser add alice/my-setup/mods/vertical-tabs</code></td></tr>
 </tbody>
@@ -2098,7 +2098,7 @@ fn publish(key: Key, value: Value) {
 <p><strong>Read first:</strong> <a href="#doc-docs-06-mod-language">Mod language</a>, <a href="#doc-docs-05-ui">UI</a>, <a href="#doc-docs-09-reactivity">Reactivity</a>, <a href="#doc-docs-research-mod-runtime">mod runtime research</a></p>
 <p><strong>Build</strong>, in this order</p>
 <ol>
-<li><strong>Find mods.</strong> Look in <code>~/.config/change-browse/mods/</code>, then in the shipped mods. <code>--config &lt;folder&gt;</code> uses another setup folder. Each mod has a small <code>mod.json</code>: <code>type</code>, <code>entry</code> and <code>core</code>.</li>
+<li><strong>Find mods.</strong> Look in <code>~/.config/describe-browser/mods/</code>, then in the shipped mods. <code>--config &lt;folder&gt;</code> uses another setup folder. Each mod has a small <code>mod.json</code>: <code>type</code>, <code>entry</code> and <code>core</code>.</li>
 <li><strong>One identity per mod.</strong> Each mod has its own gpui-shell policy, with files, network and programs off, and its own copy of <code>core/tabs</code>. That tells us which mod is calling.</li>
 <li><strong><code>core/tabs</code></strong>, with its types. The functions are the ones marked MVP in <a href="#doc-docs-03-tabs--functions">Tabs</a>.</li>
 <li><strong>Redrawing.</strong> When something changes, refresh every mod, at most once per frame.</li>

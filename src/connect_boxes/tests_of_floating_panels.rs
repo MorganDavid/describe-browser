@@ -136,7 +136,7 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
             .collect()
     };
     let expected = [
-        ("change-browse", items(&["Quit change-browse"])),
+        ("Describe", items(&["Quit Describe"])),
         ("Edit", items(&["Cut", "Copy", "Paste", "Select All"])),
         (
             "Tabs",
@@ -178,7 +178,7 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     let (_setup, cx) = open_with(Some(r#"{ "pages": true }"#), &[], cx);
     let menus = read_menus(cx);
     let names: Vec<_> = menus.iter().map(|(name, _)| name.as_str()).collect();
-    assert_eq!(names, ["change-browse", "Edit", "Mods"]);
+    assert_eq!(names, ["Describe", "Edit", "Mods"]);
     let fixed = [
         "How to Modify Your Browser…",
         "-",

@@ -159,12 +159,12 @@ flowchart LR
 ## Where things live
 
 ```text
-change-browse.app/Contents/Resources/
+Describe.app/Contents/Resources/
     mods/                                       shipped mods, read-only
     layout.json                                 the shipped layout
     shortcuts.json                              the shipped shortcuts
     defaults.json                               default settings
-~/.config/change-browse/
+~/.config/describe-browser/
     mods/<id>/                                  your mods and edited copies
     layout.json                                 where each mod goes
     shortcuts.json                              the shortcuts you changed

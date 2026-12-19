@@ -113,7 +113,7 @@ flowchart LR
 | **Closing quickly** | Every shortcut first ends the short wait for the next tab, as today. Otherwise a fast second Cmd+W is lost |
 | **Your mods are broken** | **Restart Without Your Mods** ignores your `shortcuts.json` too |
 
-Mistakes are shown at the top of the window and by `change-browse config-problems`, with the file and the key.
+Mistakes are shown at the top of the window and by `describe-browser config-problems`, with the file and the key.
 
 ## Steps
 

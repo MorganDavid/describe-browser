@@ -185,7 +185,7 @@ In this order:
 
 1. **`canGoBack` and `canGoForward` on a tab.** Small: the page state, the tab and `core/tabs`.
 2. **A function that gives the keyboard to the page.** Any mod with a text field needs it.
-3. **A way to check a setup folder without a window**, such as `change-browse --check --config <folder>`. It would load the layout and every mod, draw once, and print any errors. This would replace most of what the agent built for itself.
+3. **A way to check a setup folder without a window**, such as `describe-browser --check --config <folder>`. It would load the layout and every mod, draw once, and print any errors. This would replace most of what the agent built for itself.
 4. **Put the skill in the setup folder at every start**, as already happens with `types/core.d.ts`, with the right path to the browser in it. That fixes both the missing path and old copies.
 
 ### In the mod

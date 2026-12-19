@@ -65,19 +65,19 @@ Decided: `CHANGELOG.md`. Why a file and not GitHub's release page: it's written 
 The part of `run.sh` that makes the `.app` moves to `make-app.sh`, which both use, so a release is the same app that you test with `run.sh --release`.
 
 1. **Checks** (above).
-2. **Unit tests:** `cargo test --locked --bin change-browse` and `--test pinned_versions`, as `unit-tests.yml` does now.
+2. **Unit tests:** `cargo test --locked --bin describe-browser` and `--test pinned_versions`, as `unit-tests.yml` does now.
 3. **Build:** `cargo build --locked --release` and `make-app.sh`. Stop if uBlock Origin Lite or TypeScript couldn't be downloaded (`run.sh` carries on without them, which is right only while developing).
 4. **Version:** put `0.2.0` from `Cargo.toml` into `Info.plist`, as both `CFBundleShortVersionString` and `CFBundleVersion`.
 5. **Sign** with the hardened runtime and `macos/entitlements.plist` (camera and microphone), as in plan 31. The identity is the one called "Developer ID Application" in the keychain, so the script needs no name.
-6. **Start the signed program:** `change-browse check` on an empty folder. Without a browser open, `check` can only say that it couldn't tell (exit code 2), not run the templates' mods: it asks the open browser (tested). But macOS kills a program that its signature doesn't allow before it prints anything, so an exit code of 2 or less shows that the hardened runtime lets it start. That QuickJS and the mods work in it, you try by hand (step 4 below).
-7. **Disk image:** `change-browse.dmg` with a link to Applications, signed too.
+6. **Start the signed program:** `describe-browser check` on an empty folder. Without a browser open, `check` can only say that it couldn't tell (exit code 2), not run the templates' mods: it asks the open browser (tested). But macOS kills a program that its signature doesn't allow before it prints anything, so an exit code of 2 or less shows that the hardened runtime lets it start. That QuickJS and the mods work in it, you try by hand (step 4 below).
+7. **Disk image:** `Describe.dmg` with a link to Applications, signed too.
 8. **Notarise and staple:** `xcrun notarytool submit … --wait`, then `xcrun stapler staple`. On failure it prints `notarytool log`.
 9. **Check like a stranger's Mac:** `spctl` on the image and on the app inside.
-10. **Publish, only with `--publish`.** Decided: published at once, not as a draft. `gh release create v0.2.0 change-browse.dmg --title 0.2.0 --notes-file <the section>`. This also makes the tag, on the commit that was built.
+10. **Publish, only with `--publish`.** Decided: published at once, not as a draft. `gh release create v0.2.0 Describe.dmg --title 0.2.0 --notes-file <the section>`. This also makes the tag, on the commit that was built.
 
 ### Locally
 
-- `./release.sh` does steps 1–9 and leaves `target/release/change-browse.dmg`. Good for trying a release without publishing it.
+- `./release.sh` does steps 1–9 and leaves `target/release/Describe.dmg`. Good for trying a release without publishing it.
 - `./release.sh --publish` publishes too, with your `gh` login. Use it if CI is down or out of minutes.
 - It needs: the certificate in your keychain, and a notary login. Either the keychain profile `change-browse-notary` from plan 31, or the API key below in environment variables. The script uses the API key if it is set.
 
@@ -134,9 +134,9 @@ Anyone who can push to `release` can publish a signed app as you. Today that is 
 
 **The link on the website:**
 
-`https://github.com/MorganDavid/change-browser/releases/latest/download/change-browse.dmg`
+`https://github.com/MorganDavid/change-browser/releases/latest/download/Describe.dmg`
 
-GitHub sends this to the newest release's file of that name (read), so the website never changes. That's why the file has no version in its name. The version is on the release page and in About change-browse.
+GitHub sends this to the newest release's file of that name (read), so the website never changes. That's why the file has no version in its name. The version is on the release page and in About describe-browser.
 
 **The releases page:** `https://github.com/MorganDavid/change-browser/releases`, with the notes of each version. Link to it from the website as "What's new" or "Older versions".
 
@@ -145,7 +145,7 @@ GitHub sends this to the newest release's file of that name (read), so the websi
 **But only once the repository is public.** Releases of a private repository need a login with access (read). Three choices:
 
 1. **Make the repository public before the first release.** Nothing else to build. You said it will be open source soon. *(Decided: the repository stays private until then. Releases made before that are only for you.)*
-2. **A second, public repository only for releases**, such as `MorganDavid/change-browse-releases`, with no code. The workflow publishes there with a fine-grained token that can only write to that repository. The link becomes `…/change-browse-releases/releases/latest/download/change-browse.dmg`. Switch back when the code is public. About an hour more work.
+2. **A second, public repository only for releases**, such as `MorganDavid/describe-browser-releases`, with no code. The workflow publishes there with a fine-grained token that can only write to that repository. The link becomes `…/describe-browser-releases/releases/latest/download/Describe.dmg`. Switch back when the code is public. About an hour more work.
 3. Put the file on the website's own hosting. More parts, and a third place to keep in step. Not worth it.
 
 ## GitHub's limits
@@ -179,8 +179,8 @@ Not done yet:
 
 1. Apple, once (you, as the account holder): the Developer ID certificate and its `.p12` (plan 31), and the API key. **Done**, see [Done so far](#done-so-far).
 2. `make-app.sh`, shared by `run.sh` and `release.sh`. Check that `run.sh` works as before. **Done.** It also sets the version in `Info.plist` from `Cargo.toml` in every build, not only releases, so `Cargo.toml` is its only owner.
-3. `macos/entitlements.plist`, and `release.sh` without `--publish`. Try it on your Mac: the image opens on another user account without a warning. **Done, except the other account.** `./release.sh` made, signed and notarised `change-browse.dmg` (42 MB) in under 5 minutes on this Mac, with the Rust cache warm, and `spctl` accepts the image and the app inside as "Notarized Developer ID" (tested).
-4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads. *Not done: open `target/release/change-browse.dmg`, drag the app to Applications, and try these.*
+3. `macos/entitlements.plist`, and `release.sh` without `--publish`. Try it on your Mac: the image opens on another user account without a warning. **Done, except the other account.** `./release.sh` made, signed and notarised `Describe.dmg` (42 MB) in under 5 minutes on this Mac, with the Rust cache warm, and `spctl` accepts the image and the app inside as "Notarized Developer ID" (tested).
+4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads. *Not done: open `target/release/Describe.dmg`, drag the app to Applications, and try these.*
 5. `CHANGELOG.md`, and `--publish`. **Built**; `--publish` not tried yet.
 6. `put-certificate-in-ci-keychain.sh`, `release.yml`. **Built**, not run yet. The secrets are repository secrets until the repository is public. The script also imports Apple's intermediate certificate, which was missing on this Mac too.
 7. Change `unit-tests.yml` to its button only (**done**). Then a first release, `0.2.0`, and measure its minutes. *Not done: you set the version and its notes, and push to `release`.*

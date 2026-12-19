@@ -49,7 +49,7 @@ flowchart TB
 ```
 
 - One mistake refuses the whole file, so you never get half a layout.
-- A setting the browser doesn't know is ignored, with a warning in the terminal and in `change-browse config-problems`.
+- A setting the browser doesn't know is ignored, with a warning in the terminal and in `describe-browser config-problems`.
 - Saving `layout.json` moves things at once, and mods that only moved keep their state. If it is refused, the layout on screen stays.
 - A panel with `hidden` gets a running mod too. It just isn't drawn.
 

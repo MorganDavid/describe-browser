@@ -14,7 +14,7 @@ A new config is a copy of a template in `templates/`. The user opens them for ed
 
 - Read `edit-templates/settings.json` first. Its `"config"` says which one is open: `edit-vertical-tabs` is `templates/vertical-tabs/`. If it names none of the links, ask the user to choose the one called `edit-…` in Mods → Load Config.
 - Edit the files in `templates/`, in the checkout that the browser was started from. This is the exception to making a worktree and committing: the user looks at the diff and commits.
-- The window updates by itself. Then run `target/debug/change-browse.app/Contents/MacOS/change-browse check --config edit-templates`.
+- The window updates by itself. Then run `target/debug/Describe.app/Contents/MacOS/describe-browser check --config edit-templates`.
 - Configs that were made before keep what they have. The browser never changes a user's config.
 - A change to an app mod in `mods/` reaches every config with a link to it, and needs `run.sh` again. Ask whether it should be there, or only in a template, with the code in the place of its link.
 - A template has a link to every app mod, and every line of the built-in `shortcuts.json`. If you add either, add it to every template.
@@ -43,7 +43,7 @@ When planning or implementing: think, did the user ask me to build this? did the
 
 When implementing: make a worktree with a feature name outside of the repo in dev/worktrees. Always commit as you go in sensible intervals. Everything should be commited by the end.
 
-**Only one agent at a time may run `tests/site_mods_in_webkit.rs`**, which a plain `cargo test` includes. Two runs delete each other's WebKit data, so tests fail at random although the code is fine. Check first with `pgrep -f site_mods_in_webkit`. `cargo test --bin change-browse` is always safe.
+**Only one agent at a time may run `tests/site_mods_in_webkit.rs`**, which a plain `cargo test` includes. Two runs delete each other's WebKit data, so tests fail at random although the code is fine. Check first with `pgrep -f site_mods_in_webkit`. `cargo test --bin describe-browser` is always safe.
 
 **Open the real browser as rarely as possible in tests.** Opening and closing it is the slow part. Put as many checks as you can into one page, and into a browser that is already open. Open it again only to test starting itself, such as after a restart.
 

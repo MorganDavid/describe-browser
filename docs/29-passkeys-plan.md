@@ -115,7 +115,7 @@ Apple gives no time. These are dated reports:
 | An Apple developer account, 99 USD a year | Opening links from other apps |
 | Choosing a personal or an organisation's account | Hiding passkeys until they work |
 | Making the certificate, and letting this Mac use its key | Signing and notarising in `run.sh` or beside it |
-| Registering `dev.changebrowse.browser` | The text for the request and a short guide for Apple's tester |
+| Registering `com.describebrowser.browser` | The text for the request and a short guide for Apple's tester |
 | A public page with the download | The few lines for WebKit after approval |
 | Sending the form, and answering Apple | |
 | Trying it with your own passkeys | |
@@ -145,7 +145,7 @@ A script in each frame, before the page's own, removes `PublicKeyCredential` and
 ### Step 2: be a browser that Apple can try (M)
 
 1. **Links from other apps** open in a new tab, also when the browser wasn't running. `Info.plist` gets `http` and `https`.
-2. **You** make the account, the Developer ID certificate, and the App ID `dev.changebrowse.browser`.
+2. **You** make the account, the Developer ID certificate, and the App ID `com.describebrowser.browser`.
 3. **A release script** signs with the Developer ID and the hardened runtime, sends the app to Apple's check (notarisation), and makes a `.dmg`. With the hardened runtime, the camera and microphone need two entitlements of their own, which are free. Our app has only one program in it, so this is simple. `notarytool` comes with the Command Line Tools that you have.
 4. **A public page** with the download and what to try: open it, type an address, no account needed.
 
@@ -167,12 +167,12 @@ You send the form. We prepare the text: what the browser is, which rules it meet
 ```sh
 cp "$profile_from_apple" "$app/Contents/embedded.provisionprofile"
 codesign --force --options runtime --timestamp=none --sign "Developer ID Application" \
-    --entitlements macos/change-browse-with-passkeys.entitlements "$app"
+    --entitlements macos/describe-browser-with-passkeys.entitlements "$app"
 ```
 
 The entitlements file has the passkey key, the camera, the microphone, and two that tie it to the profile: `com.apple.application-identifier` and `com.apple.developer.team-identifier`. The profile and the certificate stay out of Git. `--timestamp=none` is for local builds, so that they work offline. A release needs the timestamp.
 
-**The bundle ID must stay `dev.changebrowse.browser`.** Apple gives the entitlement to that ID only, and WebKit keeps your logins under it. Debug and release builds already share it.
+**The bundle ID must stay `com.describebrowser.browser`.** Apple gives the entitlement to that ID only, and WebKit keeps your logins under it. Debug and release builds already share it.
 
 Check three things:
 
@@ -226,7 +226,7 @@ As in Safari: click the field, and your passkeys for this website are in a list.
 | Is it worth it? | Yes, if this is to be your daily browser. Otherwise only step 1 |
 | Personal or organisation's account? | If you have a registered company, use that: it meets Apple's written rule. **If not, a personal account**, knowing that it may fail. Don't start a company for this |
 | May there be a public download before the browser is "finished"? | Yes, one plain page that calls it an early version. Apple needs it |
-| Is `dev.changebrowse.browser` final? | Decide before step 2. Afterwards, a new ID means a new request and losing your logins |
+| Is `com.describebrowser.browser` final? | Decide before step 2. Afterwards, a new ID means a new request and losing your logins |
 | Hide passkeys until then? | Yes |
 | Passkeys in the login field? | Later, after step 5 |
 | USB security keys by ourselves in the meantime? | No |

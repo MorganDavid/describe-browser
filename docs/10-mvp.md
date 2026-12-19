@@ -145,7 +145,7 @@ flowchart LR
 
 **Build**, in this order
 
-1. **Find mods.** Look in `~/.config/change-browse/mods/`, then in the shipped mods. `--config <folder>` uses another setup folder. Each mod has a small `mod.json`: `type`, `entry` and `core`.
+1. **Find mods.** Look in `~/.config/describe-browser/mods/`, then in the shipped mods. `--config <folder>` uses another setup folder. Each mod has a small `mod.json`: `type`, `entry` and `core`.
 2. **One identity per mod.** Each mod has its own gpui-shell policy, with files, network and programs off, and its own copy of `core/tabs`. That tells us which mod is calling.
 3. **`core/tabs`**, with its types. The functions are the ones marked MVP in [Tabs](03-tabs.md#functions).
 4. **Redrawing.** When something changes, refresh every mod, at most once per frame.
@@ -251,7 +251,7 @@ Live reload shows you a change at once. The commands let an agent see it too, so
 
 #### Part 2: `config-problems`
 
-`change-browse config-problems --config <folder>` asks the running browser what is wrong now, and prints it.
+`describe-browser config-problems --config <folder>` asks the running browser what is wrong now, and prints it.
 
 **Build**
 - A local socket that only you can access, never a network port (ARC-7). Each setup folder has its own, so two browsers don't mix. `shot` uses it too.
@@ -273,7 +273,7 @@ Live reload shows you a change at once. The commands let an agent see it too, so
 
 #### Part 3: `check`
 
-`change-browse check --config <folder>` is the one command an agent runs after every change. It checks the types in all your mods, then does what `config-problems` does.
+`describe-browser check --config <folder>` is the one command an agent runs after every change. It checks the types in all your mods, then does what `config-problems` does.
 
 Types catch mistakes in code that hasn't run yet, such as a misspelled function in a click. A trial with TypeScript 5.9.3 took 0.3 seconds. It found a wrong import, event name, tab field, method, argument type and argument count. It missed a misspelled theme colour, because `cx` has no type in plain JavaScript.
 
@@ -290,7 +290,7 @@ Types catch mistakes in code that hasn't run yet, such as a misspelled function 
 
 #### Part 4: `shot`, if it stays easy
 
-`change-browse shot [file.png] --config <folder>` saves a picture of the window and prints its path.
+`describe-browser shot [file.png] --config <folder>` saves a picture of the window and prints its path.
 
 **Try first, for up to a day.** GPUI 0.3.16 can already draw a window to a picture on macOS, with `Window::render_to_image`, but only when its `test-support` option is on. Herdr patched GPUI to avoid that option. Try it without a patch, in development builds only, and find out:
 - Does turning on `test-support` change how the real app behaves?
