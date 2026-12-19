@@ -561,6 +561,12 @@ const STEPS = [
     expected: "Each line says whether it was typed, is open or was visited. The open tab comes back on screen. “Open again” is right below it, and opens its page in a new tab, as does the visited one.",
   },
   {
+    id: "pages_visited_most_come_first",
+    title: "See pages you visit most first",
+    todo: "In one tab, type example.com in the address bar three times, with another website between each. Then example.org, and then another website. Choose “Show the Search Box…” in the menu Mods, and type “example”.",
+    expected: "Below what you typed, example.com comes before example.org, although example.org was visited last.",
+  },
+  {
     id: "open_a_mod_in_a_tab",
     title: "Open a mod in a tab",
     todo: "Choose “Open the Counter in a Tab” in the menu Mods. Press “Open a website” in it. Then choose the menu item again.",
