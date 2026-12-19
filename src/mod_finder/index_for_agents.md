@@ -62,6 +62,12 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: a mod with a button or menu item that runs `browser.clearCookies` or `browser.clearSiteData`. Neither asks first, so the mod should. `history-page` has both
 - Read first: `reference/api/core-actions.d.ts`
 
+### Make Describe the default browser
+
+- Edit: a mod with a button, or a menu item in `layout.json`, that runs `browser.makeDefaultBrowser`. macOS asks the user first. The templates have it in the menu Tabs
+- Links from other apps, such as Mail, always open in a new tab that is shown. Nothing can change that yet
+- Read first: `reference/api/core-actions.d.ts`
+
 ### Colours, font, text size
 
 - Edit: `configs/<config>/themes/<name>.json`
