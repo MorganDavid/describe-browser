@@ -15,6 +15,7 @@ pub struct FactsAboutOneTab {
     pub tab: TabId,
     /// Tabs with a mod, and tabs that are unloaded or not loaded yet, have none.
     pub has_live_web_page: bool,
+    /// Also when a mod draws its page, or it is in front.
     pub is_shown_or_closing: bool,
     pub is_loading: bool,
     /// A paused one doesn't count. A page that didn't answer the question counts as playing.

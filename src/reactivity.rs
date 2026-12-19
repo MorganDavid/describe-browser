@@ -17,6 +17,8 @@ pub enum Key {
     Tab(TabId),
     /// Changes when a different tab is showing.
     ShownTab,
+    /// Changes when another tab is in front, the one that shortcuts are about.
+    TabInFront,
     /// Changes when any colour or the font does, or the window goes from light to dark.
     Theme,
     /// Changes when a mod was added or removed, or is called or described differently.

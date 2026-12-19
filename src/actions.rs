@@ -23,7 +23,8 @@ use std::{
 };
 
 /// What the browser can do without any mod, so that you can always close a tab and go
-/// back. Each is about the tab on screen, and does nothing without one.
+/// back. Each is about the tab in front: the shown tab, unless a mod draws another one's page
+/// and it has the keyboard. Each does nothing without one. The names are older than that.
 const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 8] = [
     ("closeShownTab", |browser, tab, cause, window, cx| {
         browser.close(tab, cause, window, cx);
@@ -477,8 +478,9 @@ impl Actions {
             return Err(say_what_there_is("the browser", action, &names));
         };
         let acted = self.browser.update(cx, |browser, cx| {
-            let shown = browser.read_tab_store().shown();
-            shown.map_or(Ok(()), |tab| act(browser, tab, cause, window, cx))
+            // The shown tab, or one that a mod draws over it or beside it, which was clicked.
+            let in_front = browser.read_tab_store().in_front();
+            in_front.map_or(Ok(()), |tab| act(browser, tab, cause, window, cx))
         });
         acted.map_err(|error| format!("{NAME_OF_THE_BROWSER}.{action} failed: {error:#}"))
     }

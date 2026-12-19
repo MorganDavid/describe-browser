@@ -1,12 +1,12 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { getShownTab, showTab } from "core/tabs";
+import { getShownTab, getTabInFront, putTabInFront, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
 
 /**
- * The address of the page on screen. Click it to type another address, or words to search for.
+ * The address of the tab in front: usually the one on screen. Click it to type another address, or words to search for.
  * The data mod `tab-opener` decides what typed text means.
  *
  * It remembers things, so make one in `init()` and keep it:
@@ -35,7 +35,7 @@ export class AddressField {
   }
 
   render() {
-    if (!this.isTyping) this.showAddress(getShownTab()?.url ?? "");
+    if (!this.isTyping) this.showAddress(getTabInFront()?.url ?? "");
     return h_flex().flex_1().min_w_0().gap(4)
       .child(div().id("address").flex_1().min_w_0()
         // Not as soon as the field has the keyboard, because the same click then puts the
@@ -78,13 +78,15 @@ export class AddressField {
 
   giveKeyboardToPage(cx) {
     this.stopTyping(cx);
-    const tab = getShownTab();
-    if (tab) showTab(tab.id);
+    const tab = getTabInFront();
+    // One that a mod draws over the shown tab, or beside it, stays where it is.
+    if (tab && tab.id !== getShownTab()?.id) putTabInFront(tab.id);
+    else if (tab) showTab(tab.id);
   }
 
   openTypedText(cx) {
     const text = this.field.value();
-    const tabId = getShownTab()?.id ?? null;
+    const tabId = getTabInFront()?.id ?? null;
     this.giveKeyboardToPage(cx);
     cx.spawn(async (cx) => {
       try {

@@ -179,6 +179,7 @@ fn name_kind_of(key: &Key) -> &'static str {
         Key::Tabs => "Tabs",
         Key::Tab(_) => "Tab",
         Key::ShownTab => "ShownTab",
+        Key::TabInFront => "TabInFront",
         Key::Theme => "Theme",
         Key::InstalledMods => "InstalledMods",
         Key::SiteIcons => "SiteIcons",
@@ -191,10 +192,11 @@ fn name_kind_of(key: &Key) -> &'static str {
     }
 }
 
-const EVERY_KIND: [&str; 12] = [
+const EVERY_KIND: [&str; 13] = [
     "Tabs",
     "Tab",
     "ShownTab",
+    "TabInFront",
     "Theme",
     "InstalledMods",
     "SiteIcons",
@@ -207,11 +209,17 @@ const EVERY_KIND: [&str; 12] = [
 ];
 
 /// What each view mod reads while it draws, as JavaScript, and what a click in it does.
-const READERS: [(&str, &str, &str); 13] = [
+const READERS: [(&str, &str, &str); 14] = [
     ("reads-nothing", "", "setAppearance('dark')"),
     ("reads-tab-list", "getOpenTabs()", ""),
     // Which tab is on screen, and the facts of that one tab.
     ("reads-shown-tab", "getShownTab()", ""),
+    // The tab that shortcuts are about. A click puts the other tab in front of the shown one.
+    (
+        "reads-tab-in-front",
+        "getTabInFront()",
+        "putTabInFront(getOpenTabs().find((tab) => tab.id !== getShownTab().id).id)",
+    ),
     ("reads-theme", "getTheme()", ""),
     ("reads-mod-list", "getInstalledMods()", ""),
     ("reads-downloads", "getRunningDownloads()", ""),
@@ -268,7 +276,7 @@ import {{ getRunningDownloads }} from "core/downloads";
 import {{ getInstalledMods }} from "core/mods";
 import {{ getPanelPosition }} from "core/panel";
 import {{ isFullScreen }} from "core/window";
-import {{ getOpenTabs, getShownTab }} from "core/tabs";
+import {{ getOpenTabs, getShownTab, getTabInFront, putTabInFront }} from "core/tabs";
 import {{ getTheme, setAppearance }} from "core/theme";
 export default class Reader extends View {{
   render() {{
@@ -363,7 +371,7 @@ fn every_kind_of_change_runs_only_the_mods_that_read_it(cx: &mut TestAppContext)
             what: "the tab on screen gets a title",
             make: &|cx| setup.web.set_title(on_screen, "On screen", cx),
             publishes: &["Tab", "Tabs"],
-            runs: &["reads-tab-list", "reads-shown-tab"],
+            runs: &["reads-tab-list", "reads-shown-tab", "reads-tab-in-front"],
         },
         // `ShownTab` is only which tab is on screen, not what is in it. Both tabs also note
         // when they were last seen, so `Tab` and `Tabs` are published too. It is all one
@@ -371,8 +379,16 @@ fn every_kind_of_change_runs_only_the_mods_that_read_it(cx: &mut TestAppContext)
         Change {
             what: "another tab comes on screen",
             make: &|cx| press_keys("ctrl-tab", cx),
-            publishes: &["ShownTab", "Tab", "Tabs"],
-            runs: &["reads-tab-list", "reads-shown-tab"],
+            publishes: &["ShownTab", "Tab", "TabInFront", "Tabs"],
+            runs: &["reads-tab-list", "reads-shown-tab", "reads-tab-in-front"],
+        },
+        // `TabInFront` is which tab shortcuts are about. A mod puts another in front of the
+        // shown one, such as one whose page it draws over it. Which tab is on screen stays.
+        Change {
+            what: "another tab is put in front",
+            make: &|cx| click_in("panel reads-tab-in-front", 20., 20., cx),
+            publishes: &["TabInFront"],
+            runs: &["reads-tab-in-front"],
         },
         // The icon of any website, which comes later than its page. It isn't part of `Tab`:
         // pages of one website can share an icon. There is one key for all icons, so a mod with

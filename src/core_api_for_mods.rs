@@ -251,6 +251,22 @@ fn make_core_tabs(caller: Caller) -> HostModule {
                 })
             }
         })
+        .function("getTabInFront", {
+            let caller = caller.clone();
+            move |_| {
+                caller.read_tabs(|tabs| {
+                    let in_front = tabs.in_front().and_then(|tab| tabs.tab(tab));
+                    in_front.map(plain_tab).into()
+                })
+            }
+        })
+        .function(
+            "putTabInFront",
+            caller.request_for_tab("putTabInFront", |browser, tab, _, window, cx| {
+                browser.put_in_front(tab, window, cx);
+                Ok(())
+            }),
+        )
         .function("openTab", {
             let caller = caller.clone();
             move |arguments| {

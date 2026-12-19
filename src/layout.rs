@@ -39,7 +39,7 @@ use crate::{
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, StyleRefinement,
+    NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement,
     Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
@@ -829,7 +829,7 @@ impl WindowLayout {
                     layout.update(cx, close).ok();
                 })
             };
-            let panel = self.render_floating_panel(open, floating.size, close.clone(), cx);
+            let panel = self.render_floating_panel(open, floating, close.clone(), cx);
             if open.blocks_window {
                 let shield = div()
                     .id("around the floating panel")
@@ -878,18 +878,25 @@ impl WindowLayout {
             FloatingPosition::TopRight => in_corner(area.items_start().justify_end()),
             FloatingPosition::BottomLeft => in_corner(area.items_end().justify_start()),
             FloatingPosition::BottomRight => in_corner(area.items_end().justify_end()),
+            FloatingPosition::Pages => PlacedOverArea {
+                area: self.area_of_pages.clone(),
+                strips_to_stay_beside: strips_over_pages.to_vec(),
+                contents: area.into_any_element(),
+            }
+            .into_any_element(),
         }
     }
 
-    /// `size` is `None` for a frameless one. That has a frame after all while something is
-    /// wrong with it.
+    /// A frameless one has a frame after all while something is wrong with it. One at
+    /// `pages` fills the page area, and shows what is behind it where the mod draws nothing.
     fn render_floating_panel(
         &self,
         open: &OpenFloatingPanel,
-        size: Option<Size<Pixels>>,
+        floating: &FloatingPanel,
         close: ClosePanel,
         cx: &App,
     ) -> AnyElement {
+        let size = floating.size;
         let about = About::Panel(open.panel.id.clone());
         let is_broken = self.problems.read(cx).text_about(&about).is_some();
         let draw_frame = |contents: AnyElement| {
@@ -900,6 +907,9 @@ impl WindowLayout {
             draw_floating_panel(title, contents, on_close, cx).flex_none()
         };
         let panel = match size {
+            None if floating.position == FloatingPosition::Pages => self
+                .render_panel(&open.panel, cx)
+                .bg(gpui::transparent_black()),
             Some(size) => draw_frame(
                 self.render_panel(&open.panel, cx)
                     .into_any_element(),

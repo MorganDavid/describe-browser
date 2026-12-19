@@ -420,7 +420,7 @@ fn connect_boxes(
         | Key::Downloads
         | Key::Layout
         | Key::FullScreen => {}
-        Key::Tabs | Key::Tab(_) | Key::ShownTab => {
+        Key::Tabs | Key::Tab(_) | Key::ShownTab | Key::TabInFront => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
         }

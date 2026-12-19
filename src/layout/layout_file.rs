@@ -65,10 +65,13 @@ pub(super) enum FloatingPosition {
     TopRight,
     BottomLeft,
     BottomRight,
+    /// Exactly over the page area, without a frame. The mod draws what is over the page,
+    /// such as a box with another tab's page in it.
+    Pages,
 }
 
-const NAMES_OF_POSITIONS: &str =
-    "\"center\", \"topLeft\", \"topRight\", \"bottomLeft\" or \"bottomRight\"";
+const NAMES_OF_POSITIONS: &str = "\"center\", \"topLeft\", \"topRight\", \"bottomLeft\", \
+     \"bottomRight\" or \"pages\"";
 
 /// If the file makes no sense, the page gets the whole window, so there is always something to
 /// show.
@@ -762,12 +765,33 @@ impl LayoutReader {
                 "{location}: needs a \"width\" and a \"height\", in pixels, such as 440"
             )),
         };
-        let is_frameless = panel.frameless.unwrap_or(false);
+        let position = match panel.position {
+            None => FloatingPosition::default(),
+            Some(position) => serde_json::from_value(position)
+                .map_err(|_| format!("{location}: \"position\" must be {NAMES_OF_POSITIONS}"))?,
+        };
+        let fills_pages = position == FloatingPosition::Pages;
+        if fills_pages {
+            for (name, given) in [
+                ("width", panel.width.is_some()),
+                ("height", panel.height.is_some()),
+                ("frameless", panel.frameless.is_some()),
+            ] {
+                if given {
+                    self.warnings.push(format!(
+                        "{location}: \"{name}\" is ignored, because a panel at \"pages\" is as \
+                         large as the page area, and has no frame"
+                    ));
+                }
+            }
+        }
+        let is_frameless = fills_pages || panel.frameless.unwrap_or(false);
         let size = match is_frameless {
             false => Some(size(
                 read("width", panel.width)?,
                 read("height", panel.height)?,
             )),
+            true if fills_pages => None,
             true => {
                 for (name, length) in [("width", panel.width), ("height", panel.height)] {
                     if length.is_some() {
@@ -779,11 +803,6 @@ impl LayoutReader {
                 }
                 None
             }
-        };
-        let position = match panel.position {
-            None => FloatingPosition::default(),
-            Some(position) => serde_json::from_value(position)
-                .map_err(|_| format!("{location}: \"position\" must be {NAMES_OF_POSITIONS}"))?,
         };
         // Different from the usual one, so that a mod can be in a row and float too.
         let id = panel.id.unwrap_or_else(|| format!("floating {mod_id}"));
@@ -1039,6 +1058,28 @@ mod tests {
         assert_eq!(first.position, FloatingPosition::Center);
         assert!(first.closes_on_click_outside && !first.panel.is_frameless);
         assert_eq!(layout.menu, MenuItems::default());
+    }
+
+    #[test]
+    fn a_panel_at_pages_needs_no_size_and_has_no_frame() {
+        let (_, layout) = choose(
+            r#"{ "pages": true, "floating": [
+                { "mod": "a", "position": "pages", "closeOnClickOutside": false },
+                { "mod": "b", "position": "pages", "width": 9, "frameless": false }
+            ] }"#,
+        );
+        assert!(layout.error.is_none());
+        let [a, b] = &layout.tree.floating[..] else {
+            panic!("there are two");
+        };
+        for panel in [a, b] {
+            assert_eq!(panel.position, FloatingPosition::Pages);
+            assert!(panel.panel.is_frameless && panel.size.is_none());
+        }
+        assert!(!a.closes_on_click_outside && b.closes_on_click_outside);
+        assert_eq!(layout.warnings.len(), 2, "{:?}", layout.warnings);
+        assert!(layout.warnings[0].contains("\"width\" is ignored"));
+        assert!(layout.warnings[1].contains("\"frameless\" is ignored"));
     }
 
     #[test]
