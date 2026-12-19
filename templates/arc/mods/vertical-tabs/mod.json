@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Vertical tabs",
+  "description": "The list of your open tabs, with pins and folders. Drag a tab to move it, or right-click it for a menu.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

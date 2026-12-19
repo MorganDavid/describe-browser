@@ -73,7 +73,7 @@ const MOST_WATCHED_FILES_OF_ANY_TYPE: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
 /// What a new config can be copied from. A copy of each is in `reference/templates/`.
-const TEMPLATES: [&str; 3] = ["vertical-tabs", "horizontal-tabs", "windows-98"];
+const TEMPLATES: [&str; 4] = ["vertical-tabs", "horizontal-tabs", "windows-98", "arc"];
 /// The templates that a new user chooses from, on the first start screen. The others are only
 /// in the menu, for people who know the browser already.
 const TEMPLATES_FOR_NEW_USERS: [&str; 2] = ["vertical-tabs", "horizontal-tabs"];

@@ -588,7 +588,7 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(
         templates,
-        ["Vertical tabs…", "Horizontal tabs…", "Windows 98…"]
+        ["Vertical tabs…", "Horizontal tabs…", "Windows 98…", "Arc style…"]
     );
     choose_menu_item(MENU, ITEM, window);
     let (title, message) = window.pending_prompt().unwrap();

@@ -340,3 +340,16 @@ fn the_frame_moves_the_window_with_the_tabs_hidden(cx: &mut TestAppContext) {
     let top = bounds_of("panel frame-top", cx);
     drag_to(top.center(), top.center() + point(px(9.), px(9.)), cx);
 }
+
+/// It is `vertical-tabs` with a theme of its own, so only what is different is tested.
+#[gpui::test]
+fn the_arc_template_is_vertical_tabs_in_a_lavender_frame(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_config_from_template(&folder, "arc");
+    let (setup, cx) = open_in(folder, cx);
+    open_first_tab_from_search_box(cx);
+    assert_eq!(setup.web.corner_radius_of_pages.get(), 10.);
+    assert_eq!(bounds_of(TABS, cx).size.width, px(264.));
+    assert_eq!(bounds_of("panel frame-left", cx).size.width, px(8.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
