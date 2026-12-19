@@ -22,7 +22,7 @@ use crate::{
     layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
     menu_bar::{
-        MenuBar, OpenAgainAfterQuitting, OpenPageToCheckForUpdates, ShowHowToModifyBrowser,
+        MenuBar, OpenAgainAfterQuitting, OpenPageToCheckForUpdates, ShowModifyYourBrowserPage,
         WhatFixedItemsCall, show_only_quit,
     },
     mod_finder::ModFinder,
@@ -467,7 +467,7 @@ fn connect_boxes(
     };
     cx.subscribe(&downloads, pass_on_download).detach();
 
-    let show_how_to_modify_browser = show_tab_from_menu(HOW_TO_MODIFY_BROWSER, &browser, window);
+    let show_modify_your_browser_page = show_tab_from_menu(HOW_TO_MODIFY_BROWSER, &browser, window);
     let open_page_to_check_for_updates =
         open_new_tab_from_menu(PAGE_TO_CHECK_FOR_UPDATES, &browser, window);
     let browser_for_live_reload = browser.clone();
@@ -490,7 +490,7 @@ fn connect_boxes(
         WhatFixedItemsCall {
             count_running_downloads,
             open_again_after_quitting,
-            show_how_to_modify_browser,
+            show_modify_your_browser_page,
             open_page_to_check_for_updates,
         },
         window.window_handle(),
@@ -606,7 +606,7 @@ fn show_tab_from_menu(
     address: &'static str,
     browser: &Entity<Browser>,
     window: &Window,
-) -> ShowHowToModifyBrowser {
+) -> ShowModifyYourBrowserPage {
     let (browser, window) = (browser.downgrade(), window.window_handle());
     Box::new(move |cx| {
         let browser = browser.clone();
