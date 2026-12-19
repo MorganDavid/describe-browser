@@ -20,10 +20,13 @@ echo "$DEVELOPER_ID_CERTIFICATE_P12_BASE64" | base64 --decode >"$certificate_fil
 security import "$certificate_file" -k "$keychain" -f pkcs12 \
     -P "$DEVELOPER_ID_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
 rm "$certificate_file"
-# Apple's intermediate certificate, without which the certificate isn't valid.
-curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer \
-    -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
-security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
+# Apple's intermediate certificate, without which the certificate isn't valid. A .p12 from
+# Keychain Access often has it already, and importing it twice fails, so only when it's missing.
+if ! security find-certificate -c "Developer ID Certification Authority" "$keychain" >/dev/null 2>&1; then
+    curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer \
+        -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+    security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain"
+fi
 
 # So that codesign can use the key without a dialog, which nobody could answer.
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" \
