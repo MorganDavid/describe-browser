@@ -13,6 +13,7 @@ mod list_row;
 mod panel_header;
 mod rotating_icon;
 mod site_icon;
+mod system_traffic_light_buttons;
 
 pub use icons::Icons;
 pub use inputs::is_text_field_focused;
@@ -74,6 +75,9 @@ pub fn make_components_for_mods() -> FrozenComponentRegistry {
         components.register(list_row::describe_list_row())?;
         components.register(site_icon::describe_site_icon())?;
         components.register(image::describe_image())?;
+        components.register(
+            system_traffic_light_buttons::describe_system_traffic_light_buttons(),
+        )?;
         components.register_state(inputs::describe_state_of_text_field())?;
         components.register(inputs::describe_text_field())?;
         components.register(inputs::describe_switch())?;
