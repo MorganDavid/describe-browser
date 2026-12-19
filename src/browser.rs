@@ -1,6 +1,6 @@
 //! Everything you can do with tabs. It keeps the tab store and the live pages
 //! in step, and is the only code that changes either. A tab that shows a mod has no page:
-//! the layout draws it. See docs/19-mods-in-tabs-plan.md.
+//! the layout draws it. See plans/19-mods-in-tabs-plan.md.
 
 mod text_in_page;
 mod unloading_tabs;

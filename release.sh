@@ -84,7 +84,7 @@ stop_if_this_version_has_no_change_notes() {
 
 stop_if_there_is_no_developer_id_certificate() {
     if ! security find-identity -v -p codesigning | grep -q "$signing_identity"; then
-        stop "no valid \"$signing_identity\" certificate in a keychain. See docs/31-ready-for-release-plan.md"
+        stop "no valid \"$signing_identity\" certificate in a keychain. See plans/31-ready-for-release-plan.md"
     fi
 }
 

@@ -1,6 +1,6 @@
 //! Opens the password manager of macOS on a login field, and shows its key there. macOS
 //! draws both, asks for Touch ID and types into the page. The browser never gets a password,
-//! and never learns what you picked. See docs/27-passwords-without-apples-approval-plan.md.
+//! and never learns what you picked. See plans/27-passwords-without-apples-approval-plan.md.
 //!
 //! Two names here aren't in Apple's headers: the selector below, and the one that `PageObserver`
 //! hears a click on the key with. Without the first there is no key, and without the second

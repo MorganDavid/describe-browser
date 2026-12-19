@@ -1,6 +1,6 @@
 //! What data mods can decide: the names of the questions, their types, the plain data
 //! that comes with each, and which answers are allowed. See
-//! docs/12-hooks-plan.md#all-decisions.
+//! plans/12-hooks-plan.md#all-decisions.
 
 use super::{SCHEMES_OF_PAGES, core_data::to_json, is_address_of_page, plain_tab};
 use crate::{

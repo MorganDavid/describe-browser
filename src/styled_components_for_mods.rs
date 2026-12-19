@@ -2,7 +2,7 @@
 //! and the icons and font that ship with the app. Also the box around a floating panel, which
 //! the browser draws itself from the same parts. It is the only box that knows
 //! gpui-component's parts. Their colours come from the theme by themselves. See
-//! docs/14-themes-plan.md#styled-components.
+//! plans/14-themes-plan.md#styled-components.
 
 mod buttons;
 mod describe_to_mods;

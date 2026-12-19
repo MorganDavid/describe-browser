@@ -1,6 +1,6 @@
 //! Decides which tabs give back the memory of their page. It only decides: it has no state,
 //! no timer and no WebKit, and changes nothing. Facts go in, tabs to unload come out. See
-//! docs/32-unloading-idle-tabs-plan.md#the-rules.
+//! plans/32-unloading-idle-tabs-plan.md#the-rules.
 
 mod settings_file;
 

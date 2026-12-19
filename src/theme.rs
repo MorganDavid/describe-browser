@@ -1,7 +1,7 @@
 //! Knows how everything in the window is coloured, and with what font. It is the only
 //! box that understands theme files and works out colours. What it decides reaches
 //! gpui-component, and through that gpui-base, so that their parts follow too. See
-//! docs/14-themes-plan.md.
+//! plans/14-themes-plan.md.
 
 mod choose_themes;
 mod colors;

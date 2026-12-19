@@ -2,7 +2,7 @@
 //! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
 //! `core/page`, `core/downloads`, `core/setup-folder` and `core/actions`. Only plain data goes through. Also
 //! `core/component-library`, which is JavaScript that uses those. See
-//! docs/03-tabs.md and docs/11-data-mods-plan.md.
+//! plans/03-tabs.md and plans/11-data-mods-plan.md.
 
 mod component_library;
 mod core_actions;

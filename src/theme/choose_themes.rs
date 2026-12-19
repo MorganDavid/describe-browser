@@ -1,5 +1,5 @@
 //! Reads the `config.json` of the config in use, and chooses the two themes it asks for. See
-//! docs/14-themes-plan.md#choosing-one and docs/22-configs-plan.md.
+//! plans/14-themes-plan.md#choosing-one and plans/22-configs-plan.md.
 
 use super::theme_file::{LoadedTheme, USUAL_FONT};
 use crate::mod_finder::{TextFile, ThemeFiles};
