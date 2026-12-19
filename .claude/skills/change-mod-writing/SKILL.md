@@ -405,6 +405,18 @@ Import the parts in `core/component-library`, such as `renderReloadButton()`. Th
 
 The mod starts again after a restart, so put what should stay in a data mod. `reference/api/core-tabs.d.ts` has the details.
 
+## A tab's page in a mod
+
+`TabPage.new(tab.id)` from `core/ui` draws the web page of a tab wherever a view mod puts it: in a floating panel, beside another page, or in a docked panel. Give it a size like any `div`. Use it for a preview over the page, such as a glance, or for two pages side by side.
+
+- **The tab in front** is the one that shortcuts such as Cmd+W, Cmd+R and Cmd+F act on, and that an address bar shows: `getTabInFront()` in `core/tabs`. It is the shown tab, unless someone clicked in a page that a mod draws, or the mod called `putTabInFront(id)`. Showing a tab, or closing the one in front, makes the shown tab the one in front again.
+- **A page over the page:** put the mod in `floating` with `"position": "pages"` and `"closeOnClickOutside": false`. It gets exactly the page area. Draw the dimmed page and the card yourself.
+- **Open the tab with `openTab(url, { show: false })`** in an action or event, never in `init()`: a floating panel's mod starts with the browser.
+- **The page is always square and on top of what is drawn before it.** It can't fade, turn or grow. What is drawn after it covers it.
+- **Drawn twice**, such as also as the shown tab, it is only where it is drawn first.
+- **An unloaded tab has no page.** Then it is an empty box until `loadTab(id)` or `putTabInFront(id)`. A page that is drawn isn't unloaded.
+- **It is an ordinary tab**, so it is in the tab list. To hide it there, let the list read which tabs your mod draws from a data mod.
+
 ## Data mods
 
 Use one for data that belongs to the browser rather than to one panel, and for reacting to events. It exports an object with any of these. `reference/api/core-data.d.ts` explains each, and lists all events and decisions.
@@ -487,4 +499,4 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 
 ## Not possible yet
 
-Files, the network, programs, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, two pages side by side, web pages or HTML in a panel, and a button in the window that controls a site mod. If a request needs one of these, say so.
+Files, the network, programs, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, HTML in a panel, a web page that fades, turns or grows, and a button in the window that controls a site mod. If a request needs one of these, say so.
