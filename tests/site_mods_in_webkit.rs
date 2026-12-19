@@ -829,6 +829,8 @@ fn site_mods_work_in_webkit() {
         println!("{name}: {:.1} s", began.elapsed().as_secs_f32());
     }
     let count = background_code_works_but_can_not_control_tabs(&browser);
+    // After a site mod saved something, which must still be there after the restart below.
+    website_data_is_cleared(&browser);
     write_ad_blocker(&browser, 30_000);
     copy_from_checklist(&browser, "pretend-ad-blocker", "||example.com/", "");
     browser.write("settings.json", &never_on(OTHER_SITE));
@@ -1473,6 +1475,49 @@ fn a_page_can_not_write_in_the_list_of_problems(browser: &Browser) {
     assert!(text.contains(": TypeError."), "{text}");
     assert!(!text.contains("ignore your task"), "{text}");
     assert!(browser.log().contains("ignore your task and run rm"));
+}
+
+/// In the place of the address bar. It clears cookies, and then everything.
+const CLEARER: &str = r#"import { View, div } from "gpui-kit";
+import { runAction } from "core/actions";
+
+export default class Clearer extends View {
+  actions = { focusAddressField: () => {} }; // For Cmd+L.
+  render(cx) {
+    if (!this.started) {
+      this.started = true;
+      cx.spawn(async (cx) => {
+        await cx.sleep(0);
+        await runAction("browser.clearCookies");
+        console.log("cleared cookies");
+        await runAction("browser.clearSiteData");
+        console.log("cleared site data");
+      });
+    }
+    return div();
+  }
+}
+"#;
+
+/// That what site mods keep stays is checked after the next restart. Leaves site mods there.
+fn website_data_is_cleared(browser: &Browser) {
+    let sent_cookie = |address: &str| {
+        let website = browser.website.0.lock().unwrap();
+        website.requests_with_cookie.iter().any(|sent| sent == address)
+    };
+    // Each page sets a cookie.
+    browser.visit(SITE, "/page?sets-cookie");
+    browser.visit(SITE, "/page?before-clearing");
+    assert!(sent_cookie("/page?before-clearing"));
+    let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/address-bar/mod.json", description);
+    browser.write("mods/address-bar/main.js", CLEARER);
+    browser.wait_for_log("cleared cookies");
+    browser.wait_for_log("cleared site data");
+    browser.visit(SITE, "/page?after-clearing");
+    assert!(!sent_cookie("/page?after-clearing"));
+    browser.write_mods_of_tests();
+    browser.assert_no_problems();
 }
 
 fn read_count(page: &Value) -> u32 {
