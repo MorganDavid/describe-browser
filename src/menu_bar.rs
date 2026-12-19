@@ -28,12 +28,15 @@ pub type CountRunningDownloads = Box<dyn Fn(&App) -> usize>;
 pub type OpenAgainAfterQuitting = Rc<dyn Fn(&Path, bool) -> anyhow::Result<()>>;
 /// Shows the page that explains how to modify the browser.
 pub type ShowHowToModifyBrowser = Box<dyn Fn(&mut App)>;
+/// Opens the page where a newer version of the browser can be downloaded, in a new tab.
+pub type OpenPageToCheckForUpdates = Box<dyn Fn(&mut App)>;
 
 /// What the fixed items need from other boxes.
 pub struct WhatFixedItemsCall {
     pub count_running_downloads: CountRunningDownloads,
     pub open_again_after_quitting: OpenAgainAfterQuitting,
     pub show_how_to_modify_browser: ShowHowToModifyBrowser,
+    pub open_page_to_check_for_updates: OpenPageToCheckForUpdates,
 }
 
 actions!(
@@ -97,6 +100,15 @@ struct HowToModifyBrowser {
     owner: EntityId,
 }
 
+/// Opens the page where a newer version can be downloaded. It is a fixed item, so that it
+/// works with any config.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = describe_browser, no_json)]
+struct CheckForUpdates {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+}
+
 pub struct MenuBar {
     actions: Rc<Actions>,
     problems: Entity<ProblemList>,
@@ -133,6 +145,7 @@ impl MenuBar {
             count_running_downloads,
             open_again_after_quitting,
             show_how_to_modify_browser,
+            open_page_to_check_for_updates,
         } = what_fixed_items_call;
         listen_to_fixed_items(mod_finder, &open_again_after_quitting, cx);
         let this = cx.new(|_| Self {
@@ -189,6 +202,13 @@ impl MenuBar {
                 return cx.propagate();
             }
             show_how_to_modify_browser(cx);
+        });
+        let menu_bar = this.entity_id();
+        cx.on_action(move |chosen: &CheckForUpdates, cx| {
+            if chosen.owner != menu_bar {
+                return cx.propagate();
+            }
+            open_page_to_check_for_updates(cx);
         });
         this.update(cx, |this, cx| this.show_menus(cx));
         this
@@ -408,7 +428,7 @@ impl MenuBar {
         mods.push(restart);
         let tabs = self.describe_items(&self.items.tabs, cx);
         let mut menus = vec![
-            describe_menu_of_the_app(),
+            describe_menu_of_the_app_with_check_for_updates(owner),
             // macOS sends these to whatever has focus, including the page.
             Menu::new("Edit").items([
                 gpui::MenuItem::os_action("Cut", Cut, OsAction::Cut),
@@ -534,6 +554,15 @@ pub fn show_only_quit(cx: &mut App) {
 
 fn describe_menu_of_the_app() -> Menu {
     Menu::new("Describe").items([gpui::MenuItem::action("Quit Describe", Quit)])
+}
+
+/// Once there is a browser, it can open the page in a tab.
+fn describe_menu_of_the_app_with_check_for_updates(owner: EntityId) -> Menu {
+    Menu::new("Describe").items([
+        gpui::MenuItem::action("Check for Updates…", CheckForUpdates { owner }),
+        gpui::MenuItem::separator(),
+        gpui::MenuItem::action("Quit Describe", Quit),
+    ])
 }
 
 /// In the menu bar, because no mod can break that.

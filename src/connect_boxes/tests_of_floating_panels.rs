@@ -136,7 +136,10 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
             .collect()
     };
     let expected = [
-        ("Describe", items(&["Quit Describe"])),
+        (
+            "Describe",
+            items(&["Check for Updates…", "-", "Quit Describe"]),
+        ),
         ("Edit", items(&["Cut", "Copy", "Paste", "Select All"])),
         (
             "Tabs",
@@ -171,6 +174,22 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
     choose_menu_item("Mods", "Show All Mods…", cx);
     assert!(is_floating_panel_open(cx));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Each time in a tab of its own, also in a config without menu items of its own.
+#[gpui::test]
+fn check_for_updates_opens_the_website_in_a_new_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with(Some(r#"{ "pages": true }"#), &[], cx);
+    for opened in 1..=2 {
+        let tabs = setup.web.open_tabs().len();
+        assert!(can_choose("Describe", "Check for Updates…", cx));
+        choose_menu_item("Describe", "Check for Updates…", cx);
+        assert_eq!(setup.web.open_tabs().len(), tabs + 1, "time {opened}");
+        let newest = *setup.web.open_tabs().last().unwrap();
+        let calls = setup.web.calls(newest);
+        let website = "https://describebrowser.com";
+        assert!(calls.iter().any(|call| call.contains(website)), "{calls:?}");
+    }
 }
 
 #[gpui::test]
