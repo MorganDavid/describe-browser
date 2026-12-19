@@ -2,7 +2,7 @@
 //! `shortcuts.json`, `config.json` and themes. A mod may be a link to one in the app, which also
 //! has shortcuts, themes and the templates that new configs are copied from. Also reads
 //! `settings.json`, at the top of the setup folder. Nothing else knows where they live, or how
-//! `mod.json` is read. See docs/22-configs-plan.md.
+//! `mod.json` is read. See plans/22-configs-plan.md.
 
 mod configs_from_templates;
 mod reference_folder;

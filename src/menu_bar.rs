@@ -1,7 +1,7 @@
 //! The menus of the app. It is the only box that sets them: the fixed items, which no mod
 //! or layout can change, and those that `layout.json` adds. What an item does is up to the
-//! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also lists the
-//! configs, makes new ones from templates, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
+//! actions box. See plans/16-installed-mods-list-plan.md#menu-items. It also lists the
+//! configs, makes new ones from templates, and restarts the browser into the one you choose: see plans/22-configs-plan.md.
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},

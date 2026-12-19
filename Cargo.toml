@@ -15,7 +15,7 @@ dispatch2 = "0.3"
 futures = "0.3"
 # test-support is for `describe-browser shot`: it is the only way to have GPUI draw
 # into a picture. In the app it changes nothing else that matters, but check that
-# again when upgrading. See stage 6 in docs/10-mvp.md.
+# again when upgrading. See stage 6 in plans/10-mvp.md.
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 # runtime_shaders compiles Metal shaders at launch, so Xcode isn't needed.
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "runtime_shaders", "test-support"] }

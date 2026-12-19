@@ -1,6 +1,6 @@
 //! What a new user sees instead of a browser: "This is just the beginning", with a card for each
 //! template. It only asks. What choosing one does is up to whoever opens it, so it knows no
-//! files and no browser. See docs/22-configs-plan.md#templates-and-app-mods.
+//! files and no browser. See plans/22-configs-plan.md#templates-and-app-mods.
 
 use crate::{
     layout::render_strip_that_moves_window,

@@ -1,6 +1,6 @@
 //! Decides when a hidden panel slides in because the mouse is at its edge, and when it slides
 //! out again. Only the rules: it knows nothing about panels, views or GPUI's window. The
-//! numbers are in docs/25-panels-that-show-at-the-edge-plan.md too, under their requirements.
+//! numbers are in plans/25-panels-that-show-at-the-edge-plan.md too, under their requirements.
 
 use super::layout_file::EdgeOfWindow;
 use gpui::{Axis, Pixels, Point, Size, px};
