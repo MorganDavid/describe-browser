@@ -21,7 +21,7 @@ In this document, **tested** means on this Mac, **read** means in GitHub's or Ap
 1. On `main`, set the new version in `Cargo.toml` (`0.2.0`), and write the notes under `## 0.2.0` in `CHANGELOG.md`. Commit.
 2. Run the browser tests locally (`cargo test`), which CI can't run.
 3. `git push origin main:release`. That is the button.
-4. About 15–30 minutes later (inferred, measure it), the release is on `github.com/MorganDavid/change-browser/releases`, and the website's link gives the new `.dmg`.
+4. About 15–30 minutes later (inferred, measure it), the release is on `github.com/MorganDavid/describe-browser/releases`, and the website's link gives the new `.dmg`.
 
 If it fails, nothing is published. Fix it on `main` and push to `release` again, or press **Re-run** on the workflow if it was GitHub's fault (such as Apple's notary service being slow).
 
@@ -134,11 +134,11 @@ Anyone who can push to `release` can publish a signed app as you. Today that is 
 
 **The link on the website:**
 
-`https://github.com/MorganDavid/change-browser/releases/latest/download/Describe.dmg`
+`https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg`
 
 GitHub sends this to the newest release's file of that name (read), so the website never changes. That's why the file has no version in its name. The version is on the release page and in About describe-browser.
 
-**The releases page:** `https://github.com/MorganDavid/change-browser/releases`, with the notes of each version. Link to it from the website as "What's new" or "Older versions".
+**The releases page:** `https://github.com/MorganDavid/describe-browser/releases`, with the notes of each version. Link to it from the website as "What's new" or "Older versions".
 
 **Plan 31's Check for Updates** can open either the website's download page, as planned, or this releases page.
 
