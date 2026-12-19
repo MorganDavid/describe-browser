@@ -131,6 +131,16 @@ const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" 
 <script>
 document.cookie = "who=you; path=/";
 window.loaded = window.loaded ?? [];
+// WebKit says whether a video may float only once one plays: off, a site's button fails.
+if (location.search.startsWith("?float")) (async () => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 16, height: 16 });
+  setInterval(() => canvas.getContext("2d").fillRect(0, 0, 16, Math.random() * 16), 30);
+  const video = Object.assign(document.createElement("video"), { muted: true, srcObject: canvas.captureStream() });
+  document.documentElement.append(video);
+  await video.play();
+  window.canFloatVideo = video.webkitSupportsPresentationMode("picture-in-picture");
+  tell();
+})();
 const id = String(Math.random());
 // WebKit gives a page its own copy of this list, made when the page first looks. What another
 // script adds later isn't in it, so the page must not look too early.
@@ -145,6 +155,7 @@ const look = () => ({
   loaded: window.loaded,
   isDark: matchMedia("(prefers-color-scheme: dark)").matches,
   canFillScreen: document.fullscreenEnabled,
+  canFloatVideo: window.canFloatVideo,
   highlights: !mayReadHighlights ? [] : [...CSS.highlights].sort(([one], [other]) => one.localeCompare(other)).map(([name, ranges]) => ({
     color: getComputedStyle(document.body, `::highlight(${name})`).backgroundColor,
     texts: [...ranges].map((range) =>
@@ -925,6 +936,10 @@ fn a_page_that_fails_shows_why(browser: &Browser) {
 /// Not a site mod either. The first one was saved by a tab that had nothing else to show.
 fn files_are_downloaded(browser: &Browser) {
     browser.wait_for_file("home/Downloads/report.txt");
+    let video = browser.visit_until(SITE, "/page?float", |page| {
+        page["canFloatVideo"].is_boolean()
+    });
+    assert_eq!(video["canFloatVideo"], true);
     let page = browser.visit(SITE, "/page?download");
     assert_eq!(page["canFillScreen"], true);
     // It doesn't replace the first, and the page stays.

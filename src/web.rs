@@ -47,8 +47,8 @@ use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureState, WKMediaCaptureType, WKMediaPlaybackState,
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters,
-    WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration,
-    WKWebsiteDataStore, WKWindowFeatures,
+    WKPermissionDecision, WKPreferences, WKSecurityOrigin, WKUIDelegate, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 use questions_of_page::{
     describe_choice_of_files, describe_message, describe_request_for_text,
@@ -159,6 +159,7 @@ impl WebEngine for WebKit {
             preferences.setJavaScriptCanOpenWindowsAutomatically(false);
             // WebKit doesn't let pages fill the screen by itself.
             preferences.setElementFullscreenEnabled(true);
+            let_videos_float_in_picture_in_picture(&preferences);
             configuration
         };
         let_script_into_pages_of(&configuration, self.main_thread);
@@ -473,6 +474,18 @@ fn find_failed_address(error: &NSError) -> Option<Retained<NSURL>> {
     let key = unsafe { NSURLErrorFailingURLErrorKey };
     let url = error.userInfo().objectForKey(key)?;
     url.downcast::<NSURL>().ok()
+}
+
+/// On macOS WebKit has picture in picture off, and pages can't turn it on. Safari's way,
+/// not in Apple's headers, so it is checked first.
+fn let_videos_float_in_picture_in_picture(preferences: &WKPreferences) {
+    let private = sel!(_setAllowsPictureInPictureMediaPlayback:);
+    // SAFETY: We are on the main thread, and the method takes a BOOL.
+    unsafe {
+        if preferences.respondsToSelector(private) {
+            let _: () = msg_send![preferences, _setAllowsPictureInPictureMediaPlayback: true];
+        }
+    }
 }
 
 /// Shows this page in the place of the one at `url`, and under its address, so that the
