@@ -205,6 +205,8 @@ struct Website {
     requests: Vec<String>,
     /// The address of each request that came with a cookie.
     requests_with_cookie: Vec<String>,
+    /// The address of each request, with the user agent that it came with.
+    user_agents_of_requests: Vec<(String, String)>,
 }
 
 type SharedWebsite = Arc<(Mutex<Website>, Condvar)>;
@@ -234,6 +236,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
     reader.read_line(&mut first_line).ok()?;
     let address = first_line.split(' ').nth(1)?.to_string();
     let (mut host, mut length, mut has_cookie) = (String::new(), 0, false);
+    let mut user_agent = String::new();
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).ok()?;
@@ -243,6 +246,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
         match &*name.to_lowercase() {
             "cookie" => has_cookie = true,
             "host" => host = value.trim().into(),
+            "user-agent" => user_agent = value.trim().into(),
             "content-length" => length = value.trim().parse().ok()?,
             _ => {}
         }
@@ -252,9 +256,13 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
 
     let (state, news) = &**website;
     let port = state.lock().ok()?.port;
-    if has_cookie {
+    {
         let mut state = state.lock().ok()?;
-        state.requests_with_cookie.push(address.clone());
+        if has_cookie {
+            state.requests_with_cookie.push(address.clone());
+        }
+        let request = (address.clone(), user_agent);
+        state.user_agents_of_requests.push(request);
     }
     let page = address.split('?').next()?;
     let mut kind = "text/html";
@@ -795,10 +803,14 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 16] = [
+    let checks: [(&str, Check); 17] = [
         ("files are downloaded", files_are_downloaded),
         ("a page that fails shows why", a_page_that_fails_shows_why),
         ("icons are found", icons_are_found_without_cookies),
+        (
+            "pages and icons say Safari, then Describe",
+            pages_and_icons_say_safari_and_then_describe_browser,
+        ),
         ("back and forward", a_tab_knows_whether_it_can_go_back),
         ("pages follow the theme", pages_are_as_dark_as_the_theme),
         ("login fields have a key", login_fields_have_a_key),
@@ -1302,6 +1314,29 @@ fn icons_are_found_without_cookies(browser: &Browser) {
     assert!(with_cookie.iter().any(|address| address == "/told"));
     let is_icon = |address: &String| address.ends_with("icon.svg");
     assert!(!with_cookie.iter().any(is_icon), "{with_cookie:?}");
+}
+
+/// Websites such as Google send a plain page to a browser that doesn't say it is Safari.
+/// After `icons_are_found_without_cookies`, which asks for both.
+fn pages_and_icons_say_safari_and_then_describe_browser(browser: &Browser) {
+    let website = browser.website.0.lock().unwrap();
+    let user_agent_of = |is_it: &dyn Fn(&str) -> bool| {
+        let requests = website.user_agents_of_requests.iter();
+        let mut found = requests.filter(|(address, _)| is_it(address));
+        found
+            .next()
+            .map(|(_, user_agent)| user_agent.clone())
+            .unwrap()
+    };
+    let of_page = user_agent_of(&|address| address == "/page?icon");
+    let of_icon = user_agent_of(&|address| address.ends_with("icon.svg"));
+    let safari_then_us = format!(
+        "Version/18.0 Safari/605.1.15 DescribeBrowser/{}",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(of_page.starts_with("Mozilla/5.0 (Macintosh;"), "{of_page}");
+    assert!(of_page.ends_with(&safari_then_us), "{of_page}");
+    assert_eq!(of_icon, of_page);
 }
 
 /// In the place of the address bar. It goes to a page, back, and to another page, and

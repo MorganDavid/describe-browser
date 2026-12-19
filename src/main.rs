@@ -33,6 +33,7 @@ mod tabs;
 #[cfg(test)]
 mod temporary_folder;
 mod theme;
+mod user_agent;
 mod web;
 mod window_picture;
 

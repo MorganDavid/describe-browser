@@ -18,6 +18,7 @@ use crate::{
     site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
     tabs::{Live, ShownInTab, TabId},
+    user_agent::USER_AGENT_THAT_WEBSITES_SEE,
 };
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
@@ -245,6 +246,7 @@ impl WebKitPage {
             // Swipe with two fingers to go back or forward, and pinch to zoom, as in Safari.
             web_view.setAllowsBackForwardNavigationGestures(true);
             web_view.setAllowsMagnification(true);
+            web_view.setCustomUserAgent(Some(&NSString::from_str(USER_AGENT_THAT_WEBSITES_SEE)));
             for key in observed_keys() {
                 web_view.addObserver_forKeyPath_options_context(
                     &observer,
