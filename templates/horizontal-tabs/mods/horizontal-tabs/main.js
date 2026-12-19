@@ -19,6 +19,7 @@ import {
   ContextMenu,
   renderBackAndForwardButtons,
   renderDownloadsButton,
+  renderEmptySpaceForWindowButtonsIfInCorner,
   renderReloadButton,
   renderWindowDragArea,
   renderWithRightClickMenu,
@@ -123,6 +124,8 @@ export default class HorizontalTabs extends View {
       .on_mouse_up("left", (event, cx) => this.drop(cx))
       // First, so that it is behind everything. Every blank part is this one.
       .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
+      // Room for the buttons of macOS, while this bar is in their corner.
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
       .child(this.renderPageButtons())
       .child(this.renderTabs())
       .child(this.renderNewTabButton())

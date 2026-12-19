@@ -96,7 +96,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### What is at the top of the window, beside the red, yellow and green buttons
 
 - Edit: the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/` or `horizontal-tabs/`
-- Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved
+- Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved. A panel there keeps them free with `renderEmptySpaceForWindowButtonsIfInCorner()`, and draws what is behind them
 
 ### The start page, the search engine, what typed text means
 

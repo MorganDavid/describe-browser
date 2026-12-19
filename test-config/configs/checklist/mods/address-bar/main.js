@@ -7,6 +7,7 @@ import {
   AddressField,
   renderBackAndForwardButtons,
   renderDownloadsButton,
+  renderEmptySpaceForWindowButtonsIfInCorner,
   renderNewTabButton,
   renderReloadButton,
 } from "core/component-library";
@@ -25,6 +26,8 @@ export default class AddressBar extends View {
 
   render() {
     return h_flex().relative().size_full().px(8).gap(4)
+      // Room for the buttons of macOS, when the tabs at the left are hidden.
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
       .child(renderBackAndForwardButtons())
       .child(renderReloadButton())
       .child(this.addressField.render())

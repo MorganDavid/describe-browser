@@ -78,7 +78,8 @@ impl TabSaver {
             | Key::SiteIcons
             | Key::ConfigImages
             | Key::Downloads
-            | Key::Layout => {}
+            | Key::Layout
+            | Key::FullScreen => {}
         };
         when_something_changes(save_soon, cx);
         this

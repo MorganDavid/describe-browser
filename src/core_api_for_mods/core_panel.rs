@@ -14,13 +14,17 @@ pub(super) fn make_core_panel(caller: Caller) -> HostModule {
         .declarations(read_types_inside_module(TYPES_FOR_CORE_PANEL))
         .function("getPanelPosition", {
             let caller = caller.clone();
-            move |_| {
+            move |arguments| {
+                let options = arguments.get(0);
+                let include_hidden = options.and_then(|options| options.get("includeHidden"));
+                let include_hidden = include_hidden.and_then(HostValue::as_bool).unwrap_or(false);
                 read(Key::Layout);
                 let layout = caller.window_layout.upgrade();
                 let layout = layout.ok_or_else(|| HostError::new("the browser is closing"))?;
                 let panel_id = caller.calling_mod.panel_id.as_deref().unwrap_or_default();
                 with_app(|cx| {
-                    let position = layout.read(cx).find_position_of_panel(panel_id);
+                    let layout = layout.read(cx);
+                    let position = layout.find_position_of_panel(panel_id, include_hidden);
                     Ok(position.map_or(HostValue::Null, describe_position_of_panel))
                 })
             }
