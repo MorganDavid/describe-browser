@@ -4,7 +4,7 @@
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*};
 use crate::{
-    browser::{LinkPress, PageEvent},
+    browser::{LinkPress, PageEvent, WebsiteData},
     fake_web_engine::make_icon_file,
     page_questions::{Asks, Devices, PageQuestion, TextDialog, WaitingAnswer},
     site_icons::{PageIconEvent, SiteIconNow, look_up_icon},
@@ -2653,6 +2653,25 @@ fn a_mod_in_a_loop_is_stopped(cx: &mut TestAppContext) {
         cx,
     );
     assert!(setup.web.calls(tab).last().unwrap().starts_with("zoom"));
+}
+
+/// Whether you are logged out needs a real website, and that what site mods keep stays needs
+/// WebKit. That the panel waits for the engine is tested in tests_of_core_actions.rs.
+#[gpui::test]
+fn clear_cookies_and_site_data(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let website_data = setup.web.website_data.clone();
+    const CLEAR: &str = "panel clear-website-data-panel";
+    click_in(CLEAR, 57., 24., cx);
+    assert_eq!(website_data.cleared(), [WebsiteData::Cookies]);
+    website_data.finish(cx);
+    click_in(CLEAR, 155., 24., cx);
+    let both = [WebsiteData::Cookies, WebsiteData::Everything];
+    assert_eq!(website_data.cleared(), both);
+    website_data.finish(cx);
+    // The pages stay.
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]
