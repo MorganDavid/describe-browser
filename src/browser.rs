@@ -23,10 +23,11 @@ use futures::{
     select_biased,
 };
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, Global, Modifiers, MouseButton,
-    NativeView, Subscription, WeakEntity, Window,
+    App, Context, EventEmitter, FocusHandle, Focusable, Global, Modifiers, MouseButton, NativeView,
+    Subscription, WeakEntity, Window,
 };
 use std::{
+    cell::Cell,
     collections::HashMap,
     ffi::c_void,
     ptr::NonNull,
@@ -53,9 +54,6 @@ pub trait WebEngine {
     /// Whether websites are told that you like them dark, in open pages and in all that open
     /// later. They are light until this is called, whatever macOS says.
     fn set_dark_mode(&self, is_dark: bool);
-    /// How round the corners of open pages are, and of all that open later, in points. 0, for
-    /// square, until this is called.
-    fn set_corner_radius_of_pages(&self, radius: f64);
     /// Removes what websites keep in the store that all pages share, from the beginning of
     /// time. `when_done` is called once the engine says that it has. Open pages stay, and
     /// what site mods keep isn't touched.
@@ -102,6 +100,8 @@ pub trait WebPage {
     /// Whether the page is drawn in the window now, anywhere: in the page area, or where a
     /// mod draws it.
     fn is_on_screen(&self) -> bool;
+    /// How round its corners are, in points. 0 is square, as it is until this is called.
+    fn set_corner_radius(&self, radius: f64);
     /// What [`WebEngine::open_page`] needs to bring this page back, after it was dropped.
     fn save_state(&self) -> SavedPageState;
     /// Whether a `<video>` or `<audio>` of the page plays now. A paused one doesn't count.
@@ -344,6 +344,8 @@ pub struct Browser {
     is_deciding_which_tabs_to_unload: bool,
     /// Whether something changed meanwhile, so that it decides once more afterwards.
     must_decide_again_which_tabs_to_unload: bool,
+    /// How round the corners of pages are, from the layout, in points.
+    corner_radius_of_pages: Cell<f64>,
 }
 
 /// A tab that has closed, for as long as nobody knows which one is next. Its page stays
@@ -383,9 +385,30 @@ pub enum PageOfTabNow {
     None,
 }
 
+/// How round the corners of a tab's page are, where a mod draws it. `None` gives it those of
+/// the page area. Showing the tab gives it those again.
+pub fn set_corner_radius_of_page_of_tab(tab: TabId, radius: Option<f64>, cx: &App) {
+    let Some(SharedBrowser(browser)) = cx.try_global() else {
+        return;
+    };
+    let Some(browser) = browser.upgrade() else {
+        return;
+    };
+    let browser = browser.read(cx);
+    // The page area has the tab on screen, with its corners.
+    if browser.tabs.shown() == Some(tab) {
+        return;
+    }
+    if let Some(live) = browser.pages.get(&tab) {
+        live.page
+            .set_corner_radius(radius.unwrap_or(browser.corner_radius_of_pages.get()));
+    }
+}
+
 /// The page of a tab, to draw where a mod wants it. Draw it again when the tab changes,
-/// because its page may come or go then. A page drawn twice shows only where it is drawn
-/// first.
+/// because its page may come or go then. None for the tab on screen, which the page area
+/// has, because a page drawn twice shows only where it is drawn first, and the two would
+/// fight over its colour and corners.
 pub fn look_up_page_of_tab(tab: TabId, cx: &App) -> PageOfTabNow {
     let Some(SharedBrowser(browser)) = cx.try_global() else {
         return PageOfTabNow::None;
@@ -398,6 +421,9 @@ pub fn look_up_page_of_tab(tab: TabId, cx: &App) -> PageOfTabNow {
     let Some(known) = browser.tabs.tab(tab) else {
         return PageOfTabNow::None;
     };
+    if browser.tabs.shown() == Some(tab) {
+        return PageOfTabNow::None;
+    }
     match (known.shows(), browser.pages.get(&tab)) {
         (ShownInTab::WebPage, Some(live)) => PageOfTabNow::Page(live.view.clone()),
         _ => PageOfTabNow::None,
@@ -441,6 +467,7 @@ impl Browser {
             how_short_memory_is: HowShortMemoryIs::NotShort,
             is_deciding_which_tabs_to_unload: false,
             must_decide_again_which_tabs_to_unload: false,
+            corner_radius_of_pages: Cell::new(0.),
         }
     }
 
@@ -722,6 +749,11 @@ impl Browser {
             eprintln!("could not open the page of a tab: {error:#}");
         }
         self.leaving = None;
+        // A mod may have drawn it with corners of its own.
+        if let Some(live) = self.pages.get(&tab) {
+            live.page
+                .set_corner_radius(self.corner_radius_of_pages.get());
+        }
         self.tabs.show(Some(tab), cx);
         if focus_page {
             window.focus(&self.focus_handle(cx), cx);
@@ -871,9 +903,13 @@ impl Browser {
         self.engine.set_dark_mode(is_dark);
     }
 
-    /// Call this when the layout has changed. 0 makes the corners of pages square.
+    /// Call this when the layout has changed. 0 makes the corners of pages square. Every page
+    /// gets these corners, also those that open later, unless a mod draws it with its own.
     pub fn set_corner_radius_of_pages(&self, radius: f64) {
-        self.engine.set_corner_radius_of_pages(radius);
+        self.corner_radius_of_pages.set(radius);
+        for live in self.pages.values() {
+            live.page.set_corner_radius(radius);
+        }
     }
 
     /// For every website, and doesn't ask first. `when_done` is called once it is gone.
@@ -999,6 +1035,8 @@ impl Browser {
             sent_by: None,
             _when_it_gets_the_keyboard: when_it_gets_the_keyboard,
         };
+        page.page
+            .set_corner_radius(self.corner_radius_of_pages.get());
         self.pages.insert(tab, page);
         Ok(())
     }

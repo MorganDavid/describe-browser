@@ -5,14 +5,14 @@ use super::{tests::*, tests_of_floating_panels::choose_menu_item};
 use crate::tabs::TabId;
 use gpui::{TestAppContext, VisualTestContext, px};
 
-/// Opens a tab in the background, puts it in front, and draws its page in a box of 300 × 200
-/// in the middle of the page area. Says which tab is in front each time it draws.
 /// Its action `glance` opens a tab in the background, puts it in front, and draws its page in
 /// a box of 300 × 200 in the middle of the page area. Says which tab is in front each time it
-/// draws. The fake web engine gives every page the same address, so it says the `id`.
+/// draws, and how round the page area is. The fake web engine gives every page the same
+/// address, so it says the `id`. The page has corners of 14, and `show` shows its tab.
 const GLANCER: &str = r#"import { View, div } from "gpui-kit";
-import { getTabInFront, openTab, putTabInFront } from "core/tabs";
+import { getTabInFront, openTab, putTabInFront, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
+import { getCornerRadiusOfPages } from "core/window";
 import { TabPage } from "core/ui";
 export default class Glancer extends View {
   actions = {
@@ -20,25 +20,27 @@ export default class Glancer extends View {
       this.tabId = openTab("https://glanced.example/", { show: false });
       putTabInFront(this.tabId);
     },
+    show: () => showTab(this.tabId),
   };
   init(props, cx) {
     this.cx = cx;
     this.tabId = null;
   }
   render() {
-    console.log(`in front: ${getTabInFront()?.id}`);
+    console.log(`corners of pages: ${getCornerRadiusOfPages()}, in front: ${getTabInFront()?.id}`);
     return div().size_full().flex().items_center().justify_center().bg(getTheme().muted)
       .when(this.tabId !== null, (area) => area
-        .child(div().w(300).h(200).child(TabPage.new(this.tabId).size_full())));
+        .child(div().w(300).h(200).child(TabPage.new(this.tabId).size_full().rounded(14))));
   }
 }"#;
 
 const LAYOUT: &str = r#"{
-  "row": [{ "mod": "vertical-tabs", "size": 240 }, { "pages": true }],
+  "row": [{ "mod": "vertical-tabs", "size": 240 }, { "pages": true, "cornerRadius": 10 }],
   "floating": [{ "mod": "glancer", "position": "pages", "closeOnClickOutside": false }],
   "menu": { "mods": [
     { "title": "Open", "action": "glancer.openFloatingPanel" },
-    { "title": "Glance", "action": "glancer.glance" }
+    { "title": "Glance", "action": "glancer.glance" },
+    { "title": "Show", "action": "glancer.show" }
   ] }
 }"#;
 
@@ -63,7 +65,10 @@ fn shortcuts_act_on_the_page_that_a_mod_draws_over_the_shown_one(cx: &mut TestAp
     choose_menu_item("Mods", "Open", cx);
     choose_menu_item("Mods", "Glance", cx);
     let [_, glanced] = setup.web.open_tabs()[..] else {
-        panic!("the mod should have opened a tab: {:?}", setup.take_problems());
+        panic!(
+            "the mod should have opened a tab: {:?}",
+            setup.take_problems()
+        );
     };
     let said = setup.take_problems();
     let expected = format!("in front: {glanced}");
@@ -85,5 +90,31 @@ fn shortcuts_act_on_the_page_that_a_mod_draws_over_the_shown_one(cx: &mut TestAp
     assert_eq!(setup.web.open_tabs(), [shown]);
     press_keys("cmd-r", cx);
     assert_eq!(count_reloads(&setup, shown), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_page_that_a_mod_draws_has_the_corners_that_it_asks_for(cx: &mut TestAppContext) {
+    let (setup, cx) = open_glancer(cx);
+    let [shown] = setup.web.open_tabs()[..] else {
+        panic!("there should be one tab");
+    };
+    assert_eq!(setup.web.corner_radius_of(shown), 10.);
+    choose_menu_item("Mods", "Open", cx);
+    choose_menu_item("Mods", "Glance", cx);
+    let [_, glanced] = setup.web.open_tabs()[..] else {
+        panic!("the mod should have opened a tab");
+    };
+    assert_eq!(setup.web.corner_radius_of(glanced), 14.);
+    assert_eq!(setup.web.corner_radius_of(shown), 10.);
+    let said = setup.take_problems();
+    assert!(
+        said.last().unwrap().contains("corners of pages: 10,"),
+        "{said:?}"
+    );
+
+    // Shown in the page area, it has the corners of the page area again.
+    choose_menu_item("Mods", "Show", cx);
+    assert_eq!(setup.web.corner_radius_of(glanced), 10.);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

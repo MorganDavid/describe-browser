@@ -39,10 +39,10 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSView, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
-    NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
-    NSSet, NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLRequestCachePolicy,
-    ns_string,
+    NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey,
+    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
+    NSRect, NSSet, NSString, NSURL, NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest,
+    NSURLRequestCachePolicy, ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureState, WKMediaCaptureType, WKMediaPlaybackState,
@@ -96,8 +96,6 @@ struct ForEveryPage {
     pages: Rc<RefCell<Vec<Weak<WKWebView>>>>,
     /// Whether websites are told that you like them dark.
     is_dark: Rc<Cell<bool>>,
-    /// How round the corners of pages are, in points.
-    corner_radius: Rc<Cell<f64>>,
 }
 
 impl WebKit {
@@ -124,7 +122,6 @@ impl WebKit {
                 native_password_manager: NativePasswordManager::new(main_thread),
                 pages: Rc::default(),
                 is_dark: Rc::default(),
-                corner_radius: Rc::default(),
             },
             main_thread,
         }
@@ -204,28 +201,14 @@ impl WebEngine for WebKit {
         }
     }
 
-    fn set_corner_radius_of_pages(&self, radius: f64) {
-        let ForEveryPage {
-            pages,
-            corner_radius: current,
-            ..
-        } = &self.for_every_page;
-        if current.replace(radius) == radius {
-            return;
-        }
-        // Not while the list is borrowed, because WebKit may call us.
-        let open: Vec<_> = pages.borrow().iter().filter_map(Weak::load).collect();
-        for page in open {
-            round_corners_of_page(&page, radius);
-        }
-    }
-
     fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
         // SAFETY: We are on the main thread, and WebKit calls the block there once.
         unsafe {
             let types = match kind {
                 WebsiteData::Cookies => NSSet::from_slice(&[WKWebsiteDataTypeCookies]),
-                WebsiteData::Everything => WKWebsiteDataStore::allWebsiteDataTypes(self.main_thread),
+                WebsiteData::Everything => {
+                    WKWebsiteDataStore::allWebsiteDataTypes(self.main_thread)
+                }
             };
             let when_done = Cell::new(Some(when_done));
             let block = RcBlock::new(move || {
@@ -233,11 +216,12 @@ impl WebEngine for WebKit {
                     when_done();
                 }
             });
-            self.data_store.removeDataOfTypes_modifiedSince_completionHandler(
-                &types,
-                &NSDate::distantPast(),
-                &block,
-            );
+            self.data_store
+                .removeDataOfTypes_modifiedSince_completionHandler(
+                    &types,
+                    &NSDate::distantPast(),
+                    &block,
+                );
         }
     }
 }
@@ -279,6 +263,8 @@ struct WebKitPage {
     web_view: Retained<WKWebView>,
     // The web view doesn't keep this alive.
     observer: Retained<PageObserver>,
+    /// How round its corners are now, in points, so that asking again each frame costs nothing.
+    corner_radius: Cell<f64>,
 }
 
 impl WebKitPage {
@@ -291,7 +277,6 @@ impl WebKitPage {
     ) -> Self {
         let site_mods = for_every_page.site_mods.clone();
         let (pages, is_dark) = (for_every_page.pages.clone(), for_every_page.is_dark.get());
-        let corner_radius = for_every_page.corner_radius.get();
         let observer = PageObserver::new(tab, for_every_page, main_thread);
         // SAFETY: We are on the main thread, and `drop` removes the observer
         // before either object goes away.
@@ -319,12 +304,12 @@ impl WebKitPage {
         };
         // Before it loads, because websites choose how they look then.
         make_dark_or_light(&web_view, is_dark);
-        round_corners_of_page(&web_view, corner_radius);
         pages.borrow_mut().push(Weak::from_retained(&web_view));
         Self {
             tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
             web_view,
             observer,
+            corner_radius: Cell::new(0.),
         }
     }
 }
@@ -491,6 +476,12 @@ impl WebPage for WebKitPage {
             // Empty if WebKit has none, and then the address is loaded instead.
             understood_only_by_the_engine: state.map(|state| state.to_vec()).unwrap_or_default(),
             zoom: self.zoom(),
+        }
+    }
+
+    fn set_corner_radius(&self, radius: f64) {
+        if self.corner_radius.replace(radius) != radius {
+            round_corners_of_page(&self.web_view, radius);
         }
     }
 

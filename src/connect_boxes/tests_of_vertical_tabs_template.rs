@@ -281,7 +281,9 @@ fn a_mod_that_others_use_can_be_missing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn any_mod_but_the_one_with_the_window_buttons_can_be_turned_off_without_an_error(cx: &mut TestAppContext) {
+fn any_mod_but_the_one_with_the_window_buttons_can_be_turned_off_without_an_error(
+    cx: &mut TestAppContext,
+) {
     for template in ["vertical-tabs", "horizontal-tabs"] {
         let mut cx = cx.new_app();
         let folder = TemporaryFolder::new();
@@ -348,7 +350,11 @@ fn the_arc_template_is_vertical_tabs_in_a_lavender_frame(cx: &mut TestAppContext
     write_config_from_template(&folder, "arc");
     let (setup, cx) = open_in(folder, cx);
     open_first_tab_from_search_box(cx);
-    assert_eq!(setup.web.corner_radius_of_pages.get(), 10.);
+    let pages = setup.web.open_tabs();
+    assert!(!pages.is_empty());
+    for page in pages {
+        assert_eq!(setup.web.corner_radius_of(page), 10.);
+    }
     assert_eq!(bounds_of(TABS, cx).size.width, px(264.));
     assert_eq!(bounds_of("panel frame-left", cx).size.width, px(8.));
     assert_eq!(setup.ask_for_problems(cx).1, 0);

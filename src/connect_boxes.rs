@@ -452,7 +452,9 @@ fn connect_boxes(
                     (browser.upgrade(), window_layout.upgrade())
                 {
                     let radius = window_layout.read(cx).corner_radius_of_pages();
-                    browser.read(cx).set_corner_radius_of_pages(f64::from(radius));
+                    browser
+                        .read(cx)
+                        .set_corner_radius_of_pages(f64::from(radius));
                 }
             });
         }
@@ -552,7 +554,10 @@ fn connect_boxes(
     let asked_layout = window_layout.downgrade();
     cx.spawn(async move |cx| {
         let layout = &asked_layout;
-        answer_questions(questions, &started, &site_mods, &problems, layout, window, cx).await
+        answer_questions(
+            questions, &started, &site_mods, &problems, layout, window, cx,
+        )
+        .await
     })
     .detach();
     window_layout
@@ -2819,7 +2824,19 @@ export default {{
             ];"#;
         let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
         click_add(cx);
-        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36, ["c"], ["changed", "c"]]);
+        let expected = serde_json::json!([
+            2,
+            true,
+            "changed",
+            null,
+            true,
+            null,
+            "c",
+            0,
+            36,
+            ["c"],
+            ["changed", "c"]
+        ]);
         assert_eq!(last_seen(&setup, cx)[1], expected);
     }
 
