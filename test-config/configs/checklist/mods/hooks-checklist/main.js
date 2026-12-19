@@ -491,8 +491,8 @@ const STEPS = [
   {
     id: "a_page_fills_the_screen",
     title: "Fill the screen, or float a video",
-    todo: "On the test page, press “Fill the screen”. Press Escape. Do the same with a video on youtube.com. Then press the picture in picture button of the video, switch to another app, and close the floating video with its ×.",
-    expected: "The page fills the screen, and comes back in the same place. You can click and type in it afterwards. The video floats over other apps, and goes back into the page when it is closed.",
+    todo: "On the test page, press “Fill the screen”. Press Escape. Do the same with a video on youtube.com. Then press the picture in picture button of the video, switch to another tab and then to another app, and press the button of the floating video that puts it back. Float it again, and close it with its ×.",
+    expected: "The page fills the screen, and comes back in the same place. You can click and type in it afterwards. The video floats over other apps. Putting it back shows its tab, in front of the other app. The × only closes it.",
   },
   {
     id: "zoom_only_the_page",

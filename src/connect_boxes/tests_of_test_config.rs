@@ -2183,6 +2183,14 @@ fn a_page_fills_the_screen(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     press_open_test_page(&setup, cx);
     assert!(address_of_newest_tab(&setup).contains("requestFullscreen"));
+
+    // That WebKit says so is only tried by hand, because it needs a click in the floating video.
+    let video_tab = newest_tab(&setup);
+    open_new_tabs(1, cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(video_tab));
+    let returns = PageEvent::VideoReturnsFromPictureInPicture(video_tab);
+    setup.web.send(returns, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(video_tab));
 }
 
 #[gpui::test]
