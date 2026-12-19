@@ -811,6 +811,8 @@ mod tests_of_site_mods;
 #[cfg(test)]
 mod tests_of_system_traffic_light_buttons;
 #[cfg(test)]
+mod tests_of_tab_pages;
+#[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]
 mod tests_of_unloading_tabs;

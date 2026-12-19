@@ -308,6 +308,36 @@ mod tests {
         assert!(open.web.is_open(second));
     }
 
+    /// Such as a page that a mod draws over the shown one, or beside it.
+    #[gpui::test]
+    fn a_page_on_screen_or_in_front_stays_although_its_tab_isnt_shown(cx: &mut TestAppContext) {
+        let mut open = open_browser(cx);
+        let drawn_by_a_mod = open.open_tab("https://drawn.example/");
+        let in_front = open.open_tab("https://in-front.example/");
+        let neither = open.open_tab("https://neither.example/");
+        // Opening shows it.
+        open.open_tab("https://shown.example/");
+        open.web.set_on_screen(drawn_by_a_mod, true);
+        open.browser.update_in(open.cx, |browser, window, cx| {
+            browser.put_in_front(in_front, window, cx);
+        });
+        open.cx.run_until_parked();
+
+        open.look_for_tabs_to_unload_after(HOUR + Duration::from_secs(60));
+        assert_eq!(
+            open.take_unloaded(),
+            [(neither, ReasonForUnloadingTab::NotShownForAWhile)]
+        );
+        assert!(open.web.is_open(drawn_by_a_mod) && open.web.is_open(in_front));
+
+        open.web.set_on_screen(drawn_by_a_mod, false);
+        open.look_for_tabs_to_unload_after(HOUR + Duration::from_secs(60));
+        assert_eq!(
+            open.take_unloaded(),
+            [(drawn_by_a_mod, ReasonForUnloadingTab::NotShownForAWhile)]
+        );
+    }
+
     #[gpui::test]
     fn opening_one_tab_more_than_the_maximum_unloads_the_tab_shown_longest_ago(
         cx: &mut TestAppContext,
