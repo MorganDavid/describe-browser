@@ -1826,6 +1826,52 @@ fn check_for_updates_opens_the_website(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// As when you click a link in Mail while Describe is the default browser: each in a new tab,
+/// which is shown.
+#[gpui::test]
+fn a_link_from_another_app_opens_in_a_new_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    for link in ["https://example.com/", "https://example.com/"] {
+        let tabs = setup.web.open_tabs().len();
+        setup.links_from_other_apps.unbounded_send(link.into()).unwrap();
+        cx.run_until_parked();
+        assert_eq!(setup.web.open_tabs().len(), tabs + 1);
+        let newest = newest_tab(&setup);
+        assert_eq!(setup.find_shown_tab(cx), Some(newest));
+        let calls = setup.web.calls(newest);
+        assert!(calls.iter().any(|call| call.contains(link)), "{calls:?}");
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// macOS asks the user, so the test only checks that it is asked.
+#[gpui::test]
+fn make_describe_the_default_browser(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    choose_menu_item("Tabs", "Make Describe the Default Browser…", cx);
+    assert_eq!(setup.asked_to_become_default_browser.get(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// One that came while the browser was asking a new user how to start opens once there is a
+/// browser, after the first tab.
+#[gpui::test]
+fn a_link_from_before_the_browser_had_started_opens_once_it_has(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write(NEW_USER, "");
+    let (setup, cx) = open_in(folder, cx);
+    let link = "https://example.com/from-mail";
+    setup.links_from_other_apps.unbounded_send(link.into()).unwrap();
+    cx.run_until_parked();
+    assert!(setup.web.open_tabs().is_empty());
+    click(bounds_of("template vertical-tabs", cx).center(), cx);
+    cx.run_until_parked();
+    let newest = newest_tab(&setup);
+    assert_eq!(setup.find_shown_tab(cx), Some(newest));
+    let calls = setup.web.calls(newest);
+    assert!(calls.iter().any(|call| call.contains(link)), "{calls:?}");
+}
+
 #[gpui::test]
 fn back_and_forward_fade_when_there_is_nowhere_to_go(cx: &mut TestAppContext) {
     const BACK: f32 = 22.;
