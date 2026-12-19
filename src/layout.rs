@@ -1161,9 +1161,9 @@ impl WindowLayout {
 
     /// The page or the mod of the tab on screen.
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // A page that resizes shows this beside it until it has drawn its new size. Black
-        // otherwise.
-        let behind_pages = self.theme.read(cx).colors().background;
+        // Shows in the page's rounded corners, and beside a page that resizes until it has drawn
+        // its new size. Black otherwise. Mods can't draw there: the page is over them.
+        let behind_pages = self.theme.read(cx).colors().behind_page_web_view;
         let browser = self.browser.read(cx);
         let views = [browser.shown_view(), browser.leaving_view()];
         for view in views.into_iter().flatten() {
