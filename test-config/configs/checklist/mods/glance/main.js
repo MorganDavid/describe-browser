@@ -6,7 +6,7 @@
 // Shift and not Alt: WebKit downloads a link that is Alt-clicked before any mod is asked.
 
 import { runAction } from "core/actions";
-import { closeTab, openTab, putTabInFront, showTab } from "core/tabs";
+import { closeTab, openTab, showTab } from "core/tabs";
 
 /**
  * The glance that is open, or `null`. Only in memory: after a restart its tab is an
@@ -29,28 +29,38 @@ async function closeCard() {
   }
 }
 
+/** The card puts the tab in front once it has grown, and its page is in it. */
 async function openGlanceAt(url, openerTabId) {
   if (openGlance) closeTab(openGlance.glanceTabId);
   const glanceTabId = openTab(url, { show: false, openerId: openerTabId });
   openGlance = { glanceTabId, openerTabId };
   await runAction("glance-card.openFloatingPanel");
-  putTabInFront(glanceTabId);
+  await runAction("glance-card.playOpening", { tabId: glanceTabId });
 }
 
 /** Also closes the card when the glance was forgotten, such as after this mod reloaded. */
 async function closeGlance() {
   const glanceTabId = openGlance?.glanceTabId;
   openGlance = null;
-  await closeCard();
+  // The tab first, so that the keyboard goes back to the page behind, and the card shrinks empty.
   if (glanceTabId) closeTab(glanceTabId);
+  await closeCard();
 }
 
+/** The card grows into the page area, and then shows the tab and closes. */
 async function expandGlanceIntoTab() {
+  if (!openGlance) return;
+  openGlance = null;
+  await runAction("glance-card.playExpanding");
+}
+
+/** Without moving, for Cmd+L, which types into the tab at once. */
+async function expandGlanceIntoTabAtOnce() {
   if (!openGlance) return;
   const { glanceTabId } = openGlance;
   openGlance = null;
-  await closeCard();
-  showTab(glanceTabId);
+  await showTab(glanceTabId);
+  await runAction("glance-card.closeCardAtOnce");
 }
 
 /** @satisfies {import("core/data").DataMod} */
@@ -75,7 +85,7 @@ const dataMod = {
     /** Another tab, such as from the list or Cmd+T: the glance was only for the tab behind it. */
     async "tab.onShow"({ tabId }) {
       if (!openGlance || tabId === openGlance.openerTabId) return;
-      if (tabId === openGlance.glanceTabId) await expandGlanceIntoTab();
+      if (tabId === openGlance.glanceTabId) await expandGlanceIntoTabAtOnce();
       else await closeGlance();
     },
     async "tab.onClose"({ tab }) {
