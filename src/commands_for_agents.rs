@@ -1,4 +1,4 @@
-//! What an agent can run in a terminal, such as `change-browse config-problems`. One half
+//! What an agent can run in a terminal, such as `describe-browser config-problems`. One half
 //! runs there and asks the browser that is open. The other half is in that
 //! browser, and hands it the questions. Neither knows the answers.
 
@@ -14,8 +14,8 @@ use std::{
 };
 use type_checker::{TypeCheck, check_types};
 
-const USAGE: &str = "usage: change-browse [config-problems | check | shot [file.png]] [--config <folder>]\n       \
-     change-browse [--config <folder>] [--safe-mode]";
+const USAGE: &str = "usage: describe-browser [config-problems | check | shot [file.png]] [--config <folder>]\n       \
+     describe-browser [--config <folder>] [--safe-mode]";
 
 /// Opens the browser with only the shipped mods and layout.
 pub const SAFE_MODE: &str = "--safe-mode";
@@ -129,7 +129,7 @@ pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Pa
 /// have the browser write anywhere.
 fn save_picture(answer: Answer, file: Option<PathBuf>) -> Result<PathBuf> {
     ensure!(!answer.picture.is_empty(), answer.text);
-    let file = file.unwrap_or_else(|| std::env::temp_dir().join("change-browse.png"));
+    let file = file.unwrap_or_else(|| std::env::temp_dir().join("describe-browser.png"));
     let file = std::path::absolute(file)?;
     std::fs::write(&file, answer.picture)
         .with_context(|| format!("could not write {}", file.display()))?;

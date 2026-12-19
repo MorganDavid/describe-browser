@@ -4,7 +4,7 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 
 **The goal: a config is one complete, shareable folder that says how the browser looks and behaves.** People have several, and switch between them. Only the one in use runs.
 
-**The setup folder** is still the whole `~/.config/change-browse/` folder, and it holds the configs. A config is never called a setup, and the setup folder never a config, even though `--config` keeps its name and picks a setup folder.
+**The setup folder** is still the whole `~/.config/describe-browser/` folder, and it holds the configs. A config is never called a setup, and the setup folder never a config, even though `--config` keeps its name and picks a setup folder.
 
 ## Progress
 
@@ -53,7 +53,7 @@ Either can have `"enabled": false` in its own `mod.json`, which turns it off in 
 ## The setup folder afterwards
 
 ```
-~/.config/change-browse/            the setup folder; the agent is opened here
+~/.config/describe-browser/            the setup folder; the agent is opened here
   AGENTS.md, SKILL.md, CLAUDE.md    written by the browser, as now
   reference/                        written by the browser at every start, never edited
     templates/                      a copy of each template, to copy from
@@ -251,7 +251,7 @@ Everything above except the notice and menu item to restart, and the warnings of
 
 | Checklist step | You see |
 |---|---|
-| `the_config_in_use_is_named` | `change-browse config-problems --config test-config` begins with "Config in use: Checklist" |
+| `the_config_in_use_is_named` | `describe-browser config-problems --config test-config` begins with "Config in use: Checklist" |
 | `choose_themes_in_the_config` | Replaces `choose_themes_in_the_settings`. Set `theme.light` to `default-dark` in `configs/checklist/config.json`: the panels are dark |
 | `a_config_uses_the_built_in_mods` | `configs/checklist/` has no `vertical-tabs`, and the list of tabs is there |
 | `a_missing_config_is_explained` | Set `config` to `nowhere`, quit and open again: default-modern, and `check` lists the configs there are |

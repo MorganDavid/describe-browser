@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds change-browse.app and opens it. Logs appear here; Ctrl-C quits.
+# Builds Describe.app and opens it. Logs appear here; Ctrl-C quits.
 # Usage: ./run.sh [--release] [--config <folder>]
 set -eu
 started_in=$PWD
@@ -19,4 +19,4 @@ codesign --force --sign - "$app"
 
 # So that --config can be relative to where you are.
 cd "$started_in"
-exec "$app/Contents/MacOS/change-browse" "$@"
+exec "$app/Contents/MacOS/describe-browser" "$@"

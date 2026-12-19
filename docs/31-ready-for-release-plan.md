@@ -2,7 +2,7 @@
 
 Written on 18 December 2026. **Done:** the licence (step 8), crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` (step 5), all on 19 December 2026 except the licence. Signing and notarising (step 1) is built but not yet tested. **HTTP sign-in is not in this plan:** we aren't doing it.
 
-**The goal: a stranger can download change-browse from describebrowser.com, open it without a warning from macOS, use it every day, install a newer version over it without losing anything, and send us a useful report when it crashes.**
+**The goal: a stranger can download Describe from describebrowser.com, open it without a warning from macOS, use it every day, install a newer version over it without losing anything, and send us a useful report when it crashes.**
 
 Two larger parts have plans of their own:
 
@@ -55,12 +55,12 @@ A new `release.sh`, which shares the building of the `.app` with `run.sh` (move 
 2. **Stop if the ad blocker or TypeScript couldn't be downloaded.** `run.sh` carries on without them, which is right while developing, but a release without an ad blocker must not happen.
 3. Put the version from `Cargo.toml` into `Info.plist`: `CFBundleShortVersionString` (`0.2.0`) and `CFBundleVersion`, which must grow with each release.
 4. Sign:
-   `codesign --force --options runtime --timestamp --entitlements macos/entitlements.plist --sign "Developer ID Application: <Name> (<TEAMID>)" change-browse.app`
+   `codesign --force --options runtime --timestamp --entitlements macos/entitlements.plist --sign "Developer ID Application: <Name> (<TEAMID>)" Describe.app`
    - `--options runtime` turns on the **hardened runtime**, which notarisation requires.
    - The hardened runtime blocks the camera and the microphone unless the app asks for them. So the new `macos/entitlements.plist` has `com.apple.security.device.camera` and `com.apple.security.device.audio-input`. Without them, video calls break without any message (read).
    - No JIT entitlement: QuickJS doesn't compile, and WebKit's own processes are signed by Apple (inferred; check that pages and mods work in a hardened build before the first release).
 5. Put it in a disk image with a link to Applications: `hdiutil create`, then sign the image too.
-6. `xcrun notarytool submit change-browse-0.2.0.dmg --keychain-profile change-browse-notary --wait`. If it fails, `xcrun notarytool log <id>` says why.
+6. `xcrun notarytool submit describe-browser-0.2.0.dmg --keychain-profile change-browse-notary --wait`. If it fails, `xcrun notarytool log <id>` says why.
 7. `xcrun stapler staple` the image.
 8. Check like a stranger's Mac would: `spctl --assess --type open --context context:primary-signature -v` on the image, and `spctl -a -vv` on the app inside.
 
@@ -74,8 +74,8 @@ Apple Silicon only: macOS 26 was the last for Intel Macs, so `arm64` is enough.
 
 **Yes, you can drag a new version over the old one, and everything stays.** Nothing that you keep is inside the app (read in the code):
 
-- Your config folder: `~/.config/change-browse/`
-- Tabs, history and the data of data mods: `~/Library/Application Support/dev.changebrowse.browser/`
+- Your config folder: `~/.config/describe-browser/`
+- Tabs, history and the data of data mods: `~/Library/Application Support/com.describebrowser.browser/`
 - Logins, cookies and website data: WebKit keeps them under the bundle ID, in `~/Library/WebKit/` and `~/Library/HTTPStorages/`
 
 A config links to the app's own mods, so it gets their new versions. The browser never changes the rest of a user's config. Saved data is upgraded by itself, with a backup first (`src/storage.rs`).
@@ -98,9 +98,9 @@ Mods first, so it isn't hard-coded:
 - Every template gets the item:
   `{ "title": "Check for Updates…", "action": "tab-opener.openTypedText", "arguments": { "text": "https://describebrowser.com/download" } }`
 - The version, two choices. **Open question.**
-  - Simplest: no version in the address. The website says to compare with **change-browse → About change-browse**.
+  - Simplest: no version in the address. The website says to compare with **Describe → About Describe**.
   - Or the website tells you: mods get the app's version from the core (a new fact, `getBrowserVersion()`), and `tab-opener` gets an action `openCheckForUpdates` that adds `?version=0.2.0`. The core only gives the fact, so this stays a mod.
-- Add **About change-browse** to the app menu, with the version. AppKit draws that window by itself (`orderFrontStandardAboutPanel:`).
+- Add **About Describe** to the app menu, with the version. AppKit draws that window by itself (`orderFrontStandardAboutPanel:`).
 
 Update `src/mod_finder/index_for_agents.md`, the skill and the schema, and a step in `test-config/`.
 
@@ -123,11 +123,11 @@ Chrome and Firefox need servers to receive reports. We have none, and an open-so
 ### What we build
 
 1. **Let macOS write the report.** Set `panic = "abort"` in the release profile. A Rust panic then becomes a crash, and macOS writes an `.ips` report with every thread, like for a crash in WebKit or AppKit. Keep the names of functions in the release build: `debug = "line-tables-only"`, so the report also has file and line. Today a panic just ends the program, with nothing written anywhere (read).
-2. **Our own crash file, before that.** A panic hook writes `~/Library/Logs/change-browse/crash-<time>.txt`: the message, where, a backtrace, the version, and the version of macOS. Shorter and easier to read than the `.ips`.
-3. **A log file.** Everything that goes to the terminal now (`eprintln!` in `main.rs`, the problems of mods, storage warnings) also goes to `~/Library/Logs/change-browse/browser.log`. At most 5 MB, then `browser.1.log`, keeping 3. **No addresses or page text**, because a log may be attached to a public issue. Only the website's host where it matters, such as for a failed load.
+2. **Our own crash file, before that.** A panic hook writes `~/Library/Logs/describe-browser/crash-<time>.txt`: the message, where, a backtrace, the version, and the version of macOS. Shorter and easier to read than the `.ips`.
+3. **A log file.** Everything that goes to the terminal now (`eprintln!` in `main.rs`, the problems of mods, storage warnings) also goes to `~/Library/Logs/describe-browser/browser.log`. At most 5 MB, then `browser.1.log`, keeping 3. **No addresses or page text**, because a log may be attached to a public issue. Only the website's host where it matters, such as for a failed load.
    - `tracing` already has a global subscriber, `MessageKeeper` in `src/mod_runtime/messages_from_mods.rs`, which collects what mods print. There can only be one, so it becomes one layer of a subscriber that also writes the file. This is a new small box, **Logging**, which owns the folder and the file.
 4. **When a page's process crashes.** WebKit runs each page in its own process. Implement `webViewWebContentProcessDidTerminate:` in `src/web.rs` to write it to the log. WebKit reloads the page by itself when this isn't handled (read in WebKit's source, `WebPageProxy::dispatchProcessDidTerminate`), so we only log it and then reload as before.
-5. **Tell you after a crash.** At the next start, if there is a crash file that is newer than the last start, the problem list shows "change-browse quit unexpectedly. The report is in …", once.
+5. **Tell you after a crash.** At the next start, if there is a crash file that is newer than the last start, the problem list shows "Describe quit unexpectedly. The report is in …", once.
 6. **A way to find them.** No menu item: other browsers have none either. The crash notice gives the path, Console lists the folder, and the README says where it is.
 
 **Test:** unit tests for the log file (turning over at 5 MB, no addresses), and for the crash notice (a fake crash file). A step in `test-config/` that crashes on purpose and looks for the notice. To try the real thing, an argument `--crash-on-purpose` in debug builds only.
@@ -147,7 +147,7 @@ Today a page that can't load shows nothing, or the last page. The browser sends 
 - Not for `didFailNavigation`, where part of the page is already showing.
 - Certificate errors also come here. There is no "visit anyway". That is the safe default for now.
 
-Everything stays inside the Web box, so no interface changes. **Test:** unit tests that the HTML escapes the address and message, and which errors get the page. A step in `test-config/`: open `http://change-browse-test.invalid` and see the page.
+Everything stays inside the Web box, so no interface changes. **Test:** unit tests that the HTML escapes the address and message, and which errors get the page. A step in `test-config/`: open `http://describe-browser-test.invalid` and see the page.
 
 ## 5. `prompt()`
 
@@ -208,7 +208,7 @@ If you'd rather have a licence that forces changes to stay open (MPL-2.0 or GPL-
 
 ## 9. The bundle ID, later
 
-`dev.changebrowse.browser` is in `macos/Info.plist` and `src/mod_finder.rs`. Logins, cookies, saved data and the camera permission are all kept under it, so **changing it after the first release loses everything for everyone**. Choose the final one, probably `com.describebrowser.browser`, before the first public download. The same goes for the app's name, which is in the path of the log folder and the data folder.
+`com.describebrowser.browser` is in `macos/Info.plist` and `src/mod_finder.rs`. Logins, cookies, saved data and the camera permission are all kept under it, so **changing it after the first release loses everything for everyone**. Choose the final one, probably `com.describebrowser.browser`, before the first public download. The same goes for the app's name, which is in the path of the log folder and the data folder.
 
 ## Not decided
 

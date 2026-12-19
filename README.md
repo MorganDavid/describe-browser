@@ -1,13 +1,13 @@
-# change-browse
+# Describe
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](templates/vertical-tabs/mods/vertical-tabs/main.js), and [`layout.json`](templates/vertical-tabs/layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-13): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](templates/vertical-tabs/mods/vertical-tabs/main.js), and [`layout.json`](templates/vertical-tabs/layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. [Data mods](docs/11-data-mods-plan.md) are built too: mods that own data, and never draw. One of them, [`tab-organizer`](mods/tab-organizer/main.js), remembers the order, folders and pins of your tabs. Your tabs, logins and data are still there when you open the browser again. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. It is called Describe: you describe the browser you want, and an agent builds it.
 
 ## Try it
 
 ```sh
-./run.sh                       # your setup folder is ~/.config/change-browse/
+./run.sh                       # your setup folder is ~/.config/describe-browser/
 ./run.sh --config <folder>     # use another setup folder
 ```
 
@@ -58,7 +58,7 @@ If your config breaks the browser, choose **Restart in Safe Mode** in the menu *
 With the browser open, run these in another terminal:
 
 ```sh
-browser=target/debug/change-browse.app/Contents/MacOS/change-browse
+browser=target/debug/Describe.app/Contents/MacOS/describe-browser
 $browser check              # run this after every change: types, then errors
 $browser config-problems    # errors and warnings now, with file and line
 $browser shot [file.png]    # a picture of the window, without web pages
@@ -66,7 +66,7 @@ $browser shot [file.png]    # a picture of the window, without web pages
 
 Add `--config <folder>` if the browser was started with it. The exit code is 0 if nothing is wrong, 1 if something is, and 2 if part of it couldn't be checked. `check` needs [Node](https://nodejs.org), and `run.sh` downloads TypeScript for it the first time.
 
-Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` that lists everything an agent should or can read, and a `CLAUDE.md` that points to that. So to change your browser, start an agent in that folder: `cd ~/.config/change-browse && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
+Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` that lists everything an agent should or can read, and a `CLAUDE.md` that points to that. So to change your browser, start an agent in that folder: `cd ~/.config/describe-browser && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
 
 The browser also writes everything that an agent looks up to `reference/` in that folder: the types of what mods can import, the component library, the app mods, the templates, [how to find and add changes to websites](.claude/skills/change-site-mod-finding/SKILL.md) that other people made, and a [JSON Schema](schemas) for each JSON file. Those files name their schema on the first line, so an editor such as VS Code explains every setting. `check` doesn't use the schemas, but a test makes sure that the two agree.
 
@@ -76,11 +76,11 @@ To test how well an agent manages, give it a setup of its own:
 ./new-config.sh <name>
 ```
 
-This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
+This makes `~/.config/describe-browser-trial-configs/<name>/`, opens a browser with it, and prints where to start the agent. It is outside this repository, so that the agent doesn't read our source or `AGENTS.md`.
 
 ## Crash reports and logs
 
-Everything is in `~/Library/Logs/change-browse/`, which Console also lists:
+Everything is in `~/Library/Logs/describe-browser/`, which Console also lists:
 
 - `browser.log`: what the browser said lately, with the time. At 5 MB it becomes `browser.1.log`, and three are kept.
 - `crash-<time>.txt`: one for each crash, with a backtrace and the versions of the browser and macOS. After a crash, the window says where it is at the next start.
@@ -92,7 +92,7 @@ They hold only the website of each address, never the whole address, so you can 
 While the repository is private, GitHub runs the unit tests only when you press **Run workflow** on [the workflow](.github/workflows/unit-tests.yml), and in every release. They use a fake web engine and GPUI's test windows, so they need no screen:
 
 ```sh
-cargo test --bin change-browse
+cargo test --bin describe-browser
 ```
 
 **The browser tests only run on your Mac.** [`tests/site_mods_in_webkit.rs`](tests/site_mods_in_webkit.rs) opens the real browser, with real WebKit, so it needs a logged-in Mac with a screen. Run it before you merge a change to pages, site mods or starting the browser:
@@ -110,9 +110,9 @@ A plain `cargo test` runs both. Also try your change by hand in the [test config
 2. Run `cargo test` locally, for the browser tests that GitHub can't run.
 3. `git push origin main:release`.
 
-[The workflow](.github/workflows/release.yml) runs [`release.sh`](release.sh), which stops at once if the version has a tag or no notes. Then it runs the unit tests, builds, signs, notarises, and publishes the `.dmg` on the [releases page](https://github.com/MorganDavid/change-browser/releases). If it fails, nothing is published. Fix it and push again, or press **Re-run**.
+[The workflow](.github/workflows/release.yml) runs [`release.sh`](release.sh), which stops at once if the version has a tag or no notes. Then it runs the unit tests, builds, signs, notarises, and publishes the `.dmg` on the [releases page](https://github.com/MorganDavid/describe-browser/releases). If it fails, nothing is published. Fix it and push again, or press **Re-run**.
 
-On your Mac, `./release.sh` does the same without publishing, and leaves `target/release/change-browse.dmg`. `./release.sh --publish` publishes too. It needs the Developer ID certificate and the notary profile: see [plan 34](docs/34-releases-in-ci-plan.md).
+On your Mac, `./release.sh` does the same without publishing, and leaves `target/release/Describe.dmg`. `./release.sh --publish` publishes too. It needs the Developer ID certificate and the notary profile: see [plan 34](docs/34-releases-in-ci-plan.md).
 
 ## The idea in one picture
 
@@ -209,4 +209,4 @@ Requirements are numbered by document, such as `TAB-3`. **Must** means the first
 
 ## Licence
 
-change-browse is under the [Apache License 2.0](LICENSE). What it comes with has its own licence, in [`licenses/`](licenses): the Inter font (SIL Open Font License), Lucide's icons (ISC), and uBlock Origin Lite (GPL version 3), which is shipped unchanged beside the browser and not built into it.
+Describe is under the [Apache License 2.0](LICENSE). What it comes with has its own licence, in [`licenses/`](licenses): the Inter font (SIL Open Font License), Lucide's icons (ISC), and uBlock Origin Lite (GPL version 3), which is shipped unchanged beside the browser and not built into it.

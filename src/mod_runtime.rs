@@ -2181,7 +2181,7 @@ export default () => { note(text); console.log(text); };"#,
             assert!(start(found_mod, in_a_panel).is_none());
             let problem = setup.told.borrow().loading.join("\n");
             assert!(problem.contains(expected), "{problem}");
-            assert!(!problem.contains("change-browse-mods-"), "{problem}");
+            assert!(!problem.contains("describe-browser-mods-"), "{problem}");
         }
         let running = start(good.clone(), in_a_panel);
         in_a_panel.run_until_parked();
