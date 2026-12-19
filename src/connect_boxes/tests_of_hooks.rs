@@ -1028,9 +1028,7 @@ fn history_puts_the_pages_visited_most_first(cx: &mut TestAppContext) {
     let (setup, cx) = open_in(folder, cx);
     let tab = setup.web.open_tabs()[0];
     for url in ["often", "new", "often#part"] {
-        setup
-            .web
-            .reach(tab, &format!("https://example.com/{url}"), cx);
+        setup.web.reach(tab, &format!("https://example.com/{url}"), cx);
     }
     // What was saved before counts too.
     let code = std::fs::read_to_string("mods/history/main.js").unwrap();

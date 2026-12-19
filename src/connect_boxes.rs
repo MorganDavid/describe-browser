@@ -2772,19 +2772,7 @@ export default {{
             ];"#;
         let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
         click_add(cx);
-        let expected = serde_json::json!([
-            2,
-            true,
-            "changed",
-            null,
-            true,
-            null,
-            "c",
-            0,
-            36,
-            ["c"],
-            ["changed", "c"]
-        ]);
+        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36, ["c"], ["changed", "c"]]);
         assert_eq!(last_seen(&setup, cx)[1], expected);
     }
 

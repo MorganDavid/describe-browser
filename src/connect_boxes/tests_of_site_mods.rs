@@ -196,10 +196,7 @@ fn a_mod_can_block_with_rules_that_were_checked(cx: &mut TestAppContext) {
     let running = find_running(&setup).unwrap();
     assert_eq!(running.permissions, ["declarativeNetRequest"]);
     let manifest = fs::read_to_string(running.folder.join("manifest.json")).unwrap();
-    assert!(
-        manifest.contains("describe-browser-rules.json"),
-        "{manifest}"
-    );
+    assert!(manifest.contains("describe-browser-rules.json"), "{manifest}");
 
     write_blocker(&setup.folder, &RULES.replace("block", "modifyHeaders"));
     let expected = ["mods/hide/ads.json: rule 1 changes headers"];
