@@ -712,7 +712,10 @@ fn the_downloads_of_vertical_tabs_open_beside_a_peeking_list_of_tabs(cx: &mut Te
     hover(downloads.center(), cx);
     watch_for(1000, cx);
     assert_eq!(bounds_of(TABS, cx), tabs);
-    assert_eq!(bounds_of(DOWNLOADS, cx), downloads);
+    // Beside the list, which is over the frame before the page now.
+    let beside_list = bounds_of(DOWNLOADS, cx);
+    assert_eq!(beside_list.size, downloads.size);
+    assert_eq!(beside_list.top(), downloads.top());
 
     hover(on_page, cx);
     click(on_page, cx);

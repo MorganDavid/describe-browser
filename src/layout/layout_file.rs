@@ -121,6 +121,8 @@ pub(super) struct LayoutTree {
     pub root: EntryIndex,
     /// In the order of the file.
     pub floating: Vec<FloatingPanel>,
+    /// How round the corners of the page are. 0 for square.
+    pub corner_radius_of_pages: Pixels,
 }
 
 pub(super) struct Entry {
@@ -282,6 +284,7 @@ impl LayoutTree {
             entries: vec![pages],
             root: 0,
             floating: Vec::new(),
+            corner_radius_of_pages: Pixels::ZERO,
         }
     }
 
@@ -552,6 +555,8 @@ struct EntryInFile {
     max: Option<f32>,
     resizable: Option<bool>,
     hidden: Option<bool>,
+    #[serde(rename = "cornerRadius")]
+    corner_radius: Option<f32>,
     #[serde(rename = "autoShowOnHoverIfHidden")]
     auto_show_on_hover_if_hidden: Option<bool>,
     /// Only in the first entry, like `menu`.
@@ -616,6 +621,7 @@ fn understand_layout(text: &str) -> Result<UnderstoodLayout, String> {
         entries: reader.entries,
         root,
         floating,
+        corner_radius_of_pages: reader.corner_radius_of_pages,
     };
     let mut warnings = reader.warnings;
     for (index, location) in reader.places_that_show_at_edges {
@@ -640,6 +646,7 @@ struct LayoutReader {
     warnings: Vec<String>,
     ids: HashSet<String>,
     has_pages: bool,
+    corner_radius_of_pages: Pixels,
     /// The panels with that setting, and where each is in the file.
     places_that_show_at_edges: Vec<(EntryIndex, String)>,
 }
@@ -662,6 +669,7 @@ impl LayoutReader {
             }
         }
         let size = read_length("size", entry.size, location)?;
+        let corner_radius = read_length("cornerRadius", entry.corner_radius, location)?;
         let min = read_length("min", entry.min, location)?;
         let max = read_length("max", entry.max, location)?;
         if let (Some(min), Some(max)) = (min, max)
@@ -687,6 +695,7 @@ impl LayoutReader {
             }),
             (None, None, None, Some(pages)) => {
                 self.read_pages(&pages, location)?;
+                self.corner_radius_of_pages = corner_radius.unwrap_or_default();
                 Shows::Pages
             }
             _ => {
@@ -695,6 +704,12 @@ impl LayoutReader {
                 ));
             }
         };
+        if corner_radius.is_some() && !matches!(shows, Shows::Pages) {
+            self.warnings.push(format!(
+                "{location}: \"cornerRadius\" only works beside \"pages\", so it is ignored. A \
+                 mod rounds its own corners"
+            ));
+        }
         let mut shows_at_edge_if_hidden = entry.auto_show_on_hover_if_hidden.unwrap_or(false);
         if shows_at_edge_if_hidden && !matches!(shows, Shows::Mod(_)) {
             shows_at_edge_if_hidden = false;
@@ -1085,6 +1100,21 @@ mod tests {
         {
             assert!(warning.contains(&format!("\"{name}\"")), "{warning}");
         }
+    }
+
+    #[test]
+    fn the_page_has_square_corners_unless_it_has_a_corner_radius() {
+        let (_, square) = choose(r#"{ "row": [{ "mod": "a" }, { "pages": true }] }"#);
+        assert_eq!(square.tree.corner_radius_of_pages, px(0.));
+        let (_, round) = choose(r#"{ "row": [{ "mod": "a" }, { "pages": true, "cornerRadius": 10 }] }"#);
+        assert_eq!(round.tree.corner_radius_of_pages, px(10.));
+        assert!(round.warnings.is_empty(), "{:?}", round.warnings);
+        let (_, beside_mod) =
+            choose(r#"{ "row": [{ "mod": "a", "cornerRadius": 10 }, { "pages": true }] }"#);
+        assert_eq!(beside_mod.tree.corner_radius_of_pages, px(0.));
+        assert!(beside_mod.warnings[0].contains("only works beside \"pages\""));
+        let (_, negative) = choose(r#"{ "pages": true, "cornerRadius": -1 }"#);
+        assert!(negative.error.unwrap().contains("\"cornerRadius\" must be"));
     }
 
     #[test]

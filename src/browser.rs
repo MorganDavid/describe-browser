@@ -52,6 +52,9 @@ pub trait WebEngine {
     /// Whether websites are told that you like them dark, in open pages and in all that open
     /// later. They are light until this is called, whatever macOS says.
     fn set_dark_mode(&self, is_dark: bool);
+    /// How round the corners of open pages are, and of all that open later, in points. 0, for
+    /// square, until this is called.
+    fn set_corner_radius_of_pages(&self, radius: f64);
     /// Removes what websites keep in the store that all pages share, from the beginning of
     /// time. `when_done` is called once the engine says that it has. Open pages stay, and
     /// what site mods keep isn't touched.
@@ -796,6 +799,11 @@ impl Browser {
     /// Call this when the theme has changed. Websites that can be dark follow it.
     pub fn set_dark_mode(&self, is_dark: bool) {
         self.engine.set_dark_mode(is_dark);
+    }
+
+    /// Call this when the layout has changed. 0 makes the corners of pages square.
+    pub fn set_corner_radius_of_pages(&self, radius: f64) {
+        self.engine.set_corner_radius_of_pages(radius);
     }
 
     /// For every website, and doesn't ask first. `when_done` is called once it is gone.

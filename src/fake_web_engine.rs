@@ -47,6 +47,8 @@ pub struct FakeWeb {
     pub pages_keep_loading: Rc<Cell<bool>>,
     /// Whether websites are told that you like them dark.
     pub is_dark: Rc<Cell<bool>>,
+    /// How round the corners of pages are.
+    pub corner_radius_of_pages: Rc<Cell<f64>>,
     pub site_mods: Rc<FakeSiteMods>,
     pub icons: Rc<FakeIcons>,
     pub files: Rc<FakeFiles>,
@@ -160,6 +162,7 @@ impl FakeWeb {
             pages: Rc::default(),
             pages_keep_loading: Rc::default(),
             is_dark: Rc::default(),
+            corner_radius_of_pages: Rc::default(),
             site_mods: Rc::default(),
             icons: Rc::default(),
             files: Rc::default(),
@@ -504,6 +507,9 @@ impl WebEngine for FakeWeb {
     }
     fn set_dark_mode(&self, is_dark: bool) {
         self.is_dark.set(is_dark);
+    }
+    fn set_corner_radius_of_pages(&self, radius: f64) {
+        self.corner_radius_of_pages.set(radius);
     }
     fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
         self.website_data.cleared.borrow_mut().push(kind);
