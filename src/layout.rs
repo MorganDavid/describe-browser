@@ -1095,7 +1095,7 @@ impl WindowLayout {
                     Some(leaving) => area
                         .child(leaving)
                         .child(div().absolute().size_full().top_0().left_0().occlude()),
-                    None => area.p_4().child("No tab open"),
+                    None => area,
                 }
             })
             // Over the page, which hears everything itself otherwise.
