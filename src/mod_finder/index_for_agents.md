@@ -172,7 +172,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 ### Data mods
 
 - `tab-organizer`: the order, folders and pins of tabs
-- `history`: visited pages and closed tabs
+- `history`: visited pages and closed tabs. Its query `pages` has each page once, those visited most and most lately first, for suggestions. `visits` has each visit, the last first
 - `downloads`: asks where to save each file, and remembers them
 
 ### Site mods

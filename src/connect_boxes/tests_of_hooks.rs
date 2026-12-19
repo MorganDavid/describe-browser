@@ -1011,6 +1011,41 @@ fn history_remembers_visits_also_while_it_reloads(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn history_puts_the_pages_visited_most_first(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    let view = format!(
+        "import {{ readFromDataMod }} from \"core/data\";\nimport {{ runAction }} from \"core/actions\";\n{}",
+        test_mod(
+            r#"const pages = readFromDataMod("history", "pages", { search: "EXAMPLE.com" }).data ?? [];
+               this.text = pages.map(({ url, visits }) => `${url}×${visits}`).join(" ");"#,
+            r#"report(this.text);
+               if (!this.forgot) runAction("history.forget", { url: "https://example.com/often#part" });
+               this.forgot = true;"#,
+        )
+    );
+    write_mod_in(&folder, "vertical-tabs", &view);
+    let (setup, cx) = open_in(folder, cx);
+    let tab = setup.web.open_tabs()[0];
+    for url in ["often", "new", "often#part"] {
+        setup.web.reach(tab, &format!("https://example.com/{url}"), cx);
+    }
+    // What was saved before counts too.
+    let code = std::fs::read_to_string("mods/history/main.js").unwrap();
+    write_mod_of_kind(&setup.folder, "data", "history", &code);
+    wait_until_saves_are_noticed(cx);
+    setup.web.reach(tab, "https://example.com/often", cx);
+    setup.web.reach(tab, "https://other.example/", cx);
+    assert_eq!(
+        setup.click_and_get_report(cx),
+        "https://example.com/often×3 https://example.com/new×1"
+    );
+    assert_eq!(
+        setup.click_and_get_report(cx),
+        "https://example.com/often×2 https://example.com/new×1"
+    );
+}
+
 /// Only measures: `cargo test --release how_long_links -- --ignored --nocapture`.
 #[gpui::test]
 #[ignore]
