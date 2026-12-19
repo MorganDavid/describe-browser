@@ -185,11 +185,11 @@ These come with the app, which keeps them up to date. One runs only if the confi
 Their code is in the config itself, so edit it there. Each is in `mods/` of a template in `reference/templates/`.
 
 - `vertical-tabs`: the list of tabs, on the left, with the address above it. Only in the template with its name
-- `search-box`: the box that Cmd+T opens. It also finds open tabs and visited pages. Only in `vertical-tabs`
+- `search-box`: the box that Cmd+T opens, and also New Tab and the window without tabs. It also finds open tabs and visited pages. Only in `vertical-tabs`
 - `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. In the template with its name, and in `windows-98` with a toolbar of pictures above it
-- `new-tab`: what an empty new tab shows, also after the last tab closes. In every template: in `vertical-tabs` it opens the search box, in the others it puts the cursor in the address
+- `new-tab`: what an empty new tab shows. In `horizontal-tabs` and `windows-98`
 - `status-bar`: the bar below the page: whether the page has loaded, and where it is from. Only in `windows-98`
 - `find-in-page`: in `windows-98`, a copy of the app mod that looks like Windows 98, in the place of its link
 - `downloads-list`: the list of downloads, on Cmd+Shift+J. The app mod `downloads` opens it, so keep its name
-- `tab-opener`: what a new tab shows, and whether typed text is an address or a search. Parts of `core/component-library` use it, so keep its name and its actions
+- `tab-opener`: what a new tab shows, what happens when no tab is open, and whether typed text is an address or a search. Parts of `core/component-library` use it, so keep its name and its actions
 - `history-page`: all visited pages, by day, in a tab at `mod://history-page`. Its “Clear…” asks, and then clears history, cookies or all website data

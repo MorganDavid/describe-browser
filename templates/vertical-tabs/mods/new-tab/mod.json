@@ -1,8 +1,0 @@
-{
-  "$schema": "../../../../reference/schemas/mod.schema.json",
-  "title": "New tab",
-  "description": "The blank page of a new tab, with the search box open over it.",
-  "type": "view",
-  "entry": "main.js",
-  "core": "1"
-}
