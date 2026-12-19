@@ -793,6 +793,8 @@ mod tests_of_shortcuts;
 #[cfg(test)]
 mod tests_of_site_mods;
 #[cfg(test)]
+mod tests_of_system_traffic_light_buttons;
+#[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]
 mod tests_of_unloading_tabs;
@@ -1046,6 +1048,20 @@ mod tests {
 
     /// Test windows need a view made on the spot.
     struct OnlyChild(Entity<WindowContents>);
+
+    /// Where the browser put the first of the red, yellow and green buttons in the window.
+    /// `None` while they are hidden.
+    pub(super) fn find_system_traffic_light_buttons(
+        cx: &mut VisualTestContext,
+    ) -> Option<Point<Pixels>> {
+        cx.update(|window, cx| {
+            let only_child = window.root::<OnlyChild>().flatten()?;
+            let contents = only_child.read(cx).0.read(cx).0.clone();
+            let layout = contents.downcast::<WindowLayout>().ok()?;
+            let buttons = layout.read(cx).find_system_traffic_light_buttons(window);
+            buttons.first().map(|button| button.origin)
+        })
+    }
 
     impl Render for OnlyChild {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
