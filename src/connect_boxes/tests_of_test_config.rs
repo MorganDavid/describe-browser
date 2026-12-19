@@ -3790,6 +3790,20 @@ fn the_log_lists_what_happened(cx: &mut TestAppContext) {
     assert!(names.contains(&"browser.onStart"));
 }
 
+#[gpui::test]
+fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    assert_eq!(setup.web.corner_radius_of_pages.get(), 10.);
+    let (tabs, left, top) = (bounds_of("panel vertical-tabs", cx), bounds_of("panel frame-left", cx), bounds_of("panel frame-top", cx));
+    assert_eq!(left.left(), tabs.right());
+    assert_eq!(left.size.width, px(8.));
+    assert_eq!(top.size.height, px(8.));
+    // With the tabs hidden, the frame is at the edge of the window.
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of("panel frame-left", cx).left(), px(0.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// So that nobody adds a hook without a step, or a step without a test.
 #[gpui::test]
 fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
