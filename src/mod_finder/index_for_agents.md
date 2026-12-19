@@ -93,10 +93,10 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: that mod in `configs/<config>/mods/<name>/`. If its `mod.json` has `"use"`, it is only a link to the app: read the `AGENTS.md` in that folder first
 - Read first: "Write a mod" in `SKILL.md`, and the mod itself
 
-### What is at the top of the window, beside the red, yellow and green buttons
+### Where the red, yellow and green buttons are, and what is beside them
 
-- Edit: the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/` or `horizontal-tabs/`
-- Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved. A panel there keeps them free with `renderEmptySpaceForWindowButtonsIfInCorner()`, and draws what is behind them
+- Edit: the mod with `SystemTrafficLightButtons.new()` in it, usually `configs/<config>/mods/vertical-tabs/` or `horizontal-tabs/`
+- Read first: "The window buttons" in `SKILL.md`. They go where a mod places them, and are hidden with that mod. Every config needs one, or `check` gives an error
 
 ### The start page, the search engine, what typed text means
 
