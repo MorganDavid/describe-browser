@@ -32,10 +32,6 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
             include_str!("../../component-library/downloads-button.js"),
         ),
         (
-            "empty-space-for-window-buttons.js",
-            include_str!("../../component-library/empty-space-for-window-buttons.js"),
-        ),
-        (
             "new-tab-button.js",
             include_str!("../../component-library/new-tab-button.js"),
         ),

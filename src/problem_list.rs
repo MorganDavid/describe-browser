@@ -27,6 +27,8 @@ pub enum About {
     /// `shortcuts.json`, and actions that a shortcut couldn't run.
     Shortcuts,
     Layout,
+    /// Whether a view mod places the red, yellow and green buttons of macOS.
+    SystemTrafficLightButtons,
     /// The items that the layout adds to the menu bar, and actions that one couldn't run.
     Menu,
     /// What `settings.json` says about site mods.
@@ -319,6 +321,7 @@ impl ProblemList {
                 | About::Theme
                 | About::Shortcuts
                 | About::Menu
+                | About::SystemTrafficLightButtons
                 | About::SiteModSettings
                 | About::TabSettings => return None,
                 About::Layout => "layout".into(),
