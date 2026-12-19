@@ -2734,10 +2734,12 @@ export default {{
               all.length, all[0].id === one.id, all[0].type, all[0].list[1].deep, all[1].id === three.id,
               await getItem(two.id), (await getItem(three.id)).type,
               (await saveItem([])).length, two.id.length,
+              (await getAllItems({ newest: 1 })).map(({ type }) => type),
+              (await getAllItems({ newest: 5 })).map(({ type }) => type),
             ];"#;
         let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
         click_add(cx);
-        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36]);
+        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36, ["c"], ["changed", "c"]]);
         assert_eq!(last_seen(&setup, cx)[1], expected);
     }
 
@@ -2755,6 +2757,10 @@ export default {{
               await fails(() => getItem(undefined)),
               await fails(() => deleteItem(7)),
               (await getAllItems()).length,
+              await fails(() => getAllItems({ newest: 0 })),
+              await fails(() => getAllItems({ newest: 2.5 })),
+              await fails(() => getAllItems({ newst: 2 })),
+              await fails(() => getAllItems({ newest: 10001 })),
             ];"#;
         let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
         click_add(cx);
@@ -2775,6 +2781,18 @@ export default {{
             assert!(error.contains(expected), "{index}: {error}");
         }
         assert_eq!(said[7], 0);
+        for (index, expected) in [
+            "a whole number from 1 to 10000, but got 0",
+            "but got 2.5",
+            "takes only { newest }, but got `newst`",
+            "only 10000",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let error = said[8 + index].as_str().unwrap();
+            assert!(error.contains(expected), "{index}: {error}");
+        }
     }
 
     #[gpui::test]
@@ -3411,7 +3429,7 @@ export default class HorizontalTabs extends View {{
         futures::executor::block_on(saved).unwrap().unwrap();
         let moved = rearrange(r#"await act("move", { id: tabs[2] });"#, &setup, cx);
         assert_eq!(moved, "2 3 0 1");
-        let left = setup.storage.get_all_items("tab-organizer");
+        let left = setup.storage.get_all_items("tab-organizer", None);
         let left = futures::executor::block_on(left).unwrap().unwrap();
         assert_eq!(left.len(), 4 + 500);
     }
