@@ -1,10 +1,7 @@
 //! The red, yellow and green buttons of macOS go where a mod drew `SystemTrafficLightButtons`,
 //! from the component, through the mod runtime, to the layout.
 
-use super::{
-    tests::*,
-    tests_of_test_config::watch_for,
-};
+use super::{tests::*, tests_of_test_config::watch_for};
 use crate::temporary_folder::TemporaryFolder;
 use gpui::{TestAppContext, VisualTestContext, point, px};
 
@@ -154,7 +151,8 @@ export default class Bar extends View {
 /// the window has none, and that is an error.
 #[gpui::test]
 fn check_says_when_no_mod_places_the_buttons(cx: &mut TestAppContext) {
-    let layout = r#"{ "row": [{ "mod": "side", "size": 200, "hidden": true }, { "pages": true }] }"#;
+    let layout =
+        r#"{ "row": [{ "mod": "side", "size": 200, "hidden": true }, { "pages": true }] }"#;
     let without = r#"import { View, div } from "gpui-kit";
 export default class Side extends View { render() { return div(); } }"#;
     let mods = [
@@ -170,7 +168,9 @@ export default class Side extends View { render() { return div(); } }"#;
     assert_eq!(find_system_traffic_light_buttons(cx), None);
 
     // A hidden panel counts, because its code has them.
-    setup.folder.write("setup/configs/test/mods/side/main.js", SIDEBAR);
+    setup
+        .folder
+        .write("setup/configs/test/mods/side/main.js", SIDEBAR);
     watch_for(1000, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
