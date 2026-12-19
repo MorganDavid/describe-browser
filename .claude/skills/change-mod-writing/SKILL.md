@@ -118,6 +118,36 @@ return div().relative().size_full()
 
 If two panels are beside each other and both draw a line toward the other, there are two. Let one of them draw it.
 
+### Rounded corners and a frame around the page
+
+`"cornerRadius": 10` beside `"pages": true` in `layout.json` rounds the corners of the page, in pixels. Without it, they are square.
+
+**Why the colour of the corners is in the theme:** the page is a web view of macOS, and it is over everything else. The browser cuts its corners off, and what shows there is the theme's colour `behind_page_web_view`, not a mod. No mod can draw behind the page. Without one in the theme, it is `surface`.
+
+So a frame around a rounded page is a view mod on each side of it, in that colour. Then the frame seems to go around the corners. `vertical-tabs` has one, `frame-around-page`:
+
+```json
+{ "column": [
+  { "mod": "frame-around-page", "id": "frame-top", "size": 8, "min": 0, "resizable": false },
+  { "row": [
+    { "mod": "frame-around-page", "id": "frame-left", "size": 8, "min": 0, "resizable": false },
+    { "pages": true, "cornerRadius": 10 },
+    { "mod": "frame-around-page", "id": "frame-right", "size": 8, "min": 0, "resizable": false }
+  ] },
+  { "mod": "frame-around-page", "id": "frame-bottom", "size": 8, "min": 0, "resizable": false }
+] }
+```
+
+```js
+render() {
+  return renderWindowDragArea().size_full().bg(getTheme().behind_page_web_view);
+}
+```
+
+- It is `renderWindowDragArea()`, so the frame moves the window, also when the tabs are hidden.
+- To change the colour, set `behind_page_web_view` in the theme, not in the mod.
+- To remove the frame, take out its entries and `"cornerRadius"`.
+
 ### Show a hidden panel when the mouse is at its edge
 
 Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its `mod`. While it is hidden, such as by `showOrHidePanel`, it slides in over the page when the mouse is at its side of the window, or goes past it.

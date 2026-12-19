@@ -735,6 +735,12 @@ const STEPS = [
     expected: "After the last tab, the list has no tab, the window is empty, in the colours of the theme and without any words, and the search box is open over it. example.com opens in a tab. After Escape the window stays empty, and New Tab opens the search box again.",
   },
   {
+    id: "the_page_is_a_rounded_card_in_a_frame",
+    title: "Move the window by the frame in vertical tabs",
+    todo: "Choose Mods → New Config from Template → Vertical tabs…, and press Create. Open example.com. Look at the corners of the page. Press Cmd+S to hide the tabs, and drag the window by the strip above the page. Then scroll a long page, and drag the edge of the tabs after Cmd+S again. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
+    expected: "A strip in the colour of the tabs is around the page, and the page's corners are smoothly round, in the same colour. There is no line between the tabs and the page. With the tabs hidden, the strip is still there, and dragging it moves the window. Scrolling and resizing are as smooth as before.",
+  },
+  {
     id: "lines_between_panels_are_drawn_by_mods",
     title: "Drag the line beside the tabs",
     todo: "Look at the line between the tabs and the page, and at the one below the address bar. Drag the first to the right, pressing on the line itself. Then press Cmd+S to hide the tabs, and move the mouse to the left edge of the window.",
