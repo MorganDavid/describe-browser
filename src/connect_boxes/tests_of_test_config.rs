@@ -4,7 +4,7 @@
 
 use super::{
     tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*,
-    tests_of_vertical_tabs_template::open_vertical_tabs,
+    tests_of_vertical_tabs_template::*,
 };
 use crate::{
     browser::{LinkPress, PageEvent, WebsiteData},
@@ -635,6 +635,43 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     assert!(text.starts_with(expected), "{text}");
     assert!(cx.debug_bounds("panel horizontal-tabs").is_some());
     assert!(read_configs_in_menu(cx).contains(&("My config".into(), true)));
+}
+
+/// In vertical-tabs, with the search box over it, also at the start.
+#[gpui::test]
+fn a_blank_tab_follows_the_last_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs_without_page(cx);
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    assert!(setup.web.open_tabs().is_empty());
+    // It loads there, and no other tab opens.
+    load_page_in_blank_first_tab(cx);
+    assert!(!is_floating_panel_open(cx));
+    let tab = setup.web.open_tabs()[0];
+    assert_eq!(setup.web.open_tabs(), [tab]);
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        "load https://start.example"
+    );
+    setup.web.set_url(tab, "https://start.example/", cx);
+    setup.web.reach(tab, "https://start.example/", cx);
+    // After the last tab, there is a blank one again.
+    press_keys("cmd-w", cx);
+    assert!(setup.web.open_tabs().is_empty());
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    // A visited page loads in it too, and Escape leaves it blank.
+    cx.simulate_input("start");
+    press_keys("down enter", cx);
+    let tab = setup.web.open_tabs()[0];
+    assert_eq!(setup.web.open_tabs(), [tab]);
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        "load https://start.example/"
+    );
+    press_keys("cmd-w", cx);
+    press_keys("escape", cx);
+    assert!(!is_floating_panel_open(cx));
+    assert!(setup.web.open_tabs().is_empty());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]

@@ -723,6 +723,12 @@ const STEPS = [
     expected: "The menu also has Windows 98. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
   },
   {
+    id: "a_blank_tab_follows_the_last_tab",
+    title: "Close the last tab in vertical tabs",
+    todo: "Choose Mods → New Config from Template → Vertical tabs…, and press Create. Close every tab with Cmd+W. Type example.com and press Enter. Close it again, and press Escape. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
+    expected: "After the last tab, there is a blank page in the colours of the theme, without any words, and the search box is open over it. example.com opens in that tab, and the list has only it. After Escape the page stays blank.",
+  },
+  {
     id: "restart_in_safe_mode",
     title: "Restart in Safe Mode",
     todo: "Choose Mods → Restart in Safe Mode. Then choose Mods → Restart With Your Config.",
