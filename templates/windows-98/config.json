@@ -2,5 +2,5 @@
   "$schema": "../../reference/schemas/config.schema.json",
   "name": "Windows 98",
   "description": "Nostalgic, like Internet Explorer on Windows 98. Works like horizontal tabs.",
-  "theme": { "light": "windows-98" }
+  "theme": { "light": "windows-98", "dark": "windows-98" }
 }
