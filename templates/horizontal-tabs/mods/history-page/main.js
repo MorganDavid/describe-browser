@@ -1,5 +1,6 @@
 // The pages you visited, by day, in a tab at `mod://history-page`. The data mod `history`
 // remembers them. The menu Tabs, Cmd+Y and typing `mod://history` (see `tab-opener`) open it.
+// “Clear…” asks what to clear: history, cookies or everything that websites keep.
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -20,8 +21,10 @@ const VISITS_AT_ONCE = 200;
 export default class HistoryPage extends View {
   init() {
     this.problem = "";
+    /** What was cleared last, or is being cleared. */
+    this.said = "";
     this.limit = VISITS_AT_ONCE;
-    /** Whether it asks if you really want to forget everything. */
+    /** Whether it asks what to clear. */
     this.isAsking = false;
     /** The last result, to show until the next one is there. @type {Visit[]} */
     this.latest = [];
@@ -44,6 +47,8 @@ export default class HistoryPage extends View {
       .child(this.renderTop())
       .when(problem !== "", (page) => page.child(this.renderColumn(
         div().pb(12).whitespace_normal().text_color(theme.destructive).child(problem))))
+      .when(problem === "" && this.said !== "", (page) => page.child(this.renderColumn(
+        div().pb(12).whitespace_normal().text_color(theme.muted_foreground).child(this.said))))
       .child(v_flex().id("visits").flex_1().min_h_0().overflow_y_scroll()
         .child(this.renderColumn(v_flex().pb(40).gap(24)
           .children(groupByDay(visits).map((day) => this.renderDay(day)))
@@ -67,7 +72,7 @@ export default class HistoryPage extends View {
         .child(h_flex().items_center().h(36).gap(8)
           .child(div().flex_1().min_w_0().text_size(26).font_semibold().child("History"))
           .children(this.isAsking ? this.renderQuestion() : [
-            Button.new("clear").icon("trash").label("Clear history").on_click((event, cx) => {
+            Button.new("clear").icon("trash").label("Clear…").on_click((event, cx) => {
               this.isAsking = true;
               cx.notify();
             }),
@@ -77,14 +82,25 @@ export default class HistoryPage extends View {
 
   renderQuestion() {
     return [
-      div().flex_none().text_color(getTheme().muted_foreground).child("Forget all pages and closed tabs?"),
+      div().flex_none().text_color(getTheme().muted_foreground).child("Clear what?"),
       Button.new("keep").label("Cancel").on_click((event, cx) => {
         this.isAsking = false;
         cx.notify();
       }),
-      Button.new("forget").primary().label("Clear").on_click((event, cx) => {
+      Button.new("forget").label("History").on_click((event, cx) => {
         this.isAsking = false;
+        this.said = "";
         this.forget(cx, {});
+      }),
+      Button.new("cookies").label("Cookies").on_click((event, cx) => {
+        this.isAsking = false;
+        this.clearWebsiteData(cx, "browser.clearCookies", "cookies",
+          "Cookies cleared. You are logged out of every website.");
+      }),
+      Button.new("site-data").label("All website data").on_click((event, cx) => {
+        this.isAsking = false;
+        this.clearWebsiteData(cx, "browser.clearSiteData", "website data",
+          "Website data cleared: cookies, saved data and caches. You are logged out of every website.");
       }),
     ];
   }
@@ -130,6 +146,26 @@ export default class HistoryPage extends View {
         this.problem = "";
       } catch (error) {
         this.problem = `Could not change your history: ${error.message}`;
+      }
+      cx.notify();
+    });
+  }
+
+  /**
+   * Clearing can take a moment, so it says so until the browser is done.
+   * @param {"browser.clearCookies" | "browser.clearSiteData"} action
+   */
+  clearWebsiteData(cx, action, what, done) {
+    this.said = `Clearing ${what}…`;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await runAction(action);
+        this.problem = "";
+        this.said = done;
+      } catch (error) {
+        this.said = "";
+        this.problem = `Could not clear ${what}: ${error.message}`;
       }
       cx.notify();
     });

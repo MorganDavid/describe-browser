@@ -19,6 +19,7 @@ export default class ClearWebsiteDataPanel extends View {
       .child(div().flex_1().truncate().child(this.said));
   }
 
+  /** @param {"browser.clearCookies" | "browser.clearSiteData"} action */
   renderButton(what, action) {
     return Button.new(what).w(90).label(what).on_click((event, cx) => {
       this.said = `Clearing ${what.toLowerCase()}…`;
