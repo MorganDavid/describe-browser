@@ -293,6 +293,51 @@ fn a_mod_opens_a_link_in_the_background(cx: &mut TestAppContext) {
     assert_ticked(&[TEST_PAGE, step], &setup, cx);
 }
 
+/// The mods `glance` and `glance-card` draw the page of another tab with `TabPage`, and put
+/// it in front.
+#[gpui::test]
+fn a_link_is_glanced_at(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let shift_click = |cx: &mut VisualTestContext| {
+        let press = LinkPress {
+            url: ORDINARY_LINK.into(),
+            modifiers: Modifiers::shift(),
+            mouse_button: Some(MouseButton::Left),
+            wants_new_tab: false,
+        };
+        setup.web.press_link(page, press, cx);
+        let glanced = newest_tab(&setup);
+        assert_ne!(glanced, page);
+        glanced
+    };
+    let find_card = |glanced: TabId, cx: &mut VisualTestContext| {
+        let name = format!("page of tab {glanced}");
+        cx.debug_bounds(Box::leak(name.into_boxed_str()))
+    };
+    let reloads = |tab: TabId| setup.web.calls(tab).iter().filter(|call| *call == "reload").count();
+
+    let glanced = shift_click(cx);
+    let card = find_card(glanced, cx).expect("the card should be over the page");
+    let pages = bounds_of("pages", cx);
+    assert!(pages.contains(&card.center()), "{pages:?} {card:?}");
+    assert!(card.size.width < pages.size.width * 0.95, "{pages:?} {card:?}");
+    press_keys("cmd-r", cx);
+    assert_eq!((reloads(glanced), reloads(page)), (1, 0));
+    press_keys("escape", cx);
+    assert!(!setup.web.is_open(glanced));
+    assert!(find_card(glanced, cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+
+    // The lower button, beside the card.
+    let glanced = shift_click(cx);
+    let card = find_card(glanced, cx).unwrap();
+    click(card.top_right() + point(px(22.), px(48.)), cx);
+    assert!(find_card(glanced, cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(glanced));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 #[gpui::test]
 fn a_mod_blocks_a_link(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
