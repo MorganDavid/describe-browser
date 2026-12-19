@@ -424,6 +424,7 @@ fn the_files_in_this_repository_fit_their_schemas() {
         "templates/vertical-tabs",
         "templates/horizontal-tabs",
         "templates/windows-98",
+        "templates/arc",
         "test-config/configs/checklist",
         "test-config/configs/checklist-other",
         "examples/bookmarks-test/configs/bookmarks-test",
@@ -468,6 +469,7 @@ fn the_templates_have_every_app_mod_and_every_shortcut(cx: &mut TestAppContext) 
     for config in [
         "templates/vertical-tabs",
         "templates/horizontal-tabs",
+        "templates/arc",
         "test-config/configs/checklist",
         "test-config/configs/checklist-other",
         "examples/bookmarks-test/configs/bookmarks-test",

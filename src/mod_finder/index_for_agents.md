@@ -26,7 +26,7 @@ A config is one folder that says how the whole browser looks and behaves. The us
 - `settings.json` names the config in use, as `"config"`.
 - A new user has `configs/my-config/`, a copy of the template that they chose the first time. The browser then showed them `mod://how-to-modify-browser`. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
-- The templates are `vertical-tabs`, `horizontal-tabs` and `windows-98`, which works like `horizontal-tabs` and looks like Internet Explorer on Windows 98. A new user is offered only the first two. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
+- The templates are `vertical-tabs`, `horizontal-tabs`, `windows-98`, which works like `horizontal-tabs` and looks like Internet Explorer on Windows 98, and `arc`, which works like `vertical-tabs` with a lavender theme of its own. A new user is offered only the first two. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
 - To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
 - To rename a config, change `name` in its `config.json`. Leave its folder as it is.
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, and can't be edited. Ask which config the user wants, or start one.
@@ -49,9 +49,16 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Lines between panels, and between a panel and the page
 
-- Edit: the mod of the panel. The browser draws no lines: each mod draws its own, with `getPanelPosition()` from `core/panel`. In the templates, it is `renderLinesTowardWhatIsBeside()` in the main file of the mod beside the page
+- Edit: the mod of the panel. The browser draws no lines: each mod draws its own, with `getPanelPosition()` from `core/panel`. In `horizontal-tabs` and `windows-98`, it is `renderLinesTowardWhatIsBeside()` in the main file of the mod beside the page. `vertical-tabs` and `arc` have none: a frame is around their page instead
 - To remove a line, remove it there. Dragging the edge still resizes the panel
 - Read first: "Lines between panels" in `SKILL.md`
+
+### Rounded corners of the page, and a frame around it
+
+- Edit: `configs/<config>/layout.json`. `"cornerRadius": 10` beside `"pages": true` rounds the page. A frame is four entries of a view mod around the page, like `frame-around-page` in `vertical-tabs` and `arc`
+- The colour in the rounded corners is the theme's `behind_page_web_view`. Mods can't draw there, so draw the frame in that colour too
+- To remove the frame, take out its entries and `"cornerRadius"`
+- Read first: "Rounded corners and a frame around the page" in `SKILL.md`
 
 ### Show a hidden panel when the mouse is at its edge
 
@@ -190,8 +197,9 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 Their code is in the config itself, so edit it there. Each is in `mods/` of a template in `reference/templates/`.
 
-- `vertical-tabs`: the list of tabs, on the left, with the address above it. Only in the template with its name
-- `search-box`: the box that Cmd+T opens, and also New Tab and the window without tabs. It also finds open tabs and visited pages. Only in `vertical-tabs`
+- `vertical-tabs`: the list of tabs, on the left, with the address above it. In the template with its name, and in `arc`
+- `frame-around-page`: a strip of colour on each side of the rounded page, which moves the window when dragged. In `vertical-tabs` and `arc`
+- `search-box`: the box that Cmd+T opens, and also New Tab and the window without tabs. It also finds open tabs and visited pages. In `vertical-tabs` and `arc`
 - `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. In the template with its name, and in `windows-98` with a toolbar of pictures above it
 - `new-tab`: what an empty new tab shows. In `horizontal-tabs` and `windows-98`
 - `status-bar`: the bar below the page: whether the page has loaded, and where it is from. Only in `windows-98`

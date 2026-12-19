@@ -325,7 +325,8 @@ fn the_list_of_tabs_of_vertical_tabs_has_a_button_that_hides_and_pins_it(cx: &mu
     hover(point(px(2.), px(300.)), cx);
     watch_for(224, cx);
     assert_eq!(bounds_of(TABS, cx), tabs);
-    assert_eq!(bounds_of("pages", cx).left(), px(0.));
+    // Only the frame of the template is before it.
+    assert_eq!(bounds_of("pages", cx).left(), px(8.));
     click(button, cx);
     hover(pages.center(), cx);
     watch_for(1000, cx);
