@@ -160,8 +160,9 @@ pub(super) fn list_everything_to_copy(setup: &Setup) -> BTreeSet<String> {
     all
 }
 
-/// The menu item shows the tab that is there, with the agent that was chosen in it.
-fn open_the_page_twice(setup: &Setup, cx: &mut VisualTestContext) {
+/// The menu item shows the tab that is there, with the agent that was chosen in it. The menu item
+/// “New Tab” opens a tab in one template, and asks what to open in the other.
+fn open_the_page_twice(setup: &Setup, cx: &mut VisualTestContext, typed_in_new_tab: Option<&str>) {
     let pages = setup.web.open_tabs().len();
     open_page_from_menu(cx);
     let copied = copy_everything(setup, cx);
@@ -170,6 +171,10 @@ fn open_the_page_twice(setup: &Setup, cx: &mut VisualTestContext) {
     assert!(setup.shown_files.borrow().iter().all(|it| *it == folder));
     assert!(!setup.shown_files.borrow().is_empty());
     choose_menu_item("Tabs", "New Tab", cx);
+    if let Some(text) = typed_in_new_tab {
+        cx.simulate_input(text);
+        press_keys("enter", cx);
+    }
     cx.run_until_parked();
     assert!(click_down_the_page(RIGHT_BUTTONS, cx).is_empty());
     open_page_from_menu(cx);
@@ -185,13 +190,13 @@ fn open_the_page_twice(setup: &Setup, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn the_page_works_in_vertical_tabs(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
-    open_the_page_twice(&setup, cx);
+    open_the_page_twice(&setup, cx, Some("other.example"));
 }
 
 #[gpui::test]
 fn the_page_works_in_horizontal_tabs(cx: &mut TestAppContext) {
     let (setup, cx) = open_horizontal_tabs(cx);
-    open_the_page_twice(&setup, cx);
+    open_the_page_twice(&setup, cx, None);
 }
 
 #[gpui::test]

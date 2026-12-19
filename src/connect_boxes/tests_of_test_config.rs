@@ -2,7 +2,10 @@
 //! with `./open-test-config.sh`. Each test has the name of its step. It looks at the
 //! browser itself, and then at whether the checklist says the same.
 
-use super::{tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*};
+use super::{
+    tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*,
+    tests_of_vertical_tabs_template::*,
+};
 use crate::{
     browser::{LinkPress, PageEvent, WebsiteData},
     fake_web_engine::make_icon_file,
@@ -632,6 +635,33 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     assert!(text.starts_with(expected), "{text}");
     assert!(cx.debug_bounds("panel horizontal-tabs").is_some());
     assert!(read_configs_in_menu(cx).contains(&("My config".into(), true)));
+}
+
+/// In vertical-tabs, the window is empty behind the search box, also at the start.
+#[gpui::test]
+fn the_search_box_follows_the_last_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs_without_tabs(cx);
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    assert!(setup.web.open_tabs().is_empty());
+    open_first_tab_from_search_box(cx);
+    assert!(!is_floating_panel_open(cx));
+    let tab = setup.web.open_tabs()[0];
+    assert_eq!(setup.web.open_tabs(), [tab]);
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        "load https://start.example"
+    );
+    // After the last tab, Escape leaves the window empty.
+    press_keys("cmd-w", cx);
+    assert!(setup.web.open_tabs().is_empty());
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    press_keys("escape", cx);
+    assert!(!is_floating_panel_open(cx));
+    assert!(setup.web.open_tabs().is_empty());
+    // The menu item “New Tab” asks what to open too.
+    choose_menu_item("Tabs", "New Tab", cx);
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]
@@ -2462,9 +2492,7 @@ fn a_context_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
 /// Its menu has the same width below a row and below a tile.
 #[gpui::test]
 fn the_tabs_of_vertical_tabs_have_the_same_menu(cx: &mut TestAppContext) {
-    let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "vertical-tabs");
-    let (setup, cx) = open_in(folder, cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     setup.web.set_url(tab, "https://example.com/first", cx);
     let icon = "letter of https://example.com/first";

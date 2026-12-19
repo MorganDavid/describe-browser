@@ -1,10 +1,10 @@
-// Decides what opens in a new tab, and what text means that you type in the address
-// bar. To change the start page or the search engine, copy this folder to
-// `configs/<the config in use>/mods/tab-opener/` in your setup folder, and edit the addresses below.
+// Decides what a new tab opens, what happens without any tab, and what text means that you type in
+// the address bar. A new tab, and the window without tabs, open the search box: what you choose there
+// opens in a tab. To change the search engine, edit the address below.
 
+import { runAction } from "core/actions";
 import { getOpenTabs, navigateTab, openTab, showTab } from "core/tabs";
 
-const START_URL = "https://duckduckgo.com/";
 /** What you search for replaces `WORDS`. */
 const SEARCH_URL = "https://duckduckgo.com/?q=WORDS";
 
@@ -27,8 +27,9 @@ const dataMod = {
   },
 
   actions: {
-    openNewTab() {
-      openTab(START_URL);
+    /** You choose what it opens, in the search box. */
+    async openNewTab() {
+      await runAction("search-box.openFloatingPanel");
     },
 
     /**
@@ -47,13 +48,17 @@ const dataMod = {
   },
 
   events: {
-    "browser.onStart"() {
-      if (getOpenTabs().length === 0) openTab(START_URL);
-    },
+    "browser.onStart": openSearchBoxWithoutTabs,
+    /** The window stays empty, behind the search box. */
+    "tab.onClose": openSearchBoxWithoutTabs,
   },
 };
 
 export default dataMod;
+
+async function openSearchBoxWithoutTabs() {
+  if (getOpenTabs().length === 0) await runAction("search-box.openFloatingPanel");
+}
 
 /**
  * The complete address for typed text, or `null` if there is nothing to open.

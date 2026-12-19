@@ -3,15 +3,53 @@
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
-use crate::{browser::WebsiteData, temporary_folder::TemporaryFolder};
+use crate::{browser::WebsiteData, tabs::TabId, temporary_folder::TemporaryFolder};
 use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
 
+pub(super) const SEARCH_BOX: &str = "panel floating search-box";
+
+/// With a page in the first tab, because a new browser has no tab, only the search box.
 pub(super) fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    let (setup, cx) = open_vertical_tabs_without_tabs(cx);
+    open_first_tab_from_search_box(cx);
+    (setup, cx)
+}
+
+pub(super) fn open_vertical_tabs_without_tabs(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
     write_config_from_template(&folder, "vertical-tabs");
     open_in(folder, cx)
+}
+
+pub(super) fn open_first_tab_from_search_box(cx: &mut VisualTestContext) {
+    cx.simulate_input("start.example");
+    press_keys("enter", cx);
+}
+
+/// Cmd+T, and New Tab, ask what to open.
+fn open_tab_from_search_box(address: &str, cx: &mut VisualTestContext) {
+    press_keys("cmd-t", cx);
+    cx.simulate_input(address);
+    press_keys("enter", cx);
+}
+
+/// The first tab has a page about apples, and had another one before. A newer tab is on screen.
+fn visit_two_pages_about_apples_in_vertical_tabs(
+    setup: &Setup,
+    cx: &mut VisualTestContext,
+) -> TabId {
+    let tab = setup.web.open_tabs()[0];
+    for url in [VISITED_PAGE, "https://apple.example/open"] {
+        setup.web.set_url(tab, url, cx);
+        setup.web.reach(tab, url, cx);
+    }
+    open_tab_from_search_box("other.example", cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(tab));
+    tab
 }
 
 #[gpui::test]
@@ -63,7 +101,7 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
     // “New tab” is the row below the only tab.
     let row = bounds_of(ICON, cx).center();
     click(row + point(px(20.), px(38.)), cx);
-    assert!(cx.debug_bounds("panel floating search-box").is_some());
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
     cx.simulate_input("second.example");
     press_keys("enter", cx);
     assert!(!is_floating_panel_open(cx));
@@ -79,7 +117,7 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
-    let tab = visit_two_pages_about_apples(&setup, cx);
+    let tab = visit_two_pages_about_apples_in_vertical_tabs(&setup, cx);
     let search = |text: &str, keys: &str, cx: &mut VisualTestContext| {
         press_keys("cmd-t", cx);
         cx.simulate_input(text);
@@ -100,7 +138,7 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
         assert_eq!(setup.find_shown_tab(cx), Some(tab));
     }
     // From another tab, the page of the open tab is below it, to open without switching.
-    open_new_tabs(1, cx);
+    open_tab_from_search_box("third.example", cx);
     let before = setup.web.open_tabs().len();
     search("apple", "down down enter", cx);
     assert_eq!(setup.web.open_tabs().len(), before + 1);
@@ -123,7 +161,7 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
 fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppContext) {
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
     let (setup, cx) = open_vertical_tabs(cx);
-    visit_two_pages_about_apples(&setup, cx);
+    visit_two_pages_about_apples_in_vertical_tabs(&setup, cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_none());
     press_keys("cmd-y", cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_some());
@@ -150,13 +188,16 @@ fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppConte
 fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppContext) {
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
     let (setup, cx) = open_vertical_tabs(cx);
-    visit_two_pages_about_apples(&setup, cx);
+    visit_two_pages_about_apples_in_vertical_tabs(&setup, cx);
     press_keys("cmd-y", cx);
     let pages = bounds_of("pages", cx);
     let half_width = (f32::from(pages.size.width) - 48.).min(820.) / 2.;
     let right = f32::from(pages.center().x) + half_width;
     let click_at = |from_right: f32, from_top: f32, cx: &mut VisualTestContext| {
-        click(point(px(right - from_right), pages.top() + px(from_top)), cx);
+        click(
+            point(px(right - from_right), pages.top() + px(from_top)),
+            cx,
+        );
         cx.run_until_parked();
     };
     // “Clear…”, a choice in its menu, and then the button that does it, where “Clear…” was.
