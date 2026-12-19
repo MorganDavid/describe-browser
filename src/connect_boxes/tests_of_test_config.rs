@@ -319,9 +319,13 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
 
     let glanced = shift_click(cx);
     let card = find_card(glanced, cx).expect("the card should be over the page");
+    // 90% as wide as the page area, and as high but for a margin, in the middle.
     let pages = bounds_of("pages", cx);
-    assert!(pages.contains(&card.center()), "{pages:?} {card:?}");
-    assert!(card.size.width < pages.size.width * 0.95, "{pages:?} {card:?}");
+    let wide = card.size.width / pages.size.width;
+    assert!((0.85..0.95).contains(&wide), "{pages:?} {card:?}");
+    assert!(card.size.height > pages.size.height * 0.9, "{pages:?} {card:?}");
+    let off_centre = (card.center().x - pages.center().x).abs();
+    assert!(off_centre < px(30.), "{pages:?} {card:?}");
     press_keys("cmd-r", cx);
     assert_eq!((reloads(glanced), reloads(page)), (1, 0));
     press_keys("escape", cx);

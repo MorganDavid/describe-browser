@@ -888,7 +888,8 @@ impl WindowLayout {
     }
 
     /// A frameless one has a frame after all while something is wrong with it. One at
-    /// `pages` fills the page area, and shows what is behind it where the mod draws nothing.
+    /// `pages` has no frame, but isn't frameless: it gets the whole page area, and shows what
+    /// is behind it where the mod draws nothing.
     fn render_floating_panel(
         &self,
         open: &OpenFloatingPanel,
