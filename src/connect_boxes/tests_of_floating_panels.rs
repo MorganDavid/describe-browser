@@ -136,7 +136,10 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
             .collect()
     };
     let expected = [
-        ("Describe", items(&["Quit Describe"])),
+        (
+            "Describe",
+            items(&["Check for Updates…", "-", "Quit Describe"]),
+        ),
         ("Edit", items(&["Cut", "Copy", "Paste", "Select All"])),
         (
             "Tabs",
@@ -150,7 +153,7 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
         (
             "Mods",
             items(&[
-                "How to Modify Your Browser…",
+                "Modify Your Browser…",
                 "-",
                 "Show All Mods…",
                 "-",
@@ -173,6 +176,22 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// Each time in a tab of its own, also in a config without menu items of its own.
+#[gpui::test]
+fn check_for_updates_opens_the_website_in_a_new_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with(Some(r#"{ "pages": true }"#), &[], cx);
+    for opened in 1..=2 {
+        let tabs = setup.web.open_tabs().len();
+        assert!(can_choose("Describe", "Check for Updates…", cx));
+        choose_menu_item("Describe", "Check for Updates…", cx);
+        assert_eq!(setup.web.open_tabs().len(), tabs + 1, "time {opened}");
+        let newest = *setup.web.open_tabs().last().unwrap();
+        let calls = setup.web.calls(newest);
+        let website = "https://describebrowser.com";
+        assert!(calls.iter().any(|call| call.contains(website)), "{calls:?}");
+    }
+}
+
 #[gpui::test]
 fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     let (_setup, cx) = open_with(Some(r#"{ "pages": true }"#), &[], cx);
@@ -180,7 +199,7 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     let names: Vec<_> = menus.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["Describe", "Edit", "Mods"]);
     let fixed = [
-        "How to Modify Your Browser…",
+        "Modify Your Browser…",
         "-",
         "Load Config",
         "New Config from Template",
@@ -198,7 +217,7 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
     folder.write(IGNORE_YOUR_FILES, "");
     let (_setup, cx) = open_in(folder, cx);
     let expected = [
-        ("How to Modify Your Browser…".into(), true),
+        ("Modify Your Browser…".into(), true),
         ("-".into(), false),
         ("Show All Mods…".into(), true),
         ("-".into(), false),

@@ -22,7 +22,7 @@ pub(super) fn open_page_from_menu(cx: &mut VisualTestContext) {
     cx.update(|window, _| window.activate_window());
     cx.simulate_resize(size(px(1700.), px(2600.)));
     cx.run_until_parked();
-    choose_menu_item("Mods", "How to Modify Your Browser…", cx);
+    choose_menu_item("Mods", "Modify Your Browser…", cx);
     cx.run_until_parked();
 }
 
