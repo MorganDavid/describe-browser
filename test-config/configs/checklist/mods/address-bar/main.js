@@ -7,12 +7,12 @@ import {
   AddressField,
   renderBackAndForwardButtons,
   renderDownloadsButton,
-  renderEmptySpaceForWindowButtonsIfInCorner,
   renderNewTabButton,
   renderReloadButton,
 } from "core/component-library";
 import { getPanelPosition } from "core/panel";
 import { getTheme } from "core/theme";
+import { SystemTrafficLightButtons } from "core/ui";
 
 export default class AddressBar extends View {
   /** What others can ask for, such as `shortcuts.json`. */
@@ -26,8 +26,8 @@ export default class AddressBar extends View {
 
   render() {
     return h_flex().relative().size_full().px(8).gap(4)
-      // Room for the buttons of macOS, when the tabs at the left are hidden.
-      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      // The red, yellow and green buttons of macOS, when the tabs at the left are hidden.
+      .children(isInTopLeftCorner() ? [SystemTrafficLightButtons.new().ml(5).mr(8)] : [])
       .child(renderBackAndForwardButtons())
       .child(renderReloadButton())
       .child(this.addressField.render())
@@ -35,6 +35,12 @@ export default class AddressBar extends View {
       .child(renderDownloadsButton())
       .children(renderLinesTowardWhatIsBeside());
   }
+}
+
+/** Whether nothing is at the left of this bar or above it. */
+function isInTopLeftCorner() {
+  const position = getPanelPosition();
+  return position?.type === "docked" && position.left === null && position.top === null;
 }
 
 /**

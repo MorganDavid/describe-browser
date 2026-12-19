@@ -42,6 +42,11 @@ const RESTARTS_AFTER_A_FREEZE: usize = 1;
 const FREEZES_COUNT_FOR: Duration = Duration::from_secs(10 * 60);
 
 const ONLY_THE_PAGE_IS_SHOWN: &str = "Without a working layout, only the page is shown.";
+/// For a config in which no view mod has the buttons of macOS.
+const NO_SYSTEM_TRAFFIC_LIGHT_BUTTONS: &str = "No view mod in this config places the red, yellow \
+and green buttons of macOS, so the window has no buttons to close, minimize and zoom it. Put \
+`SystemTrafficLightButtons.new()` from `core/ui` in one, usually first in the top row of the \
+sidebar or of the bar at the top: see \"The window buttons\" in the guide.";
 
 /// A mod that took too long.
 pub struct FrozenMod {
@@ -155,6 +160,7 @@ impl LiveReload {
         }
         data_mods_run(cx);
         this.show_layout(layout, &mut seen, window, cx);
+        this.report_whether_a_mod_places_system_traffic_light_buttons(cx);
         this.loaded.replace(seen);
         this.start_mods_in_tabs(window, cx);
         // Last, because only a mod that runs says which actions it has.
@@ -689,7 +695,30 @@ impl LiveReload {
         if actions_may_have_changed {
             cx.update(|cx| self.check_actions_again(cx));
         }
+        cx.update(|cx| self.report_whether_a_mod_places_system_traffic_light_buttons(cx));
         Ok(())
+    }
+
+    /// Without one, the window has no buttons to close, minimize and zoom it. This only reads
+    /// the code of the view mods of the config that are turned on, so a mod in a hidden panel
+    /// counts.
+    fn report_whether_a_mod_places_system_traffic_light_buttons(&self, cx: &mut App) {
+        let mod_ids = self.mod_finder.list_mods();
+        let places_them = mod_ids.iter().any(|mod_id| {
+            self.mod_finder
+                .does_code_of_view_mod_mention(mod_id, "SystemTrafficLightButtons")
+        });
+        let result = LoadResult {
+            problems: match places_them {
+                true => Vec::new(),
+                false => vec![NO_SYSTEM_TRAFFIC_LIGHT_BUTTONS.into()],
+            },
+            is_new_version: true,
+            ..Default::default()
+        };
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::SystemTrafficLightButtons, result, cx);
+        });
     }
 
     fn list_mods_turned_off(&self) -> BTreeSet<String> {

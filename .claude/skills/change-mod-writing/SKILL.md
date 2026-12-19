@@ -153,7 +153,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 
 ### Modules for view mods only
 
-- `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`.
+- `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`, and `SystemTrafficLightButtons`, where the window buttons go.
 - `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
@@ -305,20 +305,31 @@ To make an icon rotate, add `.rotates(isOn)` to an `Icon` or `IconButton`. It ro
 Icon.new("loader-circle").rotates(this.isLoading)
 ```
 
-### The top of the window
+### The window buttons
 
-There is no title bar. macOS draws its red, yellow and green buttons over the top left corner of the window, **80 × 44 pixels**, in the middle of a row 44 pixels high. They can't be moved, and macOS gets the clicks on them. Around them, the corner belongs to whatever is there: the mod draws behind the buttons and gets the clicks beside them. In full screen, macOS hides them. `shot` shows them, so look whether something is under them.
+There is no title bar. macOS's red, yellow and green buttons, which close, minimize and zoom the window, go wherever a mod writes `SystemTrafficLightButtons.new()` from `core/ui`. They are also called traffic lights, window controls, or `closeButton`, `miniaturizeButton` and `zoomButton` in AppKit.
 
-- **Every panel at the top**, a bar or a high list of tabs, starts its top row with `renderEmptySpaceForWindowButtonsIfInCorner()` from `core/component-library`. It is 80 pixels wide while the panel is in the corner, and nothing when a panel at its left or above it is shown, or in full screen. Dragging it moves the window. Never write `.pl(80)` instead: it is wrong in full screen and when the panel beside it is hidden.
+- **Every config must place them** in one view mod, usually first in the top row of the sidebar or of the bar at the top. Otherwise the window has no buttons, and `check` gives an error.
+- It takes up exactly their space, 60 × 14 pixels, and draws nothing. macOS draws them and gets their clicks. Don't give it a size, and put nothing in it.
+- **Where:** usually 13 pixels from the left of the window, in the middle of a row 44 pixels high:
 
   ```js
-  h_flex().flex_none().h(44)
-    .child(renderEmptySpaceForWindowButtonsIfInCorner())
+  h_flex().flex_none().h(44).pl(13).items_center()
+    .child(SystemTrafficLightButtons.new())
     // Buttons of yours go here.
     .child(renderWindowDragArea())
   ```
-- **A narrow panel in the corner**, such as a strip of icons 50 pixels wide, gets the space too, so it is pushed wider. Give it a top row that is empty, or nothing at the top that matters.
-- **The page** in the corner has the buttons over it. The website can't avoid them.
+- **They go with the mod.** While a sidebar slides, they slide with it, and the edge of the window cuts them off. While the mod isn't on screen, such as in a hidden sidebar, or is scrolled out of sight, the buttons are hidden.
+- **Two mods may have it.** The first one in the layout that is on screen wins. So a bar beside a sidebar can take them while the sidebar is hidden: show it only while nothing is at the bar's left.
+
+  ```js
+  const position = getPanelPosition();
+  const isInTopLeftCorner = position?.type === "docked" && position.left === null && position.top === null;
+  bar.children(isInTopLeftCorner ? [SystemTrafficLightButtons.new().ml(5)] : [])
+  ```
+- **In full screen** it takes no space, because macOS shows its own buttons at the top of the screen. The mod draws again by itself.
+- `shot` shows the buttons where they are.
+- **The page** has nothing over it, unless a mod puts the buttons there.
 - **`renderWindowDragArea()`** from `core/component-library` is the blank part that the user drags to move the window. Nothing else moves it. It fills what is left of a row. Put nothing in it.
 - **To move the window with every blank part of a panel**, also the margins, put one behind everything, as the first child of a `.relative()` panel. A press also reaches what is behind, so everything that isn't blank must stop it: each tab, button, text field and menu row, or a `div` around it. Use only this one then, because two on top of each other undo a double-click.
 

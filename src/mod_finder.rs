@@ -675,6 +675,16 @@ impl ModFinder {
         })
     }
 
+    /// Whether a file of code of this view mod has `word` in it, such as the name of a
+    /// component. It only reads the files, so it doesn't know whether that code runs. False for
+    /// a mod that is turned off, or isn't there.
+    pub fn does_code_of_view_mod_mention(&self, mod_id: &str, word: &str) -> bool {
+        let found = self.find_mod(mod_id);
+        found.is_ok_and(|found| {
+            found.kind == ModKind::View && does_code_in_folder_mention(&found.folder, word)
+        })
+    }
+
     /// Whether the config says that this mod is off. Then nothing of it runs or is on screen.
     pub fn is_turned_off(&self, mod_id: &str) -> bool {
         is_mod_name(mod_id)
@@ -1232,6 +1242,25 @@ fn read_permissions(description: &ModDescriptionFile) -> Result<Vec<String>> {
         permissions => Vec::deserialize(permissions)
             .context("\"permissions\" must be a list, such as [\"site:access:all\"]"),
     }
+}
+
+
+/// Also in its folders, apart from `node_modules`.
+fn does_code_in_folder_mention(folder: &Path, word: &str) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        let is_code = path.extension().is_some_and(|extension| {
+            ["js", "mjs", "jsx", "ts", "tsx"].iter().any(|code| extension == *code)
+        });
+        if path.is_dir() {
+            entry.file_name() != "node_modules" && does_code_in_folder_mention(&path, word)
+        } else {
+            is_code && fs::read_to_string(&path).is_ok_and(|code| code.contains(word))
+        }
+    })
 }
 
 #[cfg(test)]

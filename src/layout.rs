@@ -5,7 +5,8 @@ mod layout_file;
 mod mouse_at_edges;
 mod panels_at_edges;
 mod place_over_pages;
-mod room_for_window_buttons;
+mod strip_that_moves_window;
+mod system_traffic_light_buttons;
 mod where_mouse_is;
 
 pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, WhatIsBeside, choose_layout};
@@ -23,9 +24,8 @@ pub enum PositionOfPanel {
     Floating,
     InTab,
 }
-pub use room_for_window_buttons::{
-    describe_title_bar, find_window_buttons, render_strip_that_moves_window,
-};
+pub use strip_that_moves_window::render_strip_that_moves_window;
+pub use system_traffic_light_buttons::describe_title_bar;
 
 use crate::{
     browser::Browser,
@@ -37,7 +37,7 @@ use crate::{
     theme::{Theme, size_of_one_rem},
 };
 use gpui::{
-    Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, EventEmitter,
+    Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, StyleRefinement,
     Window, canvas, deferred, div, prelude::*, px, relative, rgb,
@@ -45,7 +45,7 @@ use gpui::{
 use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
-use room_for_window_buttons::{CORNER, Room, make_room};
+use system_traffic_light_buttons::SystemTrafficLightButtons;
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -99,9 +99,8 @@ pub struct WindowLayout {
     area_of_pages: AreaInWindow,
     /// Where the messages about the browser are, with what is below them.
     area_with_messages: AreaInWindow,
-    /// For the entries that would be under the buttons of the window. Found again each time
-    /// the window is drawn.
-    rooms: HashMap<EntryIndex, Room>,
+    /// Where the red, yellow and green buttons of macOS go.
+    system_traffic_light_buttons: Rc<SystemTrafficLightButtons>,
     /// Which entries were hidden when mods were last told that panels moved.
     hidden_entries_that_mods_know: Vec<bool>,
     /// Whether the window was in full screen when it was last drawn.
@@ -242,7 +241,7 @@ impl WindowLayout {
             panels_in_tabs: Vec::new(),
             area_of_pages: Rc::default(),
             area_with_messages: Rc::default(),
-            rooms: HashMap::new(),
+            system_traffic_light_buttons: Rc::default(),
             hidden_entries_that_mods_know: Vec::new(),
             is_full_screen: false,
             use_side_button_of_mouse: None,
@@ -270,6 +269,22 @@ impl WindowLayout {
     /// outside its panel. A panel that is there only because of the mouse stays meanwhile.
     pub fn ask_for_open_popovers_with(&mut self, ask: impl Fn(&str, &App) -> bool + 'static) {
         self.ask_for_open_popover = Some(Box::new(ask));
+    }
+
+    /// `ask` says where, in the window, the mod in a panel drew `SystemTrafficLightButtons` when
+    /// that panel was last drawn. The buttons of macOS go to the first panel in a frame that has
+    /// them, and are hidden if none has.
+    pub fn ask_for_system_traffic_light_buttons_with(
+        &mut self,
+        ask: impl Fn(&str, &App) -> Option<Bounds<Pixels>> + 'static,
+    ) {
+        self.system_traffic_light_buttons.ask_with(Box::new(ask));
+    }
+
+    /// Each of the red, yellow and green buttons, from the left, in the window. Empty while
+    /// they are hidden, or in full screen.
+    pub fn find_system_traffic_light_buttons(&self, window: &Window) -> Vec<Bounds<Pixels>> {
+        self.system_traffic_light_buttons.find_each_button(window)
     }
 
     /// Every panel of the layout on screen, including hidden ones and closed floating ones.
@@ -732,24 +747,21 @@ impl WindowLayout {
     }
 
     fn render_entry(&self, index: EntryIndex, cx: &mut Context<Self>) -> AnyElement {
-        let left_of_problems = self.rooms.get(&index).map_or(px(0.), |Room(width)| *width);
-        let entry = match &self.tree.entries[index].shows {
+        match &self.tree.entries[index].shows {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
             }
             Shows::Mod(panel) => self
-                .render_panel(panel, left_of_problems, cx)
+                .render_panel(panel, cx)
                 .on_any_mouse_down(cx.listener(Self::stop_typing_after_press_on_blank_part))
                 .into_any_element(),
-            Shows::Pages => self
-                .render_pages_below_messages(left_of_problems, cx)
-                .into_any_element(),
-        };
-        entry
+            Shows::Pages => self.render_pages_below_messages(cx).into_any_element(),
+        }
     }
 
-    /// A mod, and above it what is wrong with it, with this much room at the left.
-    fn render_panel(&self, panel: &Panel, left_of_problems: Pixels, cx: &App) -> Div {
+    /// A mod, and above it what is wrong with it.
+    fn render_panel(&self, panel: &Panel, cx: &App) -> Div {
+        self.system_traffic_light_buttons.note_panel_drawn(&panel.id);
         let problems = self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx);
         // GPUI repeats what it drew last until this view asks to be drawn again. It can only
         // do that for a view with a size that doesn't depend on what is in it.
@@ -760,7 +772,7 @@ impl WindowLayout {
             .flex_col()
             .debug_selector(|| format!("panel {}", panel.id))
             .bg(self.theme.read(cx).colors().surface)
-            .children(problems.map(|text| leave_room_at_the_left(text, left_of_problems)))
+            .children(problems)
             .child(
                 div()
                     .flex_1()
@@ -772,6 +784,7 @@ impl WindowLayout {
     /// A frameless mod, which is as large as it wants to be. With what is wrong with it, if
     /// anything is.
     fn render_frameless_contents(&self, panel: &Panel, cx: &App) -> Div {
+        self.system_traffic_light_buttons.note_panel_drawn(&panel.id);
         div()
             .flex()
             .flex_col()
@@ -883,7 +896,7 @@ impl WindowLayout {
         };
         let panel = match size {
             Some(size) => draw_frame(
-                self.render_panel(&open.panel, px(0.), cx)
+                self.render_panel(&open.panel, cx)
                     .into_any_element(),
             )
             .w(size.width)
@@ -1075,15 +1088,8 @@ impl WindowLayout {
 
     /// Messages about the whole browser are only above the page, so that they never move or
     /// cover a panel.
-    fn render_pages_below_messages(
-        &self,
-        left_of_messages: Pixels,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let messages = self.render_messages_about_the_browser(cx).into_iter();
-        let messages = messages
-            .map(|text| leave_room_at_the_left(text, left_of_messages))
-            .collect();
+    fn render_pages_below_messages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let messages = self.render_messages_about_the_browser(cx);
         let pages = self.render_pages(cx).into_any_element();
         self.render_below_messages(messages, pages)
     }
@@ -1140,6 +1146,11 @@ impl WindowLayout {
             self.render_problems(&About::Theme, "theme-problems", cx),
             self.render_problems(&About::Shortcuts, "shortcuts-problems", cx),
             self.render_problems(&About::Layout, "layout-problems", cx),
+            self.render_problems(
+                &About::SystemTrafficLightButtons,
+                "system-traffic-light-buttons-problems",
+                cx,
+            ),
             self.render_problems(&About::Menu, "menu-problems", cx),
             frozen.map(|text| render_problem_text(text, "data-mod-problems")),
         ];
@@ -1176,12 +1187,12 @@ impl WindowLayout {
                 }
                 let area = area.track_focus(browser.empty_focus());
                 if let Some(panel) = self.shown_panel_in_tab(cx) {
-                    return area.child(self.render_panel(panel, px(0.), cx));
+                    return area.child(self.render_panel(panel, cx));
                 }
                 let leaving = browser.leaving_view().map(IntoElement::into_any_element);
                 let leaving = leaving.or_else(|| {
                     let panel = self.find_panel_in_tab(browser.leaving_tab()?)?;
-                    Some(self.render_panel(panel, px(0.), cx).into_any_element())
+                    Some(self.render_panel(panel, cx).into_any_element())
                 });
                 match leaving {
                     // With a shield over it.
@@ -1222,11 +1233,6 @@ fn focus_first_text_field_in(panel: &FocusHandle, window: &mut Window, cx: &mut 
         }
     }
     window.focus(panel, cx);
-}
-
-/// For text that would be under the buttons of the window.
-fn leave_room_at_the_left(text: Stateful<Div>, width: Pixels) -> Stateful<Div> {
-    text.when(width > px(0.), |text| text.pl(width))
 }
 
 fn render_problem_text(text: String, name: &'static str) -> Stateful<Div> {
@@ -1353,16 +1359,9 @@ impl Render for WindowLayout {
         let font_family = SharedString::from(theme.font().family.clone());
         // Text sizes such as `text_xs()` follow it, here and in mods.
         window.set_rem_size(px(size_of_one_rem(theme.font())));
-        let has_window_buttons = !window.is_fullscreen();
         self.follow_slides(window, cx);
-        self.tell_mods_what_changed_in_the_window(!has_window_buttons, cx);
-        self.rooms = match has_window_buttons {
-            true => make_room(&self.tree),
-            false => HashMap::new(),
-        };
-        if has_window_buttons {
-            self.rooms.extend(self.find_rooms_of_panels_over_pages());
-        }
+        self.tell_mods_what_changed_in_the_window(window.is_fullscreen(), cx);
+        self.system_traffic_light_buttons.forget_panels_drawn();
         let root = self.tree.root;
         let entry = self
             .tree
@@ -1374,16 +1373,7 @@ impl Render for WindowLayout {
         self.area_of_pages.set(None);
         self.area_with_messages.set(None);
         let floating_panels = self.render_floating_panels(window, cx);
-        // Without an area for pages, they are at the top of the window.
-        let left_without_pages = match has_window_buttons && !self.tree.shows_pages() {
-            true => CORNER.width,
-            false => px(0.),
-        };
-        let render_messages = |cx: &App| {
-            let messages = self.render_messages_about_the_browser(cx).into_iter();
-            let messages = messages.map(|text| leave_room_at_the_left(text, left_without_pages));
-            messages.collect::<Vec<_>>()
-        };
+        let render_messages = |cx: &App| self.render_messages_about_the_browser(cx);
         let messages_over_panels_over_pages =
             self.render_messages_over_panels_over_pages(render_messages(cx));
         let entry = div().size_full().children(entry).into_any_element();
@@ -1418,6 +1408,11 @@ impl Render for WindowLayout {
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
             // later still, so one that opens in it is above it.
             .children(floating_panels)
+            // Last, so that every panel has been drawn before it.
+            .child(
+                self.system_traffic_light_buttons
+                    .render_element_that_moves_them(),
+            )
     }
 }
 
@@ -2104,7 +2099,7 @@ mod tests {
     }
 
     fn count_moves() -> usize {
-        room_for_window_buttons::tests::MOVES.with(|moves| moves.take())
+        strip_that_moves_window::tests::MOVES.with(|moves| moves.take())
     }
 
     /// macOS draws its buttons over the corner and gets presses on them itself. Around them, the
