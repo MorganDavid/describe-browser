@@ -2,7 +2,7 @@
 
 [Describe](https://describebrowser.com) is an open-source macOS WebKit browser which is heavily customizable using [GPUI-shell](https://github.com/longbridge/gpui-kit/tree/main/crates/shell). Most functionality is built through JavaScript Mods which can change UI, modify pages via web extensions or store and maniplulate data in SQLite.
 
-All UI is drawn by [GPUI](https://gpui.rs), so you get the peformance and memory benefits of Rust, with the simplicity of JavaScript.
+All UI is drawn by [GPUI](https://gpui.rs) in Rust, so you get the peformance and memory benefits of Rust, with the simplicity of JavaScript.
 
 Ask Claude Code, Codex or another agent for a feature, such as horizontal tabs, a Windows 98 look or to hide YouTube Shorts. 
 
