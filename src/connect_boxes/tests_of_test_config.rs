@@ -3793,3 +3793,71 @@ fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// The browser draws no line between a panel and the page. The mod draws its own, and the edge can
+/// still be dragged, also where the mod draws.
+#[gpui::test]
+fn lines_between_panels_are_drawn_by_mods(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_test_config(cx);
+    let tabs = bounds_of(TABS, cx);
+    let border = cx.update(|_, cx| cx.theme().border);
+    let width = f32::from(tabs.size.width);
+    assert_eq!(color_at(TABS, width - 0.5, 300., cx), border);
+    assert_ne!(color_at(TABS, width - 1.5, 300., cx), border);
+    // No line is drawn over the first pixel of the page, where the browser had one.
+    let page = bounds_of("pages", cx);
+    let at_page = page.origin + point(px(0.5), px(300.));
+    let lines_over_page = cx.update(|window, _| {
+        let (at, thin) = (
+            at_page.scale(window.scale_factor()),
+            px(4.).scale(window.scale_factor()),
+        );
+        let quads = window.painted_quads();
+        let mut quads = quads.iter().filter(|quad| quad.bounds.contains(&at));
+        quads.filter(|quad| quad.bounds.size.width < thin).count()
+    });
+    assert_eq!(lines_over_page, 0);
+    // Pressed on the line that the mod draws.
+    let from = point(tabs.right() - px(0.5), tabs.top() + px(300.));
+    drag_to(from, from + point(px(40.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(40.));
+}
+
+/// A line that a mod draws wider than the browser's reach to drag it. Near the edge a press drags;
+/// further in, the mod gets it.
+#[gpui::test]
+fn a_wide_line_that_a_mod_draws_can_be_dragged_at_its_edge(cx: &mut TestAppContext) {
+    const WIDE_LINE: &str = r#"import { View, div } from "gpui-kit";
+import { getPanelPosition } from "core/panel";
+import { getTheme } from "core/theme";
+export default class WideLine extends View {
+  render() {
+    const { right } = getPanelPosition();
+    return div().relative().size_full()
+      .child(div().id("wide-line").absolute().top(0).right(0).h_full().w(5).bg(getTheme().primary)
+        .on_mouse_down("left", () => console.log(`pressed beside ${right}`)));
+  }
+}"#;
+    let layout = r#"{ "row": [{ "mod": "side", "size": 200 }, { "pages": true }] }"#;
+    let (setup, cx) = open_with(Some(layout), &[("side", WIDE_LINE)], cx);
+    let side = bounds_of("panel side", cx);
+    setup.take_problems();
+    let inside_reach = point(side.right() - px(2.), px(100.));
+    drag_to(inside_reach, inside_reach + point(px(30.), px(0.)), cx);
+    assert_eq!(bounds_of("panel side", cx).size.width, px(230.));
+    assert!(
+        setup
+            .take_problems()
+            .iter()
+            .all(|said| !said.contains("pressed"))
+    );
+    let side = bounds_of("panel side", cx);
+    click(point(side.right() - px(4.5), px(100.)), cx);
+    assert_eq!(bounds_of("panel side", cx).size.width, px(230.));
+    let said = setup.take_problems();
+    assert!(
+        said.iter()
+            .any(|said| said.ends_with("pressed beside pages")),
+        "{said:?}"
+    );
+}

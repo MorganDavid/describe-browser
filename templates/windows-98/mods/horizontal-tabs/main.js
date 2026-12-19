@@ -21,6 +21,7 @@ import {
   renderWindowDragArea,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
+import { getPanelPosition } from "core/panel";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, Image, SiteIcon, TextField, TextFieldState } from "core/ui";
@@ -108,9 +109,10 @@ export default class HorizontalTabs extends View {
       : undefined;
     const problem = this.addressField.problem || this.problem;
 
-    return v_flex().size_full()
+    return v_flex().relative().size_full()
       .child(this.bars.render(problem, getAddress(shownTab)))
-      .child(this.renderRowOfTabs(held));
+      .child(this.renderRowOfTabs(held))
+      .children(renderLinesTowardWhatIsBeside());
   }
 
   /** @param {Item} [held] What is dragged. */
@@ -512,4 +514,21 @@ function joinWithOpenTabs(arranged, openTabs) {
     items.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab });
   }
   return items;
+}
+
+/**
+ * A line on each edge where something is beside this panel, such as the page, in the panel's own
+ * outermost pixel, so that nothing in it moves. The browser draws no lines between panels: change
+ * or remove these to change them. Dragging one still resizes the panel, if it can be resized.
+ */
+function renderLinesTowardWhatIsBeside() {
+  const position = getPanelPosition();
+  if (position?.type !== "docked") return [];
+  const line = () => div().absolute().bg(getTheme().border);
+  return [
+    position.left && line().top(0).left(0).h_full().w(1),
+    position.right && line().top(0).right(0).h_full().w(1),
+    position.top && line().top(0).left(0).w_full().h(1),
+    position.bottom && line().bottom(0).left(0).w_full().h(1),
+  ].filter(Boolean);
 }

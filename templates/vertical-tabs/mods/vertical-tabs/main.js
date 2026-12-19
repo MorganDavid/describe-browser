@@ -16,6 +16,7 @@ import {
   renderWithRightClickMenu,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
+import { getPanelPosition } from "core/panel";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, ListRow, SiteIcon, TextField, TextFieldState } from "core/ui";
@@ -120,6 +121,7 @@ export default class VerticalTabs extends View {
       .when(this.problem !== "", (panel) => panel.child(
         div().flex_none().px(12).py(8).text_color(getTheme().destructive).child(this.problem)))
       .child(this.renderBottomBar(canArrange))
+      .children(renderLinesTowardWhatIsBeside())
       .when(held !== undefined, (panel) => panel.child(this.renderHeld(held)));
   }
 
@@ -499,4 +501,21 @@ export default class VerticalTabs extends View {
       cx.notify();
     });
   }
+}
+
+/**
+ * A line on each edge where something is beside this panel, such as the page, in the panel's own
+ * outermost pixel, so that nothing in it moves. The browser draws no lines between panels: change
+ * or remove these to change them. Dragging one still resizes the panel, if it can be resized.
+ */
+function renderLinesTowardWhatIsBeside() {
+  const position = getPanelPosition();
+  if (position?.type !== "docked") return [];
+  const line = () => div().absolute().bg(getTheme().border);
+  return [
+    position.left && line().top(0).left(0).h_full().w(1),
+    position.right && line().top(0).right(0).h_full().w(1),
+    position.top && line().top(0).left(0).w_full().h(1),
+    position.bottom && line().bottom(0).left(0).w_full().h(1),
+  ].filter(Boolean);
 }
