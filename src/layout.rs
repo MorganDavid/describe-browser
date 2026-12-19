@@ -622,6 +622,14 @@ impl WindowLayout {
         }
     }
 
+    /// For a double-click on the line. Only the two beside it change, as in a drag.
+    fn put_back_sizes_from_file_beside(&mut self, line: &Line, cx: &mut Context<Self>) {
+        self.dock_what_still_slides_in();
+        let drawn_lengths = self.drawn_lengths.borrow().clone();
+        put_back_sizes_from_file(&mut self.tree, line, &drawn_lengths);
+        cx.notify();
+    }
+
     /// Puts back the sizes from before the drag.
     fn cancel_line_drag(&mut self) {
         if let Some(drag) = self.line_drag.take() {
@@ -926,7 +934,12 @@ impl WindowLayout {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.start_dragging_line(line.clone(), event.position, cx);
+                                // The first press of the two has started and ended a drag
+                                // that moved nothing.
+                                match event.click_count {
+                                    2 => this.put_back_sizes_from_file_beside(&line, cx),
+                                    _ => this.start_dragging_line(line.clone(), event.position, cx),
+                                }
                             }),
                         ),
                 )
@@ -1199,6 +1212,43 @@ fn resize_beside_line(tree: &mut LayoutTree, drag: &LineDrag) {
         } else {
             (drawn_length, false)
         };
+        let entry = &mut tree.entries[index];
+        match &mut entry.size {
+            Some(size) if is_beside_line => *size = length,
+            Some(_) => {}
+            // Sharing by length keeps the others exactly as they were.
+            None => entry.share = f32::from(length).max(1.),
+        }
+    }
+}
+
+/// The two entries beside `line` get what `layout.json` says. An entry without a size there
+/// shares the space that is left equally with the others, so two of those beside the line
+/// become equally long. What the others get is taken from or given to an entry without a size
+/// beside the line, if there is one, so that the other lines stay where they are.
+fn put_back_sizes_from_file(
+    tree: &mut LayoutTree,
+    line: &Line,
+    drawn_lengths: &HashMap<EntryIndex, Pixels>,
+) {
+    let drawn = |index| drawn_lengths.get(&index).copied().unwrap_or_default();
+    let (before, after) = (drawn(line.before), drawn(line.after));
+    let in_file = |index: EntryIndex| tree.entries[index].size_in_file;
+    let (new_before, new_after) = match (in_file(line.before), in_file(line.after)) {
+        (Some(size_before), Some(size_after)) => (size_before, size_after),
+        (Some(size_before), None) => (size_before, after + before - size_before),
+        (None, Some(size_after)) => (before + after - size_after, size_after),
+        (None, None) => ((before + after) / 2., (before + after) / 2.),
+    };
+    for &index in &line.all {
+        let length = if index == line.before {
+            new_before
+        } else if index == line.after {
+            new_after
+        } else {
+            drawn(index)
+        };
+        let is_beside_line = index == line.before || index == line.after;
         let entry = &mut tree.entries[index];
         match &mut entry.size {
             Some(size) if is_beside_line => *size = length,
@@ -1687,6 +1737,61 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        for click_count in [1, 2] {
+            cx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            release(at, cx);
+        }
+    }
+
+    #[gpui::test]
+    fn a_double_click_on_a_line_puts_back_the_sizes_of_the_file_beside_it(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "first", "size": 200 },
+            { "mod": "second" },
+            { "pages": true },
+            { "mod": "last", "size": 100 }
+        ] }"#;
+        let (_, _, cx) = open_with_layout(layout, cx);
+        let names = ["panel first", "panel second", "pages", "panel last"];
+        let widths = |cx: &mut VisualTestContext| names.map(|name| width_of(name, cx));
+        let in_file = widths(cx);
+        let assert_widths = |expected: [f32; 4], cx: &mut VisualTestContext| {
+            for (name, (width, expected)) in names.iter().zip(widths(cx).into_iter().zip(expected))
+            {
+                assert!(
+                    (width - expected).abs() <= 1.,
+                    "{name}: {width}, {expected}"
+                );
+            }
+        };
+        for (line, by) in [(1, 30.), (2, -40.), (3, 50.)] {
+            drag(
+                edge_of(names[line], Axis::Horizontal, cx),
+                point(px(by), px(0.)),
+                cx,
+            );
+        }
+        let [first, second, pages, last] = widths(cx);
+
+        // A size in the file, and one without: the other lines stay.
+        double_click(edge_of("panel second", Axis::Horizontal, cx), cx);
+        let second = second + first - in_file[0];
+        assert_widths([in_file[0], second, pages, last], cx);
+        double_click(edge_of("panel last", Axis::Horizontal, cx), cx);
+        let pages = pages + last - in_file[3];
+        assert_widths([in_file[0], second, pages, in_file[3]], cx);
+        // Two without a size share equally, as at the start.
+        double_click(edge_of("pages", Axis::Horizontal, cx), cx);
+        assert_widths(in_file, cx);
     }
 
     #[gpui::test]

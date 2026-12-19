@@ -128,6 +128,8 @@ pub(super) struct Entry {
     /// How long it is along its row or column. Without one, it shares the space
     /// that is left.
     pub size: Option<Pixels>,
+    /// What `layout.json` says, for when `size` was dragged and should go back.
+    pub size_in_file: Option<Pixels>,
     /// How much of the space that is left it gets, compared with the others.
     pub share: f32,
     pub min: Option<Pixels>,
@@ -258,6 +260,7 @@ impl LayoutTree {
         let pages = Entry {
             shows: Shows::Pages,
             size: None,
+            size_in_file: None,
             share: 1.,
             min: None,
             max: None,
@@ -657,6 +660,7 @@ impl LayoutReader {
         self.entries.push(Entry {
             shows,
             size,
+            size_in_file: size,
             share: 1.,
             min,
             max,
