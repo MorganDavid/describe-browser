@@ -308,6 +308,8 @@ pub struct NewTab {
     pub opener: Option<TabId>,
     /// Otherwise it loads in the background, and what is on screen stays.
     pub show: bool,
+    /// See `Tab::label`.
+    pub label: Option<String>,
 }
 
 impl NewTab {
@@ -318,6 +320,7 @@ impl NewTab {
             url: url.into(),
             opener: None,
             show: true,
+            label: None,
         }
     }
 }
@@ -443,6 +446,11 @@ impl Browser {
 
     /// What to call the tabs that show mods, by the IDs of the mods. Call this again when
     /// any of them changes.
+    /// See `Tab::label`. `None` removes it.
+    pub fn set_label(&mut self, tab: TabId, label: Option<String>, cx: &mut Context<Self>) {
+        self.tabs.update(tab, cx, |tab| tab.label = label);
+    }
+
     pub fn set_titles_of_mods(&mut self, titles: HashMap<String, String>, cx: &mut Context<Self>) {
         self.titles_of_mods = titles;
         let tabs = self.tabs.tabs().iter();
@@ -914,13 +922,14 @@ impl Browser {
             url,
             opener,
             show,
+            label,
         } = new_tab;
         self.note_who_sent_it(id, cause.clone(), cx);
         let title = match ShownInTab::at_address(&url) {
             ShownInTab::Mod(mod_id) => Some(self.title_of_mod(mod_id)),
             ShownInTab::WebPage => None,
         };
-        self.tabs.add(id, url, opener, cx);
+        self.tabs.add(id, url, opener, label, cx);
         if let Some(title) = title {
             self.tabs.update(id, cx, |tab| {
                 tab.title = title;
@@ -1013,6 +1022,7 @@ impl Browser {
                     url,
                     opener: Some(opener),
                     show: true,
+                    label: None,
                 };
                 match self.put_in_window(id, page, None, window, cx) {
                     Ok(()) => {

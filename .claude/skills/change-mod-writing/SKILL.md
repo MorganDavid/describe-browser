@@ -412,10 +412,10 @@ The mod starts again after a restart, so put what should stay in a data mod. `re
 - **The tab in front** is the one that shortcuts such as Cmd+W, Cmd+R and Cmd+F act on, and that an address bar shows: `getTabInFront()` in `core/tabs`. It is the shown tab, unless someone clicked in a page that a mod draws, or the mod called `putTabInFront(id)`. Showing a tab, or closing the one in front, makes the shown tab the one in front again.
 - **A page over the page:** put the mod in `floating` with `"position": "pages"` and `"closeOnClickOutside": false`. It gets exactly the page area. Draw the dimmed page and the card yourself.
 - **Open the tab with `openTab(url, { show: false })`** in an action or event, never in `init()`: a floating panel's mod starts with the browser.
-- **The page is always square and on top of what is drawn before it.** It can't fade, turn or grow. What is drawn after it covers it.
+- **The page is always square and on top of what is drawn before it.** It can't fade or turn. What is drawn after it covers it. To make it appear calmly, fade or grow an empty box in the colour of the theme with `cx.timer.every(16, …)`, and draw the page once the box is still. It can grow with its box, but a heavy page may lag. The `glance-card` mod in the browser's test config does all three.
 - **Drawn twice**, such as also as the shown tab, it is only where it is drawn first.
 - **An unloaded tab has no page.** Then it is an empty box until `loadTab(id)` or `putTabInFront(id)`. A page that is drawn isn't unloaded.
-- **It is an ordinary tab**, so it is in the tab list. To hide it there, let the list read which tabs your mod draws from a data mod.
+- **It is an ordinary tab**, so it is in the tab list. To hide it there, open it with a label, `openTab(url, { show: false, label: "glance" })`, and leave out tabs with that `label` in the list. The label is there from the tab's first moment, so the list never shows it. A data mod's answer would come too late, and the tab would flash in the list. `setTabLabel(id, null)` makes it ordinary again.
 
 ## Data mods
 

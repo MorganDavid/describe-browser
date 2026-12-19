@@ -12,7 +12,7 @@ import { v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import { readFromDataMod } from "core/data";
 import { closeFloatingPanel } from "core/panel";
-import { putTabInFront, showTab } from "core/tabs";
+import { putTabInFront, setTabLabel, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, TabPage } from "core/ui";
 
@@ -89,7 +89,11 @@ export default class GlanceCard extends View {
     playExpanding: () => {
       const tabId = this.tabId;
       this.move("expanding", EXPANDING_TAKES, async () => {
-        if (tabId) await showTab(tabId);
+        if (tabId) {
+          // An ordinary tab now, which lists of tabs show.
+          setTabLabel(tabId, null);
+          await showTab(tabId);
+        }
         closeFloatingPanel();
       });
     },
