@@ -77,7 +77,9 @@ impl TabSaver {
             | Key::InstalledMods
             | Key::SiteIcons
             | Key::ConfigImages
-            | Key::Downloads => {}
+            | Key::Downloads
+            | Key::Layout
+            | Key::FullScreen => {}
         };
         when_something_changes(save_soon, cx);
         this

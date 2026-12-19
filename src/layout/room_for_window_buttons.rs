@@ -1,18 +1,17 @@
 //! The red, yellow and green buttons of macOS. There is no title bar: macOS draws them over
-//! the top left corner of what we draw. So nothing else may be there.
-//!
-//! A mod that is high leaves the corner empty itself, because it may want to draw beside the
-//! buttons. We make the room where a mod can't know that it has to.
+//! the top left corner of what we draw, and gets the presses on them itself. Around them, the
+//! corner belongs to whatever is there, a mod or the page, which draws and is clicked there.
+//! Only what the browser writes itself, such as problems, moves out of the way.
 
 use super::layout_file::{EntryIndex, LayoutTree, Shows};
 use gpui::{
-    Axis, Bounds, IntoElement, MouseButton, MouseDownEvent, Pixels, Size, Stateful,
-    TitlebarOptions, Window, div, point, prelude::*, px, size,
+    Axis, Bounds, MouseButton, MouseDownEvent, Pixels, Size, Stateful, TitlebarOptions, Window,
+    div, point, prelude::*, px, size,
 };
 use std::collections::HashMap;
 
-/// What to keep empty. Agents and mods know these numbers too: see the guide for agents, and
-/// `mods/vertical-tabs`.
+/// Where the buttons are. Agents and mods know these numbers too: see the guide for agents, and
+/// `component-library/empty-space-for-window-buttons.js`.
 pub(super) const CORNER: Size<Pixels> = size(px(80.), px(44.));
 
 const LEFT_OF_FIRST_BUTTON: Pixels = px(13.);
@@ -21,9 +20,6 @@ const ABOVE_BUTTONS: Pixels = px(15.);
 const SIZE_OF_BUTTON: Pixels = px(14.);
 /// From the left of one to the left of the next. macOS decides this, and the size.
 const FROM_BUTTON_TO_BUTTON: Pixels = px(23.);
-
-/// Something at most this high is a bar, with everything in it beside each other.
-const HIGHEST_BAR: Pixels = px(60.);
 
 /// For the window to be opened with. `title` is only seen outside of it, such as in the menu
 /// Window.
@@ -50,17 +46,10 @@ pub fn find_window_buttons(window: &Window) -> Vec<Bounds<Pixels>> {
     (0..3).map(find_button).collect()
 }
 
-/// How we keep one entry from being under the buttons. Each width is how much of it, from its
-/// left, would be.
+/// How much of an entry in the corner, from its left, is under the buttons. Only what the
+/// browser writes above it moves that far to the right.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Room {
-    /// A bar: what is in it starts further to the right.
-    AtTheLeft(Pixels),
-    /// A page can't make room, so it gets an empty row above it.
-    RowAbove,
-    /// A high mod makes room itself. Only what we write above it has to move.
-    OnlyForProblems(Pixels),
-}
+pub(super) struct Room(pub Pixels);
 
 /// What to do for each entry in the corner. The others aren't in it.
 pub(super) fn make_room(tree: &LayoutTree) -> HashMap<EntryIndex, Room> {
@@ -71,13 +60,9 @@ pub(super) fn make_room(tree: &LayoutTree) -> HashMap<EntryIndex, Room> {
     rooms
 }
 
-/// For a panel that peeks over the corner, with its height if it is at the top. The same as
-/// when it is docked there.
-pub(super) fn make_room_while_peeking(height: Option<Pixels>) -> Room {
-    match height {
-        Some(height) if height <= HIGHEST_BAR => Room::AtTheLeft(CORNER.width),
-        _ => Room::OnlyForProblems(CORNER.width),
-    }
+/// For a panel that peeks over the corner.
+pub(super) fn make_room_while_peeking() -> Room {
+    Room(CORNER.width)
 }
 
 fn make_room_in(
@@ -87,27 +72,14 @@ fn make_room_in(
     rooms: &mut HashMap<EntryIndex, Room>,
 ) {
     match &tree.entries[entry].shows {
-        Shows::Mod(_) => {
-            rooms.insert(entry, Room::OnlyForProblems(covered));
-        }
-        Shows::Pages => {
-            rooms.insert(entry, Room::RowAbove);
+        Shows::Mod(_) | Shows::Pages => {
+            rooms.insert(entry, Room(covered));
         }
         Shows::Split { axis, children } => {
             let visible = tree.visible_among(children);
             match axis {
                 Axis::Vertical => {
-                    let Some(&first) = visible.first() else {
-                        return;
-                    };
-                    let size = tree.entries[first].size;
-                    // One that is alone gets the whole height, whatever its size.
-                    let is_bar = visible.len() > 1
-                        && size.is_some_and(|size| size <= HIGHEST_BAR)
-                        && !tree.shows_pages_in(first);
-                    if is_bar {
-                        rooms.insert(first, Room::AtTheLeft(covered));
-                    } else {
+                    if let Some(&first) = visible.first() {
                         make_room_in(tree, first, covered, rooms);
                     }
                 }
@@ -149,13 +121,6 @@ pub(super) fn move_window_with(area: gpui::Div, id: &'static str) -> Stateful<gp
         .debug_selector(move || id.into())
         .occlude()
         .on_mouse_down(MouseButton::Left, on_press)
-}
-
-/// The corner with the buttons. Always there, so that the window can be moved whatever the
-/// mods do.
-pub(super) fn render_corner() -> impl IntoElement {
-    let corner = div().absolute().top_0().left_0();
-    move_window_with(corner.w(CORNER.width).h(CORNER.height), "window buttons")
 }
 
 #[cfg(not(test))]
@@ -210,51 +175,33 @@ pub(super) mod tests {
 
     #[test]
     fn only_what_is_in_the_corner_gets_room() {
-        let all = CORNER.width;
+        let all = Room(CORNER.width);
         let bar_and_page = r#"{ "column": [{ "mod": "bar", "size": 44 }, { "pages": true }] }"#;
         let cases = [
-            // A high mod beside anything.
             (
                 format!(r#"{{ "row": [{{ "mod": "tabs", "size": 240 }}, {bar_and_page}] }}"#),
-                vec![Room::OnlyForProblems(all)],
+                vec![all],
             ),
-            // The same, while it is hidden.
+            // A bar is like any other mod: it draws around the buttons itself.
             (
                 format!(
                     r#"{{ "row": [{{ "mod": "tabs", "size": 240, "hidden": true }}, {bar_and_page}] }}"#
                 ),
-                vec![Room::AtTheLeft(all)],
+                vec![all],
             ),
+            // So is the page: the buttons are over it.
             (
                 r#"{ "row": [{ "pages": true }, { "mod": "tabs", "size": 240 }] }"#.into(),
-                vec![Room::RowAbove],
-            ),
-            // A bar of two mods moves as one.
-            (
-                r#"{ "column": [
-                    { "size": 40, "row": [{ "mod": "a", "size": 40 }, { "mod": "b" }] },
-                    { "pages": true }
-                ] }"#
-                    .into(),
-                vec![Room::AtTheLeft(all)],
+                vec![all],
             ),
             // A narrow mod leaves the rest to what is beside it.
             (
                 format!(r#"{{ "row": [{{ "mod": "icons", "size": 50 }}, {bar_and_page}] }}"#),
-                vec![Room::OnlyForProblems(all), Room::AtTheLeft(px(30.))],
+                vec![all, Room(px(30.))],
             ),
             (
                 r#"{ "row": [{ "mod": "icons", "size": 50 }, { "pages": true }] }"#.into(),
-                vec![Room::OnlyForProblems(all), Room::RowAbove],
-            ),
-            // With a size, but it gets the whole height.
-            (
-                r#"{ "row": [
-                    { "column": [{ "mod": "a", "size": 40 }, { "mod": "b", "hidden": true }] },
-                    { "pages": true }
-                ] }"#
-                    .into(),
-                vec![Room::OnlyForProblems(all)],
+                vec![all, Room(px(30.))],
             ),
         ];
         for (layout, expected) in cases {

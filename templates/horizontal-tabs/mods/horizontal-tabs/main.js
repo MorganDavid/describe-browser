@@ -19,11 +19,13 @@ import {
   ContextMenu,
   renderBackAndForwardButtons,
   renderDownloadsButton,
+  renderEmptySpaceForWindowButtonsIfInCorner,
   renderReloadButton,
   renderWindowDragArea,
   renderWithRightClickMenu,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
+import { getPanelPosition } from "core/panel";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, SiteIcon, TextField, TextFieldState } from "core/ui";
@@ -122,6 +124,8 @@ export default class HorizontalTabs extends View {
       .on_mouse_up("left", (event, cx) => this.drop(cx))
       // First, so that it is behind everything. Every blank part is this one.
       .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
+      // Room for the buttons of macOS, while this bar is in their corner.
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
       .child(this.renderPageButtons())
       .child(this.renderTabs())
       .child(this.renderNewTabButton())
@@ -132,6 +136,7 @@ export default class HorizontalTabs extends View {
         div().id("problem").flex_none().max_w(280).px(8).truncate()
           .text_color(getTheme().destructive).tooltip(problem).child(problem)))
       .child(this.renderButtonsAtTheRight())
+      .children(renderLinesTowardWhatIsBeside())
       .when(held !== undefined, (bar) => bar.child(this.renderHeldItem(held)));
   }
 
@@ -545,4 +550,21 @@ function joinWithOpenTabs(arranged, openTabs) {
     items.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab });
   }
   return items;
+}
+
+/**
+ * A line on each edge where something is beside this panel, such as the page, in the panel's own
+ * outermost pixel, so that nothing in it moves. The browser draws no lines between panels: change
+ * or remove these to change them. Dragging one still resizes the panel, if it can be resized.
+ */
+function renderLinesTowardWhatIsBeside() {
+  const position = getPanelPosition();
+  if (position?.type !== "docked") return [];
+  const line = () => div().absolute().bg(getTheme().border);
+  return [
+    position.left && line().top(0).left(0).h_full().w(1),
+    position.right && line().top(0).right(0).h_full().w(1),
+    position.top && line().top(0).left(0).w_full().h(1),
+    position.bottom && line().bottom(0).left(0).w_full().h(1),
+  ].filter(Boolean);
 }

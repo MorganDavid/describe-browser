@@ -729,6 +729,18 @@ const STEPS = [
     expected: "After the last tab, the list has no tab, the window is empty, in the colours of the theme and without any words, and the search box is open over it. example.com opens in a tab. After Escape the window stays empty, and New Tab opens the search box again.",
   },
   {
+    id: "lines_between_panels_are_drawn_by_mods",
+    title: "Drag the line beside the tabs",
+    todo: "Look at the line between the tabs and the page, and at the one below the address bar. Drag the first to the right, pressing on the line itself. Then press Cmd+S to hide the tabs, and move the mouse to the left edge of the window.",
+    expected: "Each line is one thin pixel, as before, and the page starts just after it. Dragging it makes the tabs wider. The tabs that slide in have the same single line beside the page, not two.",
+  },
+  {
+    id: "the_empty_space_for_window_buttons_is_only_in_their_corner",
+    title: "Hide the tabs beside the window buttons",
+    todo: "Press Cmd+S to hide the tabs. Then press Ctrl+Cmd+F for full screen, and again to leave it. Press Cmd+S to show the tabs again.",
+    expected: "With the tabs hidden, the address bar is in the top left corner, and its back button is to the right of the red, yellow and green buttons, not under them. Clicking beside those buttons doesn't press them. In full screen the back button is at the left edge. With the tabs shown, the address bar has no gap at its left.",
+  },
+  {
     id: "restart_in_safe_mode",
     title: "Restart in Safe Mode",
     todo: "Choose Mods → Restart in Safe Mode. Then choose Mods → Restart With Your Config.",

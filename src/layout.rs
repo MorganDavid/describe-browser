@@ -8,7 +8,21 @@ mod place_over_pages;
 mod room_for_window_buttons;
 mod where_mouse_is;
 
-pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
+pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, WhatIsBeside, choose_layout};
+
+/// Where a panel is. A docked one has what is beside it at each edge: `None` at the edge of the
+/// window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PositionOfPanel {
+    Docked {
+        left: Option<WhatIsBeside>,
+        right: Option<WhatIsBeside>,
+        top: Option<WhatIsBeside>,
+        bottom: Option<WhatIsBeside>,
+    },
+    Floating,
+    InTab,
+}
 pub use room_for_window_buttons::{
     describe_title_bar, find_window_buttons, render_strip_that_moves_window,
 };
@@ -17,7 +31,7 @@ use crate::{
     browser::Browser,
     installed_mods::InstalledMods,
     problem_list::{About, ProblemList},
-    reactivity::{Key, when_something_changes},
+    reactivity::{Key, publish, when_something_changes},
     styled_components_for_mods::{draw_floating_panel, is_text_field_focused},
     tabs::{ShownInTab, TabId},
     theme::{Theme, size_of_one_rem},
@@ -28,10 +42,10 @@ use gpui::{
     NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, StyleRefinement,
     Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
-use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
+use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
-use room_for_window_buttons::{CORNER, Room, make_room, move_window_with, render_corner};
+use room_for_window_buttons::{CORNER, Room, make_room};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -88,6 +102,10 @@ pub struct WindowLayout {
     /// For the entries that would be under the buttons of the window. Found again each time
     /// the window is drawn.
     rooms: HashMap<EntryIndex, Room>,
+    /// Which entries were hidden when mods were last told that panels moved.
+    hidden_entries_that_mods_know: Vec<bool>,
+    /// Whether the window was in full screen when it was last drawn.
+    is_full_screen: bool,
     /// `None` until someone wants those presses.
     use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
     /// `None` until someone knows.
@@ -225,6 +243,8 @@ impl WindowLayout {
             area_of_pages: Rc::default(),
             area_with_messages: Rc::default(),
             rooms: HashMap::new(),
+            hidden_entries_that_mods_know: Vec::new(),
+            is_full_screen: false,
             use_side_button_of_mouse: None,
             ask_for_open_popover: None,
             at_edges: PanelsAtEdges::default(),
@@ -543,7 +563,73 @@ impl WindowLayout {
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
         self.forget_panels_at_edges();
+        // Mods that asked where they are, while nothing holds the layout.
+        self.hidden_entries_that_mods_know = self.find_hidden_entries();
+        cx.defer(|cx| publish(Key::Layout, cx));
         cx.notify();
+    }
+
+    fn find_hidden_entries(&self) -> Vec<bool> {
+        self.tree.entries.iter().map(|entry| entry.hidden).collect()
+    }
+
+    /// Tells mods that asked, once a panel was hidden or shown, or the window went in or out of
+    /// full screen. They draw again in the next frame.
+    fn tell_mods_what_changed_in_the_window(
+        &mut self,
+        is_full_screen: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let hidden = self.find_hidden_entries();
+        if hidden != self.hidden_entries_that_mods_know {
+            self.hidden_entries_that_mods_know = hidden;
+            cx.defer(|cx| publish(Key::Layout, cx));
+        }
+        if is_full_screen != self.is_full_screen {
+            self.is_full_screen = is_full_screen;
+            cx.defer(|cx| publish(Key::FullScreen, cx));
+        }
+    }
+
+    /// Whether the window was in full screen when it was last drawn. Then macOS hides its buttons.
+    pub fn is_full_screen(&self) -> bool {
+        self.is_full_screen
+    }
+
+    /// Where the panel with this ID is. `None` if there is none. Hidden panels beside it are
+    /// skipped, unless `include_hidden`.
+    pub fn find_position_of_panel(
+        &self,
+        panel_id: &str,
+        include_hidden: bool,
+    ) -> Option<PositionOfPanel> {
+        let is_it = |panel: &Panel| panel.id == panel_id;
+        if self
+            .panels_in_tabs
+            .iter()
+            .any(|in_tab| is_it(&in_tab.panel))
+        {
+            return Some(PositionOfPanel::InTab);
+        }
+        if self
+            .tree
+            .floating
+            .iter()
+            .any(|floating| is_it(&floating.panel))
+        {
+            return Some(PositionOfPanel::Floating);
+        }
+        let tree = &self.tree;
+        let entry = (0..tree.entries.len()).find(
+            |&entry| matches!(&tree.entries[entry].shows, Shows::Mod(panel) if is_it(panel)),
+        )?;
+        let beside = |edge| tree.find_what_is_beside(entry, edge, include_hidden);
+        Some(PositionOfPanel::Docked {
+            left: beside(EdgeOfWindow::Left),
+            right: beside(EdgeOfWindow::Right),
+            top: beside(EdgeOfWindow::Top),
+            bottom: beside(EdgeOfWindow::Bottom),
+        })
     }
 
     /// Gives the keyboard to the page.
@@ -638,11 +724,7 @@ impl WindowLayout {
     }
 
     fn render_entry(&self, index: EntryIndex, cx: &mut Context<Self>) -> AnyElement {
-        let room = self.rooms.get(&index).copied();
-        let left_of_problems = match room {
-            Some(Room::OnlyForProblems(width)) => width,
-            _ => px(0.),
-        };
+        let left_of_problems = self.rooms.get(&index).map_or(px(0.), |Room(width)| *width);
         let entry = match &self.tree.entries[index].shows {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
@@ -651,22 +733,11 @@ impl WindowLayout {
                 .render_panel(panel, left_of_problems, cx)
                 .on_any_mouse_down(cx.listener(Self::stop_typing_after_press_on_blank_part))
                 .into_any_element(),
-            Shows::Pages => self.render_pages_below_messages(cx).into_any_element(),
+            Shows::Pages => self
+                .render_pages_below_messages(left_of_problems, cx)
+                .into_any_element(),
         };
-        // The same colour as a panel, so that you can't see where the room is.
-        let area = div().size_full().bg(self.theme.read(cx).colors().surface);
-        match room {
-            None | Some(Room::OnlyForProblems(_)) => entry,
-            Some(Room::AtTheLeft(width)) => area.pl(width).child(entry).into_any_element(),
-            Some(Room::RowAbove) => {
-                let row = div().flex_none().w_full().h(CORNER.height);
-                area.flex()
-                    .flex_col()
-                    .child(move_window_with(row, "row above the page"))
-                    .child(div().flex_1().min_h_0().child(entry))
-                    .into_any_element()
-            }
-        }
+        entry
     }
 
     /// A mod, and above it what is wrong with it, with this much room at the left.
@@ -887,7 +958,8 @@ impl WindowLayout {
                 all: visible.clone(),
             });
             // In the later entry, so that it is drawn over both.
-            children.push(child.children(line.map(|line| self.render_line(line, cx))));
+            let handle = line.and_then(|line| self.render_handle_to_drag_line(line, cx));
+            children.push(child.children(handle));
         }
         let drawn_lengths = self.drawn_lengths.clone();
         div()
@@ -904,33 +976,34 @@ impl WindowLayout {
             })
     }
 
-    fn render_line(&self, line: Line, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Only where the user can drag it, and invisible: mods draw their own edges.
+    fn render_handle_to_drag_line(
+        &self,
+        line: Line,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let entries = &self.tree.entries;
         let can_drag = entries[line.before].resizable && entries[line.after].resizable;
+        if !can_drag {
+            return None;
+        }
         let axis = line.axis;
         let name = format!("line {}", line.after);
-        let line_color = self.theme.read(cx).colors().border;
-        div()
-            .absolute()
-            .size_full()
-            .top_0()
-            .left_0()
-            .child(place_along(axis, px(0.), px(1.)).bg(line_color))
-            .when(can_drag, |area| {
-                area.child(
-                    place_along(axis, -REACH_OF_LINE, REACH_OF_LINE * 2.)
-                        .id(SharedString::from(name))
-                        // Without this, the page would get the press.
-                        .occlude()
-                        .cursor(resize_cursor(axis))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.start_dragging_line(line.clone(), event.position, cx);
-                            }),
-                        ),
-                )
-            })
+        Some(
+            div().absolute().size_full().top_0().left_0().child(
+                place_along(axis, -REACH_OF_LINE, REACH_OF_LINE * 2.)
+                    .id(SharedString::from(name))
+                    // Without this, the page would get the press.
+                    .occlude()
+                    .cursor(resize_cursor(axis))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.start_dragging_line(line.clone(), event.position, cx);
+                        }),
+                    ),
+            ),
+        )
     }
 
     /// Follows a drag wherever the pointer goes. Listeners on an element miss a
@@ -989,8 +1062,15 @@ impl WindowLayout {
 
     /// Messages about the whole browser are only above the page, so that they never move or
     /// cover a panel.
-    fn render_pages_below_messages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let messages = self.render_messages_about_the_browser(cx);
+    fn render_pages_below_messages(
+        &self,
+        left_of_messages: Pixels,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let messages = self.render_messages_about_the_browser(cx).into_iter();
+        let messages = messages
+            .map(|text| leave_room_at_the_left(text, left_of_messages))
+            .collect();
         let pages = self.render_pages(cx).into_any_element();
         self.render_below_messages(messages, pages)
     }
@@ -1225,6 +1305,7 @@ impl Render for WindowLayout {
         window.set_rem_size(px(size_of_one_rem(theme.font())));
         let has_window_buttons = !window.is_fullscreen();
         self.follow_slides(window, cx);
+        self.tell_mods_what_changed_in_the_window(!has_window_buttons, cx);
         self.rooms = match has_window_buttons {
             true => make_room(&self.tree),
             false => HashMap::new(),
@@ -1284,7 +1365,6 @@ impl Render for WindowLayout {
             .children(panels_over_pages)
             .children(messages_over_panels_over_pages)
             .child(drag_listeners)
-            .when(has_window_buttons, |area| area.child(render_corner()))
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
             // later still, so one that opens in it is above it.
             .children(floating_panels)
@@ -1922,67 +2002,25 @@ mod tests {
         room_for_window_buttons::tests::MOVES.with(|moves| moves.take())
     }
 
+    /// macOS draws its buttons over the corner and gets presses on them itself. Around them, the
+    /// corner is whatever is there, a panel or the page, also in full screen.
     #[gpui::test]
-    fn the_corner_of_the_window_buttons_moves_the_window(cx: &mut TestAppContext) {
-        let (_, _, cx) = open(cx);
-        let corner = bounds_of("window buttons", cx);
-        assert_eq!(corner, Bounds::new(point(px(0.), px(0.)), CORNER));
-        drag(corner.center(), point(px(50.), px(50.)), cx);
-        assert_eq!(count_moves(), 1);
-        // Something that is dragged over it doesn't.
-        for from in [ON_PAGE, IN_PANEL] {
-            drag(from, corner.center() - from, cx);
-        }
-        // Nor does a press just outside it.
-        drag(
-            point(corner.right() + px(1.), px(10.)),
-            point(px(0.), px(9.)),
-            cx,
-        );
-        assert_eq!(count_moves(), 0);
-        // A double-click is something else, after the first press.
-        for click_count in [1, 2] {
-            cx.simulate_event(MouseDownEvent {
-                button: MouseButton::Left,
-                position: corner.center(),
-                modifiers: Modifiers::default(),
-                click_count,
-                first_mouse: false,
-            });
-            release(corner.center(), cx);
-        }
-        assert_eq!(count_moves(), 1);
-    }
-
-    #[gpui::test]
-    fn what_is_in_the_corner_makes_room_except_in_full_screen(cx: &mut TestAppContext) {
+    fn the_corner_belongs_to_what_is_there(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [
             { "mod": "tabs", "size": 240 },
             { "column": [{ "mod": "bar", "size": 44 }, { "pages": true }] }
         ] }"#;
         let (view, _, cx) = open_with_layout(layout, cx);
+        assert!(cx.debug_bounds("window buttons").is_none());
         assert_eq!(bounds_of("panel tabs", cx).origin, point(px(0.), px(0.)));
         assert_eq!(bounds_of("panel bar", cx).left(), px(240.));
         show_or_hide(&view, "tabs", cx);
-        let bar = bounds_of("panel bar", cx);
-        assert_eq!((bar.left(), bar.top()), (CORNER.width, px(0.)));
-        let right = bar.right();
+        assert_eq!(bounds_of("panel bar", cx).origin, point(px(0.), px(0.)));
         show_or_hide(&view, "bar", cx);
-        let pages = bounds_of("pages", cx);
-        assert_eq!(pages.origin, point(px(0.), CORNER.height));
-        // The whole row above it moves the window.
-        drag(point(right - px(20.), px(20.)), point(px(5.), px(5.)), cx);
-        assert_eq!(count_moves(), 1);
-
-        cx.update(|window, _| {
-            window.toggle_fullscreen();
-            window.refresh();
-        });
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("window buttons").is_none());
         assert_eq!(bounds_of("pages", cx).origin, point(px(0.), px(0.)));
-        show_or_hide(&view, "bar", cx);
-        assert_eq!(bounds_of("panel bar", cx).left(), px(0.));
+        // A press beside the buttons doesn't move the window.
+        drag(point(px(78.), px(20.)), point(px(5.), px(5.)), cx);
+        assert_eq!(count_moves(), 0);
     }
 
     #[gpui::test]
@@ -2465,8 +2503,7 @@ mod tests {
                 [none, moved, none, moved]
             }),
             (point(middle.x, px(2.)), {
-                // The row with the buttons of the window is above the page already.
-                let moved = point(px(0.), px(100.) - CORNER.height);
+                let moved = point(px(0.), px(100.));
                 [moved, moved, none, none]
             }),
             (point(middle.x, window.height - px(2.)), {
@@ -2624,7 +2661,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn messages_and_window_buttons_stay_above_a_peeking_panel(cx: &mut TestAppContext) {
+    fn messages_stay_above_a_peeking_panel(cx: &mut TestAppContext) {
         let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
         let problems = view.read_with(cx, |view, _| view.problems.clone());
         problems.update(cx, |problems, cx| {
@@ -2645,7 +2682,5 @@ mod tests {
             seen.unwrap().background.as_solid().unwrap()
         });
         assert_eq!(gpui::Rgba::from(seen), rgb(0xdbeafe));
-        drag(point(px(20.), px(20.)), point(px(30.), px(30.)), cx);
-        assert_eq!(count_moves(), 1);
     }
 }

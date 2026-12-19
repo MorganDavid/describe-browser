@@ -47,6 +47,12 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Read first: `reference/schemas/layout.schema.json`, and the file itself
 - The menu Describe, with Check for Updates… and Quit, is fixed: no mod or layout can change it
 
+### Lines between panels, and between a panel and the page
+
+- Edit: the mod of the panel. The browser draws no lines: each mod draws its own, with `getPanelPosition()` from `core/panel`. In the templates, it is `renderLinesTowardWhatIsBeside()` in the main file of the mod beside the page
+- To remove a line, remove it there. Dragging the edge still resizes the panel
+- Read first: "Lines between panels" in `SKILL.md`
+
 ### Show a hidden panel when the mouse is at its edge
 
 - Edit: `configs/<config>/layout.json`. Add `"autoShowOnHoverIfHidden": true` to the panel
@@ -90,7 +96,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### What is at the top of the window, beside the red, yellow and green buttons
 
 - Edit: the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/` or `horizontal-tabs/`
-- Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved
+- Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved. A panel there keeps them free with `renderEmptySpaceForWindowButtonsIfInCorner()`, and draws what is behind them
 
 ### The start page, the search engine, what typed text means
 
