@@ -274,6 +274,8 @@ fn unfinished_files_never_replace_anything(cx: &mut TestAppContext) {
     assert_eq!(setup.folder.read("home/New/a.txt 2.download"), "fir");
     assert_eq!(setup.folder.read("home/New/a.txt 3.download"), "sec");
     setup.web.files.finish(second, "second", cx);
+    // Two that end at the same moment get their names in any order.
+    wait_until_saves_are_noticed(cx);
     setup.web.files.finish(first, "first", cx);
     wait_until_saves_are_noticed(cx);
     let files = std::fs::read_dir(setup.folder.path().join("home/New")).unwrap();

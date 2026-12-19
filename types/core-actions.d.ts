@@ -16,7 +16,7 @@ declare module "core/actions" {
 
   /**
    * Most are about the tab on screen, and do nothing without one. The two that clear are
-   * for every website.
+   * for every website, and `makeDefaultBrowser` is for the app.
    */
   interface ActionsOfTheBrowser {
     closeShownTab(): void;
@@ -43,6 +43,12 @@ declare module "core/actions" {
      * should. Done when it is gone.
      */
     clearSiteData(): void;
+    /**
+     * Asks macOS to make Describe the default web browser. macOS asks the user first, in a
+     * dialog of its own. Done when they have chosen, also if they keep their browser. Fails
+     * only if macOS can't, such as when the browser doesn't run from Describe.app.
+     */
+    makeDefaultBrowser(): void;
   }
 
   export type ActionsOfDataMod<DataMod> = DataMod extends { actions: infer Actions } ? Actions : {};
