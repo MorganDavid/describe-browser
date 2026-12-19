@@ -1,8 +1,10 @@
 //! Menu items and floating panels, from `layout.json` to the browser and mods. Like the
 //! tests beside this, these go all the way round, with only the web engine faked.
 
-use super::{tests::*, tests_of_test_config::watch_for};
-use crate::{styled_components_for_mods::is_text_field_focused, temporary_folder::TemporaryFolder};
+use super::{
+    tests::*, tests_of_test_config::watch_for, tests_of_vertical_tabs_template::open_vertical_tabs,
+};
+use crate::styled_components_for_mods::is_text_field_focused;
 use gpui::{
     Action, Modifiers, OwnedMenu, OwnedMenuItem, TestAppContext, VisualTestContext, point, px,
 };
@@ -687,9 +689,7 @@ fn an_invisible_edge_around_a_frameless_mod_is_a_warning(cx: &mut TestAppContext
 fn the_downloads_of_vertical_tabs_open_beside_a_peeking_list_of_tabs(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
     const DOWNLOADS: &str = "floating panel";
-    let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "vertical-tabs");
-    let (setup, cx) = open_in(folder, cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     cx.update(|window, _| window.activate_window());
     let hover = |at, cx: &mut VisualTestContext| {
         cx.simulate_mouse_move(at, None, Modifiers::default());
@@ -728,9 +728,7 @@ fn the_downloads_of_vertical_tabs_open_beside_a_peeking_list_of_tabs(cx: &mut Te
 #[gpui::test]
 fn typing_in_the_list_of_tabs_holds_it_until_you_click_a_blank_part(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
-    let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "vertical-tabs");
-    let (setup, cx) = open_in(folder, cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     cx.update(|window, _| window.activate_window());
     let hover = |at, cx: &mut VisualTestContext| {
         cx.simulate_mouse_move(at, None, Modifiers::default());

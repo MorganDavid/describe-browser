@@ -1,6 +1,9 @@
 //! What view mods can do with `runAction` of `core/actions`, which runs any action there is.
 
-use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::watch_for};
+use super::{
+    tests::*, tests_of_floating_panels::*, tests_of_test_config::watch_for,
+    tests_of_vertical_tabs_template::open_vertical_tabs,
+};
 use crate::{browser::WebsiteData, temporary_folder::TemporaryFolder};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 
@@ -136,7 +139,10 @@ fn a_view_waits_until_website_data_is_cleared(cx: &mut TestAppContext) {
         r#"await runAction("browser.clearCookies"); await runAction("browser.clearSiteData"); return "cleared";"#,
     );
     let other = view_that_runs(OTHER, "");
-    let others = [("view", "other", other.as_str()), ("view", "floats", other.as_str())];
+    let others = [
+        ("view", "other", other.as_str()),
+        ("view", "floats", other.as_str()),
+    ];
     let (setup, cx) = open_mine(&mine, &others, cx);
     let website_data = setup.web.website_data.clone();
     assert_eq!(click_mine(&setup, cx), Vec::<String>::new());
@@ -302,9 +308,7 @@ export default { actions: { first: () => runAction("self.second"), second() {} }
 #[gpui::test]
 fn the_list_of_tabs_of_vertical_tabs_has_a_button_that_hides_and_pins_it(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
-    let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "vertical-tabs");
-    let (setup, cx) = open_in(folder, cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     cx.update(|window, _| window.activate_window());
     let (tabs, pages) = (bounds_of(TABS, cx), bounds_of("pages", cx));
     let hover = |at, cx: &mut VisualTestContext| {
