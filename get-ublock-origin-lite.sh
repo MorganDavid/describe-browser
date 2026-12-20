@@ -10,7 +10,9 @@ version=2026.1210.1510
 sha256=d6f9cb5c2a72015495d78e7ea241a753765397fb5c3054438d134506aea62b5b
 
 folder="$PWD/target/ublock-origin-lite-$version"
-if [ ! -d "$folder" ]; then
+# A cache, such as the one in CI, can bring back the folder without its files.
+if [ ! -f "$folder/mod.json" ]; then
+    rm -rf "$folder"
     mkdir -p target
     work=$(mktemp -d "$PWD/target/ublock-origin-lite.XXXXXX")
     trap 'rm -rf "$work"' EXIT
@@ -32,6 +34,6 @@ if [ ! -d "$folder" ]; then
 MOD
     # Tests run this several times at once. Unlike mv, rename() never puts it inside a
     # folder that another run has just finished, and fails instead, which is fine.
-    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$work/mod" "$folder" || [ -d "$folder" ]
+    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$work/mod" "$folder" || [ -f "$folder/mod.json" ]
 fi
 echo "$folder"
