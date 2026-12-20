@@ -4105,6 +4105,22 @@ fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// Without a tab there is no page to cut the corners from, so the layout draws its shape.
+/// Arc and vertical tabs share that, so the test opens only arc.
+#[gpui::test]
+fn without_a_tab_the_page_area_is_still_a_rounded_card(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_config_from_template(&folder, "arc");
+    let (setup, cx) = open_in(folder, cx);
+    assert!(setup.web.open_tabs().is_empty());
+    let shape = bounds_of("area without a page", cx);
+    assert_eq!(shape, bounds_of("pages", cx));
+    assert_eq!(shape.left(), bounds_of("panel frame-left", cx).right());
+    press_keys("escape", cx);
+    assert_eq!(bounds_of("area without a page", cx), shape);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// The line beside the tabs seems to be at the edge of the page, so the frame between them drags
 /// it too. The rest of the frame moves the window, which tests can't do.
 #[gpui::test]
