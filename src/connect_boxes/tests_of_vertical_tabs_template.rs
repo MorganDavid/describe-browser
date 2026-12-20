@@ -2,7 +2,7 @@
 //! mods. How its panel slides in and what its menus do is tested beside the same things of other
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
-use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
+use super::{tests::*, tests_of_floating_panels::*, tests_of_shortcuts::*, tests_of_test_config::*};
 use crate::{
     browser::{LinkPress, WebsiteData},
     styled_components_for_mods::is_text_field_focused,
@@ -120,6 +120,24 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(first));
     press_keys("cmd-w", cx);
     assert_eq!(setup.web.open_tabs(), [second]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn ctrl_tab_shows_the_tab_you_viewed_before(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    for address in ["second.example", "third.example"] {
+        wait_a_moment();
+        open_tab_from_search_box(address, cx);
+    }
+    let tabs = setup.web.open_tabs();
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

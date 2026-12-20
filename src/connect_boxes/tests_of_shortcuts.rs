@@ -505,12 +505,12 @@ fn open_with_lines_that_wait_for_release<'a>(
 
 /// Exactly as macOS tells it: holding a modifier is a change of those held, and a key that
 /// is held down comes again, with `is_held`.
-fn hold_modifiers(held: Modifiers, cx: &mut VisualTestContext) {
+pub(super) fn hold_modifiers(held: Modifiers, cx: &mut VisualTestContext) {
     cx.simulate_modifiers_change(held);
     cx.run_until_parked();
 }
 
-fn press_key_down(key: &'static str, is_held: bool, cx: &mut VisualTestContext) {
+pub(super) fn press_key_down(key: &'static str, is_held: bool, cx: &mut VisualTestContext) {
     let keystroke = gpui::Keystroke::parse(key).ok().unwrap();
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke,
@@ -520,13 +520,13 @@ fn press_key_down(key: &'static str, is_held: bool, cx: &mut VisualTestContext) 
     cx.run_until_parked();
 }
 
-fn let_key_up(key: &'static str, cx: &mut VisualTestContext) {
+pub(super) fn let_key_up(key: &'static str, cx: &mut VisualTestContext) {
     let keystroke = gpui::Keystroke::parse(key).ok().unwrap();
     cx.simulate_event(gpui::KeyUpEvent { keystroke });
     cx.run_until_parked();
 }
 
-fn ctrl_and_shift() -> Modifiers {
+pub(super) fn ctrl_and_shift() -> Modifiers {
     Modifiers {
         control: true,
         shift: true,
@@ -712,13 +712,13 @@ const CTRL_TAB_IN_RECENTLY_VIEWED_ORDER: &str = r#"{
 }"#;
 
 /// So that each tab that comes on screen has a time of its own, in milliseconds.
-fn wait_a_moment() {
+pub(super) fn wait_a_moment() {
     std::thread::sleep(std::time::Duration::from_millis(5));
 }
 
 /// Holds Ctrl, presses these keys one after another, checks that the tab on screen stays
 /// meanwhile, and lets go.
-fn hold_ctrl_and_press(keys: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
+pub(super) fn hold_ctrl_and_press(keys: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
     let shown = setup.find_shown_tab(cx);
     hold_modifiers(Modifiers::control(), cx);
     for key in keys {
