@@ -158,6 +158,10 @@ Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its 
 - To start with it hidden, add `"hidden": true` too.
 - How near and how fast can't be changed.
 
+An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
+- `"goesUnderPanel"` stays put, and the sliding panel is drawn over it. `"movesWithPanel"` moves it aside, to stay beside the sliding panel; only corners can.
+- Defaults: `"fullPage"` goes under, a corner moves with the panel, and `center` stays above everything, unless it is `"goesUnderPanel"`.
+
 ### Actions
 
 Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLastClosedTab`. The browser gives view mods some, such as `showOrHidePanel` and `openFloatingPanel`. Never write one with such a name yourself.
@@ -189,7 +193,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
 - `core/panel`: `closeFloatingPanel`, and `getPanelPosition`: what is beside the panel at each edge.
-- `core/window`: `isFullScreen`.
+- `core/window`: `isFullScreen`, and `getCornerRadiusOfPages` for the corners of the page area.
 - `core/setup-folder`: the full path of the setup folder, to show or copy it.
 - `gpui-kit`, `gpui-base`: elements and styles.
 
@@ -327,6 +331,10 @@ renderBackButton() {
 - **If a file is missing or can't be read**, there is a gray box in its place, and `check` names the file. It is right again as soon as the file is there.
 - Only files in that folder work, not an address on the web. If the user has no file yet, ask for one, or draw a simple SVG yourself. Don't claim that a drawing of yours is the original.
 
+### Moving and fading
+
+Use `.transition("opacity", { duration: 200, easing: "ease-out" })`, or `"top"`, `"left"`, `"width"` or `"height"`, and change the value in `render()`. GPUI animates it without running your code at each frame. Only pixels move, not percentages. Don't animate with `cx.timer.every()`: running `render()` at each frame costs CPU and stutters.
+
 ### Rotating an icon
 
 To make an icon rotate, add `.rotates(isOn)` to an `Icon` or `IconButton`. It rotates while `isOn` is true, then slows down and stops upright. Only icons can rotate, not text, buttons or boxes. Don't use a timer for it.
@@ -404,6 +412,21 @@ Import the parts in `core/component-library`, such as `renderReloadButton()`. Th
 ```
 
 The mod starts again after a restart, so put what should stay in a data mod. `reference/api/core-tabs.d.ts` has the details.
+
+## A tab's page in a mod
+
+`TabPage.new(tab.id)` from `core/ui` draws the web page of a tab wherever a view mod puts it: in a floating panel, beside another page, or in a docked panel. Give it a size like any `div`. Use it for a preview over the page, such as a glance, or for two pages side by side.
+
+- **The tab in front** is the one that shortcuts such as Cmd+W, Cmd+R and Cmd+F act on, and that an address bar shows: `getTabInFront()` in `core/tabs`. It is the shown tab, unless someone clicked in a page that a mod draws, or the mod called `putTabInFront(id)`. Showing a tab, or closing the one in front, makes the shown tab the one in front again.
+- **A page over the page:** put the mod in `floating` with `"position": "fullPage"` and `"closeOnClickOutside": false`. It covers the web page exactly, and acts like part of it: it never moves, and a panel that slides in, such as with `autoShowOnHoverIfHidden`, slides over it. Draw the dimmed page and the card yourself.
+- **Open the tab with `openTab(url, { show: false })`** in an action or event, never in `init()`: a floating panel's mod starts with the browser.
+- **Its corners are square**, also with `.rounded()`. Only the page in the page area has round corners.
+- **Something that covers the page area**, such as a dimmed layer, needs the page area's corners, or it covers them: `.rounded(getCornerRadiusOfPages())` from `core/window`.
+- **The page is on top of what is drawn before it.** It can't fade or turn. What is drawn after it covers it. To make it appear calmly, move or fade an empty box in the colour of the theme, and draw the page once the box is still. The `glance-card` mod in the browser's test config does this.
+- **Open its tab once you know its size**, such as when the box is still. A page chooses its layout when it loads, at the size of the page area, and changes it when it is drawn narrower.
+- **The tab on screen** is in the page area, so its `TabPage` is an empty box.
+- **An unloaded tab has no page.** Then it is an empty box until `loadTab(id)` or `putTabInFront(id)`. A page that is drawn isn't unloaded.
+- **It is an ordinary tab**, so it is in the tab list. To hide it there, open it with a label, `openTab(url, { show: false, label: "glance" })`, and leave out tabs with that `label` in the list. The label is there from the tab's first moment, so the list never shows it. A data mod's answer would come too late, and the tab would flash in the list. `setTabLabel(id, null)` makes it ordinary again.
 
 ## Data mods
 
@@ -488,4 +511,4 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 
 ## Not possible yet
 
-Files, the network, programs, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, two pages side by side, web pages or HTML in a panel, and a button in the window that controls a site mod. If a request needs one of these, say so.
+Files, the network, programs, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, HTML in a panel, a web page that fades, turns or grows, and a button in the window that controls a site mod. If a request needs one of these, say so.

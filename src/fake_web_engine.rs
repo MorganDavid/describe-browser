@@ -47,8 +47,6 @@ pub struct FakeWeb {
     pub pages_keep_loading: Rc<Cell<bool>>,
     /// Whether websites are told that you like them dark.
     pub is_dark: Rc<Cell<bool>>,
-    /// How round the corners of pages are.
-    pub corner_radius_of_pages: Rc<Cell<f64>>,
     pub site_mods: Rc<FakeSiteMods>,
     pub icons: Rc<FakeIcons>,
     pub files: Rc<FakeFiles>,
@@ -142,6 +140,10 @@ struct FakeState {
     is_busy: bool,
     is_playing_video_or_audio: bool,
     is_using_camera_or_microphone: bool,
+    /// Whether something draws it. Test windows never really do.
+    is_on_screen: bool,
+    /// In points.
+    corner_radius: f64,
     /// What it was brought back from, if it was unloaded before.
     restored_from: Option<SavedPageState>,
     searches: Vec<TextSearch>,
@@ -162,7 +164,6 @@ impl FakeWeb {
             pages: Rc::default(),
             pages_keep_loading: Rc::default(),
             is_dark: Rc::default(),
-            corner_radius_of_pages: Rc::default(),
             site_mods: Rc::default(),
             icons: Rc::default(),
             files: Rc::default(),
@@ -213,6 +214,8 @@ impl FakeWeb {
             is_busy: false,
             is_playing_video_or_audio: false,
             is_using_camera_or_microphone: false,
+            is_on_screen: false,
+            corner_radius: 0.,
             restored_from: None,
             searches: Vec::new(),
             highlights: Vec::new(),
@@ -292,6 +295,16 @@ impl FakeWeb {
     /// It never answers a search, or whether it plays something.
     pub fn make_busy(&self, tab: TabId) {
         self.with_page(tab, |page| page.is_busy = true);
+    }
+
+    /// How round its corners are, in points.
+    pub fn corner_radius_of(&self, tab: TabId) -> f64 {
+        self.with_page(tab, |page| page.corner_radius)
+    }
+
+    /// As if a mod drew the page somewhere, or stopped.
+    pub fn set_on_screen(&self, tab: TabId, is_on_screen: bool) {
+        self.with_page(tab, |page| page.is_on_screen = is_on_screen);
     }
 
     pub fn set_playing_video_or_audio(&self, tab: TabId, is_playing: bool) {
@@ -508,9 +521,6 @@ impl WebEngine for FakeWeb {
     fn set_dark_mode(&self, is_dark: bool) {
         self.is_dark.set(is_dark);
     }
-    fn set_corner_radius_of_pages(&self, radius: f64) {
-        self.corner_radius_of_pages.set(radius);
-    }
     fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
         self.website_data.cleared.borrow_mut().push(kind);
         self.website_data.unfinished.borrow_mut().push(when_done);
@@ -657,6 +667,14 @@ impl WebPage for FakePage {
             .with_page(self.tab, |page| (page.url.clone(), page.zoom));
         FakeWeb::saved_state_of(&url, zoom)
     }
+    fn is_on_screen(&self) -> bool {
+        self.web.with_page(self.tab, |page| page.is_on_screen)
+    }
+    fn set_corner_radius(&self, radius: f64) {
+        self.web
+            .with_page(self.tab, |page| page.corner_radius = radius);
+    }
+
     fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool> {
         let (sender, receiver) = oneshot::channel();
         self.web.with_page(self.tab, |page| match page.is_busy {

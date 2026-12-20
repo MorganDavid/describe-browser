@@ -133,7 +133,7 @@ impl Browser {
     /// `playing` says which pages play something. One that wasn't asked counts as playing,
     /// because its page is newer than the question.
     fn collect_facts_about_tabs(&self, playing: &HashMap<TabId, bool>) -> Vec<FactsAboutOneTab> {
-        let shown = self.tabs.shown();
+        let (shown, in_front) = (self.tabs.shown(), self.tabs.in_front());
         let closing = self.leaving.as_ref().map(|leaving| leaving.tab);
         self.tabs
             .tabs()
@@ -144,7 +144,11 @@ impl Browser {
                 FactsAboutOneTab {
                     tab: tab.id,
                     has_live_web_page: live.is_some() && tab.shows() == ShownInTab::WebPage,
-                    is_shown_or_closing: Some(tab.id) == shown || Some(tab.id) == closing,
+                    // A mod may draw it, such as over the shown one or beside it.
+                    is_shown_or_closing: Some(tab.id) == shown
+                        || Some(tab.id) == closing
+                        || Some(tab.id) == in_front
+                        || live.is_some_and(|live| live.page.is_on_screen()),
                     is_loading: tab.live == Live::Loading,
                     is_playing_video_or_audio: playing.get(&tab.id).copied().unwrap_or(true),
                     is_using_camera_or_microphone: state
@@ -302,6 +306,36 @@ mod tests {
         assert_eq!(open.live(first), Live::Unloaded);
         // The shown one never goes.
         assert!(open.web.is_open(second));
+    }
+
+    /// Such as a page that a mod draws over the shown one, or beside it.
+    #[gpui::test]
+    fn a_page_on_screen_or_in_front_stays_although_its_tab_isnt_shown(cx: &mut TestAppContext) {
+        let mut open = open_browser(cx);
+        let drawn_by_a_mod = open.open_tab("https://drawn.example/");
+        let in_front = open.open_tab("https://in-front.example/");
+        let neither = open.open_tab("https://neither.example/");
+        // Opening shows it.
+        open.open_tab("https://shown.example/");
+        open.web.set_on_screen(drawn_by_a_mod, true);
+        open.browser.update_in(open.cx, |browser, window, cx| {
+            browser.put_in_front(in_front, window, cx);
+        });
+        open.cx.run_until_parked();
+
+        open.look_for_tabs_to_unload_after(HOUR + Duration::from_secs(60));
+        assert_eq!(
+            open.take_unloaded(),
+            [(neither, ReasonForUnloadingTab::NotShownForAWhile)]
+        );
+        assert!(open.web.is_open(drawn_by_a_mod) && open.web.is_open(in_front));
+
+        open.web.set_on_screen(drawn_by_a_mod, false);
+        open.look_for_tabs_to_unload_after(HOUR + Duration::from_secs(60));
+        assert_eq!(
+            open.take_unloaded(),
+            [(drawn_by_a_mod, ReasonForUnloadingTab::NotShownForAWhile)]
+        );
     }
 
     #[gpui::test]

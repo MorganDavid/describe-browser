@@ -79,7 +79,9 @@ impl TabSaver {
             | Key::ConfigImages
             | Key::Downloads
             | Key::Layout
-            | Key::FullScreen => {}
+            | Key::FullScreen
+            // Not saved: after a restart the shown tab is in front.
+            | Key::TabInFront => {}
         };
         when_something_changes(save_soon, cx);
         this
@@ -168,5 +170,6 @@ fn restore_tab(saved: &SavedTab) -> Tab {
         opened_at: time(saved.opened_at),
         last_viewed_at: saved.last_viewed_at.map(time),
         opener: None,
+        label: None,
     }
 }

@@ -41,8 +41,8 @@ use copy_error_for_agent_button::CopyErrorForAgentButton;
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, StyleRefinement,
-    Window, canvas, deferred, div, prelude::*, px, relative, rgb,
+    NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement, Window,
+    canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
@@ -812,17 +812,27 @@ impl WindowLayout {
 
     /// The floating panels that are open. Behind one that blocks the window is a shield,
     /// between it and everything else.
-    fn render_floating_panels(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// First those that go under a panel that slides in over the page area, such as one at
+    /// `fullPage`. Then the others, which are above everything.
+    fn render_floating_panels(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, Vec<AnyElement>) {
         if self.open_floating_panels.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         // The text fields in them are only known once they have been drawn.
         cx.defer_in(window, Self::give_keyboard_to_floating_panel);
         let strips = self.find_strips_of_panels_over_pages();
-        let mut drawn = Vec::new();
+        let (mut over_page_area, mut over_everything) = (Vec::new(), Vec::new());
         for open in &self.open_floating_panels {
             let Some(floating) = self.find_floating(&open.panel) else {
                 continue;
+            };
+            let drawn = match floating.goes_under_panel_that_slides_in {
+                true => &mut over_page_area,
+                false => &mut over_everything,
             };
             let close: ClosePanel = {
                 let (layout, id) = (cx.weak_entity(), open.panel.id.clone());
@@ -833,7 +843,7 @@ impl WindowLayout {
                     layout.update(cx, close).ok();
                 })
             };
-            let panel = self.render_floating_panel(open, floating.size, close.clone(), cx);
+            let panel = self.render_floating_panel(open, floating, close.clone(), cx);
             if open.blocks_window {
                 let shield = div()
                     .id("around the floating panel")
@@ -846,13 +856,19 @@ impl WindowLayout {
                     .on_any_mouse_down(move |_, window, cx| close(window, cx));
                 drawn.push(shield.into_any_element());
             }
-            drawn.push(self.place_floating_panel(panel, floating.position, &strips));
+            // One that goes under them doesn't move aside for them.
+            let strips_to_stay_beside = match floating.goes_under_panel_that_slides_in {
+                true => &[][..],
+                false => &strips[..],
+            };
+            drawn.push(self.place_floating_panel(panel, floating.position, strips_to_stay_beside));
         }
-        drawn
+        (over_page_area, over_everything)
     }
 
     /// It isn't wider or higher than what it is over. One in a corner stays beside the panels
-    /// that are drawn over the page, if it fits there.
+    /// that are drawn over the page, if it fits there, unless `strips_over_pages` is empty. One at
+    /// `fullPage` is exactly the page area, like the page.
     fn place_floating_panel(
         &self,
         panel: AnyElement,
@@ -882,18 +898,26 @@ impl WindowLayout {
             FloatingPosition::TopRight => in_corner(area.items_start().justify_end()),
             FloatingPosition::BottomLeft => in_corner(area.items_end().justify_start()),
             FloatingPosition::BottomRight => in_corner(area.items_end().justify_end()),
+            FloatingPosition::FullPage => PlacedOverArea {
+                area: self.area_of_pages.clone(),
+                strips_to_stay_beside: Vec::new(),
+                contents: area.into_any_element(),
+            }
+            .into_any_element(),
         }
     }
 
-    /// `size` is `None` for a frameless one. That has a frame after all while something is
-    /// wrong with it.
+    /// A frameless one has a frame after all while something is wrong with it. One at
+    /// `pages` has no frame, but isn't frameless: it gets the whole page area, and shows what
+    /// is behind it where the mod draws nothing.
     fn render_floating_panel(
         &self,
         open: &OpenFloatingPanel,
-        size: Option<Size<Pixels>>,
+        floating: &FloatingPanel,
         close: ClosePanel,
         cx: &App,
     ) -> AnyElement {
+        let size = floating.size;
         let about = About::Panel(open.panel.id.clone());
         let is_broken = self.problems.read(cx).text_about(&about).is_some();
         let draw_frame = |contents: AnyElement| {
@@ -904,6 +928,9 @@ impl WindowLayout {
             draw_floating_panel(title, contents, on_close, cx).flex_none()
         };
         let panel = match size {
+            None if floating.position == FloatingPosition::FullPage => self
+                .render_panel(&open.panel, cx)
+                .bg(gpui::transparent_black()),
             Some(size) => draw_frame(self.render_panel(&open.panel, cx).into_any_element())
                 .w(size.width)
                 .h(size.height),
@@ -1401,7 +1428,8 @@ impl Render for WindowLayout {
         // Noted again if they are drawn.
         self.area_of_pages.set(None);
         self.area_with_messages.set(None);
-        let floating_panels = self.render_floating_panels(window, cx);
+        let (floating_panels_over_page_area, floating_panels) =
+            self.render_floating_panels(window, cx);
         let render_messages = |cx: &App| self.render_messages_about_the_browser(cx);
         let messages_over_panels_over_pages =
             self.render_messages_over_panels_over_pages(render_messages(cx));
@@ -1431,6 +1459,8 @@ impl Render for WindowLayout {
             .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
             .child(div().flex_1().min_h_0().w_full().child(entry))
+            // Before the panels that slide in over the page area, which go over them.
+            .children(floating_panels_over_page_area)
             .children(panels_over_pages)
             .children(messages_over_panels_over_pages)
             .child(drag_listeners)
@@ -2692,6 +2722,70 @@ mod tests {
             wait(500, cx);
             assert!(cx.debug_bounds(PEEKING).is_none());
         }
+    }
+
+    /// Fills its panel with one colour.
+    struct PaintedPanel(u32);
+
+    impl Render for PaintedPanel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().bg(rgb(self.0))
+        }
+    }
+
+    #[gpui::test]
+    fn a_floating_panel_at_full_page_stays_like_the_page_and_what_peeks_goes_over_it(
+        cx: &mut TestAppContext,
+    ) {
+        let floating =
+            r#"{ "mod": "glance", "position": "fullPage", "closeOnClickOutside": false }"#;
+        let (view, cx) = open_moving(&with_floating(HIDDEN_PANEL_AND_PAGES, floating), cx);
+        open_floating(&view, "glance", cx);
+        view.update(cx, |view, cx| {
+            let panel = view
+                .panels()
+                .find(|panel| panel.mod_id == "glance")
+                .unwrap();
+            let painted = cx.new(|_| PaintedPanel(0xff0000));
+            view.mod_views.insert(panel.id.clone(), painted.into());
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let pages = bounds_of("pages", cx);
+        assert_eq!(bounds_of("floating panel", cx), pages);
+        hover(AT_LEFT_EDGE, cx);
+        for _ in 0..20 {
+            wait(10, cx);
+            assert_eq!(bounds_of("floating panel", cx), pages);
+        }
+        let peeking = bounds_of(PEEKING, cx);
+        assert!(peeking.right() > pages.left() + px(100.), "{peeking:?}");
+        // The one on top is the last that was drawn there.
+        let on_top = cx.update(|window, _| {
+            let at = point(pages.left() + px(50.), pages.center().y).scale(window.scale_factor());
+            let quads = window.painted_quads();
+            let mut quads = quads.iter().filter(|quad| quad.bounds.contains(&at));
+            let seen = quads.rfind(|quad| !quad.background.is_transparent());
+            gpui::Rgba::from(seen.unwrap().background.as_solid().unwrap())
+        });
+        assert_ne!(
+            on_top,
+            rgb(0xff0000),
+            "the panel that peeks should be over it"
+        );
+    }
+
+    #[gpui::test]
+    fn a_floating_panel_in_a_corner_can_go_under_what_peeks(cx: &mut TestAppContext) {
+        let floating = r#"{ "mod": "corner", "position": "topLeft", "width": 200, "height": 100,
+            "closeOnClickOutside": false, "whenAnotherPanelSlidesOver": "goesUnderPanel" }"#;
+        let (view, cx) = open_moving(&with_floating(HIDDEN_PANEL_AND_PAGES, floating), cx);
+        open_floating(&view, "corner", cx);
+        let alone = bounds_of("floating panel", cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        assert!(cx.debug_bounds(PEEKING).is_some());
+        assert_eq!(bounds_of("floating panel", cx), alone);
     }
 
     #[gpui::test]

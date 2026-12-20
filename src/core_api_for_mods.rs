@@ -251,17 +251,35 @@ fn make_core_tabs(caller: Caller) -> HostModule {
                 })
             }
         })
+        .function("getTabInFront", {
+            let caller = caller.clone();
+            move |_| {
+                caller.read_tabs(|tabs| {
+                    let in_front = tabs.in_front().and_then(|tab| tabs.tab(tab));
+                    in_front.map(plain_tab).into()
+                })
+            }
+        })
+        .function(
+            "putTabInFront",
+            caller.request_for_tab("putTabInFront", |browser, tab, _, window, cx| {
+                browser.put_in_front(tab, window, cx);
+                Ok(())
+            }),
+        )
         .function("openTab", {
             let caller = caller.clone();
             move |arguments| {
                 let url = read_address("openTab", arguments, 0)?;
-                let [show, opener] = read_options("openTab", arguments, 1, ["show", "openerId"])?;
+                let [show, opener, label] =
+                    read_options("openTab", arguments, 1, ["show", "openerId", "label"])?;
                 let new_tab = NewTab {
                     show: read_switch("openTab", "show", show)?.unwrap_or(true),
                     opener: match opener {
                         None | Some(HostValue::Null) => None,
                         Some(opener) => Some(understand_tab_id("openTab", opener)?),
                     },
+                    label: read_label("openTab", label)?,
                     ..NewTab::with_url(&url)
                 };
                 let id = new_tab.id.to_string();
@@ -269,6 +287,17 @@ fn make_core_tabs(caller: Caller) -> HostModule {
                     browser.open(new_tab, cause, window, cx)
                 })?;
                 Ok(id.into())
+            }
+        })
+        .function("setTabLabel", {
+            let caller = caller.clone();
+            move |arguments| {
+                let tab = read_tab_id("setTabLabel", arguments, 0)?;
+                let label = read_label("setTabLabel", arguments.get(1))?;
+                caller.request("setTabLabel", move |browser, _, _, cx| {
+                    browser.set_label(tab, label, cx);
+                    Ok(())
+                })
             }
         })
         .function("showTab", {
@@ -574,11 +603,27 @@ fn plain_tab(tab: &Tab) -> HostValue {
         Some(time) => plain.field("lastViewedAt", milliseconds(time)),
         None => plain,
     };
-    match tab.opener {
+    let plain = match tab.opener {
         Some(opener) => plain.field("openerId", opener.to_string()),
+        None => plain,
+    };
+    match &tab.label {
+        Some(label) => plain.field("label", label.as_str()),
         None => plain,
     }
     .into()
+}
+
+/// A tab's label: text, or `null` or nothing for none.
+fn read_label(function: &str, label: Option<&HostValue>) -> Result<Option<String>, HostError> {
+    match label {
+        None | Some(HostValue::Null) => Ok(None),
+        Some(HostValue::Str(label)) => Ok(Some(label.to_string())),
+        Some(other) => Err(HostError::new(format!(
+            "{function}() takes a label as text, or null for none, but got {}",
+            other.describe()
+        ))),
+    }
 }
 
 fn milliseconds(time: SystemTime) -> f64 {

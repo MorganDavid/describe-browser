@@ -424,7 +424,7 @@ fn connect_boxes(
         | Key::Downloads
         | Key::Layout
         | Key::FullScreen => {}
-        Key::Tabs | Key::Tab(_) | Key::ShownTab => {
+        Key::Tabs | Key::Tab(_) | Key::ShownTab | Key::TabInFront => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
         }
@@ -819,6 +819,8 @@ mod tests_of_shortcuts;
 mod tests_of_site_mods;
 #[cfg(test)]
 mod tests_of_system_traffic_light_buttons;
+#[cfg(test)]
+mod tests_of_tab_pages;
 #[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]

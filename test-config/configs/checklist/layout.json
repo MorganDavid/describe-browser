@@ -26,7 +26,8 @@
     { "mod": "installed-mods-list", "width": 480, "height": 640 },
     { "mod": "pretend-search-box", "frameless": true },
     { "mod": "theme-toggle-panel", "width": 280, "height": 100 },
-    { "mod": "edge-panel", "position": "bottomLeft", "width": 280, "height": 110 }
+    { "mod": "edge-panel", "position": "bottomLeft", "width": 280, "height": 110 },
+    { "mod": "glance-card", "position": "fullPage", "closeOnClickOutside": false }
   ],
   "menu": {
     "tabs": [
