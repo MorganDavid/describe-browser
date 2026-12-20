@@ -23,21 +23,21 @@ export const PLACE_AFTER_EVERYTHING = "place-after-everything";
 const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
 
 /**
- * @typedef {import("core/tabs").Tab} Tab
  * @typedef {"favorites" | "pinned" | "normal"} Section
  * @typedef {{ url: string, title: string }} PinnedPage
- * @typedef {object} TabRow A tab, or a closed pin.
+ * @typedef {object} TabRow A tab, or a closed pin. All of it is from `tab-organizer`'s `items`.
  * @property {"tab"} type
  * @property {string} id
  * @property {string | null} folder
  * @property {Section} section
  * @property {PinnedPage | null} pinnedPage
  * @property {boolean} isOpen
- * @property {Tab | null} tab `null` for a closed pin.
  * @property {string} url Of its page, or of its pinned page if it is closed.
  * @property {string | null} name The one it was given, which `title` is then. `null` if it has none.
  * @property {string} title Its name, or the title of its page, or of its pinned page if it is
  *   closed. Never empty.
+ * @property {"none" | "loading" | "ready" | "unloaded" | null} live As `Tab.live`. `null` if it is closed.
+ * @property {string | null} label As `Tab.label`, such as `"glance"`, or `null`.
  * @property {boolean} hasLeftPinnedPage Draw it as "icon / title".
  * @typedef {{ type: "folder", id: string, name: string, section: "pinned" | "normal" }} FolderRow
  * @typedef {TabRow | FolderRow} Row
@@ -49,37 +49,25 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
  */
 
 /**
- * Puts the items of `readFromDataMod("tab-organizer", "items")` with the open tabs. Before that
- * has a result, every open tab is a normal row. A tab that was given a name has it as its title. A tab that just opened or closed may not be in
- * both yet.
+ * Sorts the items of `readFromDataMod("tab-organizer", "items")` into sections. It only reshapes
+ * them, and never reads the open tabs: `tab-organizer` already put those in, at the same moment,
+ * so the list never shows a tab as both open and closed. Without `tab-organizer` (`items` is
+ * `null`), every open tab is a normal row.
  * @param {readonly any[] | null} items
- * @param {{ leaveOut?: (tab: Tab) => boolean }} [options] Tabs that the list doesn't show, such
- *   as a glance: `(tab) => tab.label === "glance"`.
+ * @param {{ leaveOut?: (row: TabRow) => boolean }} [options] Tabs that the list doesn't show, such
+ *   as a glance: `(row) => row.label === "glance"`.
  * @returns {Sections}
  */
 export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {}) {
-  const openTabs = new Map(getOpenTabs().map((tab) => [tab.id, tab]));
   /** @type {Row[]} */
   const all = [];
-  for (const item of items ?? []) {
+  for (const item of items ?? listOpenTabsAsNormalItems()) {
     if (item.type === "folder") {
       all.push({ type: "folder", id: item.id, name: item.name, section: item.section ?? "normal" });
       continue;
     }
-    const tab = openTabs.get(item.id) ?? null;
-    openTabs.delete(item.id);
-    // A normal tab that has just closed goes at once. A pin stays: it is a closed pin from now
-    // on, also before tab-organizer has noticed, so that its row doesn't flash.
-    const hasJustClosed = item.isOpen !== false;
-    const isLeftOut = tab ? leaveOut(tab) : hasJustClosed && (item.section ?? "normal") === "normal";
-    if (isLeftOut) continue;
-    all.push(makeTabRow(item, tab));
-  }
-  // Without tab-organizer, every open tab is a normal one. With it, a tab it hasn't placed yet
-  // waits for it: it may be a pin that is opening again, which mustn't look normal for a moment.
-  for (const tab of items ? [] : openTabs.values()) {
-    if (leaveOut(tab)) continue;
-    all.push(makeTabRow({ id: tab.id, folder: null, section: "normal", pinnedPage: null, name: null }, tab));
+    const row = makeTabRow(item);
+    if (!leaveOut(row)) all.push(row);
   }
   return {
     favorites: /** @type {TabRow[]} */ (all.filter((row) => row.section === "favorites")),
@@ -89,23 +77,25 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
   };
 }
 
-/** @returns {TabRow} */
-function makeTabRow(item, tab) {
-  const pinnedPage = item.section === "normal" ? null : item.pinnedPage ?? null;
-  const url = tab?.url ?? pinnedPage?.url ?? "";
-  const name = item.name || null;
-  const title = name ?? (tab ? tab.title || tab.url : pinnedPage?.title || url);
-  return {
-    type: "tab", id: item.id, folder: item.folder ?? null, section: item.section, pinnedPage,
-    isOpen: tab !== null, tab, url, name, title: title || "New tab",
-    hasLeftPinnedPage: tab !== null && pinnedPage !== null && !isSamePage(tab.url, pinnedPage.url),
-  };
+/** Only for a list without `tab-organizer`: the one place where it reads the open tabs. */
+function listOpenTabsAsNormalItems() {
+  return getOpenTabs().map((tab) => ({
+    type: "tab", id: tab.id, folder: null, section: "normal", pinnedPage: null, name: null,
+    isOpen: true, url: tab.url, title: tab.title || tab.url, live: tab.live, label: tab.label ?? null,
+    hasLeftPinnedPage: false,
+  }));
 }
 
-/** The same page, also with another #part or a / at the end. */
-function isSamePage(one, other) {
-  const plain = (url) => url.replace(/#.*$/, "").replace(/\/$/, "");
-  return plain(one) === plain(other);
+/** @returns {TabRow} */
+function makeTabRow(item) {
+  const section = item.section ?? "normal";
+  return {
+    type: "tab", id: item.id, folder: item.folder ?? null, section,
+    pinnedPage: section === "normal" ? null : item.pinnedPage ?? null,
+    isOpen: item.isOpen !== false, url: item.url ?? "", name: item.name || null,
+    title: item.title || "New tab", live: item.live ?? null, label: item.label ?? null,
+    hasLeftPinnedPage: item.hasLeftPinnedPage === true,
+  };
 }
 
 /** Shows the tab, or opens a closed pin at its pinned page. @param {TabRow} row @param {Change} change */
@@ -134,7 +124,7 @@ export function renderTabRowForVerticalTabs(row, { isShown, change }) {
   const content = row.section === "normal"
     ? renderNormalTabRowForVerticalTabs(row, { isShown, change })
     : renderPinnedTabRowForVerticalTabs(row, { isShown, change });
-  const hasNoPage = !row.isOpen || row.tab?.live === "unloaded";
+  const hasNoPage = !row.isOpen || row.live === "unloaded";
   return hasNoPage ? div().opacity(OPACITY_OF_TAB_WITHOUT_PAGE).child(content) : content;
 }
 

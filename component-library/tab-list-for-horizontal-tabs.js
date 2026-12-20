@@ -12,9 +12,9 @@ import { getOpenTabs } from "core/tabs";
 export const PLACE_AFTER_EVERYTHING = "end";
 
 /**
- * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab, title: string }} TabItem
- *   `title` is the name that the tab was given in a vertical list, or else the title of its page.
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" }} TabItem
+ *   An open tab. `title` is the name that the tab was given in a vertical list, or else the title
+ *   of its page, or its address. `live` is as `Tab.live`.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  * @typedef {{ id: string, part: "before" | "after" | "inside" }} Target
@@ -23,28 +23,33 @@ export const PLACE_AFTER_EVERYTHING = "end";
  */
 
 /**
- * Puts the items of `readFromDataMod("tab-organizer", "items")` with the open tabs. Before that has
- * a result, every open tab is there, unpinned. A tab that just opened or closed may not be in both
- * yet.
+ * Reshapes the items of `readFromDataMod("tab-organizer", "items")` for a row. It never reads the
+ * open tabs: `tab-organizer` already put those in, at the same moment, so the row never shows a
+ * tab as both open and closed. Without `tab-organizer` (`items` is `null`), every open tab is
+ * there, unpinned.
  * @param {readonly any[] | null} items
  * @returns {Item[]}
  */
 export function arrangeTabsForHorizontalTabs(items) {
-  const waiting = new Map(getOpenTabs().map((tab) => [tab.id, tab]));
+  if (!items) {
+    // Only for a row without `tab-organizer`: the one place where it reads the open tabs.
+    return getOpenTabs().map((tab) => ({
+      type: "tab", id: tab.id, folder: null, pinned: false, url: tab.url, title: tab.title || tab.url,
+      live: tab.live,
+    }));
+  }
   /** @type {Item[]} */
   const arranged = [];
-  for (const item of items ?? []) {
+  for (const item of items) {
     const pinned = item.section !== undefined && item.section !== "normal";
     if (item.type === "folder") {
       arranged.push({ type: "folder", id: item.id, name: item.name, pinned });
-      continue;
+    } else if (item.isOpen !== false) {
+      arranged.push({
+        type: "tab", id: item.id, folder: item.folder ?? null, pinned, url: item.url ?? "",
+        title: item.title || item.url || "", live: item.live ?? "ready",
+      });
     }
-    const tab = waiting.get(item.id);
-    if (tab) arranged.push({ type: "tab", id: item.id, folder: item.folder ?? null, pinned, tab, title: item.name || tab.title || tab.url });
-    waiting.delete(item.id);
-  }
-  for (const tab of waiting.values()) {
-    arranged.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab, title: tab.title || tab.url });
   }
   return arranged;
 }

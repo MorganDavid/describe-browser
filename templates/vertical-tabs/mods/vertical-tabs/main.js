@@ -114,7 +114,7 @@ export default class VerticalTabs extends View {
     const { status, data } = readFromDataMod("tab-organizer", "items");
     const canArrange = status === "ready";
     // A glance isn't in the list: the tab that it came from stays selected.
-    const sections = arrangeTabsForVerticalTabs(data, { leaveOut: (tab) => tab.label === "glance" });
+    const sections = arrangeTabsForVerticalTabs(data, { leaveOut: (row) => row.label === "glance" });
     this.items = sections.all;
     const shownId = getShownTab()?.id;
     const isVisible = (item) => this.isVisible(item, shownId);
@@ -398,7 +398,7 @@ export default class VerticalTabs extends View {
   renderFavorite(item, isShown) {
     const theme = getTheme();
     const canGoBack = isShown && item.hasLeftPinnedPage;
-    const hasNoPage = !item.isOpen || item.tab?.live === "unloaded";
+    const hasNoPage = !item.isOpen || item.live === "unloaded";
     return h_flex().id(item.id).h(48).justify_center().rounded(12)
       .tooltip(canGoBack ? `${item.title}. Click to go back to ${item.pinnedPage.title || item.pinnedPage.url}` : item.title)
       .bg(isShown ? theme.background : theme.accent)

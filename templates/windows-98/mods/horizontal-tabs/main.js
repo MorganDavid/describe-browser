@@ -56,9 +56,10 @@ const MENU_WIDTH = 250;
 const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
- * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab, title: string }} TabItem
- *   `title` is the name that the tab was given in a vertical list, or else the title of its page.
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" }} TabItem
+ *   An open tab, all from `tab-organizer`. `title` is the name that the tab was given in a
+ *   vertical list, or else the title of its page.
+ * @typedef {{ id: string, url: string }} TabOrItem A `Tab` of `core/tabs`, or a `TabItem`.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  */
@@ -85,7 +86,7 @@ export default class HorizontalTabs extends View {
       menu: this.contextMenu,
       addressField: this.addressField,
       openNewTab: () => this.openNewTab(),
-      findPinnedTabs: () => this.items.flatMap((item) => item.type === "tab" && item.pinned ? [item.tab] : []),
+      findPinnedTabs: () => this.items.flatMap((item) => item.type === "tab" && item.pinned ? [item] : []),
       run: (cx, act) => this.change(cx, act),
     });
     /** Why the last change failed. */
@@ -230,8 +231,9 @@ export default class HorizontalTabs extends View {
     return item.id === this.shownId ? this.renderShownTab(item) : this.renderOtherTab(item);
   }
 
-  /** @param {TabItem} item */
-  renderShownTab({ id, tab, title }) {
+  /** @param {TabItem} tab */
+  renderShownTab(tab) {
+    const { id, title } = tab;
     return h_flex().id(id).w_full().min_w_0().h(HEIGHT_OF_SHOWN_TAB).items_center().px(9).gap(6)
       .rounded_t(ITEM_ROUNDING).bg(getTheme().surface).shadow(raisedTab()).tooltip(title)
       .child(this.renderIconOfTab(tab))
@@ -243,9 +245,10 @@ export default class HorizontalTabs extends View {
   /**
    * The × is over the end of the title, and inside the part that is cut off. So a tab that is only as
    * wide as its icon has none, and can't be closed by accident.
-   * @param {TabItem} item
+   * @param {TabItem} tab
    */
-  renderOtherTab({ id, tab, title }) {
+  renderOtherTab(tab) {
+    const { id, title } = tab;
     const theme = getTheme();
     return h_flex().id(id).group("tab").w_full().min_w_0().h(ITEM_HEIGHT).items_center().overflow_hidden()
       .rounded_t(ITEM_ROUNDING).pl(9).gap(6).bg(theme.surface).shadow(raisedTab()).tooltip(title)
@@ -330,13 +333,14 @@ export default class HorizontalTabs extends View {
       .px(9).gap(8)
       .child(held.type === "folder"
         ? Image.new("windows-98/icons/folder-16.png").size(16)
-        : this.renderIconOfTab(held.tab))
+        : this.renderIconOfTab(held))
       .child(div().flex_1().min_w_0().truncate()
         .child(held.type === "folder" ? held.name : held.title));
   }
 
-  /** @param {TabItem} item */
-  listTabChoices({ id, tab }) {
+  /** @param {TabItem} tab */
+  listTabChoices(tab) {
+    const { id } = tab;
     const others = this.items.filter((item) => item.type === "tab" && item.id !== id && !item.pinned);
     const choices = [
       { label: "Reload", image: "toolbar-colour/refresh.png", onChoose: () => reloadTab(id) },
@@ -389,12 +393,12 @@ export default class HorizontalTabs extends View {
     this.addressField.startTyping("");
   }
 
-  /** A drag that ends where it began is a click too. @param {Tab} tab */
+  /** A drag that ends where it began is a click too. @param {TabOrItem} tab */
   showClickedTab(tab) {
     if (!this.dragging.isDragging) this.showTab(tab);
   }
 
-  /** In a blank tab, there is nothing to do but type. @param {Tab} tab */
+  /** In a blank tab, there is nothing to do but type. @param {TabOrItem} tab */
   showTab(tab) {
     showTab(tab.id, { focusPage: !isNewTab(tab) });
     if (isNewTab(tab)) this.addressField.startTyping("");
@@ -405,7 +409,7 @@ export default class HorizontalTabs extends View {
     const tabs = /** @type {TabItem[]} */ (
       this.items.filter((item) => item.type === "tab" && this.isVisible(item)));
     const item = choose(tabs);
-    if (item) this.showTab(item.tab);
+    if (item) this.showTab(item);
   }
 
   /** With a tab, the folder takes the place of that tab, which goes in it. */
@@ -478,12 +482,12 @@ function renderDropLine() {
   return div().absolute().w(2).top(4).bottom(4).bg(getTheme().primary);
 }
 
-/** @param {Tab | null} tab */
+/** @param {TabOrItem | null} tab */
 function isNewTab(tab) {
   return tab?.url === NEW_TAB_ADDRESS;
 }
 
-/** What the address field shows for a tab. Nothing for a blank one. @param {Tab | null} tab */
+/** What the address field shows for a tab. Nothing for a blank one. @param {TabOrItem | null} tab */
 function getAddress(tab) {
   return tab === null || isNewTab(tab) ? "" : tab.url;
 }
