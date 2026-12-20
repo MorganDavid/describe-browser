@@ -3213,13 +3213,12 @@ export default {
     /// A view that shows the list of `tab-organizer` in one line, from left to right.
     /// It does `work` when its left half is clicked, and reports the list when its
     /// right half is. Tabs are numbers, in the order they were opened. `*` is a favorite, `^` is
-    /// pinned, and a pin whose tab closed is `~` and the address of its pinned page. A folder in
-    /// Pinned is `^name/`.
+    /// pinned, and a pin whose tab closed is `~`. A folder in Pinned is `^name/`.
     fn horizontal_tabs(work: &str) -> String {
         format!(
             r#"import {{ View, div }} from "gpui-kit";
 import {{ h_flex }} from "gpui-base";
-import {{ getOpenTabs, getShownTab, navigateTab, closeTab }} from "core/tabs";
+import {{ getOpenTabs, getShownTab, navigateTab, closeTab, openTab }} from "core/tabs";
 import {{ runAction }} from "core/actions";
 import {{ readFromDataMod }} from "core/data";
 const act = (action, options) => runAction(`tab-organizer.${{action}}`, options);
@@ -3231,7 +3230,7 @@ export default class HorizontalTabs extends View {{
     const folders = Object.fromEntries(items.filter((item) => item.type === "folder").map((item) => [item.id, item.name]));
     const mark = (item) => ({{ favorites: "*", pinned: "^", normal: "" }})[item.section];
     const describe = (item) => item.type === "folder" ? `${{mark(item)}}${{item.name}}/`
-      : `${{item.folder ? "" : mark(item)}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{item.isOpen ? tabs.indexOf(item.id) : `~${{item.pinnedPage.url}}`}}`;
+      : `${{item.folder ? "" : mark(item)}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{item.isOpen ? tabs.indexOf(item.id) : "~"}}`;
     const list = items.map(describe).join(" ");
     return h_flex().size_full()
       .child(div().id("work").flex_1().h_full().on_click((event, cx) => {{
@@ -3518,6 +3517,53 @@ export default class HorizontalTabs extends View {{
             let (text, exit_code) = setup.ask_for_problems(cx);
             assert_eq!(exit_code, problems, "{text}");
         }
+    }
+
+    #[gpui::test]
+    fn pins_stay_when_their_tabs_close_and_folders_can_be_pinned(cx: &mut TestAppContext) {
+        let (setup, cx) = open_both_views(cx);
+        let closed_pin = r#"items.find((item) => item.type === "tab" && !item.isOpen).id"#;
+        for (work, expected) in [
+            (
+                r#"await act("setSection", { id: tabs[1], section: "pinned" });"#,
+                "^1 0 2 3",
+            ),
+            (
+                r#"await act("createFolder", { name: "Work", section: "pinned" });"#,
+                "^Work/ ^1 0 2 3",
+            ),
+            (
+                r#"await act("move", { id: tabs[2], folder: idOf("Work") });"#,
+                "^Work/ Work/2 ^1 0 3",
+            ),
+            // Pins stay, in their places. Normal tabs go.
+            ("closeTab(tabs[2]); closeTab(tabs[1]); closeTab(tabs[3]);", "^Work/ Work/~ ^~ 0"),
+            // A normal folder keeps no closed tabs.
+            (
+                r#"await act("setSection", { id: idOf("Work"), section: "normal" });"#,
+                "^~ Work/ 0",
+            ),
+            (
+                &format!(r#"await act("forgetTab", {{ id: {closed_pin} }});"#),
+                "Work/ 0",
+            ),
+            // A tab opened from a pin isn't one.
+            (
+                r#"await act("setSection", { id: tabs[0], section: "favorites" });
+                   openTab("https://example.com/", { openerId: tabs[0] });"#,
+                "*0 1 Work/",
+            ),
+        ] {
+            assert_eq!(rearrange(work, &setup, cx), expected, "{work}");
+            assert!(setup.take_problems().is_empty(), "{work}");
+        }
+        rearrange(
+            r#"await act("setSection", { id: idOf("Work"), section: "favorites" });"#,
+            &setup,
+            cx,
+        );
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("a folder can't be a favorite"), "{text}");
     }
 
     #[gpui::test]

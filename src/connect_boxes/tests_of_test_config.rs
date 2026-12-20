@@ -16,7 +16,7 @@ use crate::{
     temporary_folder::TemporaryFolder,
 };
 use gpui::{
-    Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
+    Bounds, Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
     TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::ActiveTheme as _;
@@ -1176,6 +1176,74 @@ fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
     click(in_tile(34.), cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
     assert_eq!(read_list(&tabs, &setup, cx), ["*1", "*0", "2"]);
+}
+
+/// What `tab-organizer` lists. Reading it takes the place of the list of tabs, so that is put back.
+fn read_tabs_and_put_back_list(setup: &Setup, cx: &mut VisualTestContext) -> Value {
+    let items = read_from("tab-organizer", "items", setup, cx);
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let list = repository.join("test-config/configs/checklist/mods/vertical-tabs/main.js");
+    setup.write_mod("vertical-tabs", &fs::read_to_string(list).unwrap());
+    wait_until_saves_are_noticed(cx);
+    items
+}
+
+/// Where a site icon of `url` is drawn, whether its picture is known yet or not.
+pub(super) fn find_site_icon(url: &str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    ["icon of", "gray box of", "letter of"].into_iter().find_map(|kind| {
+        let name: &'static str = Box::leak(format!("{kind} {url}").into_boxed_str());
+        cx.debug_bounds(name)
+    })
+}
+
+#[gpui::test]
+fn keep_a_pinned_tab_and_its_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (pinned_page, other_page) = ("https://example.com/", "https://example.com/more");
+    let tab = open_page(&setup, pinned_page, cx);
+    // After Reload, Duplicate, Pin or Unpin, Close, and Close the others.
+    let last_choice = 5;
+    choose_in_menu(last_choice, 60., middle_of_row(1) + 18., cx);
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["section"], "pinned", "{items}");
+    assert_eq!(items[0]["pinnedPage"]["url"], pinned_page, "{items}");
+
+    // It left its page: "icon / icon title". The first icon goes back. It is where the icon of
+    // every row is, so the row is found by the icon after the "/".
+    let first_icon = find_site_icon(pinned_page, cx).unwrap();
+    setup.web.set_url(tab, other_page, cx);
+    let after_slash = find_site_icon(other_page, cx).expect("the icon of the page it is on");
+    assert!(after_slash.origin.x > first_icon.origin.x);
+    click(point(first_icon.center().x, after_slash.center().y), cx);
+    wait_until_saves_are_noticed(cx);
+    let load = format!("load {pinned_page}");
+    assert_eq!(setup.web.calls(tab).last(), Some(&load));
+    setup.web.set_url(tab, pinned_page, cx);
+    assert!(find_site_icon(other_page, cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+
+    // The page it is on becomes its pinned page.
+    setup.web.set_url(tab, other_page, cx);
+    choose_in_menu(last_choice, 60., middle_of_row(0) + 18., cx);
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["pinnedPage"]["url"], other_page, "{items}");
+    assert_eq!(find_site_icon(other_page, cx).unwrap().origin.x, first_icon.origin.x);
+
+    // − closes the tab, and the row stays. Clicking it opens its pinned page again.
+    click_in(TABS, LAST_BUTTON, middle_of_row(0), cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!setup.web.open_tabs().contains(&tab));
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["isOpen"], false, "{items}");
+    click_in(TABS, 60., middle_of_row(0), cx);
+    wait_until_saves_are_noticed(cx);
+    let reopened = newest_tab(&setup);
+    assert_ne!(reopened, tab);
+    assert_eq!(setup.web.calls(reopened)[0], format!("load {other_page}"));
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["id"], reopened.to_string(), "{items}");
+    assert_eq!(items[0]["isOpen"], true, "{items}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]

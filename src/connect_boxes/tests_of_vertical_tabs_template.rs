@@ -98,9 +98,9 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
     let first = setup.web.open_tabs()[0];
     setup.web.set_url(first, "https://example.com/first", cx);
-    // “New tab” is the row below the only tab.
+    // “New tab” is the row above the tabs that aren't pinned, as in Arc.
     let row = bounds_of(ICON, cx).center();
-    click(row + point(px(20.), px(38.)), cx);
+    click(row + point(px(20.), px(-37.)), cx);
     assert!(cx.debug_bounds(SEARCH_BOX).is_some());
     cx.simulate_input("second.example");
     press_keys("enter", cx);
@@ -354,5 +354,50 @@ fn the_arc_template_is_vertical_tabs_in_a_lavender_frame(cx: &mut TestAppContext
     assert_eq!(setup.web.corner_radius_of(shown), 10.);
     assert_eq!(bounds_of(TABS, cx).size.width, px(264.));
     assert_eq!(bounds_of("panel frame-left", cx).size.width, px(8.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// As in Arc. The checklist's own list has the same rows, in tests_of_test_config.rs.
+#[gpui::test]
+fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let tab = setup.web.open_tabs()[0];
+    let (pinned_page, other_page) = ("https://example.com/home", "https://example.com/away");
+    setup.web.set_url(tab, pinned_page, cx);
+    let (move_to_favorites, move_to_pinned) = (2, 3);
+    let row = find_site_icon(pinned_page, cx).unwrap();
+    choose_in_menu(move_to_pinned, 60., f32::from(row.center().y) + 18., cx);
+    // Above the line, and “New tab” below it.
+    let pinned_row = find_site_icon(pinned_page, cx).unwrap();
+    assert!(pinned_row.origin.y < row.origin.y, "{pinned_row:?} {row:?}");
+
+    // "icon / icon title". The first icon goes back to the pinned page.
+    setup.web.set_url(tab, other_page, cx);
+    let after_slash = find_site_icon(other_page, cx).unwrap();
+    assert!(after_slash.origin.x > pinned_row.origin.x);
+    click(pinned_row.center(), cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), &format!("load {pinned_page}"));
+    setup.web.set_url(tab, pinned_page, cx);
+    assert!(find_site_icon(other_page, cx).is_none());
+
+    // Cmd+W closes it, and its row stays. A click opens its pinned page again.
+    press_keys("cmd-w", cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(setup.web.open_tabs().is_empty());
+    press_keys("escape", cx);
+    let closed = find_site_icon(pinned_page, cx).expect("the closed pin");
+    click(closed.center() + point(px(40.), px(0.)), cx);
+    wait_until_saves_are_noticed(cx);
+    let reopened = newest_tab(&setup);
+    assert_eq!(setup.web.calls(reopened)[0], format!("load {pinned_page}"));
+    assert_eq!(setup.find_shown_tab(cx), Some(reopened));
+
+    // A favorite on screen that left its page goes back when it is clicked.
+    choose_in_menu(move_to_favorites, 60., f32::from(closed.center().y) + 18., cx);
+    setup.web.set_url(reopened, other_page, cx);
+    click(find_site_icon(other_page, cx).unwrap().center(), cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.calls(reopened).last().unwrap(), &format!("load {pinned_page}"));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

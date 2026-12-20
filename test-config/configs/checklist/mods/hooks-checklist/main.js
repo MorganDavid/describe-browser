@@ -213,6 +213,12 @@ const STEPS = [
     expected: "Pinned tabs are tiles at the top. A line shows where the tile will go.",
   },
   {
+    id: "keep_a_pinned_tab_and_its_page",
+    title: "Keep a pinned tab and its page",
+    todo: "Open example.com in a new tab, right-click it and choose “Move to Pinned”. Click its link. Click the icon before the “/”. Click the link again, right-click the tab and choose “Replace Pinned URL with Current”. Then press its −, and click the row.",
+    expected: "After the link, the row shows “icon / title”. The first icon takes it back to example.com. After Replace there is no “/”. After −, the row stays, dimmed, and the click opens the page you pinned.",
+  },
+  {
     id: "put_a_tab_in_a_folder",
     title: "Put a tab in a folder",
     todo: "Press the folder at the bottom left. Click its name, change it and press Enter. Drag a tab onto it, and click it.",
