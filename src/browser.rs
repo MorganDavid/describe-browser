@@ -312,6 +312,8 @@ pub struct NewTab {
     pub show: bool,
     /// See `Tab::hidden_tab_kind`.
     pub hidden_tab_kind: Option<String>,
+    /// See `Tab::is_left_out_of_tab_lists`.
+    pub is_left_out_of_tab_lists: bool,
 }
 
 impl NewTab {
@@ -323,6 +325,7 @@ impl NewTab {
             opener: None,
             show: true,
             hidden_tab_kind: None,
+            is_left_out_of_tab_lists: false,
         }
     }
 }
@@ -463,6 +466,18 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         self.tabs.update(tab, cx, |tab| tab.hidden_tab_kind = hidden_tab_kind);
+    }
+
+    /// See `Tab::is_left_out_of_tab_lists`.
+    pub fn set_tab_is_left_out_of_tab_lists(
+        &mut self,
+        tab: TabId,
+        is_left_out_of_tab_lists: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs.update(tab, cx, |tab| {
+            tab.is_left_out_of_tab_lists = is_left_out_of_tab_lists
+        });
     }
 
     pub fn set_titles_of_mods(&mut self, titles: HashMap<String, String>, cx: &mut Context<Self>) {
@@ -955,13 +970,21 @@ impl Browser {
             opener,
             show,
             hidden_tab_kind,
+            is_left_out_of_tab_lists,
         } = new_tab;
         self.note_who_sent_it(id, cause.clone(), cx);
         let title = match ShownInTab::at_address(&url) {
             ShownInTab::Mod(mod_id) => Some(self.title_of_mod(mod_id)),
             ShownInTab::WebPage => None,
         };
-        self.tabs.add(id, url, opener, hidden_tab_kind, cx);
+        self.tabs.add(
+            id,
+            url,
+            opener,
+            hidden_tab_kind,
+            is_left_out_of_tab_lists,
+            cx,
+        );
         if let Some(title) = title {
             self.tabs.update(id, cx, |tab| {
                 tab.title = title;
@@ -1055,6 +1078,7 @@ impl Browser {
                     opener: Some(opener),
                     show: true,
                     hidden_tab_kind: None,
+                    is_left_out_of_tab_lists: false,
                 };
                 match self.put_in_window(id, page, None, window, cx) {
                     Ok(()) => {

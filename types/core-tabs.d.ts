@@ -36,6 +36,12 @@ declare module "core/tabs" {
      * the tab is. Missing if there is none, and after a restart.
      */
     readonly hiddenTabKind?: string;
+    /**
+     * Lists of tabs leave it out, such as a glance's tab: `tab-organizer` keeps it out of its
+     * `items`, and Ctrl+Tab and closing a tab never go to it. It is there as soon as the tab is.
+     * `false` after a restart.
+     */
+    readonly isLeftOutOfTabLists: boolean;
   }
 
   // These work anywhere. Your view draws again by itself when tabs change.
@@ -76,9 +82,13 @@ declare module "core/tabs" {
     openerId?: string | null,
     /** See `hiddenTabKind` of `Tab`. */
     hiddenTabKind?: string | null,
+    /** See `isLeftOutOfTabLists` of `Tab`. Default: `false`. */
+    isLeftOutOfTabLists?: boolean,
   }): string;
   /** Gives a tab another kind, or none with `null`. See `hiddenTabKind` of `Tab`. */
   export function setHiddenTabKind(id: string, hiddenTabKind: string | null): void;
+  /** Leaves a tab out of lists of tabs, or puts it back with `false`. See `isLeftOutOfTabLists` of `Tab`. */
+  export function setTabIsLeftOutOfTabLists(id: string, isLeftOutOfTabLists: boolean): void;
   export function showTab(id: string, options?: {
     /** `false` leaves the keyboard where it is. Default: `true`, so the page gets it. */
     focusPage?: boolean,

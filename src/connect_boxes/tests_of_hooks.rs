@@ -268,19 +268,24 @@ fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
-    // The hiddenTabKind is there as soon as the tab is: no frame draws the tab without it.
+    // The hiddenTabKind and isLeftOutOfTabLists are there as soon as the tab is: no frame draws
+    // the tab without them.
     let code = test_mod(
-        r#"const withoutKind = core.getOpenTabs().filter((tab) => tab.url.includes("behind") && !tab.hiddenTabKind);
+        r#"const withoutKind = core.getOpenTabs().filter((tab) => tab.url.includes("behind") && !(tab.hiddenTabKind && tab.isLeftOutOfTabLists));
            this.sawItWithoutKind ||= withoutKind.length > 0;"#,
         r#"const [first] = core.getOpenTabs();
-           if (this.kindRemoved) return report(core.getOpenTabs().at(-1).hiddenTabKind ?? "none");
+           if (this.kindRemoved) {
+             const tab = core.getOpenTabs().at(-1);
+             return report([tab.hiddenTabKind ?? "none", tab.isLeftOutOfTabLists]);
+           }
            if (this.opened) {
              report([this.opened, core.getOpenTabs().at(-1), this.sawItWithoutKind]);
              core.setHiddenTabKind(this.opened, null);
+             core.setTabIsLeftOutOfTabLists(this.opened, false);
              this.kindRemoved = true;
              return;
            }
-           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id, hiddenTabKind: "glance" });"#,
+           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id, hiddenTabKind: "glance", isLeftOutOfTabLists: true });"#,
     );
     let mut first_app = cx.new_app();
     let (setup, window) = open_with(None, &[("vertical-tabs", &code)], &mut first_app);
@@ -294,9 +299,10 @@ fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
     assert_eq!(report[1]["id"], opened.to_string());
     assert_eq!(report[1]["openerId"], first.to_string());
     assert_eq!(report[1]["hiddenTabKind"], "glance");
+    assert_eq!(report[1]["isLeftOutOfTabLists"], true);
     assert_eq!(report[2], false);
     assert!(report[1].get("lastViewedAt").is_none());
-    assert_eq!(setup.click_and_get_report(window), "none");
+    assert_eq!(setup.click_and_get_report(window), serde_json::json!(["none", false]));
     assert_eq!(setup.ask_for_problems(window).1, 0);
     wait_until_saves_are_noticed(window);
 
@@ -351,7 +357,7 @@ fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
     for (request, expected) in [
         (
             "openTab(url, { shown: false })",
-            "openTab() has no option \"shown\". It has: show, openerId, hiddenTabKind",
+            "openTab() has no option \"shown\". It has: show, openerId, hiddenTabKind, isLeftOutOfTabLists",
         ),
         (
             "openTab(url, { show: 0 })",
@@ -364,6 +370,14 @@ fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
         (
             "openTab(url, { hiddenTabKind: 1 })",
             "openTab() takes a hiddenTabKind as text, or null for none, but got a number",
+        ),
+        (
+            "openTab(url, { isLeftOutOfTabLists: \"yes\" })",
+            "`isLeftOutOfTabLists` of openTab() is true or false, but got",
+        ),
+        (
+            "setTabIsLeftOutOfTabLists(core.getOpenTabs()[0].id)",
+            "setTabIsLeftOutOfTabLists() takes true or false after the tab's `id`, but got nothing",
         ),
         (
             "openTab(url, false)",
