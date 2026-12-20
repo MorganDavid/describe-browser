@@ -182,7 +182,7 @@ Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLa
 
 ## Themes
 
-A theme has the colours, font and text size of the whole window. There is one for light and one for dark, and the browser starts light. Three colours are enough, because the browser works out the others. Mods take their colours from the theme, so to change colours everywhere, change the theme and not the mods.
+A theme has the colours, font and text size of the whole window. There is one for light and one for dark, and the browser shows the one that matches macOS, switching when macOS does. A view mod can choose `"system"`, `"light"` or `"dark"` with `setAppearance()` of `core/theme`. Three colours are enough, because the browser works out the others. Mods take their colours from the theme, so to change colours everywhere, change the theme and not the mods.
 
 ## Write a mod
 
@@ -205,7 +205,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 - `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window. `renderPanelResizeHandle`, to resize from inside a panel. And `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free. How a list of tabs reads and changes `tab-organizer`. Both only reshape its `items`, and read `getOpenTabs()` only without `tab-organizer`:
   - `tab-list-for-vertical-tabs.js`: favorites, pinned and normal, pinned pages, closed pins, the menu of a tab, and what a drop means. `renderTabRowForVerticalTabs` draws a row and its button to close it. A pinned row is as in Arc: "icon / title" once it has left its pinned page, "Back to Pinned URL" while the mouse is over the icon, and "−" only while the mouse is over the row. A tab's `title` is the name it was given with `tab-organizer.renameTab`, if it has one, and `name` says which. A row also has `url`, `live` and `label`, and `leaveOut` gets a row: `(row) => row.label === "glance"`. The list itself turns a title into a `TextField` on a double-click: use `click_count` of `on_mouse_down`, and hold nothing for dragging then
   - `tab-list-for-horizontal-tabs.js`: for a row of tabs. Favorites and pinned tabs are both `pinned`, and closed pins are left out. A tab's `title` is its name, if it was given one
-- `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
+- `core/theme`: colours, and light, dark or following macOS. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
 - `core/panel`: `closeFloatingPanel`, `getPanelPosition`: what is beside the panel at each edge and which edges can be dragged, and `startDraggingEdgeOfPanel`.

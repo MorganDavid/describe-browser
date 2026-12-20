@@ -14,6 +14,7 @@ use crate::{
     styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
+    theme::Appearance,
 };
 use gpui::{
     Bounds, Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
@@ -451,6 +452,11 @@ fn a_mod_chooses_the_next_tab(cx: &mut TestAppContext) {
     assert_ticked(&["a_mod_chooses_the_next_tab"], &setup, cx);
 }
 
+/// Where the buttons System, Light and Dark of `theme-toggle-panel` are, from its left.
+const SYSTEM_BUTTON: f32 = 40.;
+const LIGHT_BUTTON: f32 = 115.;
+const DARK_BUTTON: f32 = 179.;
+
 #[gpui::test]
 fn switch_between_dark_and_light(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
@@ -461,33 +467,71 @@ fn switch_between_dark_and_light(cx: &mut TestAppContext) {
     let mut drawn_before = times_drawn(cx);
 
     let seen = |cx: &mut VisualTestContext| {
-        // Away from the switch, so that the mouse doesn't colour it.
+        // Away from the buttons, so that the mouse doesn't colour them.
         cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::default());
         cx.run_until_parked();
         [
             color_at("panel address-bar", 2., 2., cx),
-            color_at("panel theme-toggle-panel", 24., 24., cx),
+            color_at("panel theme-toggle-panel", LIGHT_BUTTON, 24., cx),
             color_at("panel theme-toggle-panel", 300., 24., cx),
             color_at("panel vertical-tabs", 100., 300., cx),
         ]
     };
     let light = seen(cx);
     assert_eq!(light[0].to_rgb(), gpui::rgb(0xece9e4));
-    assert_ne!(light[0], light[1], "the switch can't be seen");
+    assert_ne!(light[1], light[2], "the button can't be seen");
     let mut looks = Vec::new();
-    for _ in 0..2 {
-        let button = bounds_of("panel theme-toggle-panel", cx).origin + point(px(40.), px(24.));
+    // macOS is light in tests, so System after Light changes only which button is bright,
+    // and a view that doesn't read the theme isn't run again.
+    for (button, runs_every_view) in [
+        (DARK_BUTTON, true),
+        (LIGHT_BUTTON, true),
+        (SYSTEM_BUTTON, false),
+    ] {
+        let button = bounds_of("panel theme-toggle-panel", cx).origin + point(px(button), px(24.));
         cx.simulate_mouse_move(button, None, Modifiers::default());
         click(button, cx);
         looks.push(seen(cx));
         let drawn_now = times_drawn(cx);
-        assert!(drawn_now > drawn_before, "{drawn_now} {drawn_before}");
+        assert_eq!(
+            drawn_now > drawn_before,
+            runs_every_view,
+            "{drawn_now} {drawn_before}"
+        );
         drawn_before = drawn_now;
     }
     for (dark, light) in looks[0].iter().zip(light) {
         assert!(dark.l < 0.35 && light.l > 0.7, "{dark:?} {light:?}");
     }
-    assert_eq!(looks[1], light);
+    assert_ne!(looks[1][1], light[1], "the chosen button isn't bright");
+    assert_eq!(
+        [looks[1][0], looks[1][2], looks[1][3]],
+        [light[0], light[2], light[3]]
+    );
+    assert_eq!(looks[2], light);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn follow_macos_light_and_dark(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let is_window_dark = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        color_at("panel address-bar", 2., 2., cx).l < 0.35
+    };
+    assert!(!is_window_dark(cx) && !setup.web.is_dark.get());
+    pretend_that_macos_shows(Appearance::Dark, cx);
+    assert!(is_window_dark(cx) && setup.web.is_dark.get());
+    pretend_that_macos_shows(Appearance::Light, cx);
+    assert!(!is_window_dark(cx) && !setup.web.is_dark.get());
+
+    // Light stays light, whatever macOS says.
+    click_in("panel theme-toggle-panel", LIGHT_BUTTON, 24., cx);
+    pretend_that_macos_shows(Appearance::Dark, cx);
+    assert!(!is_window_dark(cx) && !setup.web.is_dark.get());
+    // System shows what macOS shows now.
+    click_in("panel theme-toggle-panel", SYSTEM_BUTTON, 24., cx);
+    assert!(is_window_dark(cx) && setup.web.is_dark.get());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -1102,7 +1146,7 @@ fn an_icon_fits_the_light_or_dark_theme(cx: &mut TestAppContext) {
     assert_eq!(seen(cx), 0);
 
     // Websites are told, and then this one names another icon.
-    click_in("panel theme-toggle-panel", 40., 24., cx);
+    click_in("panel theme-toggle-panel", DARK_BUTTON, 24., cx);
     assert!(setup.web.is_dark.get());
     wait_until_saves_are_noticed(cx);
     icons.name_icon_in_mode(true, tab, url, "https://github.com/white.png");
@@ -1113,7 +1157,7 @@ fn an_icon_fits_the_light_or_dark_theme(cx: &mut TestAppContext) {
     assert_eq!(seen(cx), 255);
 
     // Back at once, before the page has said anything.
-    click_in("panel theme-toggle-panel", 40., 24., cx);
+    click_in("panel theme-toggle-panel", SYSTEM_BUTTON, 24., cx);
     assert!(!setup.web.is_dark.get());
     assert_eq!(seen(cx), 0);
 }
@@ -2650,7 +2694,7 @@ fn only_what_changed_is_redrawn(cx: &mut TestAppContext) {
     }
     assert_eq!(count_runs(&setup), 0);
     // It isn't stuck: this changes how everything looks.
-    click_in("panel theme-toggle-panel", 40., 24., cx);
+    click_in("panel theme-toggle-panel", DARK_BUTTON, 24., cx);
     assert!(count_runs(&setup) > 0);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -3695,7 +3739,7 @@ fn color_a_part_of_the_text(cx: &mut TestAppContext) {
     assert_eq!(read_colored(&setup, page), expected);
     // They follow the theme.
     let before = setup.web.highlights(page)[0].color.clone();
-    click_in("panel theme-toggle-panel", 40., 24., cx);
+    click_in("panel theme-toggle-panel", DARK_BUTTON, 24., cx);
     let after = setup.web.highlights(page)[0].color.clone();
     assert_ne!(before.background, after.background);
     assert_eq!((&*before.text, &*after.text), ("#000000", "#ffffff"));
@@ -3763,16 +3807,16 @@ fn the_floating_header_fits_the_theme(cx: &mut TestAppContext) {
         cx.run_until_parked();
         [
             color_at("floating panel", 150., 10., cx),
-            color_at("panel floating theme-toggle-panel", 200., 40., cx),
+            color_at("panel floating theme-toggle-panel", 260., 48., cx),
         ]
     };
     let light = seen(cx);
-    click_in("panel floating theme-toggle-panel", 30., 24., cx);
+    click_in("panel floating theme-toggle-panel", DARK_BUTTON, 24., cx);
     let dark = seen(cx);
     for (dark, light) in dark.iter().zip(light) {
         assert!(dark.l < 0.35 && light.l > 0.7, "{dark:?} {light:?}");
     }
-    click_in("panel floating theme-toggle-panel", 30., 24., cx);
+    click_in("panel floating theme-toggle-panel", SYSTEM_BUTTON, 24., cx);
     assert_eq!(seen(cx), light);
 }
 

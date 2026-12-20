@@ -1387,18 +1387,23 @@ fn a_tab_knows_whether_it_can_go_back(browser: &Browser) {
     assert_eq!(said, [only_back, both, only_back]);
 }
 
-/// Whatever macOS says. Nothing is loaded again.
+/// Whatever macOS says, because both themes of the config are the same. The browser follows
+/// macOS otherwise. Nothing is loaded again.
 fn pages_are_as_dark_as_the_theme(browser: &Browser) {
+    let both_themes_are =
+        |name: &str| format!(r#"{{ "theme": {{ "light": "{name}", "dark": "{name}" }} }}"#);
+    browser.write("config.json", &both_themes_are("default-light"));
+    browser.visit_until(SITE, "/page", |page| page["isDark"] == false);
     let page = browser.visit(SITE, "/page?icons");
     assert_eq!(page["isDark"], false);
     browser.wait_until_page(|_| browser.was_asked_for("/light.svg"));
     assert!(!browser.was_asked_for("/dark.svg"));
-    browser.write("config.json", r#"{ "theme": { "light": "default-dark" } }"#);
+    browser.write("config.json", &both_themes_are("default-dark"));
     browser.wait_until_page(|page| page["isDark"] == true);
     browser.wait_until_page(|_| browser.was_asked_for("/dark.svg"));
     // Also a page that loads later.
     assert_eq!(browser.visit(SITE, "/page?later")["isDark"], true);
-    browser.write("config.json", "{}");
+    browser.write("config.json", &both_themes_are("default-light"));
     browser.wait_until_page(|page| page["isDark"] == false);
 }
 
