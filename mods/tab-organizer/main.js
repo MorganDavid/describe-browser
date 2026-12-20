@@ -25,11 +25,26 @@ const pinsBeingOpened = new Set();
 const newTabsOfOpeningPins = new Map();
 
 /**
- * While you go through tabs in the order you viewed them: that order, kept from the first press
- * so that it doesn't change meanwhile, and which of them is chosen. `null` otherwise.
- * @type {{ order: string[], chosen: number } | null}
+ * The IDs of tabs, the one viewed last first. Tabs shown only while going through them with
+ * Ctrl+Tab don't count, so this, and not `lastViewedAt`, is the order. Empty after a start: then
+ * `lastViewedAt` fills it.
+ * @type {string[]}
  */
-let recentlyViewedTabsBeingChosen = null;
+let tabIdsInOrderOfViewing = [];
+
+/**
+ * While you go through tabs in the order you viewed them: that order, kept from the first press
+ * so that it doesn't change meanwhile, and which of them is on screen. `null` otherwise.
+ * @type {{ order: string[], shown: number } | null}
+ */
+let recentlyViewedTabsBeingGoneThrough = null;
+
+/**
+ * The tabs this mod showed while going through them, whose `tab.onShow` hasn't come yet. Those
+ * aren't views, even if they come after letting go.
+ * @type {string[]}
+ */
+const tabIdsShownWhileGoingThrough = [];
 
 /** The saved items, with the new tab of each pin that is opening already in it. */
 async function getAllItems() {
@@ -66,20 +81,26 @@ const dataMod = {
     showPreviousTab: () => showTabAfterSteps(-1),
 
     /**
-     * Chooses the tab you viewed before the chosen one, and shows nothing yet. The first time,
-     * the chosen one is the tab on screen. Put `showChosenTab` on letting go of the keys, as in
-     * `"ctrl-tab": { "action": "tab-organizer.chooseNextRecentlyViewedTab",
-     * "whenModifiersAreReleased": "tab-organizer.showChosenTab" }`. After the last comes the first.
+     * Shows the tab you viewed before the one on screen. Pressed again before
+     * `stopGoingThroughRecentlyViewedTabs`, it goes further back in the same order, and the
+     * tabs it passes don't count as viewed. Put that on letting go of the keys, as in
+     * `"ctrl-tab": { "action": "tab-organizer.showNextRecentlyViewedTab",
+     * "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" }`.
+     * After the last comes the first.
      */
-    chooseNextRecentlyViewedTab: () => chooseRecentlyViewedTabAfterSteps(1),
+    showNextRecentlyViewedTab: () => showRecentlyViewedTabAfterSteps(1),
     /** The other way round: towards the tab you viewed last. */
-    choosePreviousRecentlyViewedTab: () => chooseRecentlyViewedTabAfterSteps(-1),
-    /** Shows the tab that was chosen, if it is still open, and forgets the order. */
-    showChosenTab() {
-      const choosing = recentlyViewedTabsBeingChosen;
-      recentlyViewedTabsBeingChosen = null;
-      const chosen = choosing?.order[choosing.chosen];
-      if (chosen && getIdsOfOpenTabs().includes(chosen)) showTab(chosen);
+    showPreviousRecentlyViewedTab: () => showRecentlyViewedTabAfterSteps(-1),
+    /**
+     * The tab on screen counts as viewed last, and the one you started from second. The next
+     * `showNextRecentlyViewedTab` starts again from the tab on screen.
+     */
+    stopGoingThroughRecentlyViewedTabs() {
+      if (!recentlyViewedTabsBeingGoneThrough) return;
+      const { order, shown } = recentlyViewedTabsBeingGoneThrough;
+      recentlyViewedTabsBeingGoneThrough = null;
+      const stoppedOn = order[shown];
+      tabIdsInOrderOfViewing = [stoppedOn, ...order.filter((id) => id !== stoppedOn)];
     },
 
     /**
@@ -191,6 +212,20 @@ const dataMod = {
       const openers = new Map(getOpenTabs().map((tab) => [tab.id, tab.openerId]));
       await changeArrangement((arrangement) => placeBelowOpener(arrangement, tab.id, openers));
     },
+
+    /** The tab counts as viewed last, unless Ctrl+Tab only passed it. */
+    "tab.onShow"({ tabId }) {
+      const index = tabIdsShownWhileGoingThrough.indexOf(tabId);
+      if (index !== -1) {
+        tabIdsShownWhileGoingThrough.splice(0, index + 1);
+        return;
+      }
+      tabIdsInOrderOfViewing = [tabId, ...tabIdsInOrderOfViewing.filter((id) => id !== tabId)];
+    },
+
+    "tab.onClose"({ tab }) {
+      tabIdsInOrderOfViewing = tabIdsInOrderOfViewing.filter((id) => id !== tab.id);
+    },
   },
 
   decisions: {
@@ -201,8 +236,8 @@ const dataMod = {
     },
 
     /** The most recently viewed one. Change this to go to the tab below, or to the opener. */
-    "tab.onCloseDecision"() {
-      return sortTabsByWhenViewed(getOpenTabs(), undefined)[0];
+    "tab.onCloseDecision"({ closingTab }) {
+      return readTabIdsInOrderOfViewing().find((id) => id !== closingTab.id);
     },
   },
 };
@@ -288,38 +323,48 @@ async function showTabAfterSteps(steps) {
 }
 
 /**
- * Moves the choice through the tabs in the order you viewed them. A tab closed meanwhile is
- * skipped.
+ * Shows the next tab in the order you viewed them, kept from the first press. A tab closed
+ * meanwhile is skipped.
  * @param {number} steps 1 or -1
  */
-function chooseRecentlyViewedTabAfterSteps(steps) {
+function showRecentlyViewedTabAfterSteps(steps) {
   const shown = getShownTab()?.id;
-  // Another tab came on screen, so this is a new start.
-  if (recentlyViewedTabsBeingChosen?.order[0] !== shown) {
-    recentlyViewedTabsBeingChosen = { order: sortTabsByWhenViewed(getOpenTabs(), shown), chosen: 0 };
+  const goingThrough = recentlyViewedTabsBeingGoneThrough;
+  // Another tab came on screen, such as by a click, so this is a new start.
+  if (!goingThrough || goingThrough.order[goingThrough.shown] !== shown) {
+    recentlyViewedTabsBeingGoneThrough = { order: readTabIdsInOrderOfViewing(), shown: 0 };
   }
-  const choosing = recentlyViewedTabsBeingChosen;
+  const going = /** @type {{ order: string[], shown: number }} */ (recentlyViewedTabsBeingGoneThrough);
   const isOpen = new Set(getIdsOfOpenTabs());
-  const count = choosing.order.length;
-  for (let step = 1; step <= count; step += 1) {
-    const index = (((choosing.chosen + steps * step) % count) + count) % count;
-    if (isOpen.has(choosing.order[index])) {
-      choosing.chosen = index;
+  const count = going.order.length;
+  for (let step = 1; step < count; step += 1) {
+    const index = (((going.shown + steps * step) % count) + count) % count;
+    const id = going.order[index];
+    if (isOpen.has(id) && id !== shown) {
+      going.shown = index;
+      tabIdsShownWhileGoingThrough.push(id);
+      showTab(id);
       return;
     }
   }
 }
 
 /**
- * The IDs of the tabs, the one on screen first, then the one you viewed last, and so on. One
- * that was never viewed comes after those that were, the newest first.
- * @param {readonly import("core/tabs").Tab[]} tabs
- * @param {string | undefined} shown
+ * The IDs of the open tabs, the one on screen first, then the one you viewed last, and so on.
+ * A tab this mod hasn't seen on screen, such as after a start, goes by its `lastViewedAt`, and
+ * one never viewed comes last, the newest first.
  */
-function sortTabsByWhenViewed(tabs, shown) {
+function readTabIdsInOrderOfViewing() {
+  const openTabs = getOpenTabs();
+  const isOpen = new Set(openTabs.map((tab) => tab.id));
+  const known = tabIdsInOrderOfViewing.filter((id) => isOpen.has(id));
   const lastViewed = (/** @type {import("core/tabs").Tab} */ tab) => tab.lastViewedAt ?? 0;
-  const sorted = [...tabs].sort((a, b) => lastViewed(b) - lastViewed(a) || b.openedAt - a.openedAt);
-  const ids = sorted.map((tab) => tab.id);
+  const unknown = openTabs
+    .filter((tab) => !known.includes(tab.id))
+    .sort((a, b) => lastViewed(b) - lastViewed(a) || b.openedAt - a.openedAt)
+    .map((tab) => tab.id);
+  const ids = [...known, ...unknown];
+  const shown = getShownTab()?.id;
   return shown && ids.includes(shown) ? [shown, ...ids.filter((id) => id !== shown)] : ids;
 }
 

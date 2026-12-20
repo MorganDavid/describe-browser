@@ -186,8 +186,8 @@ A line in `shortcuts.json` can run more when its keys come up. Mods never see ke
 
 ```json
 "ctrl-tab": {
-  "action": "tab-organizer.chooseNextRecentlyViewedTab",
-  "whenModifiersAreReleased": "tab-organizer.showChosenTab"
+  "action": "tab-organizer.showNextRecentlyViewedTab",
+  "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs"
 }
 ```
 
@@ -195,7 +195,7 @@ A line in `shortcuts.json` can run more when its keys come up. Mods never see ke
 - `whenModifiersAreReleased` runs once, when none of the line's modifiers is held. Going from Ctrl+Shift+Tab to Ctrl+Tab lets go of Shift only, so it waits. Two held lines with the same action run it once.
 - `whenKeyIsReleased` runs once, when the key itself (not a modifier) comes up. Then `action` doesn't repeat while the key is held. Use it for a hold, such as hold-to-peek.
 - Both run after `action`, also when the user switches to another app meanwhile. Each is an action, or `{ "action", "arguments" }`.
-- `tab-organizer` has `chooseNextRecentlyViewedTab`, `choosePreviousRecentlyViewedTab` and `showChosenTab`, for Ctrl+Tab in the order the tabs were viewed, as in the vertical-tabs template. `showNextTab` and `showPreviousTab` go in the order of the list.
+- `tab-organizer` has `showNextRecentlyViewedTab`, `showPreviousRecentlyViewedTab` and `stopGoingThroughRecentlyViewedTabs`, for Ctrl+Tab in the order the tabs were viewed, as in the vertical-tabs template. Each press shows a tab, and the tabs passed while the keys are held don't count as viewed. `showNextTab` and `showPreviousTab` go in the order of the list.
 
 ## Themes
 

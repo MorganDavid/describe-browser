@@ -9,12 +9,12 @@
   "cmd-g": "find-in-page.showNextMatch",
   "cmd-shift-g": "find-in-page.showPreviousMatch",
   "ctrl-tab": {
-    "action": "tab-organizer.chooseNextRecentlyViewedTab",
-    "whenModifiersAreReleased": "tab-organizer.showChosenTab"
+    "action": "tab-organizer.showNextRecentlyViewedTab",
+    "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs"
   },
   "ctrl-shift-tab": {
-    "action": "tab-organizer.choosePreviousRecentlyViewedTab",
-    "whenModifiersAreReleased": "tab-organizer.showChosenTab"
+    "action": "tab-organizer.showPreviousRecentlyViewedTab",
+    "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs"
   },
   "cmd-w": "browser.closeShownTab",
   "cmd-[": "browser.goBack",

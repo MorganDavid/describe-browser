@@ -136,8 +136,8 @@ fn ctrl_tab_shows_the_tab_you_viewed_before(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
     hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
-    hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab"], &setup, cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[2]), Some(tabs[0])]);
     hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
