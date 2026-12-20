@@ -92,9 +92,13 @@ const dataMod = {
   events: {
     async "tab.onOpen"({ tab }) {
       if (tab.hiddenTabKind !== GLANCE_KIND) return;
-      // One glance at a time.
-      for (const other of getOpenTabs()) {
-        if (other.hiddenTabKind === GLANCE_KIND && other.id !== tab.id) closeTab(other.id);
+      // One glance at a time: the newest. Two may open before either is heard of, such as with a
+      // double-click, and then each hears of the other.
+      const glances = getOpenTabs().filter((other) => other.hiddenTabKind === GLANCE_KIND);
+      const newest = glances.reduce((newest, other) => other.openedAt > newest.openedAt ? other : newest, tab);
+      if (newest.id !== tab.id) return;
+      for (const other of glances) {
+        if (other.id !== tab.id) closeTab(other.id);
       }
       await runAction("glance-card.openFloatingPanel");
       await runAction("glance-card.playOpening");

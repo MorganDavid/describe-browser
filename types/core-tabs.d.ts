@@ -38,7 +38,8 @@ declare module "core/tabs" {
     readonly hiddenTabKind?: string;
     /**
      * Lists of tabs leave it out, such as a glance's tab: `tab-organizer` keeps it out of its
-     * `items`, and Ctrl+Tab and closing a tab never go to it. It is there as soon as the tab is.
+     * `items`, and Ctrl+Tab and its choice of the next tab skip it. Only when no other tab is
+     * left does the browser's own choice of the next tab still show it. It is there as soon as the tab is.
      * `false` after a restart.
      */
     readonly isLeftOutOfTabLists: boolean;
