@@ -115,6 +115,21 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `tab-organizer` in `configs/<config>/mods/tab-organizer/`, which is a link at first. Its `AGENTS.md` says how to replace it with the code
 - Read first: `reference/app-mods/tab-organizer/main.js`
 
+### Pinned tabs, favorites and folders in the tab list
+
+- Every config shares one arrangement of tabs, in `tab-organizer`. Each tab and folder has a section:
+  - `favorites`: tiles at the top of a vertical list
+  - `pinned`: tabs and folders above the line
+  - `normal`: everything below the line
+- A favorite or pinned tab keeps its pinned page, and stays in the list, closed, when its tab closes
+- A tab in a folder has the section of its folder
+- Edit how a list shows and changes them: `configs/<config>/mods/vertical-tabs/main.js` or `horizontal-tabs/main.js`
+- Edit what is remembered: `tab-organizer`, as in "Where new tabs go in the list"
+- Read first:
+  - `reference/component-library/tab-list-for-vertical-tabs.js`: the rows, the menu and dropping, as in Arc
+  - `reference/component-library/tab-list-for-horizontal-tabs.js`: a row of tabs, where favorites and pinned are the same, and closed pins are hidden
+  - the actions in `reference/app-mods/tab-organizer/main.js`
+
 ### Another tab's page over the page, such as a glance at a link, or two pages side by side
 
 - Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
@@ -192,7 +207,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 ### Data mods
 
-- `tab-organizer`: the order, folders and pins of tabs
+- `tab-organizer`: the order, folders and sections of tabs (favorites, pinned, normal), the pinned page of each pin, and pins whose tab closed
 - `history`: visited pages and closed tabs. Its query `pages` has each page once, those visited most and most lately first, for suggestions. `visits` has each visit, the last first
 - `downloads`: asks where to save each file, and remembers them
 
