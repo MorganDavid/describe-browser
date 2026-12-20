@@ -136,9 +136,12 @@ export function renderTabRowForVerticalTabs(row, { isShown, change }) {
 function renderStartOfTabRow(row, change) {
   if (!row.hasLeftPinnedPage) return SiteIcon.new(row.url);
   const theme = getTheme();
-  return h_flex().flex_none().items_center().gap(6)
-    .child(div().id(`back-to-pinned-page-${row.id}`).flex_none().rounded(4)
-      .hover((icon) => icon.bg(theme.accent))
+  // Pulled left by its padding, so that the icon is where those of other rows are.
+  return h_flex().flex_none().items_center().gap(3).ml(-3)
+    // No background of its own, also on the selected row. Only under the mouse, so that it shows
+    // that it can be clicked.
+    .child(div().id(`back-to-pinned-page-${row.id}`).flex_none().p(3).rounded(5).cursor_pointer()
+      .hover((icon) => icon.bg(theme.border))
       .tooltip("Back to Pinned URL")
       .on_click((event, cx) => {
         // Not a click on the row as well.
