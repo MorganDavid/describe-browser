@@ -541,7 +541,7 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 ## A problem in the browser itself
 
 If a problem may need a change to the browser, read its source: https://github.com/MorganDavid/describe-browser
-With the user's permission, open an issue there.
+Ask the user if they want you to open an issue on the repo if it requires a core browser change.
 
 ## Not possible yet
 
