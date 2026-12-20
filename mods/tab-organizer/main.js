@@ -313,7 +313,7 @@ function chooseRecentlyViewedTabAfterSteps(steps) {
 /**
  * The IDs of the tabs, the one on screen first, then the one you viewed last, and so on. One
  * that was never viewed comes after those that were, the newest first.
- * @param {import("core/tabs").Tab[]} tabs
+ * @param {readonly import("core/tabs").Tab[]} tabs
  * @param {string | undefined} shown
  */
 function sortTabsByWhenViewed(tabs, shown) {

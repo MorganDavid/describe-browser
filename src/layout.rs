@@ -54,9 +54,10 @@ use crate::{
 use copy_error_for_agent_button::CopyErrorForAgentButton;
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
-    FocusHandle, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement, Window,
-    canvas, deferred, div, prelude::*, px, relative, rgb,
+    FocusHandle, KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, Point, Render,
+    SharedString, Stateful, StyleRefinement, Window, canvas, deferred, div, prelude::*, px,
+    relative, rgb,
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
@@ -259,12 +260,13 @@ impl WindowLayout {
         })
         .detach();
         Self::follow_activation(window, cx);
-        let tell_when_keyboard_is_lost = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let hear = this.hear_keys_let_go.clone();
-            if let Some(hear) = hear.filter(|_| !window.is_window_active()) {
-                hear(KeysLetGo::WindowLostTheKeyboard, cx);
-            }
-        };
+        let tell_when_keyboard_is_lost =
+            |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                let hear = this.hear_keys_let_go.clone();
+                if let Some(hear) = hear.filter(|_| !window.is_window_active()) {
+                    hear(KeysLetGo::WindowLostTheKeyboard, cx);
+                }
+            };
         cx.observe_window_activation(window, tell_when_keyboard_is_lost)
             .detach();
         let mut this = Self {
