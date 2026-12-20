@@ -1,6 +1,7 @@
 //! Understands the text of `shortcuts.json`. The format is in plans/15-shortcuts-plan.md.
 
 use crate::actions::ActionToRun;
+use gpui::Modifiers;
 use serde::{
     Deserialize, Deserializer,
     de::{MapAccess, Visitor},
@@ -14,7 +15,25 @@ pub(super) struct Line {
     /// As it was written, for problems.
     pub written_key: String,
     /// `None` turns the key off.
-    pub runs: Option<ActionToRun>,
+    pub runs: Option<WhatAKeyRuns>,
+}
+
+/// The actions of one line.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct WhatAKeyRuns {
+    /// On every press, also when the key repeats, unless `when_key_is_released` is there.
+    pub when_pressed: ActionToRun,
+    /// Once, when none of the line's modifiers is held any more.
+    pub when_modifiers_are_released: Option<ActionToRun>,
+    /// Once, when the key that isn't a modifier comes up.
+    pub when_key_is_released: Option<ActionToRun>,
+}
+
+impl WhatAKeyRuns {
+    pub fn every_action(&self) -> impl Iterator<Item = &ActionToRun> {
+        let released = [&self.when_modifiers_are_released, &self.when_key_is_released];
+        std::iter::once(&self.when_pressed).chain(released.into_iter().flatten())
+    }
 }
 
 /// One file that is JSON, though some of its lines may be wrong.
@@ -75,7 +94,7 @@ pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String>
         };
         let same_key = written.entry(key.clone()).or_default();
         same_key.push(written_key.clone());
-        match understand_what_it_runs(value) {
+        match understand_what_it_runs(value, &key) {
             Ok(runs) => {
                 understood.lines.insert(key, Line { written_key, runs });
             }
@@ -177,8 +196,34 @@ fn understand_key(written: &str) -> Result<String, String> {
     Ok(key)
 }
 
-/// `None` turns the key off.
-fn understand_what_it_runs(value: Value) -> Result<Option<ActionToRun>, String> {
+/// The modifiers of a key as [`understand_key`] writes it, and the key that isn't one, as
+/// GPUI names it when it comes up.
+pub(super) fn split_into_modifiers_and_key(key: &str) -> (Modifiers, &str) {
+    if [MOUSE_BACK, MOUSE_FORWARD].contains(&key) {
+        return (Modifiers::default(), key);
+    }
+    let (modifiers, key) = match key.strip_suffix("--") {
+        Some(modifiers) => (modifiers, "-"),
+        None => key.rsplit_once('-').unwrap_or(("", key)),
+    };
+    let mut held = Modifiers::default();
+    for modifier in modifiers.split('-') {
+        match modifier {
+            "cmd" => held.platform = true,
+            "ctrl" => held.control = true,
+            "alt" => held.alt = true,
+            "shift" => held.shift = true,
+            _ => {}
+        }
+    }
+    (held, key)
+}
+
+const WHEN_MODIFIERS_ARE_RELEASED: &str = "whenModifiersAreReleased";
+const WHEN_KEY_IS_RELEASED: &str = "whenKeyIsReleased";
+
+/// `None` turns the key off. `key` is as [`understand_key`] writes it.
+fn understand_what_it_runs(value: Value, key: &str) -> Result<Option<WhatAKeyRuns>, String> {
     let wrong = || {
         "write an action such as \"history.reopenLastClosedTab\", or { \"action\": …, \
          \"arguments\": { … } }, or null to turn the key off"
@@ -187,9 +232,13 @@ fn understand_what_it_runs(value: Value) -> Result<Option<ActionToRun>, String> 
     let mut fields = match value {
         Value::Null => return Ok(None),
         Value::String(action) => {
-            return Ok(Some(ActionToRun {
-                action,
-                arguments: Value::Null,
+            return Ok(Some(WhatAKeyRuns {
+                when_pressed: ActionToRun {
+                    action,
+                    arguments: Value::Null,
+                },
+                when_modifiers_are_released: None,
+                when_key_is_released: None,
             }));
         }
         Value::Object(fields) => fields,
@@ -198,16 +247,75 @@ fn understand_what_it_runs(value: Value) -> Result<Option<ActionToRun>, String> 
     let Some(Value::String(action)) = fields.remove("action") else {
         return Err(wrong());
     };
-    let arguments = fields.remove("arguments").unwrap_or_default();
+    let arguments = understand_arguments(fields.remove("arguments"))?;
+    let mut understand_release = |name: &str| {
+        let value = fields.remove(name);
+        value.map(|value| understand_release(name, value)).transpose()
+    };
+    let when_modifiers_are_released = understand_release(WHEN_MODIFIERS_ARE_RELEASED)?;
+    let when_key_is_released = understand_release(WHEN_KEY_IS_RELEASED)?;
+    if let Some(unknown) = fields.keys().next() {
+        return Err(format!(
+            "there is no \"{unknown}\" here, only \"action\", \"arguments\", \
+             \"{WHEN_MODIFIERS_ARE_RELEASED}\" and \"{WHEN_KEY_IS_RELEASED}\""
+        ));
+    }
+    let has_release = when_modifiers_are_released.is_some() || when_key_is_released.is_some();
+    if has_release && [MOUSE_BACK, MOUSE_FORWARD].contains(&key) {
+        return Err(format!(
+            "a button of the mouse can't have \"{WHEN_MODIFIERS_ARE_RELEASED}\" or \
+             \"{WHEN_KEY_IS_RELEASED}\""
+        ));
+    }
+    let (modifiers, _) = split_into_modifiers_and_key(key);
+    if when_modifiers_are_released.is_some() && !modifiers.modified() {
+        return Err(format!(
+            "\"{WHEN_MODIFIERS_ARE_RELEASED}\" needs a key with a modifier, such as \"ctrl-tab\""
+        ));
+    }
+    Ok(Some(WhatAKeyRuns {
+        when_pressed: ActionToRun { action, arguments },
+        when_modifiers_are_released,
+        when_key_is_released,
+    }))
+}
+
+fn understand_arguments(arguments: Option<Value>) -> Result<Value, String> {
+    let arguments = arguments.unwrap_or_default();
     if !matches!(arguments, Value::Null | Value::Object(_)) {
         return Err("\"arguments\" is an object, such as { \"text\": \"github.com\" }".into());
     }
+    Ok(arguments)
+}
+
+/// An action, written as `"action"` is, or with its arguments as `{ "action", "arguments" }`.
+fn understand_release(name: &str, value: Value) -> Result<ActionToRun, String> {
+    let wrong = || {
+        format!(
+            "\"{name}\" is an action such as \"tab-organizer.showChosenTab\", or \
+             {{ \"action\": …, \"arguments\": {{ … }} }}"
+        )
+    };
+    let mut fields = match value {
+        Value::String(action) => {
+            return Ok(ActionToRun {
+                action,
+                arguments: Value::Null,
+            });
+        }
+        Value::Object(fields) => fields,
+        _ => return Err(wrong()),
+    };
+    let Some(Value::String(action)) = fields.remove("action") else {
+        return Err(wrong());
+    };
+    let arguments = understand_arguments(fields.remove("arguments"))?;
     if let Some(unknown) = fields.keys().next() {
         return Err(format!(
-            "there is no \"{unknown}\" here, only \"action\" and \"arguments\""
+            "there is no \"{unknown}\" in \"{name}\", only \"action\" and \"arguments\""
         ));
     }
-    Ok(Some(ActionToRun { action, arguments }))
+    Ok(ActionToRun { action, arguments })
 }
 
 /// A JSON object with everything in it. Otherwise the same key twice would silently be
@@ -315,8 +423,9 @@ mod tests {
         let keys: Vec<_> = understood.lines.keys().collect();
         assert_eq!(keys, ["cmd-1", "cmd-2", "cmd-3"]);
         let runs = |key: &str| understood.lines[key].runs.clone();
-        assert_eq!(runs("cmd-1").unwrap().arguments, Value::Null);
-        assert_eq!(runs("cmd-2").unwrap().arguments, json!({ "text": "x" }));
+        assert_eq!(runs("cmd-1").unwrap().when_pressed.arguments, Value::Null);
+        let arguments = runs("cmd-2").unwrap().when_pressed.arguments;
+        assert_eq!(arguments, json!({ "text": "x" }));
         assert_eq!(runs("cmd-3"), None);
         assert_eq!(understood.errors.len(), 5, "{:?}", understood.errors);
         for (error, key) in understood.errors.iter().zip(["4", "5", "6", "7"]) {
@@ -339,6 +448,83 @@ mod tests {
     fn something_else_than_an_object_is_refused() {
         for text in ["", "{", "[]", "\"cmd-t\"", "{ \"cmd-1\": null, }"] {
             assert!(understand_shortcuts(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_line_can_run_actions_when_its_keys_are_released() {
+        let understood = understand_shortcuts(
+            r#"{
+                "ctrl-tab": { "action": "a.b", "whenModifiersAreReleased": "a.c" },
+                "ctrl-shift-tab": {
+                    "action": "a.b",
+                    "arguments": { "steps": -1 },
+                    "whenModifiersAreReleased": { "action": "a.c", "arguments": { "x": 1 } },
+                    "whenKeyIsReleased": "a.d"
+                },
+                "f5": { "action": "a.b", "whenKeyIsReleased": "a.d" },
+                "f6": { "action": "a.b", "whenModifiersAreReleased": "a.c" },
+                "mouse-back": { "action": "a.b", "whenKeyIsReleased": "a.d" },
+                "cmd-1": { "action": "a.b", "whenKeyIsReleased": 5 },
+                "cmd-2": { "action": "a.b", "whenKeyIsReleased": { "arguments": {} } },
+                "cmd-3": { "action": "a.b", "whenKeyIsReleased": { "action": "a.d", "argument": {} } },
+                "cmd-4": { "action": "a.b", "whenKeyIsReleased": { "action": "a.d", "arguments": 1 } },
+                "cmd-5": { "action": "a.b", "whenKeysAreReleased": "a.d" }
+            }"#,
+        )
+        .unwrap();
+        let keys: Vec<_> = understood.lines.keys().collect();
+        assert_eq!(keys, ["ctrl-shift-tab", "ctrl-tab", "f5"]);
+        let runs = |key: &str| understood.lines[key].runs.clone().unwrap();
+        let action = |action: &str, arguments| ActionToRun {
+            action: action.into(),
+            arguments,
+        };
+        assert_eq!(
+            runs("ctrl-tab"),
+            WhatAKeyRuns {
+                when_pressed: action("a.b", Value::Null),
+                when_modifiers_are_released: Some(action("a.c", Value::Null)),
+                when_key_is_released: None,
+            }
+        );
+        assert_eq!(
+            runs("ctrl-shift-tab"),
+            WhatAKeyRuns {
+                when_pressed: action("a.b", json!({ "steps": -1 })),
+                when_modifiers_are_released: Some(action("a.c", json!({ "x": 1 }))),
+                when_key_is_released: Some(action("a.d", Value::Null)),
+            }
+        );
+        let errors = understood.errors.join("\n");
+        for expected in [
+            "\"f6\": \"whenModifiersAreReleased\" needs a key with a modifier",
+            "\"mouse-back\": a button of the mouse can't have",
+            "\"cmd-1\": \"whenKeyIsReleased\" is an action such as",
+            "\"cmd-2\": \"whenKeyIsReleased\" is an action such as",
+            "\"cmd-3\": there is no \"argument\" in \"whenKeyIsReleased\"",
+            "\"cmd-4\": \"arguments\" is an object",
+            "\"cmd-5\": there is no \"whenKeysAreReleased\" here, only \"action\", \"arguments\", \
+             \"whenModifiersAreReleased\" and \"whenKeyIsReleased\"",
+        ] {
+            assert!(errors.contains(expected), "{expected}: {errors}");
+        }
+        assert_eq!(understood.errors.len(), 7, "{errors}");
+    }
+
+    #[test]
+    fn a_key_is_split_into_its_modifiers_and_the_rest() {
+        for (key, platform, control, shift, rest) in [
+            ("ctrl-tab", false, true, false, "tab"),
+            ("cmd-shift-t", true, false, true, "t"),
+            ("cmd--", true, false, false, "-"),
+            ("f5", false, false, false, "f5"),
+            ("mouse-back", false, false, false, "mouse-back"),
+        ] {
+            let (modifiers, found) = split_into_modifiers_and_key(key);
+            let expected = (platform, control, shift, rest);
+            let found = (modifiers.platform, modifiers.control, modifiers.shift, found);
+            assert_eq!(found, expected, "{key}");
         }
     }
 }
