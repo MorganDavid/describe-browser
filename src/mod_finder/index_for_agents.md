@@ -122,6 +122,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
   - `pinned`: tabs and folders above the line. Drop a tab on the line to pin it
   - `normal`: everything below the line
 - A favorite or pinned tab keeps its pinned page, and stays in the list, closed, when its tab closes
+- A tab can be given a name, with `tab-organizer.renameTab`, which lists show instead of the title of its page. In a vertical list, double-click a tab or folder, or choose Rename in its menu. A pin keeps its name when its page changes and when it closes
 - A tab in a folder has the section of its folder
 - Edit how a list shows and changes them: `configs/<config>/mods/vertical-tabs/main.js` or `horizontal-tabs/main.js`
 - Edit what is remembered: `tab-organizer`, as in "Where new tabs go in the list"
@@ -207,7 +208,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 ### Data mods
 
-- `tab-organizer`: the order, folders and sections of tabs (favorites, pinned, normal), the pinned page of each pin, and pins whose tab closed
+- `tab-organizer`: the order, folders and sections of tabs (favorites, pinned, normal), the pinned page of each pin, names given to tabs, and pins whose tab closed
 - `history`: visited pages and closed tabs. Its query `pages` has each page once, those visited most and most lately first, for suggestions. `visits` has each visit, the last first
 - `downloads`: asks where to save each file, and remembers them
 
