@@ -1,4 +1,4 @@
-//! The 21 colours that every theme has, and how the ones a theme leaves out follow
+//! The 22 colours that every theme has, and how the ones a theme leaves out follow
 //! from the others. See plans/14-themes-plan.md#how-the-rest-is-worked-out.
 
 use gpui::{Fill, Hsla};
@@ -157,6 +157,7 @@ define_colors!(
     highlight,
     highlight_strong,
     behind_page_web_view,
+    dimmed,
 );
 
 impl Colors {
@@ -214,6 +215,8 @@ impl Colors {
             highlight_strong: given.highlight_strong.unwrap_or(ORANGE),
             // Like the panels, which are usually around the page.
             behind_page_web_view: given.behind_page_web_view.unwrap_or(surface),
+            // In dark themes too, so that what is behind goes back instead of being tinted.
+            dimmed: given.dimmed.unwrap_or(BLACK),
         })
     }
 

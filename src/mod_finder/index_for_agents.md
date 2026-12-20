@@ -70,6 +70,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: `configs/<config>/shortcuts.json`
 - Read first: `reference/schemas/shortcuts.schema.json`, and the file itself
+- To run an action when keys are let go, such as Ctrl+Tab that shows a tab when Ctrl comes up: `whenModifiersAreReleased` or `whenKeyIsReleased`. Read "Run an action when keys are let go" in `SKILL.md`
 
 ### Clear cookies or website data
 

@@ -53,6 +53,12 @@ declare module "core/theme" {
      * Without one in the theme, it is `surface`.
      */
     readonly behind_page_web_view: Color;
+    /**
+     * Over what goes back behind something in front, such as the page behind a glance. It is
+     * solid: say how much it covers with `.opacity()`, such as `0.55`. Without one in the theme,
+     * it is black, in dark themes too.
+     */
+    readonly dimmed: Color;
   }
 
   /** Call it in `render()`, so that the colours follow the theme. */

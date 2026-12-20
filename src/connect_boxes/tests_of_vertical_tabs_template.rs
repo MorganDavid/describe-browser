@@ -2,7 +2,9 @@
 //! mods. How its panel slides in and what its menus do is tested beside the same things of other
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
-use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
+use super::{
+    tests::*, tests_of_floating_panels::*, tests_of_shortcuts::*, tests_of_test_config::*,
+};
 use crate::{
     browser::{LinkPress, WebsiteData},
     styled_components_for_mods::is_text_field_focused,
@@ -120,6 +122,24 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(first));
     press_keys("cmd-w", cx);
     assert_eq!(setup.web.open_tabs(), [second]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn ctrl_tab_shows_the_tab_you_viewed_before(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    for address in ["second.example", "third.example"] {
+        wait_a_moment();
+        open_tab_from_search_box(address, cx);
+    }
+    let tabs = setup.web.open_tabs();
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[2]), Some(tabs[0])]);
+    hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -377,12 +397,18 @@ fn a_link_for_a_new_tab_opens_in_a_glance(cx: &mut TestAppContext) {
     };
 
     click(Modifiers::default(), true, cx);
-    assert!(find_card(cx).is_some(), "a new-tab link should open in a glance");
+    assert!(
+        find_card(cx).is_some(),
+        "a new-tab link should open in a glance"
+    );
     press_keys("escape", cx);
     assert_eq!(setup.web.open_tabs(), [page]);
 
     click(Modifiers::shift(), false, cx);
-    assert!(find_card(cx).is_some(), "a Shift-click should open a glance");
+    assert!(
+        find_card(cx).is_some(),
+        "a Shift-click should open a glance"
+    );
     press_keys("escape", cx);
 
     // `tab-organizer` opens it in the background.
@@ -741,7 +767,7 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     open_tab_from_search_box("last.example", cx);
     let last = newest_tab(&setup);
     setup.web.set_url(last, "https://last.example/", cx);
-    press_keys("ctrl-tab", cx);
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(first));
 
     let open_from_first = |url: &str, cx: &mut VisualTestContext| {
@@ -766,18 +792,15 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     assert!(find_site_icon("https://only-kind.example/", cx).is_some());
     assert!(find_site_icon("https://left-out.example/", cx).is_none());
 
-    press_keys("ctrl-tab", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(only_kind));
-    press_keys("ctrl-shift-tab", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(first));
-    press_keys("ctrl-shift-tab", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(last));
+    // In the order they were viewed: first, last, and only a kind, never viewed. Never left out.
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(last), Some(only_kind), Some(first)]);
 
     // A tab that was on screen last, and then left out, isn't next when the shown tab closes.
     open_tab_from_search_box("viewed.example", cx);
     let viewed = newest_tab(&setup);
     setup.web.set_url(viewed, "https://viewed.example/", cx);
-    press_keys("ctrl-shift-tab", cx);
+    hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
     let shown = setup.find_shown_tab(cx).unwrap();
     assert_ne!(shown, viewed);
     let press = LinkPress {

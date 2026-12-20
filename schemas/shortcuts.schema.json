@@ -40,7 +40,7 @@
         "pattern": "^.+\\.[^.]+$"
       },
       {
-        "description": "For an action that needs arguments.",
+        "description": "For an action that needs arguments, or for more actions when the keys are let go. `action` runs on every press, also when the key repeats.",
         "type": "object",
         "properties": {
           "action": {
@@ -51,6 +51,14 @@
           "arguments": {
             "description": "The object that the action gets.",
             "type": ["object", "null"]
+          },
+          "whenModifiersAreReleased": {
+            "description": "Runs once, after `action`, when none of this key's modifiers is held any more, such as when you let go of Ctrl after Ctrl+Tab, once or many times. Going from Ctrl+Shift+Tab to Ctrl+Tab lets go of Shift only, so it doesn't run then. Two held keys with the same action here run it once. Needs a key with a modifier.",
+            "$ref": "#/$defs/actionWhenLetGo"
+          },
+          "whenKeyIsReleased": {
+            "description": "Runs once, after `action`, when the key that isn't a modifier comes up, such as Tab. `action` then doesn't repeat while the key is held. Not for `mouse-back` and `mouse-forward`.",
+            "$ref": "#/$defs/actionWhenLetGo"
           }
         },
         "required": ["action"],
@@ -59,12 +67,33 @@
       { "description": "Turns the key off. Then the page gets it.", "type": "null" }
     ]
   },
+  "$defs": {
+    "actionWhenLetGo": {
+      "description": "Also runs if the window loses the keyboard first, such as when you switch to another app, and also if this file changed meanwhile.",
+      "anyOf": [
+        { "description": "`<mod>.<action>`, as above.", "type": "string", "pattern": "^.+\\.[^.]+$" },
+        {
+          "type": "object",
+          "properties": {
+            "action": { "description": "`<mod>.<action>`, as above.", "type": "string", "pattern": "^.+\\.[^.]+$" },
+            "arguments": { "description": "The object that the action gets.", "type": ["object", "null"] }
+          },
+          "required": ["action"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
   "examples": [
     {
       "$schema": "../../reference/schemas/shortcuts.schema.json",
       "cmd-shift-b": "address-bar.showOrHidePanel",
       "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "github.com" } },
-      "cmd-r": null
+      "cmd-r": null,
+      "ctrl-tab": {
+        "action": "tab-organizer.showNextRecentlyViewedTab",
+        "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs"
+      }
     }
   ]
 }

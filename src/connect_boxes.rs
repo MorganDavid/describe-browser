@@ -19,7 +19,7 @@ use crate::{
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
     first_start_screen::FirstStartScreen,
     installed_mods::InstalledMods,
-    layout::WindowLayout,
+    layout::{KeysLetGo, WindowLayout},
     live_reload::{FrozenMod, LiveReload},
     menu_bar::{
         MenuBar, OpenAgainAfterQuitting, OpenPageToCheckForUpdates, ShowModifyYourBrowserPage,
@@ -547,6 +547,17 @@ fn connect_boxes(
                 shortcuts.press_side_button_of_mouse(button, cx)
             })
             .unwrap_or(false)
+        });
+    });
+    let told = shortcuts.downgrade();
+    window_layout.update(cx, |layout, _| {
+        layout.when_keys_are_let_go(move |keys, cx| {
+            let tell = |shortcuts: &mut Shortcuts, cx: &mut Context<Shortcuts>| match keys {
+                KeysLetGo::ModifiersHeldNow(held) => shortcuts.modifiers_are_held_now(held, cx),
+                KeysLetGo::KeyCameUp(key) => shortcuts.key_came_up(&key, cx),
+                KeysLetGo::WindowLostTheKeyboard => shortcuts.window_lost_the_keyboard(cx),
+            };
+            told.update(cx, tell).ok();
         });
     });
     let told = data_mods.clone();

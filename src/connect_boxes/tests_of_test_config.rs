@@ -4,7 +4,7 @@
 
 use super::{
     tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*,
-    tests_of_vertical_tabs_template::*,
+    tests_of_shortcuts::*, tests_of_vertical_tabs_template::*,
 };
 use crate::{
     browser::{LinkPress, PageEvent, WebsiteData},
@@ -1824,6 +1824,56 @@ fn switch_tabs_in_the_order_you_see(cx: &mut TestAppContext) {
         press_keys(key, cx);
         assert_eq!(setup.find_shown_tab(cx), Some(expected), "{key}");
     }
+}
+
+#[gpui::test]
+fn ctrl_tab_goes_back_through_the_tabs_you_viewed_last(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let lines = r#""ctrl-tab": { "action": "tab-organizer.showNextRecentlyViewedTab",
+        "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" },
+        "ctrl-shift-tab": { "action": "tab-organizer.showPreviousRecentlyViewedTab",
+        "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" }"#;
+    let before = add_shortcut(&setup, lines);
+    wait_until_saves_are_noticed(cx);
+    for _ in 0..2 {
+        wait_a_moment();
+        open_new_tabs(1, cx);
+    }
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 3);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
+    // Each press shows its tab, and the ones passed don't count as viewed: now 0, 2, 1.
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[1]), Some(tabs[0])]);
+    let shown = hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[1])]);
+
+    // Now 1, 0, 2. Switching to another app ends the hold, as letting go would.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    cx.deactivate_window();
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    // So the next press starts again from it: 0, 1, 2.
+    let shown = hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[1])]);
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    // Without the lines, Ctrl+Tab follows the list again.
+    setup
+        .folder
+        .write("setup/configs/checklist/shortcuts.json", &before);
+    wait_until_saves_are_noticed(cx);
+    press_keys("ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
 }
 
 #[gpui::test]

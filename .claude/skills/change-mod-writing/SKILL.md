@@ -160,6 +160,7 @@ render() {
 - It is `renderWindowDragArea()`, so the frame moves the window, also when the tabs are hidden.
 - Along an edge on a line that can be dragged, it is a resize handle instead. So the strip between the tabs and the page resizes the tabs, and the pointer changes up to the edge of the page, where the line seems to be.
 - To change the colour, set `behind_page_web_view` in the theme, not in the mod.
+- To dim what is behind something, such as the page behind a card, use the theme's `dimmed` with `.opacity()`.
 - To remove the frame, take out its entries and `"cornerRadius"`.
 
 ### Show a hidden panel when the mouse is at its edge
@@ -179,6 +180,23 @@ An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
 ### Actions
 
 Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLastClosedTab`. The browser gives view mods some, such as `showOrHidePanel` and `openFloatingPanel`. Never write one with such a name yourself.
+
+### Run an action when keys are let go
+
+A line in `shortcuts.json` can run more when its keys come up. Mods never see keys, only the actions.
+
+```json
+"ctrl-tab": {
+  "action": "tab-organizer.showNextRecentlyViewedTab",
+  "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs"
+}
+```
+
+- `action` runs on every press, also when the key repeats.
+- `whenModifiersAreReleased` runs once, when none of the line's modifiers is held. Going from Ctrl+Shift+Tab to Ctrl+Tab lets go of Shift only, so it waits. Two held lines with the same action run it once.
+- `whenKeyIsReleased` runs once, when the key itself (not a modifier) comes up. Then `action` doesn't repeat while the key is held. Use it for a hold, such as hold-to-peek.
+- Both run after `action`, also when the user switches to another app meanwhile. Each is an action, or `{ "action", "arguments" }`.
+- `tab-organizer` has `showNextRecentlyViewedTab`, `showPreviousRecentlyViewedTab` and `stopGoingThroughRecentlyViewedTabs`, for Ctrl+Tab in the order the tabs were viewed, as in the vertical-tabs template. Each press shows a tab, and the tabs passed while the keys are held don't count as viewed. `showNextTab` and `showPreviousTab` go in the order of the list.
 
 ## Themes
 
