@@ -1305,11 +1305,24 @@ impl WindowLayout {
                     Some(leaving) => area
                         .child(leaving)
                         .child(div().absolute().size_full().top_0().left_0().occlude()),
-                    None => area,
+                    None => area.child(self.render_area_without_a_page(cx)),
                 }
             })
             // Over the page, which hears everything itself otherwise.
             .children(listener)
+    }
+
+    /// When no tab is open: shaped like a page, with its rounded corners in the colour that is
+    /// in a page's corners, so that the frame around the page still goes around it.
+    fn render_area_without_a_page(&self, cx: &App) -> Div {
+        let colors = self.theme.read(cx).colors();
+        div().size_full().bg(colors.behind_page_web_view).child(
+            div()
+                .size_full()
+                .rounded(self.tree.corner_radius_of_pages)
+                .bg(colors.background)
+                .debug_selector(|| "area without a page".into()),
+        )
     }
 
     /// At most half as high as what it is in, so that a mod which still works can
@@ -1761,6 +1774,24 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(tab_ids(&view, cx).len(), 1);
         assert!(page_is_focused(&view, cx));
+    }
+
+    #[gpui::test]
+    fn without_a_tab_the_page_area_is_still_shaped_like_a_page(cx: &mut TestAppContext) {
+        let (view, _, cx) = open_with_layout(
+            r#"{ "row": [{ "mod": "panel", "size": 240 }, { "pages": true, "cornerRadius": 10 }] }"#,
+            cx,
+        );
+        assert!(cx.debug_bounds("area without a page").is_none());
+
+        close_shown_tab(&view, cx);
+        cx.run_until_parked();
+        let shape = cx.debug_bounds("area without a page").unwrap();
+        assert_eq!(Some(shape), cx.debug_bounds("pages"));
+
+        view.update_in(cx, open_tab);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("area without a page").is_none());
     }
 
     #[gpui::test]

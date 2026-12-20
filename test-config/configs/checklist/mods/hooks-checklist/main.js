@@ -777,6 +777,12 @@ const STEPS = [
     expected: "A strip in the colour of the tabs is around the page, and the page's corners are smoothly round, in the same colour. There is no line between the tabs and the page. With the tabs hidden, the strip is still there, and dragging it moves the window. Scrolling and resizing are as smooth as before.",
   },
   {
+    id: "without_a_tab_the_page_area_is_still_a_rounded_card",
+    title: "See the frame without a tab in vertical tabs",
+    todo: "Choose Mods → New Config from Template → Vertical tabs…, and press Create. Close every tab with Cmd+W, press Escape, and look at the corners where the page was. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
+    expected: "The empty place of the page has smoothly round corners in the colour of the frame, like a page has. No corner is square.",
+  },
+  {
     id: "the_frame_beside_the_tabs_resizes_them",
     title: "Resize the tabs by the frame in vertical tabs",
     todo: "Choose Mods → New Config from Template → Vertical tabs…, and press Create. Move the mouse slowly from the tabs to the page, and drag where the pointer changes. Then double-click the strip between the tabs and the page. Press Cmd+S to hide the tabs, and drag that strip. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
