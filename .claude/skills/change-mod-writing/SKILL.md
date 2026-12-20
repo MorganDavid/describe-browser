@@ -479,6 +479,7 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 ## When something goes wrong
 
 - Run `check`. It has every error that the window shows.
+- The user may paste what **Copy for agent**, beside an error in the window, copied: the error, the setup folder, and what `config-problems` says. Fix that error first.
 - "not installed" means that the config has no folder for that mod. If it is an app mod, `check` says how to add its link.
 - A mod that froze twice stays stopped until you save it.
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
