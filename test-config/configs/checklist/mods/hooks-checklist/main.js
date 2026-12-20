@@ -111,6 +111,24 @@ const STEPS = [
     expected: "The test page is dimmed, and example.com is in a card over it, a little narrower than the page. Cmd+R reloads the card, not the test page. Escape closes it, and the test page is back. The tabs slide in over the card, which doesn't move or change size. The lower button makes it an ordinary tab, on screen.",
   },
   {
+    id: "a_link_in_a_glance_opens_in_the_card",
+    title: "Glance at a link from a glance",
+    todo: "On the test page, hold Shift and click “Ordinary link”. In the card, hold Shift and click the link of example.com.",
+    expected: "The link opens in the same card. There is still one card, and the tab list doesn't change.",
+  },
+  {
+    id: "ctrl_tab_skips_a_glance",
+    title: "Switch tabs with a glance open",
+    todo: "Press “Open two tabs”, above, and then click the test page in the list. Hold Shift and click “Ordinary link”. Press Ctrl+Tab, then Ctrl+Shift+Tab.",
+    expected: "The glance closes, and the tab below the test page in the list comes on screen. Ctrl+Shift+Tab goes back to the test page. Neither ever shows the glanced page.",
+  },
+  {
+    id: "an_address_is_typed_into_a_glance",
+    title: "Type an address into a glance",
+    todo: "On the test page, hold Shift and click “Ordinary link”. Press Cmd+L, type wikipedia.org, and press Enter. Then press Escape.",
+    expected: "The address bar shows example.com while the card is open. Wikipedia opens in the card, not in the test page. Escape then closes the card.",
+  },
+  {
     id: "a_link_for_a_new_tab_is_glanced_at",
     title: "Glance at a link for a new tab",
     todo: "On the test page, click “Link for a new tab”, without a key. Press Escape. Then hold Cmd and click it.",

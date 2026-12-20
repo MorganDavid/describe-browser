@@ -160,7 +160,8 @@ pub(super) fn plain_place(place: LinkPlace) -> &'static str {
 fn understand_link_decision(answer: &Value) -> Result<LinkDecision, String> {
     let refuse = |problem: &str| {
         Err(format!(
-            "it must return {{ where: \"here\" | \"newTab\" | \"backgroundTab\", url }}, or \
+            "it must return {{ where: \"here\" | \"newTab\" | \"backgroundTab\", url }}, with \
+             newHiddenTabKind and newTabIsLeftOutOfTabLists if it is a new tab, or \
              {{ where: \"nowhere\" }}, or nothing. {problem}, but got {answer}"
         ))
     };
@@ -171,10 +172,29 @@ fn understand_link_decision(answer: &Value) -> Result<LinkDecision, String> {
         Some("backgroundTab") => LinkPlace::BackgroundTab,
         _ => return refuse("`where` must be one of those"),
     };
+    let new_hidden_tab_kind = match answer.get("newHiddenTabKind") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(kind)) => Some(kind.clone()),
+        Some(_) => return refuse("`newHiddenTabKind` must be text"),
+    };
+    let new_tab_is_left_out_of_tab_lists = match answer.get("newTabIsLeftOutOfTabLists") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(is_left_out)) => *is_left_out,
+        Some(_) => return refuse("`newTabIsLeftOutOfTabLists` must be true or false"),
+    };
+    let is_about_a_new_tab = new_hidden_tab_kind.is_some() || new_tab_is_left_out_of_tab_lists;
+    if place == LinkPlace::Here && is_about_a_new_tab {
+        return refuse(
+            "`newHiddenTabKind` and `newTabIsLeftOutOfTabLists` are about the tab that a link \
+             opens, so they don't go with `where: \"here\"`",
+        );
+    }
     match answer.get("url").and_then(Value::as_str) {
         Some(url) if is_address_of_page(url) => Ok(LinkDecision::Open {
             place,
             url: url.into(),
+            new_hidden_tab_kind,
+            new_tab_is_left_out_of_tab_lists,
         }),
         _ => refuse(&format!(
             "`url` must be a full address that starts with one of {}",
@@ -250,9 +270,29 @@ mod tests {
             understand_link_decision(&json!({ "where": "newTab", "url": url })),
             Ok(LinkDecision::Open {
                 place: LinkPlace::NewTab,
-                url: url.into()
+                url: url.into(),
+                new_hidden_tab_kind: None,
+                new_tab_is_left_out_of_tab_lists: false,
             })
         );
+        for place in ["newTab", "backgroundTab"] {
+            let answer = json!({
+                "where": place,
+                "url": url,
+                "newHiddenTabKind": "glance",
+                "newTabIsLeftOutOfTabLists": true,
+            });
+            let Ok(LinkDecision::Open {
+                new_hidden_tab_kind,
+                new_tab_is_left_out_of_tab_lists,
+                ..
+            }) = understand_link_decision(&answer)
+            else {
+                panic!("{answer} should be understood");
+            };
+            assert_eq!(new_hidden_tab_kind.as_deref(), Some("glance"));
+            assert!(new_tab_is_left_out_of_tab_lists);
+        }
         assert_eq!(
             understand_link_decision(&json!({ "where": "nowhere" })),
             Ok(LinkDecision::Nowhere)
@@ -264,6 +304,10 @@ mod tests {
             json!({ "where": "elsewhere", "url": url }),
             json!({ "where": "here", "url": "example.com" }),
             json!({ "where": "here", "url": "javascript:alert(1)" }),
+            json!({ "where": "here", "url": url, "newHiddenTabKind": "glance" }),
+            json!({ "where": "here", "url": url, "newTabIsLeftOutOfTabLists": true }),
+            json!({ "where": "newTab", "url": url, "newHiddenTabKind": 1 }),
+            json!({ "where": "newTab", "url": url, "newTabIsLeftOutOfTabLists": "yes" }),
         ] {
             assert!(understand_link_decision(&wrong).is_err(), "{wrong}");
         }

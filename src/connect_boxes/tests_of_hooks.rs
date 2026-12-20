@@ -268,19 +268,24 @@ fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
-    // The label is there as soon as the tab is: no frame draws the tab without it.
+    // The hiddenTabKind and isLeftOutOfTabLists are there as soon as the tab is: no frame draws
+    // the tab without them.
     let code = test_mod(
-        r#"const unlabelled = core.getOpenTabs().filter((tab) => tab.url.includes("behind") && !tab.label);
-           this.sawItWithoutLabel ||= unlabelled.length > 0;"#,
+        r#"const withoutKind = core.getOpenTabs().filter((tab) => tab.url.includes("behind") && !(tab.hiddenTabKind && tab.isLeftOutOfTabLists));
+           this.sawItWithoutKind ||= withoutKind.length > 0;"#,
         r#"const [first] = core.getOpenTabs();
-           if (this.labelRemoved) return report(core.getOpenTabs().at(-1).label ?? "none");
+           if (this.kindRemoved) {
+             const tab = core.getOpenTabs().at(-1);
+             return report([tab.hiddenTabKind ?? "none", tab.isLeftOutOfTabLists]);
+           }
            if (this.opened) {
-             report([this.opened, core.getOpenTabs().at(-1), this.sawItWithoutLabel]);
-             core.setTabLabel(this.opened, null);
-             this.labelRemoved = true;
+             report([this.opened, core.getOpenTabs().at(-1), this.sawItWithoutKind]);
+             core.setHiddenTabKind(this.opened, null);
+             core.setTabIsLeftOutOfTabLists(this.opened, false);
+             this.kindRemoved = true;
              return;
            }
-           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id, label: "glance" });"#,
+           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id, hiddenTabKind: "glance", isLeftOutOfTabLists: true });"#,
     );
     let mut first_app = cx.new_app();
     let (setup, window) = open_with(None, &[("vertical-tabs", &code)], &mut first_app);
@@ -293,10 +298,11 @@ fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
     assert_eq!(report[0], opened.to_string());
     assert_eq!(report[1]["id"], opened.to_string());
     assert_eq!(report[1]["openerId"], first.to_string());
-    assert_eq!(report[1]["label"], "glance");
+    assert_eq!(report[1]["hiddenTabKind"], "glance");
+    assert_eq!(report[1]["isLeftOutOfTabLists"], true);
     assert_eq!(report[2], false);
     assert!(report[1].get("lastViewedAt").is_none());
-    assert_eq!(setup.click_and_get_report(window), "none");
+    assert_eq!(setup.click_and_get_report(window), serde_json::json!(["none", false]));
     assert_eq!(setup.ask_for_problems(window).1, 0);
     wait_until_saves_are_noticed(window);
 
@@ -351,7 +357,7 @@ fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
     for (request, expected) in [
         (
             "openTab(url, { shown: false })",
-            "openTab() has no option \"shown\". It has: show, openerId, label",
+            "openTab() has no option \"shown\". It has: show, openerId, hiddenTabKind, isLeftOutOfTabLists",
         ),
         (
             "openTab(url, { show: 0 })",
@@ -362,8 +368,16 @@ fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
             "needs the `id` of a tab, but got \"first\"",
         ),
         (
-            "openTab(url, { label: 1 })",
-            "openTab() takes a label as text, or null for none, but got a number",
+            "openTab(url, { hiddenTabKind: 1 })",
+            "openTab() takes a hiddenTabKind as text, or null for none, but got a number",
+        ),
+        (
+            "openTab(url, { isLeftOutOfTabLists: \"yes\" })",
+            "`isLeftOutOfTabLists` of openTab() is true or false, but got",
+        ),
+        (
+            "setTabIsLeftOutOfTabLists(core.getOpenTabs()[0].id)",
+            "setTabIsLeftOutOfTabLists() takes true or false after the tab's `id`, but got nothing",
         ),
         (
             "openTab(url, false)",
@@ -769,6 +783,43 @@ fn a_link_can_open_nowhere(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_decision_can_give_the_new_tab_a_kind_and_leave_it_out_of_tab_lists(cx: &mut TestAppContext) {
+    let yours = decider(
+        "link.onPressDecision",
+        r#"return { where: "backgroundTab", url: question.url, newHiddenTabKind: "glance", newTabIsLeftOutOfTabLists: true };"#,
+    );
+    // What the tab is in the event, and in `getOpenTabs()` then.
+    let ears = r#"import { getOpenTabs } from "core/tabs";
+        export default { events: {
+          "link.onPress": (event) => console.log("link.onPress", JSON.stringify(event)),
+          "tab.onOpen": (event) => console.log("tab.onOpen", JSON.stringify([event.tab, getOpenTabs().find((tab) => tab.id === event.tab.id)])),
+        } };"#;
+    let (setup, cx) = open_with_data_mods(&[("glance", &yours), ("ears", ears)], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup.web.press_link(first, press_of(LINK), cx);
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 2);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    assert_eq!(calls_since_load(&setup, first)[0], format!("refuse {LINK}"));
+    assert_eq!(setup.web.calls(tabs[1])[0], format!("load {LINK}"));
+    let heard = take_heard(&setup);
+    let pressed = heard.iter().find(|(_, event, _)| event == "link.onPress");
+    let pressed = &pressed.expect("link.onPress should be heard").2;
+    assert_eq!(pressed["where"], "backgroundTab");
+    assert_eq!(pressed["newHiddenTabKind"], "glance");
+    assert_eq!(pressed["newTabIsLeftOutOfTabLists"], true);
+    let opened = heard.iter().find(|(_, event, _)| event == "tab.onOpen");
+    let opened = &opened.expect("tab.onOpen should be heard").2;
+    for tab in [&opened[0], &opened[1]] {
+        assert_eq!(tab["id"], tabs[1].to_string());
+        assert_eq!(tab["openerId"], first.to_string());
+        assert_eq!(tab["hiddenTabKind"], "glance");
+        assert_eq!(tab["isLeftOutOfTabLists"], true);
+    }
+}
+
+#[gpui::test]
 fn a_useless_decision_is_a_problem_and_counts_as_none(cx: &mut TestAppContext) {
     let cases = [
         (r#"throw new Error("oops");"#, "oops"),
@@ -787,6 +838,14 @@ fn a_useless_decision_is_a_problem_and_counts_as_none(cx: &mut TestAppContext) {
         (
             r#"openTab("https://example.com");"#,
             "can't be used in a decision",
+        ),
+        (
+            r#"return { where: "here", url: question.url, newHiddenTabKind: "glance" };"#,
+            "they don't go with `where: \"here\"`",
+        ),
+        (
+            r#"return { where: "newTab", url: question.url, newTabIsLeftOutOfTabLists: 1 };"#,
+            "`newTabIsLeftOutOfTabLists` must be true or false",
         ),
     ];
     for (code, expected) in cases {

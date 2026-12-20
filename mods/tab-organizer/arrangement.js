@@ -46,11 +46,10 @@
  * - `url`: of its page, or of its pinned page if it is closed.
  * - `title`: its name, or else the title of its page, or its address. Closed: of its pinned page.
  * - `live`: as `Tab.live`, or `null` if it is closed.
- * - `label`: as `Tab.label`, or `null`.
  * - `hasLeftPinnedPage`: it is open and a pin, on another page than its pinned page. Another `#`
  *   part or a `/` at the end is the same page.
- * @typedef {TabItem & { url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" | null, label: string | null, hasLeftPinnedPage: boolean }} TabItemForViews
- * @typedef {{ id: string, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", label?: string }} OpenTab
+ * @typedef {TabItem & { url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" | null, hasLeftPinnedPage: boolean }} TabItemForViews
+ * @typedef {{ id: string, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", isLeftOutOfTabLists: boolean }} OpenTab
  *   What this needs of a `Tab` of `core/tabs`.
  */
 
@@ -136,14 +135,15 @@ export function listItems(arrangement, pinnedPages = new Map(), names = new Map(
 
 /**
  * Adds to each tab what views draw of it, from `openTabs`, which must be those that `items` was
- * arranged with.
+ * arranged with. Leaves out tabs with `isLeftOutOfTabLists`, such as a glance's tab.
  * @param {(TabItem | FolderItem)[]} items
  * @param {readonly OpenTab[]} openTabs
  * @returns {(TabItemForViews | FolderItem)[]}
  */
 export function describeItemsForViews(items, openTabs) {
   const openTabsById = new Map(openTabs.map((tab) => [tab.id, tab]));
-  return items.map((item) => {
+  const isLeftOut = (item) => item.type === "tab" && openTabsById.get(item.id)?.isLeftOutOfTabLists === true;
+  return items.filter((item) => !isLeftOut(item)).map((item) => {
     if (item.type === "folder") return item;
     const tab = (item.isOpen && openTabsById.get(item.id)) || null;
     const page = item.pinnedPage;
@@ -152,7 +152,6 @@ export function describeItemsForViews(items, openTabs) {
       url: tab?.url ?? page?.url ?? "",
       title: item.name || (tab ? tab.title || tab.url : page?.title || page?.url || ""),
       live: tab?.live ?? null,
-      label: tab?.label ?? null,
       hasLeftPinnedPage: tab !== null && page !== null && !isSamePage(tab.url, page.url),
     };
   });

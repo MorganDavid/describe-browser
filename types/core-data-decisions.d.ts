@@ -21,6 +21,11 @@ declare module "core/data" {
      * A link was clicked. Where does it open? Return the same `url`, or another full
      * address to open instead, which isn't asked about again. `defaultWhere` is what
      * happens if nobody has an opinion: `newTab` if the website made the link that way.
+     *
+     * A new tab can get a `hiddenTabKind` and `isLeftOutOfTabLists` from its first moment, with
+     * `newHiddenTabKind` and `newTabIsLeftOutOfTabLists`, such as a glance:
+     * `{ where: "backgroundTab", url, newHiddenTabKind: "glance", newTabIsLeftOutOfTabLists: true }`.
+     * They are about the tab that the link opens, so not with `here`.
      */
     "link.onPressDecision"?(question: {
       tabId: string,
@@ -28,7 +33,17 @@ declare module "core/data" {
       modifiers: ModifierKey[],
       mouseButton: "left" | "middle",
       defaultWhere: "here" | "newTab",
-    }): Answer<{ where: LinkPlace, url: string } | { where: "nowhere" }>;
+    }): Answer<
+      | {
+        where: LinkPlace,
+        url: string,
+        /** The new tab's `hiddenTabKind`. See `Tab`. Not with `here`. */
+        newHiddenTabKind?: string,
+        /** The new tab's `isLeftOutOfTabLists`. See `Tab`. Not with `here`. Default: `false`. */
+        newTabIsLeftOutOfTabLists?: boolean,
+      }
+      | { where: "nowhere" }
+    >;
     /**
      * The tab on screen is closing. Return the `id` of the open tab to show next.
      * Default: the most recently viewed one. Not asked if it was the last tab.
