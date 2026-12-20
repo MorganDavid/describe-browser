@@ -68,8 +68,10 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
     }
     const tab = openTabs.get(item.id) ?? null;
     openTabs.delete(item.id);
-    // A tab that has just closed is no closed pin yet.
-    const isLeftOut = tab ? leaveOut(tab) : item.isOpen !== false;
+    // A normal tab that has just closed goes at once. A pin stays: it is a closed pin from now
+    // on, also before tab-organizer has noticed, so that its row doesn't flash.
+    const hasJustClosed = item.isOpen !== false;
+    const isLeftOut = tab ? leaveOut(tab) : hasJustClosed && (item.section ?? "normal") === "normal";
     if (isLeftOut) continue;
     all.push(makeTabRow(item, tab));
   }
