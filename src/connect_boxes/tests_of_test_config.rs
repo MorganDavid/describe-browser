@@ -688,7 +688,8 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     let (setup, window) = open_test_config(&mut first);
     let settings = setup.folder.read("setup/settings.json");
     let is_there = |setup: &Setup| setup.folder.path().join(CONFIG).exists();
-    // Every template is in the menu, also those that a new user isn't offered.
+    // Also the templates that a new user isn't offered, but not Arc style, which says
+    // `"inNewConfigFromTemplateMenu": false`.
     let templates = find_menu(MENU, window).unwrap().items.into_iter();
     let templates: Vec<_> = templates
         .map(|item| match item {
@@ -698,12 +699,7 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(
         templates,
-        [
-            "Vertical tabs…",
-            "Horizontal tabs…",
-            "Windows 98…",
-            "Arc style…"
-        ]
+        ["Vertical tabs…", "Horizontal tabs…", "Windows 98…"]
     );
     choose_menu_item(MENU, ITEM, window);
     let (title, message) = window.pending_prompt().unwrap();
@@ -1190,10 +1186,12 @@ fn read_tabs_and_put_back_list(setup: &Setup, cx: &mut VisualTestContext) -> Val
 
 /// Where a site icon of `url` is drawn, whether its picture is known yet or not.
 pub(super) fn find_site_icon(url: &str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
-    ["icon of", "gray box of", "letter of"].into_iter().find_map(|kind| {
-        let name: &'static str = Box::leak(format!("{kind} {url}").into_boxed_str());
-        cx.debug_bounds(name)
-    })
+    ["icon of", "gray box of", "letter of"]
+        .into_iter()
+        .find_map(|kind| {
+            let name: &'static str = Box::leak(format!("{kind} {url}").into_boxed_str());
+            cx.debug_bounds(name)
+        })
 }
 
 #[gpui::test]
@@ -1227,7 +1225,10 @@ fn keep_a_pinned_tab_and_its_page(cx: &mut TestAppContext) {
     choose_in_menu(last_choice, 60., middle_of_row(0) + 18., cx);
     let items = read_tabs_and_put_back_list(&setup, cx);
     assert_eq!(items[0]["pinnedPage"]["url"], other_page, "{items}");
-    assert_eq!(find_site_icon(other_page, cx).unwrap().origin.x, first_icon.origin.x);
+    assert_eq!(
+        find_site_icon(other_page, cx).unwrap().origin.x,
+        first_icon.origin.x
+    );
 
     // − closes the tab, and the row stays. Clicking it opens its pinned page again.
     click_in(TABS, LAST_BUTTON, middle_of_row(0), cx);

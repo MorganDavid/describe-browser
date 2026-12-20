@@ -360,9 +360,18 @@ impl ModFinder {
             && self.list_your_configs().is_empty()
     }
 
-    /// What a new config can be copied from.
+    /// What a new config can be copied from, in Mods → New Config from Template. A template with
+    /// `"inNewConfigFromTemplateMenu": false` in its `config.json` isn't there. It is still in `reference/`,
+    /// so that an agent can copy from it.
     pub fn list_templates(&self) -> Vec<ListedConfig> {
-        self.describe_templates(&TEMPLATES)
+        let is_in_menu = |name: &&str| {
+            is_template_in_new_config_from_template_menu(&self.find_template_folder(name))
+        };
+        let templates: Vec<&str> = TEMPLATES
+            .into_iter()
+            .filter(|name| is_in_menu(name))
+            .collect();
+        self.describe_templates(&templates)
     }
 
     /// What a new user can choose from, on the first start screen. Fewer than
@@ -1087,6 +1096,14 @@ fn read_config_in_settings(file: &TextFile) -> (Option<String>, Vec<String>, Vec
 }
 
 /// From its `config.json`, or else by the name of its folder.
+/// `"inNewConfigFromTemplateMenu"` of a template's `config.json`, which is only read for the app's own
+/// templates. Without it, a template is in the menu.
+fn is_template_in_new_config_from_template_menu(folder: &Path) -> bool {
+    let text = fs::read_to_string(folder.join("config.json")).unwrap_or_default();
+    let config: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    config["inNewConfigFromTemplateMenu"].as_bool() != Some(false)
+}
+
 fn describe_config(folder: &Path, name: &str) -> ListedConfig {
     let text = fs::read_to_string(folder.join("config.json")).unwrap_or_default();
     let config: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -1883,6 +1900,32 @@ mod tests {
             warnings.contains("there is no setting \"colour\""),
             "{warnings}"
         );
+    }
+
+    #[test]
+    fn a_template_can_stay_out_of_the_new_config_menu_and_still_be_in_reference() {
+        let folder = TemporaryFolder::new();
+        folder.write(
+            "shipped/templates/vertical-tabs/config.json",
+            r#"{ "name": "Listed" }"#,
+        );
+        folder.write(
+            "shipped/templates/arc/config.json",
+            r#"{ "name": "Not listed", "inNewConfigFromTemplateMenu": false }"#,
+        );
+        let finder = finder_in(&folder);
+        let listed: Vec<String> = finder
+            .list_templates()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert!(listed.contains(&"vertical-tabs".to_string()), "{listed:?}");
+        assert!(!listed.contains(&"arc".to_string()), "{listed:?}");
+        finder.write_reference_folder(&[], &[]).unwrap();
+        let copy = folder
+            .path()
+            .join("setup/reference/templates/arc/config.json");
+        assert!(copy.exists());
     }
 
     #[test]
