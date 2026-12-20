@@ -701,9 +701,9 @@ fn a_release_is_heard_while_you_type(cx: &mut TestAppContext) {
 /// Opens a tab that was never on screen, and closes it.
 const OPENS_AND_CLOSES_IN_THE_BACKGROUND: &str = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
 export default { actions: {
-  openInBackground() { openTab("https://background.example/", { show: false, label: "background" }); },
+  openInBackground() { openTab("https://background.example/", { show: false, hiddenTabKind: "background" }); },
   closeTheOneInBackground() {
-    for (const tab of getOpenTabs()) if (tab.label === "background") closeTab(tab.id);
+    for (const tab of getOpenTabs()) if (tab.hiddenTabKind === "background") closeTab(tab.id);
   },
 } };"#;
 

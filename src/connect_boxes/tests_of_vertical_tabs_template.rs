@@ -767,7 +767,7 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     open_tab_from_search_box("last.example", cx);
     let last = newest_tab(&setup);
     setup.web.set_url(last, "https://last.example/", cx);
-    press_keys("ctrl-tab", cx);
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(first));
 
     let open_from_first = |url: &str, cx: &mut VisualTestContext| {
@@ -792,18 +792,15 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     assert!(find_site_icon("https://only-kind.example/", cx).is_some());
     assert!(find_site_icon("https://left-out.example/", cx).is_none());
 
-    press_keys("ctrl-tab", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(only_kind));
-    press_keys("ctrl-shift-tab", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(first));
-    press_keys("ctrl-shift-tab", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(last));
+    // In the order they were viewed: first, last, and only a kind, never viewed. Never left out.
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(last), Some(only_kind), Some(first)]);
 
     // A tab that was on screen last, and then left out, isn't next when the shown tab closes.
     open_tab_from_search_box("viewed.example", cx);
     let viewed = newest_tab(&setup);
     setup.web.set_url(viewed, "https://viewed.example/", cx);
-    press_keys("ctrl-shift-tab", cx);
+    hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
     let shown = setup.find_shown_tab(cx).unwrap();
     assert_ne!(shown, viewed);
     let press = LinkPress {
