@@ -1,8 +1,8 @@
 // Glance, like in Zen and Arc. Shift-click a link, or click one that the website made to open
 // in a new tab (`target="_blank"`): its page opens in a tab of its own in the background, and
 // the view mod `glance-card` draws that page in a card over the page you were on. That tab is
-// in front, so Cmd+R, Cmd+W and Cmd+F are about it. Closing the glance closes its tab. Opening
-// it as a tab shows that tab, as if you had opened the link normally.
+// in front, so Cmd+R, Cmd+W, Cmd+F and Cmd+L are about it. Closing the glance closes its tab.
+// Opening it as a tab shows that tab, as if you had opened the link normally.
 //
 // The glance is the open tab with the `hiddenTabKind` "glance", and nothing else: this mod keeps
 // nothing in memory, so it forgets nothing when it reloads. That tab has `isLeftOutOfTabLists`
