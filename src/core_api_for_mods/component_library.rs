@@ -36,6 +36,10 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
             include_str!("../../component-library/new-tab-button.js"),
         ),
         (
+            "panel-resize-handle.js",
+            include_str!("../../component-library/panel-resize-handle.js"),
+        ),
+        (
             "reload-button.js",
             include_str!("../../component-library/reload-button.js"),
         ),
