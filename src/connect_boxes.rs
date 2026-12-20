@@ -3212,7 +3212,9 @@ export default {
 
     /// A view that shows the list of `tab-organizer` in one line, from left to right.
     /// It does `work` when its left half is clicked, and reports the list when its
-    /// right half is. Tabs are numbers, in the order they were opened. `*` is a pin.
+    /// right half is. Tabs are numbers, in the order they were opened. `*` is a favorite, `^` is
+    /// pinned, and a pin whose tab closed is `~` and the address of its pinned page. A folder in
+    /// Pinned is `^name/`.
     fn horizontal_tabs(work: &str) -> String {
         format!(
             r#"import {{ View, div }} from "gpui-kit";
@@ -3227,8 +3229,9 @@ export default class HorizontalTabs extends View {{
     const {{ data }} = readFromDataMod("tab-organizer", "items");
     const items = data ?? [];
     const folders = Object.fromEntries(items.filter((item) => item.type === "folder").map((item) => [item.id, item.name]));
-    const describe = (item) => item.type === "folder" ? `${{item.name}}/`
-      : `${{item.pinned ? "*" : ""}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{tabs.indexOf(item.id)}}`;
+    const mark = (item) => ({{ favorites: "*", pinned: "^", normal: "" }})[item.section];
+    const describe = (item) => item.type === "folder" ? `${{mark(item)}}${{item.name}}/`
+      : `${{item.folder ? "" : mark(item)}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{item.isOpen ? tabs.indexOf(item.id) : `~${{item.pinnedPage.url}}`}}`;
     const list = items.map(describe).join(" ");
     return h_flex().size_full()
       .child(div().id("work").flex_1().h_full().on_click((event, cx) => {{
@@ -3306,11 +3309,11 @@ export default class HorizontalTabs extends View {{
                 "3 Work/ Work/1 Work/2 Work/0",
             ),
             (
-                r#"await act("setPinned", { tabId: tabs[2], on: true });"#,
+                r#"await act("setSection", { id: tabs[2], section: "favorites" });"#,
                 "*2 3 Work/ Work/1 Work/0",
             ),
             (
-                r#"await act("setPinned", { tabId: tabs[0], on: true });"#,
+                r#"await act("setSection", { id: tabs[0], section: "favorites" });"#,
                 "*2 *0 3 Work/ Work/1",
             ),
             // Pinned ones stay first, and others stay behind them.
@@ -3327,7 +3330,7 @@ export default class HorizontalTabs extends View {{
                 "*0 3 Work/ Work/2 Work/1",
             ),
             (
-                r#"await act("setPinned", { tabId: tabs[0], on: false });"#,
+                r#"await act("setSection", { id: tabs[0], section: "normal" });"#,
                 "0 3 Work/ Work/2 Work/1",
             ),
             (
@@ -3339,7 +3342,9 @@ export default class HorizontalTabs extends View {{
                 r#"const gone = "01a26ee6-8ca9-7398-bac9-1dcc54545f92";
                    await act("move", { id: gone }); await act("move", { id: tabs[0], folder: gone });
                    await act("removeFolder", { id: gone }); await act("renameFolder", { id: gone, name: "a" });
-                   await act("setPinned", { tabId: gone, on: true });"#,
+                   await act("setSection", { id: gone, section: "pinned" });
+                   await act("showPin", { id: gone }); await act("goBackToPinnedPage", { id: gone });
+                   await act("replacePinnedPageWithCurrent", { id: gone }); await act("forgetTab", { id: gone });"#,
                 "0 3 Home/ Home/2 Home/1",
             ),
         ] {
@@ -3522,7 +3527,7 @@ export default class HorizontalTabs extends View {{
         let closed = (0..600).map(|position| {
             let fields = serde_json::json!({
                 "type": "tab", "tabId": uuid::Uuid::now_v7().to_string(), "folder": null,
-                "pinned": false, "position": position,
+                "section": "normal", "position": position,
             });
             (None, fields.as_object().unwrap().clone())
         });

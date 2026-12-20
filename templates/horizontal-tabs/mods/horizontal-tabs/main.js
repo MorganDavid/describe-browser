@@ -5,7 +5,8 @@
 // The data mod `tab-organizer` remembers the order and folders. Without it, this is a plain row of tabs.
 //
 // There are no pins here. But every config shares the saved tabs, and others have pins. So a pinned tab
-// looks like any other, and stays pinned for them. `dropping.js` says what that means for dragging.
+// looks like any other, and stays pinned for them. `tab-list-for-horizontal-tabs.js`
+// of the component library says what that means for dragging, and leaves out pins whose tab closed.
 //
 // To stay fast with many tabs:
 // - Hovering is only a style (`hover` and `group_hover`), so it runs no code here.
@@ -22,6 +23,10 @@ import {
   renderReloadButton,
   renderWindowDragArea,
   renderWithRightClickMenu,
+  PLACE_AFTER_EVERY_HORIZONTAL_TAB,
+  arrangeTabsForHorizontalTabs,
+  moveInHorizontalTabs,
+  planDropInHorizontalTabs,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { getPanelPosition } from "core/panel";
@@ -30,7 +35,6 @@ import { getTheme } from "core/theme";
 import { IconButton, SiteIcon, SystemTrafficLightButtons, TextField, TextFieldState } from "core/ui";
 import { AddressField } from "./address-field.js";
 import { Dragging } from "./dragging.js";
-import { END, planDrop } from "./dropping.js";
 
 /** The mod `new-tab`. `tab-opener` opens it too, when the browser starts without tabs. */
 const NEW_TAB_ADDRESS = "mod://new-tab";
@@ -63,7 +67,7 @@ const keepPress = (_event, cx) => cx.stop_propagation();
 /**
  * @typedef {import("core/tabs").Tab} Tab
  * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab }} TabItem
- * @typedef {{ type: "folder", id: string, name: string }} FolderItem
+ * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  */
 
@@ -104,7 +108,7 @@ export default class HorizontalTabs extends View {
     const shownTab = getShownTab();
     this.canArrange = status === "ready";
     this.shownId = shownTab?.id ?? null;
-    this.items = joinWithOpenTabs(data ?? [], getOpenTabs());
+    this.items = arrangeTabsForHorizontalTabs(data);
     const held = this.dragging.isDragging
       ? this.items.find(({ id }) => id === this.dragging.heldId)
       : undefined;
@@ -309,7 +313,7 @@ export default class HorizontalTabs extends View {
    * It can only be closed if that hides something. The tab on screen always stays, so a folder with only
    * that one, or with none, has no arrow and does nothing when you click it.
    * @param {FolderItem} folder
-   * @param {import("./dropping.js").Target["part"] | null} part
+   * @param {"before" | "after" | "inside" | null} part
    */
   renderFolder({ id, name }, part) {
     const theme = getTheme();
@@ -478,7 +482,7 @@ export default class HorizontalTabs extends View {
   }
 
   aimBehindEverything(cx) {
-    if (this.dragging.aim(this.items, { id: END, part: "before" })) cx.notify();
+    if (this.dragging.aim(this.items, { id: PLACE_AFTER_EVERY_HORIZONTAL_TAB, part: "before" })) cx.notify();
   }
 
   drop(cx) {
@@ -486,13 +490,9 @@ export default class HorizontalTabs extends View {
     this.dragging.letGo();
     if (!isDragging) return;
     cx.notify();
-    const plan = planDrop(this.items, heldId, target);
+    const plan = planDropInHorizontalTabs(this.items, heldId, target);
     if (!plan) return;
-    const { unpin, after, folder } = plan;
-    this.change(cx, async () => {
-      if (unpin) await runAction("tab-organizer.setPinned", { tabId: heldId, on: false });
-      await runAction("tab-organizer.move", { id: heldId, after, folder });
-    });
+    this.change(cx, () => moveInHorizontalTabs(plan));
   }
 
   /** Runs actions, and shows why if one fails. @param {(cx: any) => Promise<unknown>} act */
@@ -523,32 +523,6 @@ function isNewTab(tab) {
 /** What the address field shows for a tab. Nothing for a blank one. @param {Tab | null} tab */
 function getAddress(tab) {
   return tab === null || isNewTab(tab) ? "" : tab.url;
-}
-
-/**
- * Titles come from the browser, and the arrangement from `tab-organizer`. A tab that just opened or
- * closed may not be in both yet.
- * @param {readonly (Omit<TabItem, "tab"> | FolderItem)[]} arranged
- * @param {readonly Tab[]} openTabs
- * @returns {Item[]}
- */
-function joinWithOpenTabs(arranged, openTabs) {
-  const waiting = new Map(openTabs.map((tab) => [tab.id, tab]));
-  /** @type {Item[]} */
-  const items = [];
-  for (const item of arranged) {
-    if (item.type === "folder") {
-      items.push(item);
-      continue;
-    }
-    const tab = waiting.get(item.id);
-    if (tab) items.push({ ...item, tab });
-    waiting.delete(item.id);
-  }
-  for (const tab of waiting.values()) {
-    items.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab });
-  }
-  return items;
 }
 
 /**
