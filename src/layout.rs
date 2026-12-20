@@ -1,6 +1,7 @@
 //! Decides where everything in the window sits, and draws it there. It knows
 //! that a mod has a panel, but not what the mod is for. See plans/05-ui.md.
 
+mod copy_error_for_agent_button;
 mod layout_file;
 mod mouse_at_edges;
 mod panels_at_edges;
@@ -36,6 +37,7 @@ use crate::{
     tabs::{ShownInTab, TabId},
     theme::{Theme, size_of_one_rem},
 };
+use copy_error_for_agent_button::CopyErrorForAgentButton;
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -45,8 +47,8 @@ use gpui::{
 use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
-use system_traffic_light_buttons::SystemTrafficLightButtons;
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
+use system_traffic_light_buttons::SystemTrafficLightButtons;
 
 /// How close to a line the pointer must be to drag it, on each side.
 const REACH_OF_LINE: Pixels = px(3.);
@@ -766,7 +768,8 @@ impl WindowLayout {
 
     /// A mod, and above it what is wrong with it.
     fn render_panel(&self, panel: &Panel, cx: &App) -> Div {
-        self.system_traffic_light_buttons.note_panel_drawn(&panel.id);
+        self.system_traffic_light_buttons
+            .note_panel_drawn(&panel.id);
         let problems = self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx);
         // GPUI repeats what it drew last until this view asks to be drawn again. It can only
         // do that for a view with a size that doesn't depend on what is in it.
@@ -789,7 +792,8 @@ impl WindowLayout {
     /// A frameless mod, which is as large as it wants to be. With what is wrong with it, if
     /// anything is.
     fn render_frameless_contents(&self, panel: &Panel, cx: &App) -> Div {
-        self.system_traffic_light_buttons.note_panel_drawn(&panel.id);
+        self.system_traffic_light_buttons
+            .note_panel_drawn(&panel.id);
         div()
             .flex()
             .flex_col()
@@ -900,12 +904,9 @@ impl WindowLayout {
             draw_floating_panel(title, contents, on_close, cx).flex_none()
         };
         let panel = match size {
-            Some(size) => draw_frame(
-                self.render_panel(&open.panel, cx)
-                    .into_any_element(),
-            )
-            .w(size.width)
-            .h(size.height),
+            Some(size) => draw_frame(self.render_panel(&open.panel, cx).into_any_element())
+                .w(size.width)
+                .h(size.height),
             None if is_broken => {
                 let contents = self.render_frameless_contents(&open.panel, cx);
                 draw_frame(contents.into_any_element()).w(WIDTH_OF_BROKEN_FRAMELESS_PANEL)
@@ -1140,7 +1141,7 @@ impl WindowLayout {
     fn render_messages_about_the_browser(&self, cx: &App) -> Vec<Stateful<Div>> {
         let problems = self.problems.read(cx);
         let notice = problems.notice().map(|notice| {
-            render_problem_text(notice.to_string(), "notice")
+            render_problem_text(notice.to_string(), "notice", None)
                 .text_color(rgb(0x1e3a8a))
                 .bg(rgb(0xdbeafe))
         });
@@ -1157,7 +1158,7 @@ impl WindowLayout {
                 cx,
             ),
             self.render_problems(&About::Menu, "menu-problems", cx),
-            frozen.map(|text| render_problem_text(text, "data-mod-problems")),
+            frozen.map(|text| self.render_error_text(text, "data-mod-problems")),
         ];
         // Higher than those of a panel, which may have to fit in a thin bar.
         let messages = messages.into_iter().flatten();
@@ -1220,7 +1221,17 @@ impl WindowLayout {
         cx: &App,
     ) -> Option<Stateful<Div>> {
         let text = self.problems.read(cx).text_about(about)?;
-        Some(render_problem_text(text, name))
+        Some(self.render_error_text(text, name))
+    }
+
+    /// With a button that copies it for the user's agent.
+    fn render_error_text(&self, text: String, name: &'static str) -> Stateful<Div> {
+        let button = CopyErrorForAgentButton {
+            problems: self.problems.clone(),
+            shown_error: text.clone().into(),
+            name,
+        };
+        render_problem_text(text, name, Some(button))
     }
 }
 
@@ -1240,20 +1251,33 @@ fn focus_first_text_field_in(panel: &FocusHandle, window: &mut Window, cx: &mut 
     window.focus(panel, cx);
 }
 
-fn render_problem_text(text: String, name: &'static str) -> Stateful<Div> {
+/// The text scrolls, and the button beside it stays at the top.
+fn render_problem_text(
+    text: String,
+    name: &'static str,
+    button: Option<CopyErrorForAgentButton>,
+) -> Stateful<Div> {
+    let text = div()
+        .id(SharedString::from(format!("{name} text")))
+        .flex_1()
+        .min_w_0()
+        .overflow_y_scroll()
+        .child(SharedString::from(text));
     div()
         .id(name)
         .debug_selector(|| name.into())
         .flex_none()
+        .flex()
+        .gap_2()
         .max_h(relative(0.5))
         .min_h(px(24.))
-        .overflow_y_scroll()
         .px_2()
         .py_0p5()
         .text_xs()
         .text_color(rgb(0x991b1b))
         .bg(rgb(0xfee2e2))
-        .child(SharedString::from(text))
+        .child(text)
+        .children(button.map(|button| div().flex_none().child(button)))
 }
 
 /// A strip across a row or column, this far from where its parent starts.
@@ -1474,7 +1498,7 @@ mod tests {
         let engine = Box::new(web.clone());
         let (view, cx) = cx.add_window_view(|window, cx| {
             let browser = cx.new(|cx| Browser::new(engine, events, |_| {}, window, cx));
-            let problems = cx.new(|_| ProblemList::new(|_| {}));
+            let problems = cx.new(|_| ProblemList::new("/setup".into(), |_| {}));
             let theme = cx.new(|cx| Theme::new(cx));
             let installed = cx.new(|_| InstalledMods::default());
             let mut view = WindowLayout::new(browser, problems, theme, installed, window, cx);
@@ -2157,6 +2181,46 @@ mod tests {
         let notice = bounds_of("notice", cx);
         assert_eq!(notice.origin, point(px(0.), px(0.)));
         assert_eq!(bounds_of("panel panel", cx).top(), notice.bottom());
+    }
+
+    #[gpui::test]
+    fn the_button_beside_an_error_copies_it_for_an_agent(cx: &mut TestAppContext) {
+        let (view, _, cx) = open_with_layout(PANEL_AND_PAGES, cx);
+        let problems = view.read_with(cx, |view, _| view.problems.clone());
+        problems.update(cx, |problems, cx| {
+            let panel = crate::problem_list::LoadResult {
+                name: "panel".into(),
+                problems: vec!["it broke at line 3".into()],
+                ..Default::default()
+            };
+            problems.set_load_result(About::Panel("panel".into()), panel, cx);
+            problems.set_notice("Something is special".into(), cx);
+        });
+        cx.run_until_parked();
+        // Not beside a notice, which is no error.
+        assert!(cx.debug_bounds("copy notice for agent").is_none());
+        let error = bounds_of("mod-problems", cx);
+        let button = bounds_of("copy mod-problems for agent", cx);
+        assert!(error.contains(&button.origin) && error.contains(&button.bottom_right()));
+
+        cx.simulate_click(button.center(), Modifiers::default());
+        cx.run_until_parked();
+        let copied = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap();
+        assert!(copied.contains("panel: it broke at line 3"), "{copied}");
+        assert!(copied.contains("My setup folder is /setup."), "{copied}");
+        // It still works after "Copied" has gone again.
+        wait(2100, cx);
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("nothing".into()));
+        cx.simulate_click(button.center(), Modifiers::default());
+        cx.run_until_parked();
+        let again = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap();
+        assert_eq!(again, copied);
     }
 
     const PEEKING: &str = "peeking panel";

@@ -1244,7 +1244,6 @@ fn read_permissions(description: &ModDescriptionFile) -> Result<Vec<String>> {
     }
 }
 
-
 /// Also in its folders, apart from `node_modules`.
 fn does_code_in_folder_mention(folder: &Path, word: &str) -> bool {
     let Ok(entries) = fs::read_dir(folder) else {
@@ -1253,7 +1252,9 @@ fn does_code_in_folder_mention(folder: &Path, word: &str) -> bool {
     entries.flatten().any(|entry| {
         let path = entry.path();
         let is_code = path.extension().is_some_and(|extension| {
-            ["js", "mjs", "jsx", "ts", "tsx"].iter().any(|code| extension == *code)
+            ["js", "mjs", "jsx", "ts", "tsx"]
+                .iter()
+                .any(|code| extension == *code)
         });
         if path.is_dir() {
             entry.file_name() != "node_modules" && does_code_in_folder_mention(&path, word)
