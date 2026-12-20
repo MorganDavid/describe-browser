@@ -19,6 +19,19 @@ declare module "core/panel" {
    */
   export function getPanelPosition(options?: { includeHidden?: boolean }): PanelPosition | null;
 
+  /**
+   * Does what a press on the line along this edge of the panel does: starts dragging it, or puts
+   * back the sizes from `layout.json` on the second press of a double-click. Pass the event that
+   * `on_mouse_down` gives. Nothing happens where `canDrag` of that edge is false. Usually through
+   * `renderPanelResizeHandle` of `core/component-library`. Works in events, not while drawing.
+   */
+  export function startDraggingEdgeOfPanel(
+    edge: Edge,
+    press: { position: { x: number; y: number }; click_count: number },
+  ): void;
+
+  export type Edge = "left" | "right" | "top" | "bottom";
+
   export type WhatIsBeside = "pages" | "several" | string | null;
 
   export type PanelPosition =
@@ -28,6 +41,13 @@ declare module "core/panel" {
       right: WhatIsBeside;
       top: WhatIsBeside;
       bottom: WhatIsBeside;
+      /**
+       * Whether each edge is on a line that the user can drag, as on screen. The line is the
+       * panel's own, or that of the row or column it is at the start or end of. False at the
+       * edge of the window, while the panel slides in, and where one side of the line isn't
+       * `resizable`.
+       */
+      canDrag: { left: boolean; right: boolean; top: boolean; bottom: boolean };
     }
     | { type: "floating" }
     | { type: "inTab" };

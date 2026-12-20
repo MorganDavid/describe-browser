@@ -104,6 +104,7 @@ The browser draws no line between panels, or between a panel and the page. A mod
 `getPanelPosition()` from `core/panel` says what is beside the panel at each edge, so that the line is on the right side wherever `layout.json` puts it:
 
 - `{ type: "docked", left, right, top, bottom }`. Each is `"pages"`, the ID of another panel, `"several"` for a row or column, or `null` at the edge of the window. Hidden panels are skipped: it is what is on screen. `getPanelPosition({ includeHidden: true })` counts them, as in `layout.json`, such as to show a button for a hidden panel beside it.
+  - `canDrag: { left, right, top, bottom }`: whether that edge is on a line that the user can drag now. The line is the panel's own, or that of the row or column it is at the start or end of. False at the edge of the window, beside a hidden panel, while the panel slides in, and where one side of the line isn't `resizable`.
 - `{ type: "floating" }` or `{ type: "inTab" }`, which have no lines.
 
 Draw it absolute, in the panel's outermost pixel, so that nothing in it moves. Give the panel `.relative()`:
@@ -117,6 +118,15 @@ return div().relative().size_full()
 ```
 
 If two panels are beside each other and both draw a line toward the other, there are two. Let one of them draw it.
+
+### A resize handle inside a panel
+
+`renderPanelResizeHandle({ edge, thickness })` from `core/component-library` makes a strip along one edge of the panel, `thickness` pixels into it, drag the line on that edge, just like the line itself: dragging resizes, and a double-click puts back the sizes from `layout.json`. Use it where the line seems to be somewhere else than where it is, such as a frame between the tabs and the page.
+
+- It is `null` where `canDrag` of that edge is false, so it is safe to ask for every edge.
+- Put it last in a view that is `.relative()`, so that it is over the rest, and in front of a `renderWindowDragArea()`.
+- It only adds a place to grab a line that can already be dragged. It can't make a line draggable.
+- Without the component: `startDraggingEdgeOfPanel(edge, event)` from `core/panel`, in `on_mouse_down`.
 
 ### Rounded corners and a frame around the page
 
@@ -140,11 +150,15 @@ So a frame around a rounded page is a view mod on each side of it, in that colou
 
 ```js
 render() {
-  return renderWindowDragArea().size_full().bg(getTheme().behind_page_web_view);
+  const edges = /** @type {const} */ (["left", "right", "top", "bottom"]);
+  const handles = edges.map((edge) => renderPanelResizeHandle({ edge, thickness: 8 }));
+  return renderWindowDragArea().relative().size_full().bg(getTheme().behind_page_web_view)
+    .children(handles.filter(Boolean));
 }
 ```
 
 - It is `renderWindowDragArea()`, so the frame moves the window, also when the tabs are hidden.
+- Along an edge on a line that can be dragged, it is a resize handle instead. So the strip between the tabs and the page resizes the tabs, and the pointer changes up to the edge of the page, where the line seems to be.
 - To change the colour, set `behind_page_web_view` in the theme, not in the mod.
 - To remove the frame, take out its entries and `"cornerRadius"`.
 
@@ -188,13 +202,13 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`, and `SystemTrafficLightButtons`, where the window buttons go.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free. How a list of tabs reads and changes `tab-organizer`. Both only reshape its `items`, and read `getOpenTabs()` only without `tab-organizer`:
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window. `renderPanelResizeHandle`, to resize from inside a panel. And `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free. How a list of tabs reads and changes `tab-organizer`. Both only reshape its `items`, and read `getOpenTabs()` only without `tab-organizer`:
   - `tab-list-for-vertical-tabs.js`: favorites, pinned and normal, pinned pages, closed pins, the menu of a tab, and what a drop means. `renderTabRowForVerticalTabs` draws a row and its button to close it. A pinned row is as in Arc: "icon / title" once it has left its pinned page, "Back to Pinned URL" while the mouse is over the icon, and "−" only while the mouse is over the row. A tab's `title` is the name it was given with `tab-organizer.renameTab`, if it has one, and `name` says which. A row also has `url`, `live` and `label`, and `leaveOut` gets a row: `(row) => row.label === "glance"`. The list itself turns a title into a `TextField` on a double-click: use `click_count` of `on_mouse_down`, and hold nothing for dragging then
   - `tab-list-for-horizontal-tabs.js`: for a row of tabs. Favorites and pinned tabs are both `pinned`, and closed pins are left out. A tab's `title` is its name, if it was given one
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
-- `core/panel`: `closeFloatingPanel`, and `getPanelPosition`: what is beside the panel at each edge.
+- `core/panel`: `closeFloatingPanel`, `getPanelPosition`: what is beside the panel at each edge and which edges can be dragged, and `startDraggingEdgeOfPanel`.
 - `core/window`: `isFullScreen`, and `getCornerRadiusOfPages` for the corners of the page area.
 - `core/setup-folder`: the full path of the setup folder, to show or copy it.
 - `gpui-kit`, `gpui-base`: elements and styles.

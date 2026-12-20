@@ -6,6 +6,7 @@ export { ContextMenu, renderWithRightClickMenu } from "./context-menu.js";
 export { renderCopyButton } from "./copy-button.js";
 export { renderDownloadsButton } from "./downloads-button.js";
 export { renderNewTabButton } from "./new-tab-button.js";
+export { renderPanelResizeHandle } from "./panel-resize-handle.js";
 export { renderReloadButton } from "./reload-button.js";
 export { SearchSuggestions } from "./search-suggestions.js";
 export {
