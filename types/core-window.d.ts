@@ -11,7 +11,7 @@ declare module "core/window" {
    * How round the corners of the page area are, in points: `cornerRadius` beside `"pages"` in
    * `layout.json`, or 0. Use it to round what covers the page area, such as a dimmed layer under
    * a floating panel at `"position": "pages"`, which would cover its corners otherwise. A
-   * `TabPage` has these corners by itself. A view that asked draws again when it changes.
+   * view that asked draws again when it changes.
    */
   export function getCornerRadiusOfPages(): number;
 }

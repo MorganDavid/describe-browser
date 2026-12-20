@@ -8,7 +8,8 @@ use gpui::{TestAppContext, VisualTestContext, px};
 /// Its action `glance` opens a tab in the background, puts it in front, and draws its page in
 /// a box of 300 × 200 in the middle of the page area. Says which tab is in front each time it
 /// draws, and how round the page area is. The fake web engine gives every page the same
-/// address, so it says the `id`. The page has corners of 14, and `show` shows its tab.
+/// address, so it says the `id`. It asks for round corners, which it doesn't get, and `show`
+/// shows its tab.
 const GLANCER: &str = r#"import { View, div } from "gpui-kit";
 import { getTabInFront, openTab, putTabInFront, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
@@ -94,7 +95,7 @@ fn shortcuts_act_on_the_page_that_a_mod_draws_over_the_shown_one(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn a_page_that_a_mod_draws_has_the_corners_that_it_asks_for(cx: &mut TestAppContext) {
+fn only_the_page_in_the_page_area_has_round_corners(cx: &mut TestAppContext) {
     let (setup, cx) = open_glancer(cx);
     let [shown] = setup.web.open_tabs()[..] else {
         panic!("there should be one tab");
@@ -105,7 +106,8 @@ fn a_page_that_a_mod_draws_has_the_corners_that_it_asks_for(cx: &mut TestAppCont
     let [_, glanced] = setup.web.open_tabs()[..] else {
         panic!("the mod should have opened a tab");
     };
-    assert_eq!(setup.web.corner_radius_of(glanced), 14.);
+    // Its cut corners would show the page beneath, not what the mod drew.
+    assert_eq!(setup.web.corner_radius_of(glanced), 0.);
     assert_eq!(setup.web.corner_radius_of(shown), 10.);
     let said = setup.take_problems();
     assert!(
@@ -113,8 +115,9 @@ fn a_page_that_a_mod_draws_has_the_corners_that_it_asks_for(cx: &mut TestAppCont
         "{said:?}"
     );
 
-    // Shown in the page area, it has the corners of the page area again.
+    // Shown in the page area, it has the corners of the page area.
     choose_menu_item("Mods", "Show", cx);
     assert_eq!(setup.web.corner_radius_of(glanced), 10.);
+    assert_eq!(setup.web.corner_radius_of(shown), 0.);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

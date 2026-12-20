@@ -3,6 +3,9 @@
 // close it or open it as a tab. A click on the dimmed part, or Escape, closes it. The data mod
 // `glance` says which tab it shows, and opens and closes this panel through its actions.
 //
+// The card is square, because a page drawn by a mod is: its cut corners would show the page
+// beneath, not the card. The dimming has the corners of the page area, so that those stay round.
+//
 // It moves calmly: it grows and fades in, shrinks and fades out, or grows into the tab. A web
 // page can't fade or grow by itself, so the card is empty while it fades, and the page comes
 // in once the card is still. While the card grows into a tab, the page grows with it.
@@ -27,7 +30,6 @@ const EXPANDING_TAKES = 240;
 const ONE_STEP = 16;
 /** Around the card, while it is open. */
 const MARGIN = 16;
-const CORNER_RADIUS = 12;
 
 /** So that a press on the card or its buttons doesn't close it. */
 const keepPress = (event, cx) => cx.stop_propagation();
@@ -42,16 +44,14 @@ const between = (from, to, share) => from + (to - from) * share;
  * What the card looks like at one moment.
  * @param {"opening" | "open" | "closing" | "expanding"} movement
  * @param {number} share How far it has moved, from 0 to 1, eased.
- * @param {number} cornerOfPages How round the page area is, which the tab will be.
  */
-function lookAt(movement, share, cornerOfPages) {
+function lookAt(movement, share) {
   /** `shown` is 0 when it is gone, and 1 when it is open. */
   const small = (shown) => ({
     shown,
     widthPercent: between(80, 90, shown),
     heightPercent: between(92, 100, shown),
     margin: MARGIN,
-    corner: CORNER_RADIUS,
     showsPage: false,
   });
   switch (movement) {
@@ -66,7 +66,6 @@ function lookAt(movement, share, cornerOfPages) {
         widthPercent: between(90, 100, share),
         heightPercent: 100,
         margin: between(MARGIN, 0, share),
-        corner: between(CORNER_RADIUS, cornerOfPages, share),
         showsPage: true,
       };
     default:
@@ -148,7 +147,7 @@ export default class GlanceCard extends View {
     const tabId = this.tabId ?? glance?.glanceTabId ?? null;
     const theme = getTheme();
     const cornerOfPages = getCornerRadiusOfPages();
-    const look = lookAt(this.movement, easeOut(this.progress), cornerOfPages);
+    const look = lookAt(this.movement, easeOut(this.progress));
     const dimmingHex = Math.round(DIMMING_AT_MOST * look.shown).toString(16).padStart(2, "0");
     const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${dimmingHex}`);
     const close = () => {
@@ -165,11 +164,11 @@ export default class GlanceCard extends View {
       })
       .when(tabId !== null, (area) => area
         .child(div().relative().w(`${look.widthPercent}%`).h(`${look.heightPercent}%`)
-          .child(div().id("glance-card").size_full().rounded(look.corner).overflow_hidden()
+          .child(div().id("glance-card").size_full().overflow_hidden()
             .bg(theme.background).opacity(this.movement === "expanding" ? 1 : look.shown)
             .when(look.shown > 0.5, (card) => card.shadow_lg())
             .on_mouse_down("left", keepPress)
-            .when(look.showsPage, (card) => card.child(TabPage.new(tabId).size_full().rounded(look.corner))))
+            .when(look.showsPage, (card) => card.child(TabPage.new(tabId).size_full())))
           // Beside the card, on a solid background, or the page behind shows through the icons.
           .child(v_flex().absolute().top(0).right(-48).gap(4).p(4).rounded(10)
             .bg(theme.background).shadow_md().opacity(look.shown)

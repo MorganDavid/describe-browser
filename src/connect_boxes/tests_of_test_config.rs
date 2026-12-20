@@ -3875,11 +3875,8 @@ fn the_log_lists_what_happened(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
-    let pages = setup.web.open_tabs();
-    assert!(!pages.is_empty());
-    for page in pages {
-        assert_eq!(setup.web.corner_radius_of(page), 10.);
-    }
+    let shown = setup.find_shown_tab(cx).expect("a tab should be shown");
+    assert_eq!(setup.web.corner_radius_of(shown), 10.);
     let (tabs, left, top) = (
         bounds_of("panel vertical-tabs", cx),
         bounds_of("panel frame-left", cx),
