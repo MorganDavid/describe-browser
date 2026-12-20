@@ -158,11 +158,11 @@ const GROUP_OF_PINNED_ROW = "pinned-tab-row";
  * Which pinned row has the mouse over its part that goes back, or over its button to close it.
  * Only one at a time can. `on_hover` sets them, and the list draws again.
  */
-const partsUnderMouse = { rowWithPartThatGoesBack: null, rowWithCloseButton: null };
+const partsUnderMouse = { rowWithPartThatGoesBack: null };
 
 /**
  * Sets one of `partsUnderMouse`, and draws again if it changed.
- * @param {"rowWithPartThatGoesBack" | "rowWithCloseButton"} part
+ * @param {"rowWithPartThatGoesBack"} part
  */
 function rememberWhetherPartIsUnderMouse(part, id, isUnderMouse, cx) {
   const before = partsUnderMouse[part];
@@ -215,7 +215,9 @@ function renderPinnedTabRowForVerticalTabs(row, { isShown, change }) {
       ? renderPartThatGoesBackToPinnedPage(row, change, isPartThatGoesBackUnderMouse, colorOfRow)
       : div().flex_none().pl(SPACE_BEFORE_ICON).pr(10).child(SiteIcon.new(row.url)))
     .child(renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse))
-    .child(renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMouse, colorOfRow));
+    // A closed pin has no button: it is removed from its right-click menu, or by dragging it out.
+    .when(row.isOpen, (pinnedRow) =>
+      pinnedRow.child(renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMouse, colorOfRow)));
 }
 
 /** "icon /" at the left of the row, whose whole height can be clicked. */
@@ -260,31 +262,20 @@ function renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse) {
 }
 
 /**
- * "−" closes the tab and keeps the pin, and "×" removes a closed pin. Only under the mouse, also
+ * "−" closes the tab and keeps the pin. Only under the mouse, also
  * on the row on screen, and not while the mouse is over the part that goes back.
  */
 function renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMouse, colorOfRow) {
   const theme = getTheme();
-  /** @type {import("gpui-shell").TransitionPolicy} */
-  const fadingIn = { duration: MILLISECONDS_OF_FADING_IN, easing: "ease-out" };
-  const isUnderMouse = partsUnderMouse.rowWithCloseButton === row.id;
-  const mark = row.isOpen
-    ? div().w(14).h(2).rounded(1).bg(theme.muted_foreground)
-    : svg("icons/x.svg").size(14).text_color(theme.muted_foreground);
-  const button = h_flex().id(`close-${row.id}`).relative().size(SIZE_OF_CLOSE_BUTTON)
+  const mark = div().w(14).h(2).rounded(1).bg(theme.muted_foreground);
+  // Its square is only a style under the mouse. Nothing is drawn again for it, so nothing flashes.
+  const button = h_flex().id(`close-${row.id}`).size(SIZE_OF_CLOSE_BUTTON).rounded(6)
     .items_center().justify_center()
-    .tooltip(row.isOpen ? "Close, and keep it pinned" : "Remove")
+    .hover((square) => square.bg(mixColors(theme.foreground, colorOfRow, 0.07)))
+    .tooltip("Close, and keep it pinned")
     .on_click((event, cx) => closeTabInVerticalTabs(row, change, cx))
-    // A square behind the mark, which fades in under the mouse, and goes at once.
-    .child(div().id(`background-of-close-${row.id}`).absolute().top(0).left(0).size_full().rounded(6)
-      .bg(mixColors(theme.foreground, colorOfRow, 0.07))
-      .opacity(isUnderMouse ? 1 : 0)
-      .when(isUnderMouse, (square) => square.transition("opacity", fadingIn)))
     .child(mark);
   return renderWithoutPressOnRow(`place-of-close-${row.id}`, button)
-    // Here, because the tooltip of the button already uses its `on_hover`.
-    .on_hover((isHovered, cx) =>
-      rememberWhetherPartIsUnderMouse("rowWithCloseButton", row.id, isHovered, cx))
     .opacity(0)
     .when(!isPartThatGoesBackUnderMouse, (place) =>
       place.group_hover(GROUP_OF_PINNED_ROW, (style) => style.opacity(1)));
@@ -314,11 +305,12 @@ export function listChoicesForTabInVerticalTabs(row, { all, canArrange, change }
       onChoose: act(() => runAction("tab-organizer.replacePinnedPageWithCurrent", { id })),
     });
   }
-  if (canArrange) {
+  // A tab in a folder goes where its folder is, so it has no choices of its own for that.
+  if (canArrange && row.folder === null) {
     if (row.section !== "favorites") {
       choices.push({ label: "Move to Favorites", icon: "star", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "favorites" })) });
     }
-    if (row.section !== "pinned" || row.folder !== null) {
+    if (row.section !== "pinned") {
       choices.push({ label: "Move to Pinned", icon: "pin", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "pinned" })) });
     }
     if (row.section !== "normal") {

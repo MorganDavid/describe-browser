@@ -216,7 +216,7 @@ const STEPS = [
     id: "keep_a_pinned_tab_and_its_page",
     title: "Keep a pinned tab and its page",
     todo: "Open example.com in a new tab, right-click it and choose “Move to Pinned”. Click its link. Point at the icon before the “/”, click it, and move the mouse. Click the link again, right-click the tab and choose “Replace Pinned URL with Current”. Then point at the row, press its −, move the mouse, and click the row.",
-    expected: "After the link, the row shows “icon / title”. Over the icon, the left of the row darkens, the “/” goes, and “Back to Pinned URL” shows below the title. The click takes it back to example.com, and no row moves with the mouse afterwards. After Replace there is no “/”. The − shows only while the mouse is over the row. After −, the row stays, dimmed, nothing moves with the mouse, and the click opens the page you pinned.",
+    expected: "After the link, the row shows “icon / title”. Over the icon, the left of the row darkens, the “/” goes, and “Back to Pinned URL” shows below the title. The click takes it back to example.com, and no row moves with the mouse afterwards. After Replace there is no “/”. The − shows only while the mouse is over the row. After −, the row stays, dimmed and with no button, nothing moves with the mouse, and the click opens the page you pinned. Right-click a tab in a folder: it has no Move to Favorites, Move to Pinned or Unpin.",
   },
   {
     id: "put_a_tab_in_a_folder",
