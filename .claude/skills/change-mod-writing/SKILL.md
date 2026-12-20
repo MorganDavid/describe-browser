@@ -158,6 +158,10 @@ Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its 
 - To start with it hidden, add `"hidden": true` too.
 - How near and how fast can't be changed.
 
+An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
+- `"goesUnderPanel"` stays put, and the sliding panel is drawn over it. `"movesWithPanel"` moves it aside, to stay beside the sliding panel; only corners can.
+- Defaults: `"fullPage"` goes under, a corner moves with the panel, and `center` stays above everything, unless it is `"goesUnderPanel"`.
+
 ### Actions
 
 Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLastClosedTab`. The browser gives view mods some, such as `showOrHidePanel` and `openFloatingPanel`. Never write one with such a name yourself.
@@ -414,7 +418,7 @@ The mod starts again after a restart, so put what should stay in a data mod. `re
 `TabPage.new(tab.id)` from `core/ui` draws the web page of a tab wherever a view mod puts it: in a floating panel, beside another page, or in a docked panel. Give it a size like any `div`. Use it for a preview over the page, such as a glance, or for two pages side by side.
 
 - **The tab in front** is the one that shortcuts such as Cmd+W, Cmd+R and Cmd+F act on, and that an address bar shows: `getTabInFront()` in `core/tabs`. It is the shown tab, unless someone clicked in a page that a mod draws, or the mod called `putTabInFront(id)`. Showing a tab, or closing the one in front, makes the shown tab the one in front again.
-- **A page over the page:** put the mod in `floating` with `"position": "pages"` and `"closeOnClickOutside": false`. It gets exactly the page area. Draw the dimmed page and the card yourself.
+- **A page over the page:** put the mod in `floating` with `"position": "fullPage"` and `"closeOnClickOutside": false`. It covers the web page exactly, and acts like part of it: it never moves, and a panel that slides in, such as with `autoShowOnHoverIfHidden`, slides over it. Draw the dimmed page and the card yourself.
 - **Open the tab with `openTab(url, { show: false })`** in an action or event, never in `init()`: a floating panel's mod starts with the browser.
 - **Its corners are square**, also with `.rounded()`. Only the page in the page area has round corners.
 - **Something that covers the page area**, such as a dimmed layer, needs the page area's corners, or it covers them: `.rounded(getCornerRadiusOfPages())` from `core/window`.

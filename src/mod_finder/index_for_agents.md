@@ -117,7 +117,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Another tab's page over the page, such as a glance at a link, or two pages side by side
 
-- Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "pages"`
+- Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
 - Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`
 - To keep such a tab out of the tab list, give it a `label` in `openTab()`, and leave those out in the list's `main.js`
 - Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`
