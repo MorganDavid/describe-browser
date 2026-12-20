@@ -17,6 +17,8 @@ export const PLACE_AFTER_EVERYTHING = "end";
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  * @typedef {{ id: string, part: "before" | "after" | "inside" }} Target
+ * @typedef {{ type: "tab" | "folder", id: string, folder?: string | null, pinned: boolean }} DraggedItem
+ *   All that a drop needs of an item.
  */
 
 /**
@@ -68,7 +70,7 @@ export function moveInHorizontalTabs(plan) {
  * nothing can go there. Pinned ones stay first, so they only change places with each other, and
  * nothing else can go before them. One that you drag behind the others, or in a normal folder,
  * isn't pinned any more.
- * @param {Item[]} items Every tab and folder, in order.
+ * @param {DraggedItem[]} items Every tab and folder, in order.
  * @param {string | null} heldId
  * @param {Target | null} target
  * @returns {{ id: string, after: string | null, folder: string | null, section: "normal" | null } | null}
