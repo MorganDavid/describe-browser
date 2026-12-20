@@ -26,7 +26,7 @@ A config is one folder that says how the whole browser looks and behaves. The us
 - `settings.json` names the config in use, as `"config"`.
 - A new user has `configs/my-config/`, a copy of the template that they chose the first time. The browser then showed them `mod://how-to-modify-browser`. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
-- The templates are `vertical-tabs`, `horizontal-tabs`, `windows-98`, which works like `horizontal-tabs` and looks like Internet Explorer on Windows 98, and `arc`, which works like `vertical-tabs` with a lavender theme of its own. A new user is offered only the first two. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
+- The templates are `vertical-tabs`, `horizontal-tabs`, `windows-98`, which works like `horizontal-tabs` and looks like Internet Explorer on Windows 98, and `arc`, which is like Arc: `vertical-tabs` with a lavender theme of its own, and Glance, where Shift-click on a link shows its page in a card over this one (mods `glance` and `glance-card`). A new user is offered only the first two, and `arc` isn't in Mods → New Config from Template, because its `config.json` says `"inNewConfigFromTemplateMenu": false`. For something like Arc, copy it from `reference/templates/arc/`, as below, and remove that line from the copy. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
 - To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
 - To rename a config, change `name` in its `config.json`. Leave its folder as it is.
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, and can't be edited. Ask which config the user wants, or start one.
@@ -121,11 +121,28 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `tab-organizer` in `configs/<config>/mods/tab-organizer/`, which is a link at first. Its `AGENTS.md` says how to replace it with the code
 - Read first: `reference/app-mods/tab-organizer/main.js`
 
+### Pinned tabs, favorites and folders in the tab list
+
+- Every config shares one arrangement of tabs, in `tab-organizer`. Each tab and folder has a section:
+  - `favorites`: tiles at the top of a vertical list
+  - `pinned`: tabs and folders above the line. Drop a tab on the line to pin it
+  - `normal`: everything below the line
+- A favorite or pinned tab keeps its pinned page, and stays in the list, closed, when its tab closes
+- A tab can be given a name, with `tab-organizer.renameTab`, which lists show instead of the title of its page. In a vertical list, double-click a tab or folder, or choose Rename in its menu. A pin keeps its name when its page changes and when it closes
+- A tab in a folder has the section of its folder
+- `readFromDataMod("tab-organizer", "items")` has all that a list draws of each tab: `url`, `title`, `live`, `label`, `isOpen`, `pinnedPage` and `hasLeftPinnedPage`, from one moment. A list draws only that, and never joins it with `getOpenTabs()`, or a tab looks wrong for a moment
+- Edit how a list shows and changes them: `configs/<config>/mods/vertical-tabs/main.js` or `horizontal-tabs/main.js`
+- Edit what is remembered: `tab-organizer`, as in "Where new tabs go in the list"
+- Read first:
+  - `reference/component-library/tab-list-for-vertical-tabs.js`: the rows, the menu and dropping, as in Arc
+  - `reference/component-library/tab-list-for-horizontal-tabs.js`: a row of tabs, where favorites and pinned are the same, and closed pins are hidden
+  - the actions in `reference/app-mods/tab-organizer/main.js`
+
 ### Another tab's page over the page, such as a glance at a link, or two pages side by side
 
 - Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
 - Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`
-- To keep such a tab out of the tab list, give it a `label` in `openTab()`, and leave those out in the list's `main.js`
+- To keep such a tab out of the tab list, give it a `label` in `openTab()`, and leave those out in the list's `main.js`, with the `label` of its row
 - Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`
 
 ### Where links open, which tab is next after closing one, where downloads go
@@ -198,7 +215,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 ### Data mods
 
-- `tab-organizer`: the order, folders and pins of tabs
+- `tab-organizer`: the order, folders and sections of tabs (favorites, pinned, normal), the pinned page of each pin, names given to tabs, and pins whose tab closed
 - `history`: visited pages and closed tabs. Its query `pages` has each page once, those visited most and most lately first, for suggestions. `visits` has each visit, the last first
 - `downloads`: asks where to save each file, and remembers them
 

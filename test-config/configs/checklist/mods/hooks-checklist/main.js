@@ -213,10 +213,22 @@ const STEPS = [
     expected: "Pinned tabs are tiles at the top. A line shows where the tile will go.",
   },
   {
+    id: "keep_a_pinned_tab_and_its_page",
+    title: "Keep a pinned tab and its page",
+    todo: "Open example.com in a new tab, right-click it and choose “Move to Pinned”. Click its link. Point at the icon before the “/”, click it, and move the mouse. Click the link again, right-click the tab and choose “Replace Pinned URL with Current”. Then point at the row, press its −, move the mouse, and click the row.",
+    expected: "After the link, the row shows “icon / title”. Over the icon, the left of the row darkens, the “/” goes, and “Back to Pinned URL” shows below the title. The click takes it back to example.com, and no row moves with the mouse afterwards. After Replace there is no “/”. The − shows only while the mouse is over the row. After −, the row stays, dimmed and with no button, nothing moves with the mouse, and the click opens the page you pinned. Right-click a tab in a folder: it has no Move to Favorites, Move to Pinned or Unpin.",
+  },
+  {
     id: "put_a_tab_in_a_folder",
     title: "Put a tab in a folder",
     todo: "Press the folder at the bottom left. Click its name, change it and press Enter. Drag a tab onto it, and click it.",
     expected: "The tab moves in below the folder, and is hidden when you click it.",
+  },
+  {
+    id: "rename_tabs_and_folders",
+    title: "Rename tabs and folders",
+    todo: "Double-click a tab, type a name and press Enter. Right-click it, choose “Move to Pinned”, then click a link on its page. Right-click it, choose “Rename”, type something and press Escape. Double-click a folder, type a name and click the page. Then double-click the tab again, delete its name and press Enter.",
+    expected: "A double-click turns the title into a text field, and moves no row, also after Enter. The name stays after the link, and Escape keeps it. The folder keeps the name you typed, and stays open or closed as it was. With no name, the tab shows the title of its page again.",
   },
   {
     id: "reopen_a_closed_tab",
@@ -750,7 +762,7 @@ const STEPS = [
     id: "make_a_new_config_from_a_template",
     title: "Make a new config from a template",
     todo: "Choose Mods → New Config from Template → Horizontal tabs…, read what it says, and press Create. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
-    expected: "The menu also has Windows 98 and Arc style. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
+    expected: "The menu also has Windows 98, and not Arc style. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
   },
   {
     id: "the_search_box_follows_the_last_tab",

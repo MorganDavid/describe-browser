@@ -16,6 +16,10 @@
       "description": "What it is like, in plain words.",
       "type": "string"
     },
+    "inNewConfigFromTemplateMenu": {
+      "description": "Only read in the app's own templates. `false` leaves the template out of Mods → New Config from Template. It is still in `reference/templates/`, to copy from. Remove it from a copy: it does nothing there.",
+      "type": "boolean"
+    },
     "theme": {
       "description": "The names of two files in the config's `themes/`, or of the built-in ones, without `.json`. The browser starts with the light one. A view mod can switch with `setAppearance()` of `core/theme`.",
       "type": "object",

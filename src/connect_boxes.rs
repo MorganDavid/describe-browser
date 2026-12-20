@@ -2012,6 +2012,26 @@ export default class Field extends View {
         cx.run_until_parked();
     }
 
+    /// Two presses close together, as GPUI tells of them.
+    pub(super) fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        for click_count in [1, 2] {
+            cx.simulate_event(gpui::MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(gpui::MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+            });
+            cx.run_until_parked();
+        }
+    }
+
     /// Something a mod does when it is clicked, that a test can see.
     fn opens(address: &str) -> String {
         test_mod("", &format!("core.openTab('{address}');"))
@@ -3264,12 +3284,13 @@ export default {
 
     /// A view that shows the list of `tab-organizer` in one line, from left to right.
     /// It does `work` when its left half is clicked, and reports the list when its
-    /// right half is. Tabs are numbers, in the order they were opened. `*` is a pin.
+    /// right half is. Tabs are numbers, in the order they were opened. `*` is a favorite, `^` is
+    /// pinned, and a pin whose tab closed is `~`. A folder in Pinned is `^name/`.
     fn horizontal_tabs(work: &str) -> String {
         format!(
             r#"import {{ View, div }} from "gpui-kit";
 import {{ h_flex }} from "gpui-base";
-import {{ getOpenTabs, getShownTab, navigateTab, closeTab }} from "core/tabs";
+import {{ getOpenTabs, getShownTab, navigateTab, closeTab, openTab }} from "core/tabs";
 import {{ runAction }} from "core/actions";
 import {{ readFromDataMod }} from "core/data";
 const act = (action, options) => runAction(`tab-organizer.${{action}}`, options);
@@ -3279,8 +3300,9 @@ export default class HorizontalTabs extends View {{
     const {{ data }} = readFromDataMod("tab-organizer", "items");
     const items = data ?? [];
     const folders = Object.fromEntries(items.filter((item) => item.type === "folder").map((item) => [item.id, item.name]));
-    const describe = (item) => item.type === "folder" ? `${{item.name}}/`
-      : `${{item.pinned ? "*" : ""}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{tabs.indexOf(item.id)}}`;
+    const mark = (item) => ({{ favorites: "*", pinned: "^", normal: "" }})[item.section];
+    const describe = (item) => item.type === "folder" ? `${{mark(item)}}${{item.name}}/`
+      : `${{item.folder ? "" : mark(item)}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{item.isOpen ? tabs.indexOf(item.id) : "~"}}`;
     const list = items.map(describe).join(" ");
     return h_flex().size_full()
       .child(div().id("work").flex_1().h_full().on_click((event, cx) => {{
@@ -3358,11 +3380,11 @@ export default class HorizontalTabs extends View {{
                 "3 Work/ Work/1 Work/2 Work/0",
             ),
             (
-                r#"await act("setPinned", { tabId: tabs[2], on: true });"#,
+                r#"await act("setSection", { id: tabs[2], section: "favorites" });"#,
                 "*2 3 Work/ Work/1 Work/0",
             ),
             (
-                r#"await act("setPinned", { tabId: tabs[0], on: true });"#,
+                r#"await act("setSection", { id: tabs[0], section: "favorites" });"#,
                 "*2 *0 3 Work/ Work/1",
             ),
             // Pinned ones stay first, and others stay behind them.
@@ -3379,7 +3401,7 @@ export default class HorizontalTabs extends View {{
                 "*0 3 Work/ Work/2 Work/1",
             ),
             (
-                r#"await act("setPinned", { tabId: tabs[0], on: false });"#,
+                r#"await act("setSection", { id: tabs[0], section: "normal" });"#,
                 "0 3 Work/ Work/2 Work/1",
             ),
             (
@@ -3391,7 +3413,10 @@ export default class HorizontalTabs extends View {{
                 r#"const gone = "01a26ee6-8ca9-7398-bac9-1dcc54545f92";
                    await act("move", { id: gone }); await act("move", { id: tabs[0], folder: gone });
                    await act("removeFolder", { id: gone }); await act("renameFolder", { id: gone, name: "a" });
-                   await act("setPinned", { tabId: gone, on: true });"#,
+                   await act("setSection", { id: gone, section: "pinned" });
+                   await act("showPin", { id: gone }); await act("goBackToPinnedPage", { id: gone });
+                   await act("replacePinnedPageWithCurrent", { id: gone }); await act("forgetTab", { id: gone });
+                   await act("renameTab", { id: gone, name: "a" });"#,
                 "0 3 Home/ Home/2 Home/1",
             ),
         ] {
@@ -3498,7 +3523,7 @@ export default class HorizontalTabs extends View {{
             wait_until_saves_are_noticed(cx);
         };
         let row = middle_of_row;
-        let (rename, remove) = (184., 212.);
+        let remove = 212.;
 
         // Pin and Unpin are in the menu. A pinned tab is a tile at the top.
         choose_in_menu(2, 60., row(2) + 18., cx);
@@ -3516,8 +3541,7 @@ export default class HorizontalTabs extends View {{
         cx.simulate_input("Work");
         press_keys("enter", cx);
         assert_eq!(arrangement(&setup, cx), "Work/ 2 0 1 3");
-        click_at(rename, row(0), cx);
-        click_at(150., row(0), cx);
+        double_click(point(px(150.), px(row(0))), cx);
         cx.simulate_input("ing");
         press_keys("escape", cx);
         assert_eq!(arrangement(&setup, cx), "Work/ 2 0 1 3");
@@ -3568,13 +3592,63 @@ export default class HorizontalTabs extends View {{
     }
 
     #[gpui::test]
+    fn pins_stay_when_their_tabs_close_and_folders_can_be_pinned(cx: &mut TestAppContext) {
+        let (setup, cx) = open_both_views(cx);
+        let closed_pin = r#"items.find((item) => item.type === "tab" && !item.isOpen).id"#;
+        for (work, expected) in [
+            (
+                r#"await act("setSection", { id: tabs[1], section: "pinned" });"#,
+                "^1 0 2 3",
+            ),
+            (
+                r#"await act("createFolder", { name: "Work", section: "pinned" });"#,
+                "^Work/ ^1 0 2 3",
+            ),
+            (
+                r#"await act("move", { id: tabs[2], folder: idOf("Work") });"#,
+                "^Work/ Work/2 ^1 0 3",
+            ),
+            // Pins stay, in their places. Normal tabs go.
+            (
+                "closeTab(tabs[2]); closeTab(tabs[1]); closeTab(tabs[3]);",
+                "^Work/ Work/~ ^~ 0",
+            ),
+            // A normal folder keeps no closed tabs.
+            (
+                r#"await act("setSection", { id: idOf("Work"), section: "normal" });"#,
+                "^~ Work/ 0",
+            ),
+            (
+                &format!(r#"await act("forgetTab", {{ id: {closed_pin} }});"#),
+                "Work/ 0",
+            ),
+            // A tab opened from a pin isn't one.
+            (
+                r#"await act("setSection", { id: tabs[0], section: "favorites" });
+                   openTab("https://example.com/", { openerId: tabs[0] });"#,
+                "*0 1 Work/",
+            ),
+        ] {
+            assert_eq!(rearrange(work, &setup, cx), expected, "{work}");
+            assert!(setup.take_problems().is_empty(), "{work}");
+        }
+        rearrange(
+            r#"await act("setSection", { id: idOf("Work"), section: "favorites" });"#,
+            &setup,
+            cx,
+        );
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("a folder can't be a favorite"), "{text}");
+    }
+
+    #[gpui::test]
     fn places_of_closed_tabs_are_remembered_but_not_forever(cx: &mut TestAppContext) {
         let (setup, cx) = open_both_views(cx);
         rearrange(r#"await act("move", { id: tabs[3] });"#, &setup, cx);
         let closed = (0..600).map(|position| {
             let fields = serde_json::json!({
                 "type": "tab", "tabId": uuid::Uuid::now_v7().to_string(), "folder": null,
-                "pinned": false, "position": position,
+                "section": "normal", "position": position,
             });
             (None, fields.as_object().unwrap().clone())
         });

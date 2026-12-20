@@ -188,7 +188,9 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`, and `SystemTrafficLightButtons`, where the window buttons go.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free.
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free. How a list of tabs reads and changes `tab-organizer`. Both only reshape its `items`, and read `getOpenTabs()` only without `tab-organizer`:
+  - `tab-list-for-vertical-tabs.js`: favorites, pinned and normal, pinned pages, closed pins, the menu of a tab, and what a drop means. `renderTabRowForVerticalTabs` draws a row and its button to close it. A pinned row is as in Arc: "icon / title" once it has left its pinned page, "Back to Pinned URL" while the mouse is over the icon, and "−" only while the mouse is over the row. A tab's `title` is the name it was given with `tab-organizer.renameTab`, if it has one, and `name` says which. A row also has `url`, `live` and `label`, and `leaveOut` gets a row: `(row) => row.label === "glance"`. The list itself turns a title into a `TextField` on a double-click: use `click_count` of `on_mouse_down`, and hold nothing for dragging then
+  - `tab-list-for-horizontal-tabs.js`: for a row of tabs. Favorites and pinned tabs are both `pinned`, and closed pins are left out. A tab's `title` is its name, if it was given one
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
@@ -293,6 +295,17 @@ export default class BookmarksList extends View {
 5. **Use only theme colours**, with `getTheme()` inside `render()`.
 6. **State on `this` is lost** when the mod reloads or the browser closes. What must stay goes in a data mod.
 7. **Put work that isn't drawing in a data mod**, such as reacting to a download. It would stop when the panel is removed.
+8. **Never `cx.stop_propagation()` in an `on_click` inside something that can be dragged.** It hides the release from everything around it, which then still thinks it is held. Wrap the button, and stop both the press and the click on the wrapper, as `ListRow`'s end slot does.
+
+### A view draws from one snapshot
+
+A query's result and the browser's facts change at different moments. A view that joins them by ID shows a mix for a frame, such as a pin that vanishes, or that looks like a normal tab.
+
+- **A data mod and browser facts about the same things** (the same IDs): the data mod does the join, in its query, and the view only reads its result. `tab-organizer`'s `items` already has each tab's `url`, `title` and `live`, so a list of tabs never reads `getOpenTabs()` beside it.
+- **Two data mods about the same things**: a sign that one fact has two owners. Merge them into one data mod. They can't join each other, and the view shouldn't.
+- **Unrelated things**, such as tabs and downloads: join them in the view.
+
+Checking only how something ends misses what is wrong for one frame. Think through each step in between.
 
 ### Drawing
 
