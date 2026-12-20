@@ -7,7 +7,7 @@
 // The list itself draws the rows, tiles and folders where it likes. A horizontal list reads the
 // same data in its own way, with `tab-list-for-horizontal-tabs.js`.
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import { closeTab, getOpenTabs, openTab, reloadTab, showTab } from "core/tabs";
@@ -118,47 +118,173 @@ export function closeTabInVerticalTabs(row, change, cx) {
 }
 
 /**
- * A row for a tab or a closed pin, with its own button to close it. Dimmed if it has no page.
+ * A row for a tab or a closed pin. Dimmed if it has no page. A pin looks as in Arc, and others are
+ * a `ListRow`, with their own button to close them.
  * @param {TabRow} row
  * @param {{ isShown: boolean, change: Change }} options
  */
 export function renderTabRowForVerticalTabs(row, { isShown, change }) {
-  const { id } = row;
-  const listRow = ListRow.new(id).start(renderStartOfTabRow(row, change)).label(row.title)
-    .selected(isShown)
-    .end_on_hover(renderCloseButton(row, change))
-    .on_click((event, cx) => showTabInVerticalTabs(row, change, cx));
+  const content = row.section === "normal"
+    ? renderNormalTabRowForVerticalTabs(row, { isShown, change })
+    : renderPinnedTabRowForVerticalTabs(row, { isShown, change });
   const hasNoPage = !row.isOpen || row.tab?.live === "unloaded";
-  return hasNoPage ? div().opacity(OPACITY_OF_TAB_WITHOUT_PAGE).child(listRow) : listRow;
+  return hasNoPage ? div().opacity(OPACITY_OF_TAB_WITHOUT_PAGE).child(content) : content;
 }
 
-/** The icon, or "icon /" with an icon that goes back to the pinned page. */
-function renderStartOfTabRow(row, change) {
-  if (!row.hasLeftPinnedPage) return SiteIcon.new(row.url);
+function renderNormalTabRowForVerticalTabs(row, { isShown, change }) {
+  return ListRow.new(row.id).start(SiteIcon.new(row.url)).label(row.title)
+    .selected(isShown)
+    .end_on_hover(IconButton.new(`close-${row.id}`, "x").small().tooltip("Close")
+      .on_click((event, cx) => closeTabInVerticalTabs(row, change, cx)))
+    .on_click((event, cx) => showTabInVerticalTabs(row, change, cx));
+}
+
+// How a pinned row looks, measured in a recording of Arc.
+const HEIGHT_OF_PINNED_ROW = 36;
+const CORNERS_OF_PINNED_ROW = 10;
+const SPACE_BEFORE_ICON = 10;
+/** The part at the left that goes back to the pinned page. It darkens under the mouse. */
+const WIDTH_OF_PART_THAT_GOES_BACK = 35;
+const SPACE_AFTER_ICON_AND_BEFORE_SLASH = 4;
+/** Under the mouse, the title moves up, to make room for "Back to Pinned URL" below it. */
+const HOW_FAR_TITLE_MOVES_UP = 7;
+const SIZE_OF_CLOSE_BUTTON = 24;
+const MILLISECONDS_OF_FADING_IN = 100;
+/** The name of the group of a pinned row, so that its "−" shows only under the mouse. */
+const GROUP_OF_PINNED_ROW = "pinned-tab-row";
+
+/**
+ * Which pinned row has the mouse over its part that goes back, or over its button to close it.
+ * Only one at a time can. `on_hover` sets them, and the list draws again.
+ */
+const partsUnderMouse = { rowWithPartThatGoesBack: null, rowWithCloseButton: null };
+
+/**
+ * Sets one of `partsUnderMouse`, and draws again if it changed.
+ * @param {"rowWithPartThatGoesBack" | "rowWithCloseButton"} part
+ */
+function rememberWhetherPartIsUnderMouse(part, id, isUnderMouse, cx) {
+  const before = partsUnderMouse[part];
+  if (isUnderMouse) partsUnderMouse[part] = id;
+  else if (before === id) partsUnderMouse[part] = null;
+  if (partsUnderMouse[part] !== before) cx.notify();
+}
+
+/** A colour between two others: `amount` 0 is `under`, 1 is `color`. */
+function mixColors(color, under, amount) {
+  const read = (hex, at) => parseInt(hex.slice(at, at + 2), 16);
+  const channel = (at) => Math.round(read(color, at) * amount + read(under, at) * (1 - amount))
+    .toString(16).padStart(2, "0");
+  return /** @type {`#${string}`} */ (`#${channel(1)}${channel(3)}${channel(5)}`);
+}
+
+/**
+ * Something that can be clicked inside a row. It stops the press as well as the click, so that the
+ * row neither shows its tab nor starts to be dragged. Only stopping the click would also hide the
+ * release from the list, which then still thinks the row is held, and drags it at the next move of
+ * the mouse. `content` is inside, so that it hears of the press and the click first.
+ */
+function renderWithoutPressOnRow(id, content) {
+  const keepToItself = (event, cx) => cx.stop_propagation();
+  return div().id(id).flex_none().on_mouse_down("left", keepToItself).on_click(keepToItself)
+    .child(content);
+}
+
+/**
+ * As in Arc: "icon / title" once it has left its pinned page. The mouse over the icon darkens the
+ * left of the row, hides the "/", and shows "Back to Pinned URL" below the title. A click there
+ * goes back. "−" shows only under the mouse, and closes the tab but keeps the pin.
+ */
+function renderPinnedTabRowForVerticalTabs(row, { isShown, change }) {
   const theme = getTheme();
-  // Pulled left by its padding, so that the icon is where those of other rows are.
-  return h_flex().flex_none().items_center().gap(3).ml(-3)
-    // No background of its own, also on the selected row. Only under the mouse, so that it shows
-    // that it can be clicked.
-    .child(div().id(`back-to-pinned-page-${row.id}`).flex_none().p(3).rounded(5).cursor_pointer()
-      .hover((icon) => icon.bg(theme.border))
-      .tooltip("Back to Pinned URL")
-      .on_click((event, cx) => {
-        // Not a click on the row as well.
-        cx.stop_propagation();
-        change(cx, () => runAction("tab-organizer.goBackToPinnedPage", { id: row.id }));
-      })
-      .child(SiteIcon.new(row.pinnedPage.url)))
-    .child(div().flex_none().text_color(theme.muted_foreground).child("/"))
-    .child(SiteIcon.new(row.url));
+  // Nothing tells it when the part goes away, after a click on it took the row back.
+  if (!row.hasLeftPinnedPage && partsUnderMouse.rowWithPartThatGoesBack === row.id) {
+    partsUnderMouse.rowWithPartThatGoesBack = null;
+  }
+  const isPartThatGoesBackUnderMouse = partsUnderMouse.rowWithPartThatGoesBack === row.id;
+  // The part that goes back is only under the mouse while the row is too, which then has `accent`.
+  const colorOfRow = isShown ? theme.background : theme.accent;
+  return h_flex().id(row.id).group(GROUP_OF_PINNED_ROW).relative().flex_none().w_full()
+    .h(HEIGHT_OF_PINNED_ROW).rounded(CORNERS_OF_PINNED_ROW).pr(6).items_center()
+    .when(isShown, (pin) => pin.bg(theme.background)
+      .shadow([{ y: 1, blur: 2, color: "#00000014" }]))
+    .when(!isShown, (pin) => pin.hover((style) => style.bg(theme.accent)))
+    .on_click((event, cx) => showTabInVerticalTabs(row, change, cx))
+    .child(row.hasLeftPinnedPage
+      ? renderPartThatGoesBackToPinnedPage(row, change, isPartThatGoesBackUnderMouse, colorOfRow)
+      : div().flex_none().pl(SPACE_BEFORE_ICON).pr(10).child(SiteIcon.new(row.url)))
+    .child(renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse))
+    .child(renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMouse, colorOfRow));
 }
 
-/** "−" keeps a pin, and "×" closes a tab or removes a closed pin. */
-function renderCloseButton(row, change) {
-  const isOpenPin = row.isOpen && row.section !== "normal";
-  const tooltip = !row.isOpen ? "Remove" : isOpenPin ? "Close, and keep it pinned" : "Close";
-  return IconButton.new(`close-${row.id}`, isOpenPin ? "minus" : "x").small().tooltip(tooltip)
-    .on_click((event, cx) => closeTabInVerticalTabs(row, change, cx));
+/** "icon /" at the left of the row, whose whole height can be clicked. */
+function renderPartThatGoesBackToPinnedPage(row, change, isUnderMouse, colorOfRow) {
+  const theme = getTheme();
+  const part = h_flex().id(`back-to-pinned-page-${row.id}`).w(WIDTH_OF_PART_THAT_GOES_BACK)
+    .h(HEIGHT_OF_PINNED_ROW).pl(SPACE_BEFORE_ICON).items_center().rounded_l(CORNERS_OF_PINNED_ROW)
+    .when(isUnderMouse, (part) => part.bg(mixColors(theme.foreground, colorOfRow, 0.05)))
+    .on_hover((isHovered, cx) =>
+      rememberWhetherPartIsUnderMouse("rowWithPartThatGoesBack", row.id, isHovered, cx))
+    .on_click((event, cx) => {
+      partsUnderMouse.rowWithPartThatGoesBack = null;
+      change(cx, () => runAction("tab-organizer.goBackToPinnedPage", { id: row.id }));
+    })
+    .child(SiteIcon.new(row.url))
+    .child(div().flex_none().ml(SPACE_AFTER_ICON_AND_BEFORE_SLASH).text_size(15)
+      .text_color(mixColors(theme.muted_foreground, colorOfRow, 0.5))
+      .opacity(isUnderMouse ? 0 : 1)
+      .child("/"));
+  return renderWithoutPressOnRow(`place-of-back-to-pinned-page-${row.id}`, part).mr(3);
+}
+
+/** The title, and "Back to Pinned URL" below it, which fades in while it can be clicked. */
+function renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse) {
+  const isMovedUp = isPartThatGoesBackUnderMouse;
+  const fadingIn = { duration: MILLISECONDS_OF_FADING_IN, easing: "ease-out" };
+  const title = div().id(`title-of-${row.id}`).relative().top(isMovedUp ? -HOW_FAR_TITLE_MOVES_UP : 0)
+    // It moves only on the way there. Back, it jumps, as in Arc.
+    .when(isMovedUp, (title) => title.transition("top", fadingIn))
+    .child(div().truncate().child(row.title))
+    .when(row.hasLeftPinnedPage, (title) => title.child(
+      div().id(`back-to-pinned-page-label-${row.id}`).absolute().top("100%").left(0).right(0)
+        .truncate().text_size(11).text_color(getTheme().muted_foreground)
+        .opacity(isMovedUp ? 1 : 0)
+        .when(isMovedUp, (label) => label.transition("opacity", fadingIn))
+        .child("Back to Pinned URL")));
+  return div().id(`place-of-title-of-${row.id}`).flex_1().min_w_0().h_full().flex().flex_col()
+    .justify_center()
+    .child(title);
+}
+
+/**
+ * "−" closes the tab and keeps the pin, and "×" removes a closed pin. Only under the mouse, also
+ * on the row on screen, and not while the mouse is over the part that goes back.
+ */
+function renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMouse, colorOfRow) {
+  const theme = getTheme();
+  const isUnderMouse = partsUnderMouse.rowWithCloseButton === row.id;
+  const mark = row.isOpen
+    ? div().w(14).h(2).rounded(1).bg(theme.muted_foreground)
+    : svg("icons/x.svg").size(14).text_color(theme.muted_foreground);
+  const button = h_flex().id(`close-${row.id}`).relative().size(SIZE_OF_CLOSE_BUTTON)
+    .items_center().justify_center()
+    .tooltip(row.isOpen ? "Close, and keep it pinned" : "Remove")
+    .on_click((event, cx) => closeTabInVerticalTabs(row, change, cx))
+    // A square behind the mark, which fades in under the mouse, and goes at once.
+    .child(div().id(`background-of-close-${row.id}`).absolute().top(0).left(0).size_full().rounded(6)
+      .bg(mixColors(theme.foreground, colorOfRow, 0.07))
+      .opacity(isUnderMouse ? 1 : 0)
+      .when(isUnderMouse, (square) => square.transition("opacity", {
+        duration: MILLISECONDS_OF_FADING_IN, easing: "ease-out",
+      })))
+    .child(mark);
+  return renderWithoutPressOnRow(`place-of-close-${row.id}`, button)
+    // Here, because the tooltip of the button already uses its `on_hover`.
+    .on_hover((isHovered, cx) =>
+      rememberWhetherPartIsUnderMouse("rowWithCloseButton", row.id, isHovered, cx))
+    .opacity(0)
+    .when(!isPartThatGoesBackUnderMouse, (place) =>
+      place.group_hover(GROUP_OF_PINNED_ROW, (style) => style.opacity(1)));
 }
 
 /**

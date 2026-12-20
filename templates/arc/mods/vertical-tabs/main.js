@@ -53,6 +53,9 @@ const PIXELS_BEFORE_DRAGGING = 5;
 const MARGIN = 10;
 const GAP_BETWEEN_FAVORITES = 8;
 const FOLDER_INDENT = 16;
+/** Around each row, in its place. Together they are the room between two rows. */
+const SPACE_ABOVE_ROW = 3;
+const SPACE_BELOW_ROW = 2;
 /** How round the corners of a row of the list are. */
 const ROW_ROUNDING = 8;
 
@@ -132,10 +135,8 @@ export default class VerticalTabs extends View {
           .when(sections.favorites.length > 0, (list) =>
             list.child(this.renderFavorites(sections.favorites, shownId)))
           .when(sections.favorites.length === 0 && isHoldingTab, (list) => list.child(
-            this.renderPlaceForFirst(PLACE_FOR_FIRST_FAVORITE, "star", "Drop here for a favorite")))
+            this.renderPlaceForFirstFavorite()))
           .children(pinned.map((item) => this.renderItem(item, canArrange, shownId)))
-          .when(pinned.length === 0 && held !== undefined, (list) => list.child(
-            this.renderPlaceForFirst(PLACE_FOR_FIRST_PINNED_TAB, "pin", "Drop here to pin")))
           .when(canArrange, (list) => list.child(this.renderLineBetweenPinnedAndOthers(pinned)))
           .child(div().id("place-new-tab").relative().on_mouse_down("left", keepPress)
             .child(ListRow.new("new-tab").icon("plus").label("New tab")
@@ -163,14 +164,22 @@ export default class VerticalTabs extends View {
         }));
   }
 
-  /** Pinned ones above it, others below. Dropping on it pins at the end. */
+  /**
+   * Pinned ones above it, others below. Dropping on it pins at the end, also when nothing is pinned
+   * yet. It lights up while that is where a drop goes.
+   */
   renderLineBetweenPinnedAndOthers(pinned) {
+    const theme = getTheme();
     const lastPinned = pinned.filter((item) => item.type === "folder" || item.folder === null).at(-1);
     /** @type {{ id: string, part: "before" | "after" | "inside" }} */
     const target = lastPinned ? { id: lastPinned.id, part: "after" } : { id: PLACE_FOR_FIRST_PINNED_TAB, part: "inside" };
-    return div().id("line-between-pinned-and-others").flex_none().py(8)
+    const isAimedAt = this.target?.id === target.id && this.target?.part === target.part;
+    // As high either way, so that nothing below it moves.
+    return div().id("line-between-pinned-and-others").flex_none().py(isAimedAt ? 7 : 8)
       .on_mouse_move((event, cx) => this.aim(target, cx))
-      .child(div().h(1).mx(6).bg(getTheme().border));
+      .child(isAimedAt
+        ? div().h(3).rounded(2).bg(theme.ring)
+        : div().h(1).mx(6).bg(theme.border));
   }
 
   /** A copy of what is held, under the mouse. Among the pins, it looks like one. */
@@ -205,18 +214,18 @@ export default class VerticalTabs extends View {
     return div().absolute().rounded(1).bg(getTheme().ring);
   }
 
-  /** Where the first favorite or pinned tab goes, while you drag a tab and there is none. */
-  renderPlaceForFirst(id, icon, text) {
+  /** Where the first favorite goes, while you drag a tab and there is none. */
+  renderPlaceForFirstFavorite() {
     const theme = getTheme();
+    const id = PLACE_FOR_FIRST_FAVORITE;
     const isAimedAt = this.target?.id === id;
-    return h_flex().id(id).flex_none().h(id === PLACE_FOR_FIRST_FAVORITE ? 48 : 36)
-      .mb(id === PLACE_FOR_FIRST_FAVORITE ? 14 : 0).gap(8).items_center().justify_center().rounded(12)
+    return h_flex().id(id).flex_none().h(48).mb(14).gap(8).items_center().justify_center().rounded(12)
       .border_1().border_dashed().border_color(isAimedAt ? theme.ring : theme.input)
       .when(isAimedAt, (zone) => zone.bg(theme.accent))
       .text_size(12).text_color(theme.muted_foreground)
       .on_mouse_move((event, cx) => this.aim({ id, part: "inside" }, cx))
-      .child(svg(`icons/${icon}.svg`).size(14).text_color(theme.muted_foreground))
-      .child(text);
+      .child(svg("icons/star.svg").size(14).text_color(theme.muted_foreground))
+      .child("Drop here for a favorite");
   }
 
   /** What the address bar had, because there is none in the layout. */
@@ -285,7 +294,8 @@ export default class VerticalTabs extends View {
       : this.renderLine().h(2).left(0).right(0).bottom(-1);
     return div().id(`place-${item.id}`).relative()
       .when(isTile, (place) => place.flex_1().min_w_0())
-      .when(!isTile, (place) => place.flex_none().py(1))
+      // 5 between rows, as in Arc.
+      .when(!isTile, (place) => place.flex_none().pt(SPACE_ABOVE_ROW).pb(SPACE_BELOW_ROW))
       .when(item.folder !== null && item.type === "tab", (place) => place.pl(FOLDER_INDENT))
       .when(this.held === item.id && this.isDragging, (place) => place.opacity(0.35))
       .when(!canArrange, (place) => place.on_mouse_down("left", keepPress))
@@ -329,7 +339,7 @@ export default class VerticalTabs extends View {
   renderMenuMark(item) {
     const theme = getTheme();
     const isTile = item.section === "favorites";
-    return div().absolute().top(isTile ? 0 : 1).bottom(isTile ? 0 : 1).right(0)
+    return div().absolute().top(isTile ? 0 : SPACE_ABOVE_ROW).bottom(isTile ? 0 : SPACE_BELOW_ROW).right(0)
       .left(item.folder !== null && item.type === "tab" ? FOLDER_INDENT : 0)
       .rounded(isTile ? 12 : ROW_ROUNDING)
       .border(1.5).border_color(mix(theme.ring, theme.background, 0.75));

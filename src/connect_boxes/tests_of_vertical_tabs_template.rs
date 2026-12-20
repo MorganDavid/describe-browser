@@ -4,7 +4,10 @@
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
 use crate::{browser::WebsiteData, tabs::TabId, temporary_folder::TemporaryFolder};
-use gpui::{TestAppContext, VisualTestContext, point, px};
+use gpui::{
+    Hsla, Modifiers, MouseButton, Pixels, Point, ScaledPixels, TestAppContext, VisualTestContext,
+    point, px,
+};
 
 const TABS: &str = "panel vertical-tabs";
 
@@ -371,21 +374,46 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     let pinned_row = find_site_icon(pinned_page, cx).unwrap();
     assert!(pinned_row.origin.y < row.origin.y, "{pinned_row:?} {row:?}");
 
-    // "icon / icon title". The first icon goes back to the pinned page.
+    // "icon / title", with the icon of the page that it is on, where the icon was.
     setup.web.set_url(tab, other_page, cx);
-    let after_slash = find_site_icon(other_page, cx).unwrap();
-    assert!(after_slash.origin.x > pinned_row.origin.x);
-    click(pinned_row.center(), cx);
+    let icon = find_site_icon(other_page, cx).unwrap();
+    assert_eq!(icon.origin, pinned_row.origin);
+    assert!(find_site_icon(pinned_page, cx).is_none());
+    // "−" shows only while the mouse is over the row, also on the row on screen.
+    let (title, close) = (icon.center() + point(px(80.), px(0.)), point(right_of_rows(cx) - px(18.), icon.center().y));
+    move_mouse(icon.center() + point(px(0.), px(60.)), cx);
+    assert!(!is_close_mark_shown(cx));
+    move_mouse(title, cx);
+    assert!(is_close_mark_shown(cx));
+    assert_eq!(color_under(icon.origin - point(px(5.), px(0.)), cx), color_under(title, cx));
+    // Over the icon, the left of the row darkens, "−" goes, and "Back to Pinned URL" shows. A
+    // click there goes back to the pinned page, and drags nothing.
+    move_mouse(icon.center(), cx);
+    assert!(!is_close_mark_shown(cx));
+    assert_ne!(color_under(icon.origin - point(px(5.), px(0.)), cx), color_under(title, cx));
+    click(icon.center(), cx);
     wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.calls(tab).last().unwrap(), &format!("load {pinned_page}"));
     setup.web.set_url(tab, pinned_page, cx);
     assert!(find_site_icon(other_page, cx).is_none());
+    assert_nothing_is_dragged_after_click(pinned_page, icon.center(), cx);
 
-    // Cmd+W closes it, and its row stays. A click opens its pinned page again.
+    // "−" closes it, and its row stays. So does Cmd+W.
+    move_mouse(title, cx);
+    click(close, cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(setup.web.open_tabs().is_empty());
+    assert_nothing_is_dragged_after_click(pinned_page, close, cx);
+    press_keys("escape", cx);
+    click(title, cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
     press_keys("cmd-w", cx);
     wait_until_saves_are_noticed(cx);
     assert!(setup.web.open_tabs().is_empty());
     press_keys("escape", cx);
+
+    // A click opens its pinned page again.
     let closed = find_site_icon(pinned_page, cx).expect("the closed pin");
     click(closed.center() + point(px(40.), px(0.)), cx);
     wait_until_saves_are_noticed(cx);
@@ -400,4 +428,48 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.calls(reopened).last().unwrap(), &format!("load {pinned_page}"));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+fn move_mouse(to: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(to, None, Modifiers::default());
+    cx.run_until_parked();
+}
+
+/// The right edge of the rows, inside the margin of the list.
+fn right_of_rows(cx: &mut VisualTestContext) -> Pixels {
+    bounds_of(TABS, cx).right() - px(10.)
+}
+
+/// Whether the "−" of a pin is drawn: a dash of 14 × 2.
+fn is_close_mark_shown(cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        let is_near = |length: ScaledPixels, wanted: f32| (length.0 - wanted * scale).abs() < 0.5;
+        window.painted_quads().iter().any(|quad| {
+            is_near(quad.bounds.size.width, 14.)
+                && is_near(quad.bounds.size.height, 2.)
+                && !quad.background.is_transparent()
+        })
+    })
+}
+
+/// The colour on top of everything else at a point of the window, as it was last drawn.
+fn color_under(at: Point<Pixels>, cx: &mut VisualTestContext) -> Hsla {
+    let in_tabs = at - bounds_of(TABS, cx).origin;
+    color_at(TABS, f32::from(in_tabs.x), f32::from(in_tabs.y), cx)
+}
+
+/// A click on a part of a row mustn't leave the row held: then it would follow the mouse, and
+/// move where the button next goes up. The row of `url` stays where it is.
+fn assert_nothing_is_dragged_after_click(url: &str, clicked: Point<Pixels>, cx: &mut VisualTestContext) {
+    let before = find_site_icon(url, cx).expect("the row");
+    for down in [10., 20., 30., 40.] {
+        move_mouse(clicked + point(px(0.), px(down)), cx);
+    }
+    assert_eq!(find_site_icon(url, cx), Some(before), "the row was dragged");
+    let none = Modifiers::default();
+    cx.simulate_mouse_up(clicked + point(px(0.), px(40.)), MouseButton::Left, none);
+    cx.run_until_parked();
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(find_site_icon(url, cx), Some(before), "the row was dropped somewhere else");
 }
