@@ -397,6 +397,68 @@ fn a_link_for_a_new_tab_opens_in_a_glance(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// `tab-organizer` leaves a tab with `isLeftOutOfTabLists` out of the list, and Ctrl+Tab and
+/// closing a tab skip it. A tab with only a `hiddenTabKind` is an ordinary tab of the list.
+#[gpui::test]
+fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
+    cx: &mut TestAppContext,
+) {
+    // Named before `glance`, so that it is asked first.
+    let opener_of_left_out_tabs = r#"export default { decisions: {
+      "link.onPressDecision"({ url }) {
+        if (url.includes("left-out")) return { where: "backgroundTab", url, newTabIsLeftOutOfTabLists: true };
+        if (url.includes("only-kind")) return { where: "backgroundTab", url, newHiddenTabKind: "only-kind" };
+      },
+    } };"#;
+    let folder = TemporaryFolder::new();
+    write_config_from_template(&folder, "vertical-tabs");
+    write_mod_of_kind(&folder, "data", "a-left-out-tab", opener_of_left_out_tabs);
+    let (setup, cx) = open_in(folder, cx);
+    open_first_tab_from_search_box(cx);
+    let first = setup.web.open_tabs()[0];
+    setup.web.set_url(first, "https://first.example/", cx);
+    open_tab_from_search_box("last.example", cx);
+    let last = newest_tab(&setup);
+    setup.web.set_url(last, "https://last.example/", cx);
+    press_keys("ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+
+    let mut open_from_first = |url: &str, cx: &mut VisualTestContext| {
+        let press = LinkPress {
+            url: url.into(),
+            modifiers: Modifiers::default(),
+            mouse_button: Some(MouseButton::Left),
+            wants_new_tab: false,
+        };
+        setup.web.press_link(first, press, cx);
+        wait_until_saves_are_noticed(cx);
+        let tab = newest_tab(&setup);
+        setup.web.set_url(tab, url, cx);
+        wait_until_saves_are_noticed(cx);
+        tab
+    };
+    // Each goes below `first` and the tabs opened from it before, so the order is first, left
+    // out, only a kind, last.
+    let left_out = open_from_first("https://left-out.example/", cx);
+    let only_kind = open_from_first("https://only-kind.example/", cx);
+    assert_eq!(setup.web.open_tabs().len(), 4);
+    assert!(find_site_icon("https://only-kind.example/", cx).is_some());
+    assert!(find_site_icon("https://left-out.example/", cx).is_none());
+
+    press_keys("ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(only_kind));
+    press_keys("ctrl-shift-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    press_keys("ctrl-shift-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(last));
+
+    // The tab after `last` is `first`, and the left-out tab was never viewed.
+    press_keys("cmd-w", cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(left_out));
+    assert!(setup.web.is_open(left_out));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 #[gpui::test]
 #[should_panic(expected = "not implemented")]
 fn the_frame_beside_the_tabs_moves_the_window_with_the_tabs_hidden(cx: &mut TestAppContext) {
