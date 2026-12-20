@@ -308,10 +308,10 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
             mouse_button: Some(MouseButton::Left),
             wants_new_tab: false,
         };
-        let before = setup.web.open_tabs();
+        let before = setup.web.open_tabs().len();
         setup.web.press_link(page, press, cx);
-        // Not yet: the page opens once the card is in place, so that it loads at the card's width.
-        assert_eq!(setup.web.open_tabs(), before);
+        // At once, from the decision: the page loads while the card rises.
+        assert_eq!(setup.web.open_tabs().len(), before + 1);
     };
     let glanced_tab = || {
         let glanced = newest_tab(&setup);
@@ -337,13 +337,13 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
     };
     let pages = bounds_of("pages", cx);
 
-    // The card rises empty, and its page opens when it is in place. Until then, keys are about
+    // The card rises empty, and draws the page when it is in place. Until then, keys are about
     // the page behind.
     shift_click(cx);
-    wait(100, cx);
-    assert_eq!(newest_tab(&setup), page);
-    wait(300, cx);
     let glanced = glanced_tab();
+    wait(100, cx);
+    assert!(find_card(glanced, cx).is_none(), "the page can't move with the card");
+    wait(300, cx);
     let card = find_card(glanced, cx).expect("the card should be over the page");
     // 90% as wide as the page area, and as high but for a margin, in the middle.
     let wide = card.size.width / pages.size.width;
@@ -406,6 +406,84 @@ fn a_link_for_a_new_tab_is_glanced_at(cx: &mut TestAppContext) {
     assert_eq!(setup.web.open_tabs().len(), before);
     click(Modifiers::command(), cx);
     assert!(find_card(cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Shift-clicks a link in `tab`, and waits until the card is still.
+fn shift_click_and_wait(setup: &Setup, tab: TabId, url: &str, cx: &mut VisualTestContext) {
+    let press = LinkPress {
+        url: url.into(),
+        modifiers: Modifiers::shift(),
+        mouse_button: Some(MouseButton::Left),
+        wants_new_tab: false,
+    };
+    setup.web.press_link(tab, press, cx);
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+}
+
+/// A link in a glance opens in the same card, and never in a second glance.
+#[gpui::test]
+fn a_link_in_a_glance_opens_in_the_card(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    shift_click_and_wait(&setup, page, ORDINARY_LINK, cx);
+    let glanced = newest_tab(&setup);
+    let tabs = setup.web.open_tabs();
+    let link = "https://example.com/?in-the-glance";
+    shift_click_and_wait(&setup, glanced, link, cx);
+    assert_eq!(setup.web.open_tabs(), tabs);
+    assert_eq!(setup.web.calls(glanced).last().unwrap(), &format!("follow {link}"));
+    let name = format!("page of tab {glanced}");
+    assert!(cx.debug_bounds(Box::leak(name.into_boxed_str())).is_some());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Cmd+L is about the glance while it is open, so a typed address opens in the card.
+#[gpui::test]
+fn an_address_is_typed_into_a_glance(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    shift_click_and_wait(&setup, page, ORDINARY_LINK, cx);
+    let glanced = newest_tab(&setup);
+    let calls_of_page = setup.web.calls(page).len();
+    press_keys("cmd-l", cx);
+    cx.simulate_input("typed.example");
+    press_keys("enter", cx);
+    cx.run_until_parked();
+    assert_eq!(setup.web.calls(glanced).last().unwrap(), "load https://typed.example");
+    assert_eq!(setup.web.calls(page).len(), calls_of_page);
+    press_keys("escape", cx);
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(!setup.web.is_open(glanced));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Ctrl+Tab and Ctrl+Shift+Tab go to the tabs of the list, never to a glance's tab, which is
+/// below the tab it came from.
+#[gpui::test]
+fn ctrl_tab_skips_a_glance(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    press_open_two_tabs(cx);
+    let tabs = setup.web.open_tabs();
+    let [below_page, _] = tabs[tabs.len() - 2..] else {
+        panic!("two tabs should have opened");
+    };
+    press_keys("ctrl-shift-tab", cx);
+    press_keys("ctrl-shift-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    shift_click_and_wait(&setup, page, ORDINARY_LINK, cx);
+    let glanced = newest_tab(&setup);
+    assert_ne!(glanced, page);
+    press_keys("ctrl-tab", cx);
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(!setup.web.is_open(glanced));
+    assert_eq!(setup.find_shown_tab(cx), Some(below_page));
+    press_keys("ctrl-shift-tab", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(page));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

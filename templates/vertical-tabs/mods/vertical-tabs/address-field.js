@@ -1,10 +1,11 @@
 // A copy of `address-field.js` from the component library, for a narrow panel. It shows only the
-// website until you click it, and then the whole address.
+// website until you click it, and then the whole address. It is about the tab in front: a glance,
+// while one is open, or else the tab on screen.
 
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { getShownTab, showTab } from "core/tabs";
+import { getShownTab, getTabInFront, putTabInFront, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
 
@@ -36,7 +37,7 @@ export class AddressField {
 
   render() {
     const theme = getTheme();
-    if (!this.isTyping) this.showText(shorten(getShownTab()));
+    if (!this.isTyping) this.showText(shorten(getTabInFront()));
     return v_flex().flex_none().gap(4)
       .child(h_flex().id("address").h(36).px(4).items_center().rounded(10)
         .bg(this.isTyping ? theme.background : theme.secondary)
@@ -68,7 +69,7 @@ export class AddressField {
   showWholeAddress() {
     if (this.isTyping) return;
     this.isTyping = true;
-    this.showText(getShownTab()?.url ?? "");
+    this.showText(getTabInFront()?.url ?? "");
   }
 
   startTyping(cx) {
@@ -111,13 +112,16 @@ export class AddressField {
 
   giveKeyboardToPage(cx) {
     this.stopTyping(cx);
-    const tab = getShownTab();
-    if (tab) showTab(tab.id);
+    const tab = getTabInFront();
+    if (!tab) return;
+    // A tab in front that isn't on screen, such as a glance, stays where it is.
+    if (tab.id === getShownTab()?.id) showTab(tab.id);
+    else putTabInFront(tab.id);
   }
 
   openTypedText(cx) {
     const text = this.field.value();
-    const tabId = getShownTab()?.id ?? null;
+    const tabId = getTabInFront()?.id ?? null;
     this.giveKeyboardToPage(cx);
     cx.spawn(async (cx) => {
       try {

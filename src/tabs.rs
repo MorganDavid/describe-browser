@@ -65,9 +65,12 @@ pub struct Tab {
     /// The tab that this one was opened from. It may have closed since. Not saved, so
     /// `None` after a restart.
     pub opener: Option<TabId>,
-    /// A word that the mod that opened it chose, such as "glance", for other mods to read.
-    /// The browser doesn't look at it. Not saved, so `None` after a restart.
-    pub label: Option<String>,
+    /// A kind that a mod gave the tab, such as "glance", for other mods to read. Users never
+    /// see it. The browser doesn't look at it. Not saved, so `None` after a restart.
+    pub hidden_tab_kind: Option<String>,
+    /// Lists of tabs skip it, as `tab-organizer` decides, such as a glance's tab. Set by a mod.
+    /// The browser doesn't look at it. Not saved, so `false` after a restart.
+    pub is_left_out_of_tab_lists: bool,
 }
 
 /// What a tab has in it, which follows from its address.
@@ -144,7 +147,8 @@ impl TabStore {
         id: TabId,
         url: String,
         opener: Option<TabId>,
-        label: Option<String>,
+        hidden_tab_kind: Option<String>,
+        is_left_out_of_tab_lists: bool,
         cx: &mut App,
     ) {
         self.tabs.push(Tab {
@@ -157,7 +161,8 @@ impl TabStore {
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,
-            label,
+            hidden_tab_kind,
+            is_left_out_of_tab_lists,
         });
         publish(Key::Tab(id), cx);
         publish(Key::Tabs, cx);
@@ -232,7 +237,7 @@ mod tests {
             let mut tabs = TabStore::default();
             let (behind, over, other) = (TabId::new(), TabId::new(), TabId::new());
             for id in [behind, over, other] {
-                tabs.add(id, "https://example.com".into(), None, None, cx);
+                tabs.add(id, "https://example.com".into(), None, None, false, cx);
             }
             assert_eq!(tabs.in_front(), None);
             tabs.show(Some(behind), cx);

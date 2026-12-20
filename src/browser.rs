@@ -210,6 +210,10 @@ pub enum LinkDecision {
         place: LinkPlace,
         /// The link's own address, or another.
         url: String,
+        /// The `hidden_tab_kind` of the tab that the link opens. Only with a new tab.
+        new_hidden_tab_kind: Option<String>,
+        /// The `is_left_out_of_tab_lists` of the tab that the link opens. Only with a new tab.
+        new_tab_is_left_out_of_tab_lists: bool,
     },
 }
 
@@ -310,8 +314,10 @@ pub struct NewTab {
     pub opener: Option<TabId>,
     /// Otherwise it loads in the background, and what is on screen stays.
     pub show: bool,
-    /// See `Tab::label`.
-    pub label: Option<String>,
+    /// See `Tab::hidden_tab_kind`.
+    pub hidden_tab_kind: Option<String>,
+    /// See `Tab::is_left_out_of_tab_lists`.
+    pub is_left_out_of_tab_lists: bool,
 }
 
 impl NewTab {
@@ -322,7 +328,8 @@ impl NewTab {
             url: url.into(),
             opener: None,
             show: true,
-            label: None,
+            hidden_tab_kind: None,
+            is_left_out_of_tab_lists: false,
         }
     }
 }
@@ -455,9 +462,26 @@ impl Browser {
 
     /// What to call the tabs that show mods, by the IDs of the mods. Call this again when
     /// any of them changes.
-    /// See `Tab::label`. `None` removes it.
-    pub fn set_label(&mut self, tab: TabId, label: Option<String>, cx: &mut Context<Self>) {
-        self.tabs.update(tab, cx, |tab| tab.label = label);
+    /// See `Tab::hidden_tab_kind`. `None` removes it.
+    pub fn set_hidden_tab_kind(
+        &mut self,
+        tab: TabId,
+        hidden_tab_kind: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs.update(tab, cx, |tab| tab.hidden_tab_kind = hidden_tab_kind);
+    }
+
+    /// See `Tab::is_left_out_of_tab_lists`.
+    pub fn set_tab_is_left_out_of_tab_lists(
+        &mut self,
+        tab: TabId,
+        is_left_out_of_tab_lists: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs.update(tab, cx, |tab| {
+            tab.is_left_out_of_tab_lists = is_left_out_of_tab_lists
+        });
     }
 
     pub fn set_titles_of_mods(&mut self, titles: HashMap<String, String>, cx: &mut Context<Self>) {
@@ -949,14 +973,22 @@ impl Browser {
             url,
             opener,
             show,
-            label,
+            hidden_tab_kind,
+            is_left_out_of_tab_lists,
         } = new_tab;
         self.note_who_sent_it(id, cause.clone(), cx);
         let title = match ShownInTab::at_address(&url) {
             ShownInTab::Mod(mod_id) => Some(self.title_of_mod(mod_id)),
             ShownInTab::WebPage => None,
         };
-        self.tabs.add(id, url, opener, label, cx);
+        self.tabs.add(
+            id,
+            url,
+            opener,
+            hidden_tab_kind,
+            is_left_out_of_tab_lists,
+            cx,
+        );
         if let Some(title) = title {
             self.tabs.update(id, cx, |tab| {
                 tab.title = title;
@@ -1049,7 +1081,8 @@ impl Browser {
                     url,
                     opener: Some(opener),
                     show: true,
-                    label: None,
+                    hidden_tab_kind: None,
+                    is_left_out_of_tab_lists: false,
                 };
                 match self.put_in_window(id, page, None, window, cx) {
                     Ok(()) => {
@@ -1168,6 +1201,8 @@ impl Browser {
         let as_the_website_meant = LinkDecision::Open {
             place: press.default_place(),
             url: press.url.clone(),
+            new_hidden_tab_kind: None,
+            new_tab_is_left_out_of_tab_lists: false,
         };
         let decision = decision.unwrap_or_else(|| as_the_website_meant.clone());
         let what = Happened::LinkPressed {
@@ -1180,7 +1215,13 @@ impl Browser {
             return link.follow();
         }
         drop(link);
-        let LinkDecision::Open { place, url } = decision else {
+        let LinkDecision::Open {
+            place,
+            url,
+            new_hidden_tab_kind,
+            new_tab_is_left_out_of_tab_lists,
+        } = decision
+        else {
             return;
         };
         let opened = match place {
@@ -1189,6 +1230,8 @@ impl Browser {
                 let new_tab = NewTab {
                     opener: Some(tab),
                     show: place == LinkPlace::NewTab,
+                    hidden_tab_kind: new_hidden_tab_kind,
+                    is_left_out_of_tab_lists: new_tab_is_left_out_of_tab_lists,
                     ..NewTab::with_url(&url)
                 };
                 self.open(new_tab, Cause::page(), window, cx)
