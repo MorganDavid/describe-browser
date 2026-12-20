@@ -271,15 +271,19 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             let caller = caller.clone();
             move |arguments| {
                 let url = read_address("openTab", arguments, 0)?;
-                let [show, opener, label] =
-                    read_options("openTab", arguments, 1, ["show", "openerId", "label"])?;
+                let [show, opener, hidden_tab_kind] = read_options(
+                    "openTab",
+                    arguments,
+                    1,
+                    ["show", "openerId", "hiddenTabKind"],
+                )?;
                 let new_tab = NewTab {
                     show: read_switch("openTab", "show", show)?.unwrap_or(true),
                     opener: match opener {
                         None | Some(HostValue::Null) => None,
                         Some(opener) => Some(understand_tab_id("openTab", opener)?),
                     },
-                    label: read_label("openTab", label)?,
+                    hidden_tab_kind: read_hidden_tab_kind("openTab", hidden_tab_kind)?,
                     ..NewTab::with_url(&url)
                 };
                 let id = new_tab.id.to_string();
@@ -289,13 +293,13 @@ fn make_core_tabs(caller: Caller) -> HostModule {
                 Ok(id.into())
             }
         })
-        .function("setTabLabel", {
+        .function("setHiddenTabKind", {
             let caller = caller.clone();
             move |arguments| {
-                let tab = read_tab_id("setTabLabel", arguments, 0)?;
-                let label = read_label("setTabLabel", arguments.get(1))?;
-                caller.request("setTabLabel", move |browser, _, _, cx| {
-                    browser.set_label(tab, label, cx);
+                let tab = read_tab_id("setHiddenTabKind", arguments, 0)?;
+                let hidden_tab_kind = read_hidden_tab_kind("setHiddenTabKind", arguments.get(1))?;
+                caller.request("setHiddenTabKind", move |browser, _, _, cx| {
+                    browser.set_hidden_tab_kind(tab, hidden_tab_kind, cx);
                     Ok(())
                 })
             }
@@ -607,20 +611,23 @@ fn plain_tab(tab: &Tab) -> HostValue {
         Some(opener) => plain.field("openerId", opener.to_string()),
         None => plain,
     };
-    match &tab.label {
-        Some(label) => plain.field("label", label.as_str()),
+    match &tab.hidden_tab_kind {
+        Some(hidden_tab_kind) => plain.field("hiddenTabKind", hidden_tab_kind.as_str()),
         None => plain,
     }
     .into()
 }
 
-/// A tab's label: text, or `null` or nothing for none.
-fn read_label(function: &str, label: Option<&HostValue>) -> Result<Option<String>, HostError> {
-    match label {
+/// A tab's `hiddenTabKind`: text, or `null` or nothing for none.
+pub(crate) fn read_hidden_tab_kind(
+    function: &str,
+    hidden_tab_kind: Option<&HostValue>,
+) -> Result<Option<String>, HostError> {
+    match hidden_tab_kind {
         None | Some(HostValue::Null) => Ok(None),
-        Some(HostValue::Str(label)) => Ok(Some(label.to_string())),
+        Some(HostValue::Str(hidden_tab_kind)) => Ok(Some(hidden_tab_kind.to_string())),
         Some(other) => Err(HostError::new(format!(
-            "{function}() takes a label as text, or null for none, but got {}",
+            "{function}() takes a hiddenTabKind as text, or null for none, but got {}",
             other.describe()
         ))),
     }

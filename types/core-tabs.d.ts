@@ -31,11 +31,11 @@ declare module "core/tabs" {
      */
     readonly openerId?: string;
     /**
-     * A word that a mod gave the tab, such as `"glance"`, so that other mods can treat it
-     * differently: a list of tabs may leave it out. It is there as soon as the tab is. Missing if
-     * there is none, and after a restart.
+     * A kind that a mod gave the tab, such as `"glance"`, so that other mods can treat it
+     * differently. Users never see it, and the browser doesn't look at it. It is there as soon as
+     * the tab is. Missing if there is none, and after a restart.
      */
-    readonly label?: string;
+    readonly hiddenTabKind?: string;
   }
 
   // These work anywhere. Your view draws again by itself when tabs change.
@@ -74,11 +74,11 @@ declare module "core/tabs" {
     show?: boolean,
     /** The `id` of the tab it is opened from. */
     openerId?: string | null,
-    /** See `label` of `Tab`. */
-    label?: string | null,
+    /** See `hiddenTabKind` of `Tab`. */
+    hiddenTabKind?: string | null,
   }): string;
-  /** Gives a tab another label, or none with `null`. See `label` of `Tab`. */
-  export function setTabLabel(id: string, label: string | null): void;
+  /** Gives a tab another kind, or none with `null`. See `hiddenTabKind` of `Tab`. */
+  export function setHiddenTabKind(id: string, hiddenTabKind: string | null): void;
   export function showTab(id: string, options?: {
     /** `false` leaves the keyboard where it is. Default: `true`, so the page gets it. */
     focusPage?: boolean,

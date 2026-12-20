@@ -37,7 +37,7 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
  * @property {string} title Its name, or the title of its page, or of its pinned page if it is
  *   closed. Never empty.
  * @property {"none" | "loading" | "ready" | "unloaded" | null} live As `Tab.live`. `null` if it is closed.
- * @property {string | null} label As `Tab.label`, such as `"glance"`, or `null`.
+ * @property {string | null} hiddenTabKind As `Tab.hiddenTabKind`, such as `"glance"`, or `null`.
  * @property {boolean} hasLeftPinnedPage Draw it as "icon / title".
  * @typedef {{ type: "folder", id: string, name: string, section: "pinned" | "normal" }} FolderRow
  * @typedef {TabRow | FolderRow} Row
@@ -55,7 +55,7 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
  * `null`), every open tab is a normal row.
  * @param {readonly any[] | null} items
  * @param {{ leaveOut?: (row: TabRow) => boolean }} [options] Tabs that the list doesn't show, such
- *   as a glance: `(row) => row.label === "glance"`.
+ *   as a glance: `(row) => row.hiddenTabKind === "glance"`.
  * @returns {Sections}
  */
 export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {}) {
@@ -81,7 +81,7 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
 function listOpenTabsAsNormalItems() {
   return getOpenTabs().map((tab) => ({
     type: "tab", id: tab.id, folder: null, section: "normal", pinnedPage: null, name: null,
-    isOpen: true, url: tab.url, title: tab.title || tab.url, live: tab.live, label: tab.label ?? null,
+    isOpen: true, url: tab.url, title: tab.title || tab.url, live: tab.live, hiddenTabKind: tab.hiddenTabKind ?? null,
     hasLeftPinnedPage: false,
   }));
 }
@@ -93,7 +93,7 @@ function makeTabRow(item) {
     type: "tab", id: item.id, folder: item.folder ?? null, section,
     pinnedPage: section === "normal" ? null : item.pinnedPage ?? null,
     isOpen: item.isOpen !== false, url: item.url ?? "", name: item.name || null,
-    title: item.title || "New tab", live: item.live ?? null, label: item.label ?? null,
+    title: item.title || "New tab", live: item.live ?? null, hiddenTabKind: item.hiddenTabKind ?? null,
     hasLeftPinnedPage: item.hasLeftPinnedPage === true,
   };
 }

@@ -21,7 +21,7 @@ import { v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import { readFromDataMod } from "core/data";
 import { closeFloatingPanel } from "core/panel";
-import { getOpenTabs, putTabInFront, setTabLabel, showTab } from "core/tabs";
+import { getOpenTabs, putTabInFront, setHiddenTabKind, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { getCornerRadiusOfPages } from "core/window";
 import { IconButton, TabPage } from "core/ui";
@@ -166,7 +166,7 @@ export default class GlanceCard extends View {
 
   async becomeTheTab(tabId) {
     // An ordinary tab now, which lists of tabs show.
-    setTabLabel(tabId, null);
+    setHiddenTabKind(tabId, null);
     await showTab(tabId);
     closeFloatingPanel();
   }
