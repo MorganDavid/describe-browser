@@ -6,6 +6,7 @@ import { h_flex } from "gpui-base";
 import { Button } from "core/ui";
 import { getAppearanceChoice, setAppearance } from "core/theme";
 
+/** @type {Array<["system" | "light" | "dark", string]>} */
 const appearanceChoices = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 
 export default class ThemeTogglePanel extends View {
