@@ -327,6 +327,10 @@ renderBackButton() {
 - **If a file is missing or can't be read**, there is a gray box in its place, and `check` names the file. It is right again as soon as the file is there.
 - Only files in that folder work, not an address on the web. If the user has no file yet, ask for one, or draw a simple SVG yourself. Don't claim that a drawing of yours is the original.
 
+### Moving and fading
+
+Use `.transition("opacity", { duration: 200, easing: "ease-out" })`, or `"top"`, `"left"`, `"width"` or `"height"`, and change the value in `render()`. GPUI animates it without running your code at each frame. Only pixels move, not percentages. Don't animate with `cx.timer.every()`: running `render()` at each frame costs CPU and stutters.
+
 ### Rotating an icon
 
 To make an icon rotate, add `.rotates(isOn)` to an `Icon` or `IconButton`. It rotates while `isOn` is true, then slows down and stops upright. Only icons can rotate, not text, buttons or boxes. Don't use a timer for it.
@@ -414,7 +418,8 @@ The mod starts again after a restart, so put what should stay in a data mod. `re
 - **Open the tab with `openTab(url, { show: false })`** in an action or event, never in `init()`: a floating panel's mod starts with the browser.
 - **Its corners are square**, also with `.rounded()`. Only the page in the page area has round corners.
 - **Something that covers the page area**, such as a dimmed layer, needs the page area's corners, or it covers them: `.rounded(getCornerRadiusOfPages())` from `core/window`.
-- **The page is on top of what is drawn before it.** It can't fade or turn. What is drawn after it covers it. To make it appear calmly, fade or grow an empty box in the colour of the theme with `cx.timer.every(16, …)`, and draw the page once the box is still. It can grow with its box, but a heavy page may lag. The `glance-card` mod in the browser's test config does all three.
+- **The page is on top of what is drawn before it.** It can't fade or turn. What is drawn after it covers it. To make it appear calmly, move or fade an empty box in the colour of the theme, and draw the page once the box is still. The `glance-card` mod in the browser's test config does this.
+- **Open its tab once you know its size**, such as when the box is still. A page chooses its layout when it loads, at the size of the page area, and changes it when it is drawn narrower.
 - **The tab on screen** is in the page area, so its `TabPage` is an empty box.
 - **An unloaded tab has no page.** Then it is an empty box until `loadTab(id)` or `putTabInFront(id)`. A page that is drawn isn't unloaded.
 - **It is an ordinary tab**, so it is in the tab list. To hide it there, open it with a label, `openTab(url, { show: false, label: "glance" })`, and leave out tabs with that `label` in the list. The label is there from the tab's first moment, so the list never shows it. A data mod's answer would come too late, and the tab would flash in the list. `setTabLabel(id, null)` makes it ordinary again.
