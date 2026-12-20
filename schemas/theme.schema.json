@@ -77,6 +77,10 @@
         "behind_page_web_view": {
           "$ref": "#/$defs/color",
           "description": "What shows where the page isn't: in its rounded corners, when layout.json gives it a cornerRadius, and for a moment beside it while it resizes. Mods can't draw there, because the page is a web view of macOS over everything behind it. Draw a frame around a rounded page in this colour. Without one, it is surface."
+        },
+        "dimmed": {
+          "$ref": "#/$defs/color",
+          "description": "Over what goes back behind something in front, such as the page behind a glance. Mods say how much it covers. Without one, it is black, in dark themes too."
         }
       },
       "required": ["background", "foreground", "primary"],

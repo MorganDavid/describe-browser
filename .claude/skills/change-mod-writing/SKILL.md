@@ -160,6 +160,7 @@ render() {
 - It is `renderWindowDragArea()`, so the frame moves the window, also when the tabs are hidden.
 - Along an edge on a line that can be dragged, it is a resize handle instead. So the strip between the tabs and the page resizes the tabs, and the pointer changes up to the edge of the page, where the line seems to be.
 - To change the colour, set `behind_page_web_view` in the theme, not in the mod.
+- To dim what is behind something, such as the page behind a card, use the theme's `dimmed` with `.opacity()`.
 - To remove the frame, take out its entries and `"cornerRadius"`.
 
 ### Show a hidden panel when the mouse is at its edge
