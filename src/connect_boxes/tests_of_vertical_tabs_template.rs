@@ -397,6 +397,268 @@ fn a_link_for_a_new_tab_opens_in_a_glance(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// The page of the first tab, which glances are opened from. A second tab is below it.
+const PAGE_BEHIND_GLANCE: &str = "https://first.example/";
+const GLANCED_LINK: &str = "https://example.com/?glanced";
+
+/// The template with two tabs, the first on screen, as `PAGE_BEHIND_GLANCE`. Returns the first.
+fn open_vertical_tabs_for_glances(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext, TabId) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let first = setup.web.open_tabs()[0];
+    setup.web.set_url(first, PAGE_BEHIND_GLANCE, cx);
+    open_tab_from_search_box("second.example", cx);
+    setup.web.set_url(newest_tab(&setup), "https://second.example/", cx);
+    press_keys("ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    (setup, cx, first)
+}
+
+/// A Shift-click on a link in `tab`, after which nothing has run yet but the decision.
+fn shift_click_link(setup: &Setup, tab: TabId, url: &str, cx: &mut VisualTestContext) {
+    let press = LinkPress {
+        url: url.into(),
+        modifiers: Modifiers::shift(),
+        mouse_button: Some(MouseButton::Left),
+        wants_new_tab: false,
+    };
+    setup.web.press_link(tab, press, cx);
+}
+
+/// The tab of the glance: the open one that isn't one of `before`.
+fn find_new_tab(setup: &Setup, before: &[TabId]) -> Option<TabId> {
+    let tabs = setup.web.open_tabs();
+    tabs.into_iter().find(|tab| !before.contains(tab))
+}
+
+/// Where the card draws the page of `tab`, if it does.
+fn find_page_in_card(tab: TabId, cx: &mut VisualTestContext) -> Option<gpui::Bounds<Pixels>> {
+    let name = format!("page of tab {tab}");
+    cx.debug_bounds(Box::leak(name.into_boxed_str()))
+}
+
+/// Runs one task, or else lets 16 milliseconds pass. Says whether anything was left to do.
+fn take_one_step(cx: &mut VisualTestContext) -> bool {
+    if cx.executor().tick() {
+        return true;
+    }
+    cx.executor().advance_clock(Duration::from_millis(16));
+    false
+}
+
+/// Checks `is_right` after every step of `doing`, for `milliseconds`, and then once more when
+/// everything has run.
+fn assert_at_every_step_for(
+    milliseconds: u64,
+    doing: &str,
+    mut is_right: impl FnMut(&mut VisualTestContext) -> Result<(), String>,
+    cx: &mut VisualTestContext,
+) {
+    let (mut step, mut waited) = (0, 0);
+    while waited < milliseconds {
+        if let Err(wrong) = is_right(cx) {
+            panic!("wrong after step {step} of {doing}: {wrong}");
+        }
+        if !take_one_step(cx) {
+            waited += 16;
+        }
+        step += 1;
+    }
+    wait_until_saves_are_noticed(cx);
+    if let Err(wrong) = is_right(cx) {
+        panic!("wrong at the end of {doing}: {wrong}");
+    }
+}
+
+/// From the click until the card is still, the list has the same rows, and the tab behind stays
+/// selected: the glance's tab is in no list from its first moment. Growing into a tab, its page is
+/// drawn at every step, in the card or on screen, never both, and a row is selected at every step.
+/// At the end it is the row below the tab it came from.
+#[gpui::test]
+fn a_glance_changes_nothing_in_the_list_until_it_becomes_a_tab(cx: &mut TestAppContext) {
+    let (setup, cx, first) = open_vertical_tabs_for_glances(cx);
+    let first_row = find_site_icon(PAGE_BEHIND_GLANCE, cx).unwrap();
+    let second_row = find_site_icon("https://second.example/", cx).unwrap();
+    let left_of = |row: gpui::Bounds<Pixels>| row.origin - point(px(5.), px(0.));
+    let selected = color_under(left_of(first_row), cx);
+    assert_ne!(selected, color_under(left_of(second_row), cx));
+    let is_list_as_before = |cx: &mut VisualTestContext| -> Result<(), String> {
+        let rows = (
+            find_site_icon(PAGE_BEHIND_GLANCE, cx),
+            find_site_icon("https://second.example/", cx),
+            find_site_icon(GLANCED_LINK, cx),
+        );
+        if rows != (Some(first_row), Some(second_row), None) {
+            return Err(format!("the rows are {rows:?}"));
+        }
+        match color_under(left_of(first_row), cx) == selected {
+            true => Ok(()),
+            false => Err("the tab behind isn't selected".into()),
+        }
+    };
+
+    let before = setup.web.open_tabs();
+    shift_click_link(&setup, first, GLANCED_LINK, cx);
+    let glanced = find_new_tab(&setup, &before).expect("the tab should open with the click");
+    setup.web.set_url(glanced, GLANCED_LINK, cx);
+    assert_at_every_step_for(500, "opening", is_list_as_before, cx);
+    let card = find_page_in_card(glanced, cx).expect("the card should draw the page");
+    // In front, so Cmd+R, which this uses, is about it.
+    assert_eq!(setup.find_shown_tab(cx), Some(glanced));
+
+    // The lower button, beside the card.
+    click_without_waiting(card.top_right() + point(px(22.), px(48.)), cx);
+    // The card draws "no page of tab" for the tab on screen, whose page is in the page area.
+    let no_page_in_card: &'static str = Box::leak(format!("no page of tab {glanced}").into_boxed_str());
+    let is_page_drawn_once_and_a_row_selected = |cx: &mut VisualTestContext| -> Result<(), String> {
+        if cx.debug_bounds(no_page_in_card).is_some() {
+            return Err("the card is over the tab on screen, with an empty box".into());
+        }
+        let is_card_open = is_floating_panel_open(cx);
+        if is_card_open && find_page_in_card(glanced, cx).is_none() {
+            return Err("the card is open without the page".into());
+        }
+        let row_on_screen = match is_card_open {
+            true => PAGE_BEHIND_GLANCE,
+            false => GLANCED_LINK,
+        };
+        let row = find_site_icon(row_on_screen, cx).ok_or("the row on screen is missing")?;
+        match color_under(left_of(row), cx) == selected {
+            true => Ok(()),
+            false => Err(format!("{row_on_screen} isn't selected")),
+        }
+    };
+    assert_at_every_step_for(500, "growing", is_page_drawn_once_and_a_row_selected, cx);
+    assert!(!is_floating_panel_open(cx));
+    assert_eq!(setup.find_shown_tab(cx), Some(glanced));
+    let row = find_site_icon(GLANCED_LINK, cx).unwrap();
+    assert_eq!(row.origin.x, first_row.origin.x);
+    let second_row_now = find_site_icon("https://second.example/", cx).unwrap();
+    assert!(row.origin.y > first_row.origin.y && row.origin.y < second_row_now.origin.y);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Escape closes the glance at every step once the card draws its page: its tab and the card.
+/// While the card rises, keys are still about the page behind, so Escape goes there.
+#[gpui::test]
+fn escape_closes_a_glance_at_every_step(cx: &mut TestAppContext) {
+    let (setup, cx, first) = open_vertical_tabs_for_glances(cx);
+    let before = setup.web.open_tabs();
+    let mut steps = 0;
+    let mut steps_while_rising = 0;
+    loop {
+        shift_click_link(&setup, first, GLANCED_LINK, cx);
+        let glanced = find_new_tab(&setup, &before).expect("the tab should open with the click");
+        let mut waited = 0;
+        for _ in 0..steps {
+            if !take_one_step(cx) {
+                waited += 16;
+            }
+        }
+        if find_page_in_card(glanced, cx).is_none() {
+            // Not yet: close it with the button, after it has risen.
+            steps_while_rising += 1;
+            assert!(steps_while_rising < 200, "the card should draw the page");
+            wait_until_saves_are_noticed(cx);
+            let card = find_page_in_card(glanced, cx).unwrap();
+            click(card.top_right() + point(px(22.), px(16.)), cx);
+            wait_until_saves_are_noticed(cx);
+            assert!(!setup.web.is_open(glanced));
+            steps += 1;
+            continue;
+        }
+        press_keys("escape", cx);
+        wait_until_saves_are_noticed(cx);
+        assert!(!setup.web.is_open(glanced), "after step {steps}, its tab is open");
+        assert!(!is_floating_panel_open(cx), "after step {steps}, the card is open");
+        assert_eq!(setup.find_shown_tab(cx), Some(first));
+        if waited > 400 {
+            break;
+        }
+        steps += 1;
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// A link in a glance, Shift-clicked or made for a new tab, opens in the same card.
+#[gpui::test]
+fn a_link_in_a_glance_opens_in_the_same_card(cx: &mut TestAppContext) {
+    let (setup, cx, first) = open_vertical_tabs_for_glances(cx);
+    let before = setup.web.open_tabs();
+    shift_click_link(&setup, first, GLANCED_LINK, cx);
+    wait_until_saves_are_noticed(cx);
+    let glanced = find_new_tab(&setup, &before).unwrap();
+    let in_glance = [
+        ("https://example.com/?shift-clicked", Modifiers::shift(), false),
+        ("https://example.com/?for-a-new-tab", Modifiers::default(), true),
+    ];
+    for (url, modifiers, wants_new_tab) in in_glance {
+        let press = LinkPress {
+            url: url.into(),
+            modifiers,
+            mouse_button: Some(MouseButton::Left),
+            wants_new_tab,
+        };
+        setup.web.press_link(glanced, press, cx);
+        wait_until_saves_are_noticed(cx);
+        assert_eq!(setup.web.open_tabs().len(), before.len() + 1, "{url}");
+        // Followed by the engine where that is what the website meant, or else loaded.
+        let last_call = setup.web.calls(glanced).last().cloned().unwrap();
+        let is_here = [format!("follow {url}"), format!("load {url}")].contains(&last_call);
+        assert!(is_here, "{url}: {last_call}");
+        assert!(find_page_in_card(glanced, cx).is_some(), "{url}");
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// A mod that blocks a link, named before `glance`, is asked first, and nothing opens.
+#[gpui::test]
+fn a_link_blocked_by_a_mod_named_before_glance_opens_nowhere(cx: &mut TestAppContext) {
+    let blocker = r#"export default { decisions: {
+      "link.onPressDecision"({ url }) {
+        if (url.includes("blocked")) return { where: "nowhere" };
+      },
+    } };"#;
+    let folder = TemporaryFolder::new();
+    write_config_from_template(&folder, "vertical-tabs");
+    write_mod_of_kind(&folder, "data", "a-link-blocker", blocker);
+    let (setup, cx) = open_in(folder, cx);
+    open_first_tab_from_search_box(cx);
+    let page = setup.web.open_tabs()[0];
+    let press = LinkPress {
+        url: "https://example.com/?blocked".into(),
+        modifiers: Modifiers::default(),
+        mouse_button: Some(MouseButton::Left),
+        wants_new_tab: true,
+    };
+    setup.web.press_link(page, press, cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.open_tabs(), [page]);
+    assert!(!is_floating_panel_open(cx));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// `glance` keeps nothing in memory: saved while a glance is open, it still closes it.
+#[gpui::test]
+fn a_glance_closes_after_glance_was_saved(cx: &mut TestAppContext) {
+    let (setup, cx, first) = open_vertical_tabs_for_glances(cx);
+    let before = setup.web.open_tabs();
+    shift_click_link(&setup, first, GLANCED_LINK, cx);
+    wait_until_saves_are_noticed(cx);
+    let glanced = find_new_tab(&setup, &before).unwrap();
+    let card = find_page_in_card(glanced, cx).unwrap();
+    let file = "setup/configs/vertical-tabs/mods/glance/main.js";
+    let code = std::fs::read_to_string(setup.folder.path().join(file)).unwrap();
+    setup.folder.write(file, &format!("{code}\n// Saved again.\n"));
+    wait_until_saves_are_noticed(cx);
+    // The upper button, beside the card.
+    click(card.top_right() + point(px(22.), px(16.)), cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!setup.web.is_open(glanced));
+    assert!(!is_floating_panel_open(cx));
+    assert_eq!(setup.web.open_tabs(), before);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// `tab-organizer` leaves a tab with `isLeftOutOfTabLists` out of the list, and Ctrl+Tab and
 /// closing a tab skip it. A tab with only a `hiddenTabKind` is an ordinary tab of the list.
 #[gpui::test]
@@ -423,7 +685,7 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     press_keys("ctrl-tab", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(first));
 
-    let mut open_from_first = |url: &str, cx: &mut VisualTestContext| {
+    let open_from_first = |url: &str, cx: &mut VisualTestContext| {
         let press = LinkPress {
             url: url.into(),
             modifiers: Modifiers::default(),
