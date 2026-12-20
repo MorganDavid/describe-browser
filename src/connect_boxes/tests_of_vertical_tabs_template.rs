@@ -281,7 +281,9 @@ fn a_mod_that_others_use_can_be_missing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn any_mod_but_the_one_with_the_window_buttons_can_be_turned_off_without_an_error(cx: &mut TestAppContext) {
+fn any_mod_but_the_one_with_the_window_buttons_can_be_turned_off_without_an_error(
+    cx: &mut TestAppContext,
+) {
     for template in ["vertical-tabs", "horizontal-tabs"] {
         let mut cx = cx.new_app();
         let folder = TemporaryFolder::new();

@@ -134,9 +134,8 @@ fn while_noting_system_traffic_light_buttons_in<Output>(
             PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS.set(self.0.take());
         }
     }
-    let _put_back = PutBack(
-        PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS.replace(place),
-    );
+    let _put_back =
+        PutBack(PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS.replace(place));
     draw()
 }
 

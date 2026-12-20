@@ -220,7 +220,11 @@ fn connect_boxes(
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
-    let problems = cx.new(|_| ProblemList::new(move |line| print(line)));
+    let problems = cx.new(|_| {
+        ProblemList::new(mod_finder.setup_folder().to_path_buf(), move |line| {
+            print(line)
+        })
+    });
     list_storage_news(storage_news, &problems, cx);
     let in_safe_mode = mod_finder.ignores_your_files().then_some(IN_SAFE_MODE);
     let notices: Vec<_> = notice_about_last_run
@@ -452,7 +456,9 @@ fn connect_boxes(
                     (browser.upgrade(), window_layout.upgrade())
                 {
                     let radius = window_layout.read(cx).corner_radius_of_pages();
-                    browser.read(cx).set_corner_radius_of_pages(f64::from(radius));
+                    browser
+                        .read(cx)
+                        .set_corner_radius_of_pages(f64::from(radius));
                 }
             });
         }
@@ -552,7 +558,10 @@ fn connect_boxes(
     let asked_layout = window_layout.downgrade();
     cx.spawn(async move |cx| {
         let layout = &asked_layout;
-        answer_questions(questions, &started, &site_mods, &problems, layout, window, cx).await
+        answer_questions(
+            questions, &started, &site_mods, &problems, layout, window, cx,
+        )
+        .await
     })
     .detach();
     window_layout
@@ -2817,7 +2826,19 @@ export default {{
             ];"#;
         let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
         click_add(cx);
-        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36, ["c"], ["changed", "c"]]);
+        let expected = serde_json::json!([
+            2,
+            true,
+            "changed",
+            null,
+            true,
+            null,
+            "c",
+            0,
+            36,
+            ["c"],
+            ["changed", "c"]
+        ]);
         assert_eq!(last_seen(&setup, cx)[1], expected);
     }
 
