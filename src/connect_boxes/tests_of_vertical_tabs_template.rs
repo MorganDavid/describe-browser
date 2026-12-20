@@ -454,6 +454,87 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// A pin never vanishes, moves or looks like a normal tab for a moment while it closes with "−"
+/// and opens again. The list is checked after each single step that the browser takes, because
+/// a check of how it ends would miss a row that is wrong for only one frame.
+#[gpui::test]
+fn a_pin_stays_in_its_place_at_every_step_while_it_closes_and_opens_again(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let tab = setup.web.open_tabs()[0];
+    // Where a new tab is in the fake browser, also before it reaches the page that it loads.
+    let pinned_page = "https://example.com/";
+    setup.web.set_url(tab, pinned_page, cx);
+    let move_to_pinned = 4;
+    let row = find_site_icon(pinned_page, cx).unwrap();
+    choose_in_menu(move_to_pinned, 60., f32::from(row.center().y) + 18., cx);
+    wait_until_saves_are_noticed(cx);
+    let pinned_row = find_site_icon(pinned_page, cx).unwrap();
+    let (title, close) = (
+        pinned_row.center() + point(px(80.), px(0.)),
+        point(right_of_rows(cx) - px(18.), pinned_row.center().y),
+    );
+    // A normal row of the same page would be drawn after it, and be found instead.
+    let is_in_its_place =
+        |cx: &mut VisualTestContext| find_site_icon(pinned_page, cx) == Some(pinned_row);
+
+    move_mouse(title, cx);
+    click_without_waiting(close, cx);
+    assert_at_every_step_until_saves_are_noticed("closing", is_in_its_place, cx);
+    assert!(setup.web.open_tabs().is_empty());
+
+    // The search box shows when no tab is left.
+    press_keys("escape", cx);
+    click_without_waiting(title, cx);
+    assert_at_every_step_until_saves_are_noticed("opening", is_in_its_place, cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// A click, after which nothing has run yet. `click` waits until everything has.
+fn click_without_waiting(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+    let down = gpui::MouseDownEvent {
+        position: at,
+        modifiers,
+        button,
+        click_count: 1,
+        first_mouse: false,
+    };
+    let up = gpui::MouseUpEvent {
+        position: at,
+        modifiers,
+        button,
+        click_count: 1,
+    };
+    cx.update(|window, cx| {
+        window.dispatch_event(gpui::PlatformInput::MouseDown(down), cx);
+        window.dispatch_event(gpui::PlatformInput::MouseUp(up), cx);
+    });
+}
+
+/// Runs what waits, one task at a time, as `wait_until_saves_are_noticed` does, and checks the
+/// window after each, as it was drawn then.
+fn assert_at_every_step_until_saves_are_noticed(
+    doing: &str,
+    is_right: impl Fn(&mut VisualTestContext) -> bool,
+    cx: &mut VisualTestContext,
+) {
+    let mut step = 0;
+    for _ in 0..3 {
+        loop {
+            assert!(is_right(cx), "wrong after step {step} of {doing}");
+            if !cx.executor().tick() {
+                break;
+            }
+            step += 1;
+        }
+        cx.executor()
+            .advance_clock(crate::live_reload::TIME_BETWEEN_LOOKS);
+    }
+    cx.run_until_parked();
+    assert!(is_right(cx), "wrong at the end of {doing}");
+}
+
 /// A double-click or Rename in the menu makes the title of a tab or folder a text field, and the
 /// name stays when the pin's page changes and when it is closed. The checklist's own list does the
 /// same, in tests_of_test_config.rs.
