@@ -155,7 +155,7 @@ pub fn fill_window(
             });
             Ok(())
         };
-        let theme = cx.new(|cx| Theme::new(cx));
+        let theme = cx.new(|cx| Theme::new(window, cx));
         let screen = cx.new(|_| FirstStartScreen::new(templates, Box::new(use_template), theme));
         WindowContents(screen.into())
     })
@@ -336,7 +336,7 @@ fn connect_boxes(
         )
     });
     let_data_mods_decide(&browser, &downloads, &data_mods, cx);
-    let theme = cx.new(|cx| Theme::new(cx));
+    let theme = cx.new(|cx| Theme::new(window, cx));
     let config_images = ConfigImages::start(cx);
     let installed_mods = cx.new(|_| InstalledMods::default());
     let window_layout = cx.new(|cx| {
@@ -438,18 +438,23 @@ fn connect_boxes(
     };
     when_something_changes(tell_that_facts_changed, cx);
     let (recolored, theme_of) = (browser.downgrade(), theme.downgrade());
+    let tell_pages_the_theme = move |cx: &mut App| {
+        let (browser, theme) = (recolored.clone(), theme_of.clone());
+        // The theme may still be being changed now.
+        cx.defer(move |cx| {
+            if let (Some(browser), Some(theme)) = (browser.upgrade(), theme.upgrade()) {
+                let theme = theme.read(cx);
+                let browser = browser.read(cx);
+                browser.recolor_highlights(&list_highlight_colors(theme));
+                browser.set_dark_mode(theme.colors().is_dark());
+            }
+        });
+    };
+    // Pages start light, and the theme may start dark, with macOS.
+    tell_pages_the_theme(cx);
     let let_pages_follow_theme = move |key, cx: &mut App| {
         if key == Key::Theme {
-            let (browser, theme) = (recolored.clone(), theme_of.clone());
-            // The theme is still being changed now.
-            cx.defer(move |cx| {
-                if let (Some(browser), Some(theme)) = (browser.upgrade(), theme.upgrade()) {
-                    let theme = theme.read(cx);
-                    let browser = browser.read(cx);
-                    browser.recolor_highlights(&list_highlight_colors(theme));
-                    browser.set_dark_mode(theme.colors().is_dark());
-                }
-            });
+            tell_pages_the_theme(cx);
         }
     };
     when_something_changes(let_pages_follow_theme, cx);

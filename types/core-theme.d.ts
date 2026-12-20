@@ -57,11 +57,15 @@ declare module "core/theme" {
 
   /** Call it in `render()`, so that the colours follow the theme. */
   export function getTheme(): Theme;
-  /** Which of the two themes in `config.json` is used now: the one for light, or the one for dark. */
+  /** Which of the two themes in `config.json` is shown now: the one for light, or the one for dark. */
   export function getAppearance(): "light" | "dark";
+  /** What was chosen with `setAppearance()`. It starts at `"system"` each time the browser opens. */
+  export function getAppearanceChoice(): "system" | "light" | "dark";
   /**
-   * Uses the theme for light or the one for dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
-   * The change happens just after the event. Websites that have a dark look follow the theme, whatever macOS says.
+   * `"system"` shows the theme for light or for dark as macOS does, and switches when macOS does.
+   * `"light"` and `"dark"` keep that one, whatever macOS says. Not kept after the browser closes.
+   * Works in clicks and other events, but not while drawing. The change happens just after the event.
+   * Websites that have a dark look follow the theme that is shown.
    */
-  export function setAppearance(appearance: "light" | "dark"): void;
+  export function setAppearance(appearance: "system" | "light" | "dark"): void;
 }
