@@ -3,7 +3,7 @@
 //! docs/architecture.html.
 
 use crate::{
-    actions::{ActionToRun, Actions, WhyItDidNotRun},
+    actions::{ActionToRun, Actions, MakeDefaultBrowser, WhyItDidNotRun},
     browser::{Browser, BrowserEvent, NewTab, PageEvent, WebEngine},
     causes::Cause,
     commands_for_agents::{
@@ -90,6 +90,11 @@ pub struct OutsideWorld {
     pub memory_levels: UnboundedReceiver<HowShortMemoryIs>,
     /// Such as that the browser crashed last time. For the window, while this run lasts.
     pub notice_about_last_run: Option<String>,
+    /// Each link that another app asks the browser to open, such as when you click one in
+    /// Mail while it is the default browser. Also those from before the browser had started.
+    pub links_from_other_apps: UnboundedReceiver<String>,
+    /// For the action `browser.makeDefaultBrowser`.
+    pub make_default_browser: MakeDefaultBrowser,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -217,6 +222,8 @@ fn connect_boxes(
         open_again_after_quitting,
         memory_levels,
         notice_about_last_run,
+        links_from_other_apps,
+        make_default_browser,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -500,6 +507,7 @@ fn connect_boxes(
     let open_page_to_check_for_updates =
         open_new_tab_from_menu(PAGE_TO_CHECK_FOR_UPDATES, &browser, window);
     let browser_for_live_reload = browser.clone();
+    let browser_for_links = browser.clone();
     let actions = Rc::new(Actions::new(
         browser,
         data_mods.clone(),
@@ -507,6 +515,7 @@ fn connect_boxes(
         window_layout.clone(),
         mod_finder.clone(),
         window.window_handle(),
+        make_default_browser,
     ));
     actions_for_mods.set(Rc::downgrade(&actions)).ok();
     let running_downloads = downloads.clone();
@@ -554,6 +563,8 @@ fn connect_boxes(
         cx,
     );
     live_reload.set(Rc::downgrade(&started)).ok();
+    // After the saved tabs, so that the link is the newest tab, and the one on screen.
+    open_links_from_other_apps(links_from_other_apps, &browser_for_links, window, cx);
     let window = window.window_handle();
     let asked_layout = window_layout.downgrade();
     cx.spawn(async move |cx| {
@@ -686,6 +697,33 @@ fn open_new_tab_from_menu(
             }
         });
     })
+}
+
+/// Each in a new tab, which is shown, until the window closes.
+fn open_links_from_other_apps(
+    mut links: UnboundedReceiver<String>,
+    browser: &Entity<Browser>,
+    window: &Window,
+    cx: &mut App,
+) {
+    let (browser, window) = (browser.downgrade(), window.window_handle());
+    cx.spawn(async move |cx| {
+        while let Some(link) = links.next().await {
+            let open = |_, window: &mut Window, cx: &mut App| {
+                let open = |browser: &mut Browser, cx: &mut Context<Browser>| {
+                    browser.open(NewTab::with_url(&link), Cause::browser(), window, cx)
+                };
+                browser.update(cx, open)
+            };
+            match window.update(cx, open) {
+                Ok(Ok(Ok(_))) => {}
+                Ok(Ok(Err(error))) => eprintln!("could not open {link}: {error:#}"),
+                // The window has closed, and with it the browser.
+                _ => return,
+            }
+        }
+    })
+    .detach();
 }
 
 fn save_everything_before_quitting(
@@ -871,6 +909,10 @@ mod tests {
         storage: Storage,
         /// Stands in for macOS.
         pub(super) memory_levels: UnboundedSender<HowShortMemoryIs>,
+        /// Stands in for another app, such as Mail, that opens a link in the default browser.
+        pub(super) links_from_other_apps: UnboundedSender<String>,
+        /// How many times the browser asked macOS to become the default browser.
+        pub(super) asked_to_become_default_browser: Rc<Cell<usize>>,
     }
 
     /// Opens a browser with the usual mods and layout of tests and, if there is one, your own
@@ -976,8 +1018,11 @@ mod tests {
         });
         let (sender, questions) = unbounded();
         let (memory_level_sender, memory_levels) = unbounded();
+        let (link_sender, links_from_other_apps) = unbounded();
         let setup = Setup {
             memory_levels: memory_level_sender,
+            links_from_other_apps: link_sender,
+            asked_to_become_default_browser: Rc::default(),
             web,
             questions: sender,
             folder,
@@ -1046,6 +1091,11 @@ mod tests {
         };
         let notice_about_last_run =
             std::fs::read_to_string(setup.folder.path().join(NOTICE_ABOUT_LAST_RUN)).ok();
+        let asked = setup.asked_to_become_default_browser.clone();
+        let make_default_browser = move || {
+            asked.set(asked.get() + 1);
+            futures::FutureExt::boxed_local(futures::future::ready(Ok::<(), String>(())))
+        };
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
@@ -1066,6 +1116,8 @@ mod tests {
                 open_again_after_quitting: Rc::new(open_again),
                 memory_levels,
                 notice_about_last_run,
+                links_from_other_apps,
+                make_default_browser: Rc::new(make_default_browser),
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });

@@ -11,7 +11,7 @@ use crate::{
     mod_runtime::ModRuntime,
     tabs::TabId,
 };
-use futures::channel::oneshot;
+use futures::{channel::oneshot, future::LocalBoxFuture};
 use gpui::{AnyWindowHandle, App, Context, Entity, Task, Window};
 use serde_json::Value;
 use std::{
@@ -69,6 +69,14 @@ const ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA: [(&str, WebsiteData); 2] =
     ("clearCookies", WebsiteData::Cookies),
     ("clearSiteData", WebsiteData::Everything),
 ];
+
+/// Asks macOS to make Describe the default web browser. macOS asks the user first. Done when
+/// they have chosen, also if they kept the browser that they had.
+const MAKE_DEFAULT_BROWSER: &str = "makeDefaultBrowser";
+
+/// Asks macOS to make this app the default web browser. The answer comes when macOS has
+/// asked the user. Only a mistake is an error: not when the user keeps their browser.
+pub type MakeDefaultBrowser = Rc<dyn Fn() -> LocalBoxFuture<'static, Result<(), String>>>;
 
 /// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
 /// can't have it itself, because its own run only while it is on screen.
@@ -164,6 +172,7 @@ pub struct Actions {
     window_layout: Entity<WindowLayout>,
     mod_finder: ModFinder,
     window: AnyWindowHandle,
+    make_default_browser: MakeDefaultBrowser,
     /// By the ID of the mod that asked.
     asked_lately: Rc<RefCell<BTreeMap<Rc<str>, AskedLately>>>,
 }
@@ -176,6 +185,7 @@ impl Actions {
         window_layout: Entity<WindowLayout>,
         mod_finder: ModFinder,
         window: AnyWindowHandle,
+        make_default_browser: MakeDefaultBrowser,
     ) -> Self {
         Self {
             browser,
@@ -184,6 +194,7 @@ impl Actions {
             window_layout,
             mod_finder,
             window,
+            make_default_browser,
             asked_lately: Rc::default(),
         }
     }
@@ -412,6 +423,12 @@ impl Actions {
                 let when_done = Box::new(move || tell_answer(Ok(Value::Null)));
                 return self.browser.read(cx).clear_website_data(kind, when_done);
             }
+            if action == MAKE_DEFAULT_BROWSER {
+                let asked = (self.make_default_browser)();
+                return cx
+                    .spawn(async move |_| tell_answer(asked.await.map(|()| Value::Null)))
+                    .detach();
+            }
             let acted = self.run_action_of_browser(action, cause, window, cx);
             return tell_answer(acted.map(|()| Value::Null));
         }
@@ -514,10 +531,8 @@ fn list_names_of_browser_actions() -> Vec<String> {
     let clearing = ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA
         .iter()
         .map(|(name, _)| name);
-    about_tab
-        .chain(clearing)
-        .map(|name| name.to_string())
-        .collect()
+    let others = about_tab.chain(clearing).chain([&MAKE_DEFAULT_BROWSER]);
+    others.map(|name| name.to_string()).collect()
 }
 
 fn find_website_data_to_clear(action: &str) -> Option<WebsiteData> {
