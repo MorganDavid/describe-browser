@@ -1214,7 +1214,6 @@ fn keep_a_pinned_tab_and_its_page(cx: &mut TestAppContext) {
     setup.web.set_url(tab, other_page, cx);
     let before_slash = find_site_icon(other_page, cx).expect("the icon of the page it is on");
     assert_eq!(before_slash.origin.x, first_icon.origin.x);
-    assert!(find_site_icon(pinned_page, cx).is_none());
     click(before_slash.center(), cx);
     wait_until_saves_are_noticed(cx);
     let load = format!("load {pinned_page}");

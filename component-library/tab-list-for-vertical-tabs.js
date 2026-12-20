@@ -240,6 +240,7 @@ function renderPartThatGoesBackToPinnedPage(row, change, isUnderMouse, colorOfRo
 /** The title, and "Back to Pinned URL" below it, which fades in while it can be clicked. */
 function renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse) {
   const isMovedUp = isPartThatGoesBackUnderMouse;
+  /** @type {import("gpui-shell").TransitionPolicy} */
   const fadingIn = { duration: MILLISECONDS_OF_FADING_IN, easing: "ease-out" };
   const title = div().id(`title-of-${row.id}`).relative().top(isMovedUp ? -HOW_FAR_TITLE_MOVES_UP : 0)
     // It moves only on the way there. Back, it jumps, as in Arc.
@@ -262,6 +263,8 @@ function renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse) {
  */
 function renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMouse, colorOfRow) {
   const theme = getTheme();
+  /** @type {import("gpui-shell").TransitionPolicy} */
+  const fadingIn = { duration: MILLISECONDS_OF_FADING_IN, easing: "ease-out" };
   const isUnderMouse = partsUnderMouse.rowWithCloseButton === row.id;
   const mark = row.isOpen
     ? div().w(14).h(2).rounded(1).bg(theme.muted_foreground)
@@ -274,9 +277,7 @@ function renderCloseButtonOfPinnedTabRow(row, change, isPartThatGoesBackUnderMou
     .child(div().id(`background-of-close-${row.id}`).absolute().top(0).left(0).size_full().rounded(6)
       .bg(mixColors(theme.foreground, colorOfRow, 0.07))
       .opacity(isUnderMouse ? 1 : 0)
-      .when(isUnderMouse, (square) => square.transition("opacity", {
-        duration: MILLISECONDS_OF_FADING_IN, easing: "ease-out",
-      })))
+      .when(isUnderMouse, (square) => square.transition("opacity", fadingIn)))
     .child(mark);
   return renderWithoutPressOnRow(`place-of-close-${row.id}`, button)
     // Here, because the tooltip of the button already uses its `on_hover`.
