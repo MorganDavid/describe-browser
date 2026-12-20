@@ -119,8 +119,14 @@ const STEPS = [
   {
     id: "switch_between_dark_and_light",
     title: "Switch between dark and light",
-    todo: "Turn on “Dark”, at the top right. Then turn it off again.",
-    expected: "The whole window turns dark, and then light again. So do websites that have a dark look, such as github.com. The others stay as they are.",
+    todo: "With macOS light, press “Dark”, at the top right. Then “Light”, and then “System”.",
+    expected: "The whole window turns dark, and then light again. So do websites that have a dark look, such as github.com. The others stay as they are. The button you pressed is bright.",
+  },
+  {
+    id: "follow_macos_light_and_dark",
+    title: "Follow macOS light and dark",
+    todo: "With “System” pressed at the top right, switch macOS between Light and Dark in System Settings → Appearance. Then press “Light”, switch macOS to Dark, and press “System”.",
+    expected: "The window, and websites that have a dark look, follow macOS at once. After “Light” the window stays light. After “System” it is dark like macOS again.",
   },
   {
     id: "save_a_theme_of_your_own",
@@ -179,7 +185,7 @@ const STEPS = [
   {
     id: "an_icon_fits_the_light_or_dark_theme",
     title: "See an icon that fits the theme",
-    todo: "Open github.com, and keep its tab selected. Turn on “Dark”, at the top right. Then turn it off again.",
+    todo: "Open github.com, and keep its tab selected. Press “Dark”, at the top right. Then press “System”.",
     expected: "The icon of GitHub is white in the dark window, and almost black in the light one. You can always see it, whether macOS is dark or light.",
   },
   {
@@ -588,7 +594,7 @@ const STEPS = [
     id: "open_a_box_over_the_page",
     title: "Open a box over the page",
     todo: "Choose “Show the Theme Switch…” in the menu Mods, three times. Close it with Escape, with × and with a click on a link in the page.",
-    expected: "The switch is in a box over the page, and still at the top right too. Each way closes it, and the page doesn't follow the link.",
+    expected: "The buttons System, Light and Dark are in a box over the page, and still at the top right too. Each way closes it, and the page doesn't follow the link.",
   },
   {
     id: "type_in_a_floating_panel",
@@ -701,7 +707,7 @@ const STEPS = [
   {
     id: "the_floating_header_fits_the_theme",
     title: "Switch to dark in a box over the page",
-    todo: "Choose “Show the Theme Switch…” in the menu Mods, and turn on “Dark” in the box. Then turn it off again.",
+    todo: "Choose “Show the Theme Switch…” in the menu Mods, and press “Dark” in the box. Then press “System”.",
     expected: "The top of the box has its title and ×, and turns dark and light with everything else.",
   },
   {

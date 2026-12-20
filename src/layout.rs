@@ -297,6 +297,12 @@ impl WindowLayout {
         self.system_traffic_light_buttons.ask_with(Box::new(ask));
     }
 
+    /// So that tests can pretend that macOS changed, which gpui can't do in tests.
+    #[cfg(test)]
+    pub fn theme(&self) -> Entity<Theme> {
+        self.theme.clone()
+    }
+
     /// Each of the red, yellow and green buttons, from the left, in the window. Empty while
     /// they are hidden, or in full screen.
     pub fn find_system_traffic_light_buttons(&self, window: &Window) -> Vec<Bounds<Pixels>> {
