@@ -1,6 +1,7 @@
 // The list of tabs, as in Arc: favorites as tiles at the top, pinned tabs and folders, a line,
 // and then the other tabs and folders. Click one to show it, middle-click it to close it, drag it
-// to move it, or right-click it for a menu. Pins keep their pinned page, and stay when they are
+// to move it, or right-click it for a menu. Double-click a tab or folder, or choose Rename in its
+// menu, to give it a name. Pins keep their pinned page, and stay when they are
 // closed. One that has left its pinned page shows "icon / title": click the icon to go back. Click
 // a favorite that is on screen to send it back to its pinned page.
 // The data mod `tab-organizer` remembers all that. Without it, this is a plain list. What a list
@@ -100,8 +101,12 @@ export default class VerticalTabs extends View {
     /** Where it would go. @type {{ id: string, part: "before" | "after" | "inside" } | null} */
     this.target = null;
     this.contextMenu = new ContextMenu();
-    this.renamed = null; // The ID of a folder.
-    this.nameField = TextFieldState.new("Name of the folder");
+    /** The ID of the tab or folder whose name is a text field now, or `null`. */
+    this.renamed = null;
+    this.nameField = TextFieldState.new("Name");
+    /** What the field had at first, and whether that was a name that the tab was given. */
+    this.renamedTitle = "";
+    this.renamedHadName = false;
     this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
   }
 
@@ -156,6 +161,7 @@ export default class VerticalTabs extends View {
   }
 
   renderItem(item, canArrange, shownId) {
+    if (this.renamed === item.id) return this.renderPlace(item, canArrange, this.renderNameField(item));
     return this.renderPlace(item, canArrange, item.type === "folder"
       ? this.renderFolder(item)
       : renderTabRowForVerticalTabs(item, {
@@ -300,10 +306,12 @@ export default class VerticalTabs extends View {
       .when(this.held === item.id && this.isDragging, (place) => place.opacity(0.35))
       .when(!canArrange, (place) => place.on_mouse_down("left", keepPress))
       .when(canArrange, (place) => place
-        .on_mouse_down("left", ({ local_position }, cx) => {
+        .on_mouse_down("left", ({ local_position, click_count }, cx) => {
           keepPress(null, cx);
-          // The folder's name may be a text field now.
+          // Its name may be a text field now.
           if (this.renamed === item.id) return;
+          // A double-click renames it, and holds nothing.
+          if (click_count === 2 && this.canRename(item)) return this.startRenamingOnDoubleClick(item, cx);
           this.held = item.id;
           this.start = null;
           this.grabbedAt = local_position?.x ?? 0;
@@ -351,9 +359,7 @@ export default class VerticalTabs extends View {
     const width = this.measureMenu();
     const left = (this.width - width) / 2 - this.findDistanceFromLeft(item);
     return renderWithRightClickMenu(this.contextMenu, item.id, content, () =>
-      item.type === "folder" ? this.listFolderChoices(item) : listChoicesForTabInVerticalTabs(item, {
-        all: this.items, canArrange, change: (cx, act) => this.change(cx, act),
-      }),
+      item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange),
     { width, left });
   }
 
@@ -374,9 +380,18 @@ export default class VerticalTabs extends View {
   /** @returns {{ label: string, icon: string, onChoose: (cx: any) => void }[]} */
   listFolderChoices(folder) {
     return [
-      { label: "Rename", icon: "pencil", onChoose: () => this.startRenaming(folder.id, folder.name) },
+      { label: "Rename", icon: "pencil", onChoose: () => this.startRenaming(folder) },
       ...listChoicesForFolderInVerticalTabs(folder, { change: (cx, act) => this.change(cx, act) }),
     ];
+  }
+
+  /** @returns {{ label: string, icon: string, onChoose: (cx: any) => void }[]} */
+  listTabChoices(row, canArrange) {
+    const choices = listChoicesForTabInVerticalTabs(row, {
+      all: this.items, canArrange, change: (cx, act) => this.change(cx, act),
+    });
+    if (!canArrange || !this.canRename(row)) return choices;
+    return [{ label: "Rename", icon: "pencil", onChoose: () => this.startRenaming(row) }, ...choices];
   }
 
   /** Clicked while it is on screen, after it has left its pinned page, it goes back there. */
@@ -398,47 +413,72 @@ export default class VerticalTabs extends View {
   }
 
   renderFolder({ id, name }) {
-    if (this.renamed === id) {
-      return div().id(`rename-${id}`).py(2)
-        .on_mouse_down_out((event, cx) => this.finishRenaming(cx))
-        .on_key_down((event, cx) => {
-          if (event.keystroke !== "escape") return;
-          this.renamed = null;
-          cx.notify();
-        })
-        .child(TextField.new(this.nameField));
-    }
     return ListRow.new(id).label(name)
       .icon(this.closedFolders.has(id) ? "folder" : "folder-open")
-      .end_on_hover(h_flex()
-        .child(IconButton.new(`rename-${id}`, "pencil").small().tooltip("Rename")
-          .on_click((event, cx) => {
-            this.startRenaming(id, name);
-            cx.notify();
-          }))
-        .child(IconButton.new(`remove-${id}`, "x").small()
-          .tooltip("Remove the folder, but keep its tabs")
-          .on_click((event, cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })))))
+      .end_on_hover(IconButton.new(`remove-${id}`, "x").small()
+        .tooltip("Remove the folder, but keep its tabs")
+        .on_click((event, cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id }))))
       .on_click((event, cx) => {
         if (!this.closedFolders.delete(id)) this.closedFolders.add(id);
         cx.notify();
       });
   }
 
+  /**
+   * In place of the name of a tab or folder. Enter or a click elsewhere keeps what you typed, and
+   * Escape doesn't.
+   */
+  renderNameField(item) {
+    return h_flex().id(`rename-${item.id}`).py(2).gap(8).items_center()
+      .when(item.type === "tab", (field) => field.pl(10).child(SiteIcon.new(item.url)))
+      .on_mouse_down_out((event, cx) => this.finishRenaming(cx))
+      .on_key_down((event, cx) => {
+        if (event.keystroke !== "escape") return;
+        this.renamed = null;
+        cx.notify();
+      })
+      .child(div().flex_1().min_w_0().child(TextField.new(this.nameField)));
+  }
+
+  /** Favorites are tiles, which have no room for a name. */
+  canRename(item) {
+    return item.type === "folder" || item.section !== "favorites";
+  }
+
   createFolder(cx) {
-    this.change(cx, () => createFolderInVerticalTabs("New folder"), (id) => this.startRenaming(id, "New folder"));
+    this.change(cx, () => createFolderInVerticalTabs("New folder"), (id) =>
+      this.startRenaming({ type: "folder", id, name: "New folder" }));
   }
 
-  startRenaming(id, name) {
-    this.renamed = id;
-    this.nameField.set_value(name);
+  /** The first click of the two opened or closed a folder, so this undoes that. */
+  startRenamingOnDoubleClick(item, cx) {
+    this.letGo(cx);
+    if (item.type === "folder" && !this.closedFolders.delete(item.id)) this.closedFolders.add(item.id);
+    this.startRenaming(item);
+    cx.notify();
   }
 
+  startRenaming(item) {
+    this.renamed = item.id;
+    this.renamedHadName = item.type === "folder" || item.name !== null;
+    this.renamedTitle = item.type === "folder" ? item.name : item.title;
+    this.nameField.set_value(this.renamedTitle);
+    this.nameField.focus();
+    this.nameField.select_all();
+  }
+
+  /** A tab whose title you didn't change keeps following its page. An empty name does too. */
   finishRenaming(cx) {
     const id = this.renamed;
     if (id === null) return;
     this.renamed = null;
-    this.change(cx, () => runAction("tab-organizer.renameFolder", { id, name: this.nameField.value() }));
+    const name = this.nameField.value();
+    const item = this.items.find((each) => each.id === id);
+    if (item?.type === "folder") {
+      this.change(cx, () => runAction("tab-organizer.renameFolder", { id, name }));
+    } else if (item && (this.renamedHadName || name.trim() !== this.renamedTitle)) {
+      this.change(cx, () => runAction("tab-organizer.renameTab", { id, name }));
+    }
     cx.notify();
   }
 

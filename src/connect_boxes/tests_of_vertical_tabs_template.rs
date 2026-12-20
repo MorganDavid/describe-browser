@@ -3,7 +3,10 @@
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
-use crate::{browser::WebsiteData, tabs::TabId, temporary_folder::TemporaryFolder};
+use crate::{
+    browser::WebsiteData, styled_components_for_mods::is_text_field_focused, tabs::TabId,
+    temporary_folder::TemporaryFolder,
+};
 use gpui::{
     Hsla, Modifiers, MouseButton, Pixels, Point, ScaledPixels, TestAppContext, VisualTestContext,
     point, px,
@@ -367,7 +370,8 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     let tab = setup.web.open_tabs()[0];
     let (pinned_page, other_page) = ("https://example.com/home", "https://example.com/away");
     setup.web.set_url(tab, pinned_page, cx);
-    let (move_to_favorites, move_to_pinned) = (2, 3);
+    // After Rename, Reload and Duplicate.
+    let (move_to_favorites, move_to_pinned) = (3, 4);
     let row = find_site_icon(pinned_page, cx).unwrap();
     choose_in_menu(move_to_pinned, 60., f32::from(row.center().y) + 18., cx);
     // Above the line, and “New tab” below it.
@@ -450,6 +454,121 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// A double-click or Rename in the menu makes the title of a tab or folder a text field, and the
+/// name stays when the pin's page changes and when it is closed. The checklist's own list does the
+/// same, in tests_of_test_config.rs.
+#[gpui::test]
+fn tabs_and_folders_are_renamed_with_a_double_click_or_the_menu(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let tab = setup.web.open_tabs()[0];
+    let (page, other_page) = ("https://example.com/home", "https://example.com/away");
+    setup.web.set_url(tab, page, cx);
+    let is_typing =
+        |cx: &mut VisualTestContext| cx.update(|window, _| is_text_field_focused(window));
+
+    // A normal row. The double-click drags nothing, also after the name is kept.
+    let title = find_site_icon(page, cx).unwrap().center() + point(px(60.), px(0.));
+    double_click(title, cx);
+    assert!(is_typing(cx));
+    assert_nothing_is_dragged_after_click(page, title, cx);
+    press_keys("cmd-a", cx);
+    cx.simulate_input("Mine");
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_typing(cx));
+    assert_nothing_is_dragged_after_click(page, title, cx);
+
+    // A pin keeps it when its page changes. Escape keeps what it had.
+    let move_to_pinned = 4;
+    choose_in_menu(move_to_pinned, 60., f32::from(title.y) + 18., cx);
+    setup.web.set_url(tab, other_page, cx);
+    let pinned = find_site_icon(other_page, cx).unwrap();
+    let rename = 0;
+    choose_in_menu(rename, 60., f32::from(pinned.center().y) + 18., cx);
+    assert!(is_typing(cx));
+    cx.simulate_input("Not this");
+    press_keys("escape", cx);
+    assert!(!is_typing(cx));
+    let pinned_title = pinned.center() + point(px(80.), px(0.));
+    double_click(pinned_title, cx);
+    assert!(is_typing(cx));
+    assert_nothing_is_dragged_after_click(other_page, pinned_title, cx);
+    press_keys("escape", cx);
+
+    // A folder, by its double-click. It stays open.
+    let tabs = bounds_of(TABS, cx);
+    click(point(tabs.left() + px(24.), tabs.bottom() - px(22.)), cx);
+    wait_until_saves_are_noticed(cx);
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    let folder = point(px(60.), pinned.center().y);
+    double_click(folder, cx);
+    assert!(is_typing(cx));
+    press_keys("cmd-a", cx);
+    cx.simulate_input("Work");
+    // A click elsewhere, such as on the page, keeps it.
+    click(bounds_of("pages", cx).center(), cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_typing(cx));
+
+    // Another tab's name is taken away again with an empty one.
+    open_tab_from_search_box("other.example", cx);
+    let (other_tab, other_url) = (newest_tab(&setup), "https://other.example/");
+    setup.web.set_url(other_tab, other_url, cx);
+    let other_row = find_site_icon(other_url, cx).unwrap().center() + point(px(60.), px(0.));
+    double_click(other_row, cx);
+    cx.simulate_input("Temporary");
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    double_click(other_row, cx);
+    press_keys("cmd-a backspace enter", cx);
+    wait_until_saves_are_noticed(cx);
+
+    // Closed, the pin keeps its name.
+    click(
+        find_site_icon(other_page, cx).unwrap().center() + point(px(80.), px(0.)),
+        cx,
+    );
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+    press_keys("cmd-w", cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!setup.web.is_open(tab));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    // As `read_from`, which also wants a config without problems. Without the list, it has some.
+    let read = r#"this.seen = readFromDataMod("tab-organizer", "items").data;"#;
+    let view = test_mod(read, "report(this.seen);");
+    setup.write_mod(
+        "vertical-tabs",
+        &format!("import {{ readFromDataMod }} from \"core/data\";\n{view}"),
+    );
+    wait_until_saves_are_noticed(cx);
+    let items = setup.click_and_get_report(cx);
+    let find = |id: String| {
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .cloned()
+    };
+    let pin = find(tab.to_string()).expect("the closed pin");
+    assert_eq!(
+        (pin["name"].as_str(), &pin["isOpen"]),
+        (Some("Mine"), &false.into()),
+        "{items}"
+    );
+    assert!(
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "Work"),
+        "{items}"
+    );
+    let other = find(other_tab.to_string()).expect("the other tab");
+    assert!(other["name"].is_null(), "{items}");
+}
+
 fn move_mouse(to: Point<Pixels>, cx: &mut VisualTestContext) {
     cx.simulate_mouse_move(to, None, Modifiers::default());
     cx.run_until_parked();
@@ -481,7 +600,7 @@ fn color_under(at: Point<Pixels>, cx: &mut VisualTestContext) -> Hsla {
 
 /// A click on a part of a row mustn't leave the row held: then it would follow the mouse, and
 /// move where the button next goes up. The row of `url` stays where it is.
-fn assert_nothing_is_dragged_after_click(
+pub(super) fn assert_nothing_is_dragged_after_click(
     url: &str,
     clicked: Point<Pixels>,
     cx: &mut VisualTestContext,

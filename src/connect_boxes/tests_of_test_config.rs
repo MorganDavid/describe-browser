@@ -1273,6 +1273,65 @@ fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn rename_tabs_and_folders(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (page, other_page) = ("https://example.com/", "https://example.com/more");
+    let tab = open_page(&setup, page, cx);
+    let is_typing =
+        |cx: &mut VisualTestContext| cx.update(|window, _| is_text_field_focused(window));
+    let name_of = |id: String, items: &Value| {
+        let items = items.as_array().unwrap();
+        items.iter().find(|item| item["id"] == id).unwrap()["name"].clone()
+    };
+    let row = point(px(100.), px(middle_of_row(1)));
+    double_click(row, cx);
+    assert!(is_typing(cx));
+    assert_nothing_is_dragged_after_click(page, row, cx);
+    press_keys("cmd-a", cx);
+    cx.simulate_input("Mine");
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_typing(cx));
+    assert_nothing_is_dragged_after_click(page, row, cx);
+
+    // The name stays after a link. Escape keeps it.
+    let move_to_pinned = 5;
+    choose_in_menu(move_to_pinned, 60., middle_of_row(1) + 18., cx);
+    setup.web.set_url(tab, other_page, cx);
+    // After Reload, Duplicate, Pin, Close, Close the others and Replace Pinned URL with Current.
+    let rename = 6;
+    choose_in_menu(rename, 60., middle_of_row(0) + 18., cx);
+    assert!(is_typing(cx));
+    cx.simulate_input("Not this");
+    press_keys("escape", cx);
+    assert!(!is_typing(cx));
+
+    // A folder, which goes first among the normal ones.
+    click_in(TABS, 28., middle_of_bottom_bar(cx), cx);
+    wait_until_saves_are_noticed(cx);
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    double_click(point(px(100.), px(middle_of_row(1))), cx);
+    assert!(is_typing(cx));
+    press_keys("cmd-a", cx);
+    cx.simulate_input("Work");
+    click(bounds_of("pages", cx).center(), cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_typing(cx));
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(name_of(tab.to_string(), &items), "Mine", "{items}");
+    assert_eq!(items[1]["name"], "Work", "{items}");
+
+    // Without a name, it has the title of its page again.
+    double_click(point(px(100.), px(middle_of_row(0))), cx);
+    press_keys("cmd-a backspace enter", cx);
+    wait_until_saves_are_noticed(cx);
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert!(name_of(tab.to_string(), &items).is_null(), "{items}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn reopen_a_closed_tab(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     open_new_tabs(1, cx);
@@ -2686,11 +2745,12 @@ fn the_tabs_of_vertical_tabs_have_the_same_menu(cx: &mut TestAppContext) {
         press_keys(keys, cx);
         wait_until_saves_are_noticed(cx);
     };
-    choose_with("down enter", cx);
+    // After Rename.
+    choose_with("down down enter", cx);
     assert_eq!(setup.web.calls(tab).last().unwrap(), "reload");
     let in_row = bounds_of(icon, cx);
-    // Pin, and then Reload in the menu of the tile.
-    choose_with("down down down enter", cx);
+    // Pin, and then Reload in the menu of the tile, which has no Rename.
+    choose_with("down down down down enter", cx);
     assert_ne!(bounds_of(icon, cx), in_row);
     let before = setup.web.calls(tab).len();
     let on_tile = bounds_of(icon, cx).center();
