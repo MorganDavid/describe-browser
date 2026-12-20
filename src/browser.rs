@@ -210,6 +210,10 @@ pub enum LinkDecision {
         place: LinkPlace,
         /// The link's own address, or another.
         url: String,
+        /// The `hidden_tab_kind` of the tab that the link opens. Only with a new tab.
+        new_hidden_tab_kind: Option<String>,
+        /// The `is_left_out_of_tab_lists` of the tab that the link opens. Only with a new tab.
+        new_tab_is_left_out_of_tab_lists: bool,
     },
 }
 
@@ -1197,6 +1201,8 @@ impl Browser {
         let as_the_website_meant = LinkDecision::Open {
             place: press.default_place(),
             url: press.url.clone(),
+            new_hidden_tab_kind: None,
+            new_tab_is_left_out_of_tab_lists: false,
         };
         let decision = decision.unwrap_or_else(|| as_the_website_meant.clone());
         let what = Happened::LinkPressed {
@@ -1209,7 +1215,13 @@ impl Browser {
             return link.follow();
         }
         drop(link);
-        let LinkDecision::Open { place, url } = decision else {
+        let LinkDecision::Open {
+            place,
+            url,
+            new_hidden_tab_kind,
+            new_tab_is_left_out_of_tab_lists,
+        } = decision
+        else {
             return;
         };
         let opened = match place {
@@ -1218,6 +1230,8 @@ impl Browser {
                 let new_tab = NewTab {
                     opener: Some(tab),
                     show: place == LinkPlace::NewTab,
+                    hidden_tab_kind: new_hidden_tab_kind,
+                    is_left_out_of_tab_lists: new_tab_is_left_out_of_tab_lists,
                     ..NewTab::with_url(&url)
                 };
                 self.open(new_tab, Cause::page(), window, cx)
