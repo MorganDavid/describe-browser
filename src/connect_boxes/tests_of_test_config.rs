@@ -688,8 +688,7 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     let (setup, window) = open_test_config(&mut first);
     let settings = setup.folder.read("setup/settings.json");
     let is_there = |setup: &Setup| setup.folder.path().join(CONFIG).exists();
-    // Also the templates that a new user isn't offered, but not Arc style, which says
-    // `"inNewConfigFromTemplateMenu": false`.
+    // Also the templates that a new user isn't offered.
     let templates = find_menu(MENU, window).unwrap().items.into_iter();
     let templates: Vec<_> = templates
         .map(|item| match item {
@@ -4106,11 +4105,10 @@ fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
 }
 
 /// Without a tab there is no page to cut the corners from, so the layout draws its shape.
-/// Arc and vertical tabs share that, so the test opens only arc.
 #[gpui::test]
 fn without_a_tab_the_page_area_is_still_a_rounded_card(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "arc");
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     assert!(setup.web.open_tabs().is_empty());
     let shape = bounds_of("area without a page", cx);
