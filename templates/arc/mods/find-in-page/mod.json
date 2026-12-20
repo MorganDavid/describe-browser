@@ -1,4 +1,0 @@
-{
-  "$schema": "../../../../reference/schemas/mod.schema.json",
-  "use": "core/find-in-page"
-}

@@ -1,7 +1,7 @@
 {
   "$schema": "../../reference/schemas/shortcuts.schema.json",
   "cmd-t": "search-box.openFloatingPanel",
-  "cmd-l": "vertical-tabs.focusAddressField",
+  "cmd-l": "glance.focusAddressField",
   "cmd-s": "vertical-tabs.showOrHidePanel",
   "cmd-y": { "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history" } },
   "cmd-shift-j": "downloads-list.openFloatingPanel",

@@ -159,6 +159,7 @@ pub(super) fn color_at(panel: &'static str, x: f32, y: f32, cx: &mut VisualTestC
 }
 
 const ORDINARY_LINK: &str = "https://example.com/?ordinary-link";
+const NEW_TAB_LINK: &str = "https://example.com/?new-tab-link";
 const TEST_PAGE: &str = "an_opened_tab_is_heard";
 
 #[gpui::test]
@@ -373,6 +374,38 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
     wait(300, cx);
     assert!(find_card(glanced, cx).is_none());
     assert_eq!(setup.find_shown_tab(cx), Some(glanced));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// A plain click on a link that the website made to open in a new tab is glanced at too. With
+/// Cmd, it is not.
+#[gpui::test]
+fn a_link_for_a_new_tab_is_glanced_at(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let click = |modifiers: Modifiers, cx: &mut VisualTestContext| {
+        let press = LinkPress {
+            url: NEW_TAB_LINK.into(),
+            modifiers,
+            mouse_button: Some(MouseButton::Left),
+            wants_new_tab: true,
+        };
+        setup.web.press_link(page, press, cx);
+        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.run_until_parked();
+    };
+    let find_card = |cx: &mut VisualTestContext| {
+        let name = format!("page of tab {}", newest_tab(&setup));
+        cx.debug_bounds(Box::leak(name.into_boxed_str()))
+    };
+    let before = setup.web.open_tabs().len();
+    click(Modifiers::default(), cx);
+    assert!(find_card(cx).is_some(), "the card should be over the page");
+    press_keys("escape", cx);
+    assert_eq!(setup.web.open_tabs().len(), before);
+    click(Modifiers::command(), cx);
+    assert!(find_card(cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -688,8 +721,7 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     let (setup, window) = open_test_config(&mut first);
     let settings = setup.folder.read("setup/settings.json");
     let is_there = |setup: &Setup| setup.folder.path().join(CONFIG).exists();
-    // Also the templates that a new user isn't offered, but not Arc style, which says
-    // `"inNewConfigFromTemplateMenu": false`.
+    // Also the templates that a new user isn't offered.
     let templates = find_menu(MENU, window).unwrap().items.into_iter();
     let templates: Vec<_> = templates
         .map(|item| match item {
@@ -4106,11 +4138,10 @@ fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
 }
 
 /// Without a tab there is no page to cut the corners from, so the layout draws its shape.
-/// Arc and vertical tabs share that, so the test opens only arc.
 #[gpui::test]
 fn without_a_tab_the_page_area_is_still_a_rounded_card(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "arc");
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     assert!(setup.web.open_tabs().is_empty());
     let shape = bounds_of("area without a page", cx);

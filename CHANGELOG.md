@@ -2,6 +2,12 @@
 
 The newest first. `release.sh` publishes the section of the version in `Cargo.toml` as the notes of its release.
 
+## Unreleased
+
+- Vertical tabs has Glance: a link for a new tab, or a Shift-click, opens in a card over the page.
+- The Arc template is gone.
+- `link.onPress` says `defaultWhere` too.
+
 ## 0.2.0
 
 - Mods draw the lines between panels and what's behind the window buttons.
