@@ -573,22 +573,24 @@ impl WindowLayout {
         cx: &App,
     ) -> Option<impl IntoElement + use<>> {
         let text = self.problems.read(cx).text_about(about)?;
-        Some(
-            div()
-                .id(name)
-                .debug_selector(|| name.into())
-                .flex_none()
-                .max_h(relative(0.5))
-                .min_h(px(24.))
-                .overflow_y_scroll()
-                .px_2()
-                .py_0p5()
-                .text_xs()
-                .text_color(rgb(0x991b1b))
-                .bg(rgb(0xfee2e2))
-                .child(SharedString::from(text)),
-        )
+        Some(render_problem_text(text, name))
     }
+}
+
+fn render_problem_text(text: String, name: &'static str) -> gpui::Stateful<Div> {
+    div()
+        .id(name)
+        .debug_selector(|| name.into())
+        .flex_none()
+        .max_h(relative(0.5))
+        .min_h(px(24.))
+        .overflow_y_scroll()
+        .px_2()
+        .py_0p5()
+        .text_xs()
+        .text_color(rgb(0x991b1b))
+        .bg(rgb(0xfee2e2))
+        .child(SharedString::from(text))
 }
 
 /// A strip across a row or column, this far from where its parent starts.
@@ -612,6 +614,9 @@ impl Render for WindowLayout {
         let menu = self.menu.as_ref().map(|menu| self.render_menu(menu, cx));
         let entry = self.render_entry(self.tree.root, cx);
         let drag_listeners = self.render_drag_listeners(cx);
+        let problems = self.problems.read(cx);
+        let notice = problems.notice().map(str::to_string);
+        let frozen = problems.text_about_frozen_data_mods();
         // Shortcuts go to whatever has the keyboard. Without an area for pages,
         // the page that has it isn't drawn, so the window takes its place.
         let focus_without_pages = (!self.tree.shows_pages()).then(|| {
@@ -651,8 +656,14 @@ impl Render for WindowLayout {
                 cx,
                 |browser, tab, window, cx| report(browser.reload(tab, window, cx)),
             ))
+            .children(notice.map(|notice| {
+                render_problem_text(notice, "notice")
+                    .text_color(rgb(0x1e3a8a))
+                    .bg(rgb(0xdbeafe))
+            }))
             .children(self.render_problems(&About::Storage, "storage-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
+            .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
             .child(div().flex_1().min_h_0().w_full().child(entry))
             .child(drag_listeners)
             .children(menu)

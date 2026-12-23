@@ -395,7 +395,7 @@ Pass what was typed as an argument, such as `readFromDataMod("bookmarks", "searc
 2. **Don't subscribe to tabs.** The mod draws again by itself when any tab changes. Call `cx.notify()` only after changing your own state on `this`.
 3. **A change happens just after the click.** Reading tabs later in the same click still shows the old state.
 4. **Returned tabs are copies.** Changing one does nothing.
-5. **Keep `render()` fast.** It runs on every change, and a slow one freezes the whole window. One that takes 2 seconds is stopped, and so is a click that takes 5. The mod is started again once. If it freezes again, its place stays empty until you fix it.
+5. **Keep `render()` fast.** It runs on every change, and a slow one freezes the whole window. One that takes 2 seconds is stopped, and so is a click that takes 5. The mod is started again once. If it freezes again, the shipped mod with the same name takes over until you save yours. If there is none, its place stays empty until you fix it. Data mods are treated the same way.
 6. **Put every `await` in a view mod inside `cx.spawn(async (cx) => …)`**, and use the `cx` it gives you. Anywhere else, an error after the `await` is lost, and the old `cx` no longer works.
 7. **No files, network or programs.** Mods can't use them.
 

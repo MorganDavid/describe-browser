@@ -56,6 +56,8 @@ type PrintLine = Box<dyn Fn(&str)>;
 /// Tell the views that show it with `cx.observe`.
 pub struct ProblemList {
     entries: BTreeMap<About, Entry>,
+    /// What is special about this whole run, if anything.
+    notice: Option<String>,
     /// What mods said lately, oldest first. These aren't problems.
     messages: VecDeque<Message>,
     print: PrintLine,
@@ -81,6 +83,8 @@ pub struct Freeze {
     /// What the window shows. `None` if it was started again, because then there is
     /// nothing to see.
     pub in_window: Option<String>,
+    /// Whether a copy of it runs, the same or another.
+    pub runs_again: bool,
 }
 
 struct Message {
@@ -121,9 +125,22 @@ impl ProblemList {
     pub fn new(print: impl Fn(&str) + 'static) -> Self {
         Self {
             entries: BTreeMap::new(),
+            notice: None,
             messages: VecDeque::new(),
             print: Box::new(print),
         }
+    }
+
+    /// Says this in the window and the report for as long as the browser runs. It
+    /// isn't a problem.
+    pub fn set_notice(&mut self, notice: String, cx: &mut Context<Self>) {
+        (self.print)(&notice);
+        self.notice = Some(notice);
+        cx.notify();
+    }
+
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
     }
 
     /// Replaces what was known about loading this.
@@ -162,7 +179,7 @@ impl ProblemList {
             return;
         };
         (self.print)(&entry.with_name(&freeze.details));
-        if freeze.in_window.is_some() {
+        if !freeze.runs_again {
             entry.running_from = None;
         }
         entry.freeze = Some(freeze);
@@ -238,6 +255,7 @@ impl ProblemList {
             (false, true) => vec!["No errors.".into()],
             (false, false) => vec!["No problems.".into()],
         };
+        parts.splice(0..0, self.notice.clone());
         let mut add_part = |title: &str, lines: Vec<String>| {
             if !lines.is_empty() {
                 parts.push(format!("{title}\n  {}", lines.join("\n  ")));
@@ -282,6 +300,17 @@ impl ProblemList {
             About::Place(place) => keep(place),
         });
         cx.notify();
+    }
+
+    /// What to show in the window about data mods that froze. They have no place, and
+    /// the views that use them may not say anything.
+    pub fn text_about_frozen_data_mods(&self) -> Option<String> {
+        let frozen = self.entries.iter().filter_map(|(about, entry)| {
+            let in_window = entry.freeze.as_ref()?.in_window.clone();
+            matches!(about, About::DataMod(_)).then_some(in_window?)
+        });
+        let frozen: Vec<_> = frozen.collect();
+        (!frozen.is_empty()).then(|| frozen.join("\n"))
     }
 
     /// What to show in the window, if anything is wrong.
@@ -454,6 +483,7 @@ mod tests {
             let started_again = Freeze {
                 details: "it froze at line 2".into(),
                 in_window: None,
+                runs_again: true,
             };
             list.set_freeze(tabs(), started_again, cx);
             assert_eq!(list.text_about(&tabs()), None);
@@ -465,6 +495,7 @@ mod tests {
             let stopped = Freeze {
                 details: "it froze at line 3".into(),
                 in_window: Some("It froze.".into()),
+                runs_again: false,
             };
             list.set_freeze(tabs(), stopped, cx);
             assert_eq!(list.text_about(&tabs()).unwrap(), "tabs: It froze.");

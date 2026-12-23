@@ -43,6 +43,9 @@ pub struct OutsideWorld {
     pub storage_news: UnboundedReceiver<String>,
 }
 
+const YOUR_MODS_ARE_OFF: &str = "Your mods and layout.json are ignored. They are still in your \
+     setup folder. To use them, choose \"Restart With Your Mods\" in the menu bar.";
+
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
 pub fn connect_boxes(
@@ -61,6 +64,11 @@ pub fn connect_boxes(
     } = outside_world;
     let problems = cx.new(|_| ProblemList::new(print_problem));
     list_storage_news(storage_news, &problems, cx);
+    if mod_finder.ignores_your_files() {
+        problems.update(cx, |problems, cx| {
+            problems.set_notice(YOUR_MODS_ARE_OFF.into(), cx)
+        });
+    }
     let browser = cx.new(|cx| Browser::new(engine, page_events, reserve_shortcuts, window, cx));
 
     let listed = problems.clone();
@@ -356,6 +364,9 @@ mod tests {
     }
 
     /// Opens a browser with whatever is in `setup` in this folder.
+    /// A browser that opens in a folder with this file uses only the shipped mods.
+    pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
+
     pub(super) fn open_in(
         folder: TemporaryFolder,
         cx: &mut TestAppContext,
@@ -406,7 +417,10 @@ mod tests {
         };
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-        let mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
+        let mut mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
+        if setup.folder.path().join(IGNORE_YOUR_FILES).exists() {
+            mod_finder = mod_finder.ignoring_your_files();
+        }
         let engine = Box::new(setup.web.clone());
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
@@ -1765,13 +1779,15 @@ export default class Counter extends View {
             r#"if (core.getOpenTabs().length > 1) while (true) {}
                core.openTab("https://example.com/");"#,
         );
-        let (setup, cx) = open(Some(&code), cx);
+        // One that isn't shipped, or that copy would take over.
+        let layout = r#"{ "row": [{ "mod": "mine", "size": 240 }, { "pages": true }] }"#;
+        let (setup, cx) = open_with(Some(layout), &[("mine", &code)], cx);
         click_panel(100., cx);
         click_panel(100., cx);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
         assert!(
-            text.contains("vertical-tabs: it froze, so it was stopped: "),
+            text.contains("mine: it froze, so it was stopped: "),
             "{text}"
         );
         assert!(text.contains("main.js:8"), "{text}");
@@ -1788,7 +1804,7 @@ export default class Counter extends View {
         cx.simulate_keystrokes("cmd-t");
         assert_eq!(setup.web.open_tabs().len(), 3);
 
-        setup.write_mod("vertical-tabs", &test_mod("", ""));
+        setup.write_mod("mine", &test_mod("", ""));
         wait_a_second(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
         assert_eq!(setup.ask_for_problems(cx).1, 0);
