@@ -98,6 +98,18 @@ const STEPS = [
     expected: "The whole window turns dark, and then light again. Only the page stays as it is.",
   },
   {
+    id: "save_a_theme_of_your_own",
+    title: "Save a theme of your own",
+    todo: "Type something in the address bar. Copy themes/default-light.json to test-config/themes/, and change a colour in it.",
+    expected: "The colour changes as soon as you save, and what you typed is still there. Delete the copy, and the old colour is back.",
+  },
+  {
+    id: "choose_themes_in_the_settings",
+    title: "Choose themes in settings.json",
+    todo: "Save { \"theme\": { \"light\": \"default-dark\" } } as test-config/settings.json.",
+    expected: "The window has the dark theme now. With a misspelled name, the window says so and stays as it was.",
+  },
+  {
     id: "hide_the_steps_that_work",
     title: "Hide the steps that work",
     todo: "Turn on “Hide what works”, above.",

@@ -579,6 +579,7 @@ impl Render for WindowLayout {
                     .bg(rgb(0xdbeafe))
             }))
             .children(self.render_problems(&About::Storage, "storage-problems", cx))
+            .children(self.render_problems(&About::Theme, "theme-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
             .child(div().flex_1().min_h_0().w_full().child(entry))
@@ -595,7 +596,7 @@ fn report(result: Result<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{browser::PageEvent, fake_web_engine::FakeWeb, mod_finder::LayoutFile};
+    use crate::{browser::PageEvent, fake_web_engine::FakeWeb, mod_finder::TextFile};
     use gpui::{Bounds, Focusable, Modifiers, TestAppContext, VisualTestContext, point};
 
     const PANEL_AND_PAGES: &str =
@@ -609,7 +610,7 @@ mod tests {
     }
 
     fn understand(layout: &str) -> ChosenLayout {
-        let layout = choose_layout(vec![LayoutFile {
+        let layout = choose_layout(vec![TextFile {
             path: "layout.json".into(),
             text: Ok(layout.into()),
         }]);

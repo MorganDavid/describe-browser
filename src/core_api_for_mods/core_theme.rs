@@ -12,7 +12,7 @@ use gpui_shell::{HostError, HostModule, HostObject, HostResult, HostValue};
 const TYPES_FOR_CORE_THEME: &str = r#"
   type Color = import("gpui-kit").Color;
 
-  /** The colours of the theme. Every theme has them all, except those in `extra`. */
+  /** The colours of the theme. Every theme has them all. */
   export interface Theme {
     /** Text fields, menus, popovers and the selected row. */
     readonly background: Color;
@@ -50,8 +50,6 @@ const TYPES_FOR_CORE_THEME: &str = r#"
     readonly ring: Color;
     /** Behind selected text. Text fields use it by themselves. */
     readonly selection: Color;
-    /** Colours that only some themes have: `theme.extra.recording ?? theme.destructive`. */
-    readonly extra: { readonly [name: string]: Color | undefined };
   }
 
   /** Call it in `render()`, so that the colours follow the theme. */
@@ -59,7 +57,7 @@ const TYPES_FOR_CORE_THEME: &str = r#"
   /** Is the window light or dark now? */
   export function getAppearance(): "light" | "dark";
   /**
-   * Makes the window light or dark. Works in clicks and other events, but not while drawing.
+   * Makes the window light or dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
    * The change happens just after the event.
    */
   export function setAppearance(appearance: "light" | "dark"): void;
@@ -115,15 +113,11 @@ fn read_theme(theme: &WeakEntity<Theme>, describe: impl FnOnce(&Theme) -> HostVa
 }
 
 fn describe_theme(theme: &Theme) -> HostValue {
-    let mut extra = HostObject::new();
-    for (name, color) in theme.extra_colors() {
-        extra = extra.field(name, color.to_string());
-    }
     let mut described = HostObject::new();
     for (name, color) in theme.colors().list_with_names() {
         described = described.field(name, color.to_string());
     }
-    described.field("extra", extra).into()
+    described.into()
 }
 
 #[cfg(test)]
@@ -134,7 +128,6 @@ mod tests {
     fn the_types_name_the_colours_of_gpui_base() {
         let colors = serde_json::to_value(gpui_base::ColorTokens::light()).unwrap();
         let mut expected: Vec<_> = colors.as_object().unwrap().keys().cloned().collect();
-        expected.push("extra".into());
         expected.sort();
         let types = TYPES_FOR_CORE_THEME
             .split("export interface Theme {")

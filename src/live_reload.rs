@@ -1,4 +1,4 @@
-//! Loads the layout and the mods: all of them at the start, and afterwards
+//! Loads the themes, the layout and the mods: all of them at the start, and afterwards
 //! whatever you save. It decides when to load and in which order, and whether a mod
 //! that froze gets another chance. Whether a new version is good enough to be used is
 //! up to the boxes it asks.
@@ -9,6 +9,7 @@ use crate::{
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, Freeze, LoadResult, ProblemList},
+    theme::{Theme, choose_themes},
 };
 use anyhow::Result;
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Window};
@@ -44,6 +45,7 @@ pub struct FrozenMod {
 
 pub struct LiveReload {
     mod_finder: ModFinder,
+    theme: Entity<Theme>,
     mod_runtime: Rc<ModRuntime>,
     window_layout: Entity<WindowLayout>,
     data_mods: Entity<DataMods>,
@@ -68,6 +70,7 @@ impl LiveReload {
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         mod_finder: ModFinder,
+        theme: Entity<Theme>,
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
@@ -78,6 +81,7 @@ impl LiveReload {
     ) -> Rc<Self> {
         let this = Rc::new(Self {
             mod_finder,
+            theme,
             mod_runtime,
             window_layout,
             data_mods,
@@ -90,6 +94,7 @@ impl LiveReload {
             use_the_shipped_copy: RefCell::default(),
         });
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
+        this.load_themes(true, cx);
         let layout = choose_layout(this.mod_finder.read_layout_files());
         let panels = this.window_layout.read(cx).panels_to_fill(&layout);
         let in_layout: BTreeSet<_> = panels.into_iter().map(|panel| panel.mod_id).collect();
@@ -105,6 +110,31 @@ impl LiveReload {
         let watching = this.clone();
         cx.spawn(async move |cx| watching.watch(cx).await).detach();
         this
+    }
+
+    /// With a mistake in any of the files, what was shown before stays. `at_start`
+    /// there is nothing before, so whatever can be used is.
+    fn load_themes(&self, at_start: bool, cx: &mut App) {
+        let themes = choose_themes(&self.mod_finder.read_theme_files());
+        let is_used = at_start || themes.errors.is_empty();
+        let names = format!("{} and {}", themes.light.name, themes.dark.name);
+        let result = LoadResult {
+            problems: themes.errors.clone(),
+            used_instead: Some(match is_used {
+                true => format!("Using {names}."),
+                false => "Your change failed, so the previous themes are still used.".into(),
+            }),
+            warnings: themes.describe_missing_fonts(&cx.text_system().all_font_names()),
+            is_new_version: is_used,
+            ..Default::default()
+        };
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::Theme, result, cx);
+        });
+        if is_used {
+            self.theme
+                .update(cx, |theme, cx| theme.set_themes(themes, cx));
+        }
     }
 
     /// Starts or reloads this mod if it is a data mod, whether or not a view uses it.
@@ -200,7 +230,7 @@ impl LiveReload {
         let mod_id = match &about {
             About::DataMod(mod_id) => Some(mod_id.clone()),
             About::Panel(panel_id) => self.find_mod_in(panel_id, cx),
-            About::Types | About::Storage | About::Layout => None,
+            About::Types | About::Storage | About::Theme | About::Layout => None,
         };
         if let About::DataMod(mod_id) = &about {
             let was_doing = self.data_mods.update(cx, |data_mods, cx| {
@@ -301,7 +331,7 @@ impl LiveReload {
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
                 Ok(self.mod_runtime.is_shown(panel_id, cx))
             }
-            About::Types | About::Storage | About::Layout => Ok(false),
+            About::Types | About::Storage | About::Theme | About::Layout => Ok(false),
         }
     }
 
@@ -339,6 +369,9 @@ impl LiveReload {
                 .cloned()
                 .collect()
         };
+        if seen.themes != before.themes {
+            cx.update(|cx| self.load_themes(false, cx));
+        }
         let panels_before = self.panels(cx);
         self.load_changed_data_mods(&have_changed, cx)?;
         if seen.layout != before.layout {

@@ -1,6 +1,6 @@
 # 14. Themes, icons and styled components: plan
 
-Written on 13 December 2026. **Nothing is built.** [What we tested](#what-we-tested) says what was tried. The open [decisions](#decisions) at the end are yours.
+Written on 13 December 2026, and built the same day. [What differs](#what-differs-from-the-first-plan) says what was left out or changed while building.
 
 It covers those three things, a [redesign of `vertical-tabs`](#the-redesign-of-vertical-tabs), and [a little spacing](#spacing-in-the-main-window-optional). No other mod is redesigned, and split view and pane headers aren't part of it.
 
@@ -8,9 +8,9 @@ It covers those three things, a [redesign of `vertical-tabs`](#the-redesign-of-v
 
 | Step | Size | Status |
 |---|---|---|
-| 1. [One theme, buttons and icons](#step-1-one-theme-buttons-and-icons-m) | M | Not started |
-| 2. [The other components, and new vertical tabs](#step-2-the-other-components-and-new-vertical-tabs-l) | L | Not started |
-| 3. [Your own themes](#step-3-your-own-themes-m) | M | Not started |
+| 1. [One theme, buttons and icons](#step-1-one-theme-buttons-and-icons-m) | M | **Built** |
+| 2. [The other components, and new vertical tabs](#step-2-the-other-components-and-new-vertical-tabs-l) | L | **Built** |
+| 3. [Your own themes](#step-3-your-own-themes-m) | M | **Built** |
 | Later: [more components](#later) | | Not planned in detail |
 
 ## The idea
@@ -93,7 +93,7 @@ One limit: after `.bg(...)`, the colour under the mouse still comes from the the
 
 **The theme is kept once, in Rust, and everything looks it up while drawing.** Nothing keeps a copy.
 
-1. You save a theme, choose another, or macOS goes from light to dark.
+1. You save a theme or `settings.json`, or a mod switches between light and dark.
 2. Theme checks it. If it is broken, the old one stays.
 3. Theme works out all colours and replaces the theme of gpui-component in one go. That passes it on to gpui-base.
 4. Every window is drawn again: the styled components, what Layout draws, and `render()` of every mod.
@@ -113,19 +113,16 @@ Mods aren't started again, so tabs, scroll positions and half-typed text stay.
     "foreground": "#eeeeef",
     "primary": "#96b2d7"
   },
-  "extra_colors": { "recording": "#ff4d4d" },
   "font": { "family": "Inter", "size": 13 }
 }
 ```
 
 - **Those three colours are required.** The browser works out the rest from them.
 - **Any other colour in [the table](#which-colour-for-what) can be added**, and then replaces the worked-out one.
-- **`extra_colors` is optional**, and takes any names. See [extra colours](#extra-colours).
 - **`font` is optional**, and so are both its parts. Without it, Inter at 13 is used. The size can be 11 to 18, because rows with a fixed height would cut off larger text.
 - **Colours are solid**, `#rrggbb`. gpui-shell drops transparency when a mod reads a colour.
 - **An unknown name in `colors` is an error**, because it is probably misspelled. So is a colour that isn't one.
 - **Whether a theme is dark** follows from its background.
-- **Hard-to-read text is a warning**, not an error: contrast under 4.5 between a text colour and what it is meant to be on.
 
 ### Choosing one
 
@@ -135,7 +132,7 @@ In `settings.json`, in your setup folder:
 { "theme": { "light": "default-light", "dark": "default-dark" } }
 ```
 
-It follows macOS. Without the setting, it is the pair above. To look the same always, give the same name twice.
+The browser starts light, and [a mod can switch](#switching-between-light-and-dark). Without the setting, it is the pair above.
 
 **Themes are only files.** There is no way to choose or change one in the window.
 
@@ -146,11 +143,11 @@ A mod can do it, with two functions in `core/theme`:
 ```ts
   /** Is the window light or dark now? */
   export function getAppearance(): "light" | "dark";
-  /** Makes the window light or dark. "system" follows macOS. */
-  export function setAppearance(appearance: "light" | "dark" | "system"): void;
+  /** Makes the window light or dark, until the browser is closed. */
+  export function setAppearance(appearance: "light" | "dark"): void;
 ```
 
-It chooses between the two themes of the pair. The browser remembers the choice itself, so a mod never edits your `settings.json`.
+It chooses between the two themes of the pair. It isn't remembered: the browser starts light again.
 
 ### Changing a standard theme
 
@@ -253,7 +250,7 @@ When the theme changes, every mod is drawn again by itself. `getTheme()` must be
 These are the types. `check` finds a misspelled name among the 18.
 
 ```ts
-  /** The colours of the theme. Every theme has them all, except those in `extra`. */
+  /** The colours of the theme. Every theme has them all. */
   export interface Theme {
     /** Text fields, menus, popovers and the selected row. */
     readonly background: Color;
@@ -291,8 +288,6 @@ These are the types. `check` finds a misspelled name among the 18.
     readonly ring: Color;
     /** Behind selected text. Text fields use it by themselves. */
     readonly selection: Color;
-    /** Colours that only some themes have: `theme.extra.recording ?? theme.destructive`. */
-    readonly extra: { readonly [name: string]: Color | undefined };
   }
   /** Call it in `render()`, so that the colours follow the theme. */
   export function getTheme(): Theme;
@@ -300,23 +295,9 @@ These are the types. `check` finds a misspelled name among the 18.
 
 They are written by hand in the Core API, like those of `core/tabs`. A test checks that they name the same colours as gpui-base.
 
-**Why not `cx.theme().colors`, which works already?** In plain JavaScript, `cx` has no type, so a misspelled colour isn't found. `core/theme` has types, and room for extra colours. `cx.theme()` keeps working, but the guide stops mentioning it.
+**Why not `cx.theme().colors`, which works already?** In plain JavaScript, `cx` has no type, so a misspelled colour isn't found. `core/theme` has types. `cx.theme()` keeps working, but the guide stops mentioning it.
 
 gpui-base also has `set_theme`, which would let one mod recolour the whole window. The guide already rules it out.
-
-### Extra colours
-
-The 18 names are fixed, and every theme has them all. A theme can add more in `extra_colors`, and a mod reads them like this:
-
-```js
-const recording = theme.extra.recording ?? theme.destructive;
-```
-
-**A mod must always say what to use instead**, because other themes don't have that colour. With the fallback, the mod works in every theme, and a theme can still give it something special.
-
-They are kept apart from the 18 for two reasons. A misspelled `theme.primry` stays an error, and anyone reading a mod can see which colours might be missing. `check` can't find a misspelled extra colour: it gives the fallback.
-
-If many mods want the same extra colour, such as one for success or warnings, we add it to the fixed names, worked out like the others.
 
 ### How Herdr does it
 
@@ -324,9 +305,8 @@ If many mods want the same extra colour, such as one for success or warnings, we
 |---|---|---|
 | Fixed names | About 25 for the interface, and 16 for terminals | 18 |
 | Worked out from a few colours | Yes | Yes |
-| Extra names | Possible: `colors` takes any name, and `theme()` returns it | Yes, in `extra_colors` |
+| Extra names | Possible: `colors` takes any name, and `theme()` returns it | No |
 | A misspelled name in a theme | Becomes an extra colour, and nothing says so | An error |
-| A mod reads a colour the theme doesn't have | It gets nothing | The same, so the type shows a fallback. `check` can't insist on one, because `strictNullChecks` is off for mods |
 | Colours outside the theme | Allowed. Its own mods use some | Allowed |
 
 ## What the browser draws
@@ -347,9 +327,8 @@ If many mods want the same extra colour, such as one for success or warnings, we
 
 | Problem | What happens |
 |---|---|
-| A theme you saved is broken | The one before it stays, with the error in the window and in `config-problems` |
-| It is broken at the start | The shipped one with that name, or else the default pair |
-| `settings.json` names a theme that isn't there | The default pair, and an error that lists the themes there are |
+| A theme or `settings.json` you saved has a mistake, or names a theme that isn't there | What was shown before stays, with the error in the window and in `config-problems` |
+| The same at the start, when there is nothing before | The shipped theme with that name, or else the standard one, with the error |
 | The font isn't installed | The macOS font, and a warning |
 | You can't read anything any more | **Restart Without Your Mods** also ignores your `settings.json` and `themes/` |
 
@@ -359,13 +338,12 @@ If many mods want the same extra colour, such as one for success or warnings, we
 flowchart LR
     finder["Mod finder"] -->|"text of settings.json and themes"| reload["Live reload"]
     reload -->|"text to try"| theme["Theme (new)"]
-    macos["macOS"] -->|"light or dark"| theme
     theme -->|"colours and font"| layout["Layout"]
     theme -->|"colours, light or dark"| api["Core API: core/theme"]
     api -->|"light or dark, when a mod switches"| theme
     theme -->|"all colours"| parts["Styled components (new): core/ui"]
     parts -->|"components mods can use"| runtime["Mod runtime"]
-    theme -->|"what is wrong"| problems["Problem list"]
+    reload -->|"what is wrong"| problems["Problem list"]
 ```
 
 **Theme** (`src/theme.rs`) is the only box that understands theme files, works out colours and sets the theme of gpui-component, which sets gpui-base's.
@@ -426,7 +404,7 @@ It follows the "Vertical tabs" board of the [design](https://claude.ai/artifact/
 |---|---|
 | Pinned tabs | Tiles at the top, 4 in a row, 48 high, with 8 between them, and a thin line below |
 | New tab | A row with a plus, above the tabs. New here: today this mod has no button for it, only ⌘T works |
-| Tabs | `ListRow`, 2 apart. The shown one is lifted, with its close button always there. Others show it under the mouse |
+| Tabs | `ListRow`, 2 apart. Pin is in the menu, no longer a button. The shown one is lifted, with its close button always there. Others show it under the mouse |
 | Folders | A row like a tab, with a small arrow. Its tabs are moved in |
 | Loading | A turning circle at the end of the row, instead of "…" |
 | Bottom bar | `IconButton`s for a new folder and for reopening a closed tab |
@@ -449,10 +427,24 @@ Only if it is easy: 8 between panels instead of the line of 1, and 8 around the 
 
 ### Step 3: your own themes (M)
 
-- `settings.json`, your `themes/`, extra colours, live reload, following macOS, and remembering `setAppearance`.
+- `settings.json`, your `themes/`, and live reload of both.
 - A test that text in both standard themes has a contrast of at least 4.5.
 
 **Done when** saving a theme changes the open window, with half-typed text still there. Look at the panels the agent made in step 2 in `default-light` and `default-dark`.
+
+### What differs from the first plan
+
+Left out, decided on 13 December 2026. Each can be added later without breaking a theme or a mod:
+
+- **Other themes** (`ink` and `moss`), one theme that is always used, and a theme picker.
+- **Following macOS**, and `"system"` in `setAppearance`.
+- **Remembering** `setAppearance` after a restart.
+- **Extra colours** in a theme.
+- **A warning for hard-to-read text.** A test checks the themes we ship.
+
+Changed, because of how it looked:
+
+- `surface` is 50% towards black in dark themes, not 30%. Otherwise the row under the mouse could hardly be seen.
 
 ### Later
 
@@ -474,14 +466,14 @@ We also worked out four presets with a script, with Herdr's colours, before the 
 
 **Read in the source, not tried:** transparency is lost.
 
-**Not known yet:** changing the font while the window is open, noticing a saved theme, following macOS, and how much larger the app gets.
+**Not known yet:** changing the font while the window is open, and how much larger the app gets.
 
 ## Decisions
 
 | Question | Suggestion |
 |---|---|
 | Is a colour outside the theme an error in `check`? | **Decided on 13 December 2026: no.** The guide says to always use the theme |
-| Are the names fixed? | **18 fixed names, and extra ones kept apart**, each with a fallback in the mod |
+| Are the names fixed? | **Decided on 13 December 2026: yes, 18**, and no extra ones |
 | Do we keep gpui-base's names, though `accent` is easy to misread? | **Yes.** Our own names would mean two lists, because gpui-base's parts use theirs |
 | Is the font only in the theme, so that using your own font with a standard theme means copying that theme? | **Decided on 13 December 2026: yes** |
 | How do mods name a colour? | **Decided on 13 December 2026:** `theme.primary`, after `const theme = getTheme()` |

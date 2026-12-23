@@ -55,7 +55,6 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 - Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then. You can [try actions yourself](#try-actions-without-clicking).
 - Work that `init()` starts with `cx.spawn` may finish after `check` does. Run it again to see its errors.
 - Messages from `console.log()` stay after a reload, so some may be from an older version.
-- Misspelled theme colours aren't found, because `cx` has no type.
 - `"$browser" config-problems` is the same without the types.
 - If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps` isn't allowed, ask them for the path to the app.
 
@@ -130,6 +129,14 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 
 Write the mod first. Otherwise the window says that it isn't installed until you have.
 
+## How it looks
+
+Make it look polished. Build the UI with the components in `core/ui`, such as `Button`, and with Lucide icons: `svg("icons/<name>.svg")`.
+
+You must always use theme colours, with `getTheme()` from `core/theme`, called inside `render()`. Its types say what each colour is for.
+
+The themes are in `themes/<name>.json`, and `settings.json` says which one is for light and which for dark: `{ "theme": { "light": "default-light", "dark": "default-dark" } }`. Both are in the setup folder. To change a shipped theme, copy it there from `themes/` in this repository, or from `Contents/Resources/themes/` inside the app. Yours is used instead.
+
 ## Files
 
 `mod.json` is required. The folder's name is the mod's ID. This is for a view mod:
@@ -144,6 +151,8 @@ Write the mod first. Otherwise the window says that it isn't installed until you
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { getOpenTabs, getShownTab, showTab } from "core/tabs";
+import { getTheme } from "core/theme";
+import { ListRow } from "core/ui";
 
 export default class VerticalTabs extends View {
   init() {
@@ -152,12 +161,10 @@ export default class VerticalTabs extends View {
 
   render(cx) {
     const shownTab = getShownTab();
-    return v_flex().id("tabs").size_full().overflow_y_scroll().p(8).gap(4)
-      .child(`${this.clicks} clicks`)
+    return v_flex().id("tabs").size_full().overflow_y_scroll().p(8).gap(2)
+      .child(div().text_color(getTheme().muted_foreground).child(`${this.clicks} clicks`))
       .children(getOpenTabs().map((tab) =>
-        div().id(tab.id).px(8).py(4).truncate()
-          .when(tab.id === shownTab?.id, (row) => row.font_bold())
-          .child(tab.title || tab.url)
+        ListRow.new(tab.id).label(tab.title || tab.url).selected(tab.id === shownTab?.id)
           .on_click((event, cx) => {
             this.clicks += 1;
             cx.notify(); // Draw again, because our own state changed.
@@ -167,7 +174,7 @@ export default class VerticalTabs extends View {
 }
 ```
 
-- `div` and `svg` come from `gpui-kit`; `v_flex` and `h_flex` from `gpui-base`.
+- `div` and `svg` come from `gpui-kit`; `v_flex` and `h_flex` from `gpui-base`; finished components from `core/ui`.
 - Text is a plain string: `.child("Hello")`. Plain numbers are pixels.
 - Give each row and anything clickable an `.id()`.
 - If `init` needs `cx`, it is the second argument: `init(props, cx)`.
@@ -177,13 +184,14 @@ export default class VerticalTabs extends View {
 
 ```js
 import { View } from "gpui-kit";
-import { Button, h_flex, Input, InputState } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { getShownTab, navigateTab, reloadTab } from "core/tabs";
+import { IconButton, TextField, TextFieldState } from "core/ui";
 
 export default class AddressField extends View {
   init() {
     this.lastUrl = "";
-    this.field = InputState.new({ placeholder: "Address" });
+    this.field = TextFieldState.new("Address");
     this.field.on("submit", (event, cx) => {
       const tab = getShownTab();
       const text = this.field.value().trim();
@@ -198,8 +206,7 @@ export default class AddressField extends View {
     return `https://duckduckgo.com/?q=${encodeURIComponent(text)}`;
   }
 
-  render(cx) {
-    const colors = cx.theme().colors;
+  render() {
     const tab = getShownTab();
     const url = tab?.url ?? "";
     if (url !== this.lastUrl) {
@@ -207,22 +214,20 @@ export default class AddressField extends View {
       this.field.set_value(url);
     }
     return h_flex().id("bar").size_full().items_center().px(8).gap(4)
-      .child(Button.new("reload").size(28).tooltip("Reload").disabled(!tab)
-        .child("↻").on_click(() => reloadTab(tab.id)))
-      .child(Input.new(this.field).flex_1().h(28).px(10)
-        .bg(colors.background).border_1().border_color(colors.border));
+      .child(IconButton.new("reload", "rotate-cw").tooltip("Reload").disabled(!tab)
+        .on_click(() => reloadTab(tab.id)))
+      .child(TextField.new(this.field).flex_1());
   }
 }
 ```
 
-- Make `InputState` in `init()`, never in `render()`. Keep it on `this`.
+- Make `TextFieldState` in `init()`, never in `render()`. Keep it on `this`.
 - `set_value()` is allowed in `render()`, and sends no event. Call it only when the value has changed, or it overwrites what is being typed.
 - Events are `change`, `submit` (Enter), `focus` and `blur`. Read the text with `this.field.value()`.
 - Typing doesn't draw the mod again. If `render()` uses the text, call `cx.notify()` on `change`.
 - To tell whether someone has typed, compare `value()` with what you last set. Don't count `change` events.
-- For other keys, such as Escape, put `.on_key_down((event, cx) => …)` on an element around the `Input`.
-- For colours, use `cx.theme().colors`. The type `ColorToken` in `types/core.d.ts` lists them all. Panels are light grey, so `muted` and `accent` can hardly be seen on them. Use `background` with a `border` for fields, `border` behind a row under the mouse, `muted_foreground` for less important text, and `destructive` for errors.
-- `Button`, `Input`, `Checkbox` and the others from `gpui-base` have no look of their own. Give them a size, a colour and a border. A `Checkbox` draws no tick either: `Checkbox.new(id).checked(isDone).on_change((isDone, cx) => …)`, with the tick as its child.
+- For other keys, such as Escape, put `.on_key_down((event, cx) => …)` on an element around the `TextField`.
+- Only what is missing in `core/ui` comes from `gpui-base`, such as `Checkbox`. Those have no look of their own: give them a size, a colour and a border.
 - For text with several lines, there is `TextareaState`.
 - For text that should shrink to fit in a row, use `.flex_1().min_w_0().truncate()`. To wrap it instead, use `.whitespace_normal()` in place of `.truncate()`.
 - For a menu, use `Popover.new(id).trigger(row).open(isOpen).on_open_change(…).content(menu)`. It may be larger than the panel: it is drawn above everything, also the page. Fill `content` only while it is open. `.mouse_button("right")` makes it a right-click menu. `renderWithMenu` in `vertical-tabs` is an example.

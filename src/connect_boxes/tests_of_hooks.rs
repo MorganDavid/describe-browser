@@ -496,12 +496,14 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     write_mod_in(&folder, "vertical-tabs", "broken(");
     let layout = folder.path().join("setup/layout.json");
     std::fs::write(&layout, "broken").unwrap();
+    folder.write("setup/settings.json", "broken");
+    folder.write("setup/themes/default-light.json", "broken");
     std::fs::write(folder.path().join(IGNORE_YOUR_FILES), "").unwrap();
     let (setup, cx) = open_in(folder, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert!(
-        text.starts_with("Your mods and layout.json are ignored."),
+        text.starts_with("Your mods, themes, settings.json and layout.json are ignored."),
         "{text}"
     );
     assert!(!text.contains("setup/"), "{text}");

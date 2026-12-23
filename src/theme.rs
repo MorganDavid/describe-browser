@@ -3,9 +3,11 @@
 //! gpui-component, and through that gpui-base, so that their parts follow too. See
 //! docs/14-themes-plan.md.
 
+mod choose_themes;
 mod colors;
 mod theme_file;
 
+pub use choose_themes::{ChosenThemes, choose_themes};
 pub use colors::{Color, Colors};
 pub use theme_file::{Font, LoadedTheme};
 
@@ -13,13 +15,6 @@ use crate::reactivity::{Key, publish};
 use gpui::{App, Context, SharedString};
 use gpui_component::{ThemeConfig, ThemeMode};
 use std::rc::Rc;
-
-/// Also in the app itself, so that there is always a theme.
-const DEFAULT_LIGHT: (&str, &str) = (
-    "default-light",
-    include_str!("../themes/default-light.json"),
-);
-const DEFAULT_DARK: (&str, &str) = ("default-dark", include_str!("../themes/default-dark.json"));
 
 /// Of buttons and the like. A theme doesn't set this.
 const USUAL_CORNERS: usize = 8;
@@ -33,45 +28,34 @@ pub enum Appearance {
 /// The one copy of the theme. Everything that draws reads it each time, and is drawn
 /// again when [`Key::Theme`] is published.
 pub struct Theme {
-    light: LoadedTheme,
-    dark: LoadedTheme,
+    themes: ChosenThemes,
     appearance: Appearance,
 }
 
 impl Theme {
-    /// Starts with the standard light theme. Needs `gpui_component::init` first.
+    /// Starts light, with the standard themes. Needs `gpui_component::init` first.
     pub fn new(cx: &mut App) -> Self {
-        let load = |(name, text)| {
-            LoadedTheme::understand(name, text).expect("a test reads the standard themes")
-        };
         let this = Self {
-            light: load(DEFAULT_LIGHT),
-            dark: load(DEFAULT_DARK),
+            themes: ChosenThemes::standard(),
             appearance: Appearance::Light,
         };
-        color_components(this.loaded(), cx);
+        color_components(this.shown(), cx);
         this
     }
 
-    fn loaded(&self) -> &LoadedTheme {
+    fn shown(&self) -> &LoadedTheme {
         match self.appearance {
-            Appearance::Light => &self.light,
-            Appearance::Dark => &self.dark,
+            Appearance::Light => &self.themes.light,
+            Appearance::Dark => &self.themes.dark,
         }
     }
 
     pub fn colors(&self) -> &Colors {
-        &self.loaded().colors
-    }
-
-    /// Those that other themes may not have, by name.
-    pub fn extra_colors(&self) -> impl Iterator<Item = (&str, Color)> {
-        let colors = self.loaded().extra_colors.iter();
-        colors.map(|(name, color)| (name.as_str(), *color))
+        &self.shown().colors
     }
 
     pub fn font(&self) -> &Font {
-        &self.loaded().font
+        &self.shown().font
     }
 
     pub fn appearance(&self) -> Appearance {
@@ -81,9 +65,20 @@ impl Theme {
     pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
         if self.appearance != appearance {
             self.appearance = appearance;
-            color_components(self.loaded(), cx);
-            publish(Key::Theme, cx);
+            self.show_change(cx);
         }
+    }
+
+    pub fn set_themes(&mut self, themes: ChosenThemes, cx: &mut Context<Self>) {
+        if self.themes != themes {
+            self.themes = themes;
+            self.show_change(cx);
+        }
+    }
+
+    fn show_change(&self, cx: &mut Context<Self>) {
+        color_components(self.shown(), cx);
+        publish(Key::Theme, cx);
     }
 }
 

@@ -8,7 +8,7 @@ use crate::{
     tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
-use gpui::{Hsla, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
+use gpui::{Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
@@ -279,6 +279,85 @@ fn switch_between_dark_and_light(cx: &mut TestAppContext) {
     }
     assert_eq!(looks[1], light);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+const GREEN_PANELS: &str = r##"{ "colors": {
+    "background": "#ffffff", "foreground": "#000000", "primary": "#0000ff", "surface": "#00ff00"
+} }"##;
+
+fn color_of_panels(cx: &mut VisualTestContext) -> Rgba {
+    color_at(TABS, 2., 300., cx).to_rgb()
+}
+
+#[gpui::test]
+fn save_a_theme_of_your_own(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    click(bounds_of("panel address-bar", cx).center(), cx);
+    cx.simulate_input("half");
+    let standard = color_of_panels(cx);
+    let theme = "setup/themes/default-light.json";
+    setup.folder.write(theme, GREEN_PANELS);
+    wait_a_second(cx);
+    assert_eq!(color_of_panels(cx), gpui::rgb(0x00ff00));
+
+    // A mistake changes nothing, until it is gone.
+    setup.folder.write(theme, "{");
+    wait_a_second(cx);
+    assert_eq!(color_of_panels(cx), gpui::rgb(0x00ff00));
+    assert!(cx.debug_bounds("theme-problems").is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(text.contains(theme), "{text}");
+    std::fs::remove_file(setup.folder.path().join(theme)).unwrap();
+    wait_a_second(cx);
+    assert_eq!(color_of_panels(cx), standard);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    // What was typed is still there.
+    cx.simulate_input("way");
+    cx.simulate_keystrokes("enter");
+    wait_a_second(cx);
+    let tab = newest_tab(&setup);
+    let last_call = setup.web.calls(tab).pop().unwrap();
+    assert!(last_call.ends_with("?q=halfway"), "{last_call}");
+}
+
+#[gpui::test]
+fn choose_themes_in_the_settings(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let settings = "setup/settings.json";
+    let chosen = r#"{ "theme": { "light": "default-dark" } }"#;
+    setup.folder.write(settings, chosen);
+    wait_a_second(cx);
+    let dark = gpui::rgb(0x0c0d0f);
+    assert_eq!(color_of_panels(cx), dark);
+
+    setup
+        .folder
+        .write(settings, &chosen.replace("default-dark", "drak"));
+    wait_a_second(cx);
+    assert_eq!(color_of_panels(cx), dark);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(
+        text.contains("no theme \"drak\". There are: default-dark, default-light"),
+        "{text}"
+    );
+}
+
+/// There is nothing to keep then, and the browser must open.
+#[gpui::test]
+fn a_broken_theme_at_the_start_is_replaced(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/themes/default-light.json", "{");
+    let (setup, cx) = open_in(folder, cx);
+    assert_eq!(color_of_panels(cx), gpui::rgb(0xece9e4));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(
+        text.contains("Using default-light and default-dark."),
+        "{text}"
+    );
 }
 
 #[gpui::test]
