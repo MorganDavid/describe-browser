@@ -1208,13 +1208,14 @@ fn keep_a_pinned_tab_and_its_page(cx: &mut TestAppContext) {
     assert_eq!(items[0]["section"], "pinned", "{items}");
     assert_eq!(items[0]["pinnedPage"]["url"], pinned_page, "{items}");
 
-    // It left its page: "icon / icon title". The first icon goes back. It is where the icon of
-    // every row is, so the row is found by the icon after the "/".
+    // It left its page: "icon / title", with the icon of the page it is on, where the icon of
+    // every row is. A click on it goes back.
     let first_icon = find_site_icon(pinned_page, cx).unwrap();
     setup.web.set_url(tab, other_page, cx);
-    let after_slash = find_site_icon(other_page, cx).expect("the icon of the page it is on");
-    assert!(after_slash.origin.x > first_icon.origin.x);
-    click(point(first_icon.center().x, after_slash.center().y), cx);
+    let before_slash = find_site_icon(other_page, cx).expect("the icon of the page it is on");
+    assert_eq!(before_slash.origin.x, first_icon.origin.x);
+    assert!(find_site_icon(pinned_page, cx).is_none());
+    click(before_slash.center(), cx);
     wait_until_saves_are_noticed(cx);
     let load = format!("load {pinned_page}");
     assert_eq!(setup.web.calls(tab).last(), Some(&load));
