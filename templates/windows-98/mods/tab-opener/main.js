@@ -55,7 +55,7 @@ const dataMod = {
 
   events: {
     "browser.onStart": openStartPageWithoutTabs,
-    /** Otherwise the window would say “No tab open”. */
+    /** Otherwise the window would be empty. */
     "tab.onClose": openStartPageWithoutTabs,
   },
 };

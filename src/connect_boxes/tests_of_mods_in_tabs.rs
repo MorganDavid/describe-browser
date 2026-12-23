@@ -255,7 +255,7 @@ fn a_mod_that_freezes_in_a_tab_is_started_again_once(cx: &mut TestAppContext) {
     assert!(press_and_hear("cmd-1", &setup, cx).contains(&"loaded".to_string()));
 }
 
-/// Until a mod has chosen the next tab, or you would see “No tab open” in between.
+/// Until a mod has chosen the next tab, or you would see an empty window in between.
 #[gpui::test]
 fn a_closed_mod_stays_on_screen_until_the_next_tab(cx: &mut TestAppContext) {
     let folder = prepare();
