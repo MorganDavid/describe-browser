@@ -44,7 +44,7 @@ If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps`
 - Exit code 0: no errors. There may be warnings.
 - Exit code 1: errors. Each names the file, and usually the line.
 - Exit code 2: part of it was **not checked**, and it says why. Never report this as success.
-- "The previous version is still running" means that your change isn't running.
+- "The previous version keeps running" means that your change isn't running.
 - "Running now" lists what runs, and from which folder. Look there for your mod. One in a tab is there once its tab has been on screen.
 - Errors in clicks and other events appear only after someone has used the mod. Those of work that `init()` starts may come a moment later, so run `check` again.
 - `console.log()` messages are at the end. Some may be from before your last save.
