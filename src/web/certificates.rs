@@ -2,13 +2,18 @@
 //! macOS doesn't trust them. Only the warning page of `failure_page.rs` can accept one.
 
 use crate::tabs::{Certificate, CertificateProblem};
-use objc2::{ClassType as _, msg_send, rc::Retained};
+use objc2::{
+    ClassType as _, msg_send,
+    rc::Retained,
+    runtime::{AnyObject, Sel},
+    sel,
+};
 use objc2_core_foundation::{
     CFArray, CFDictionary, CFError, CFNumber, CFRetained, CFString, CFType,
 };
 use objc2_foundation::{
-    NSError, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodServerTrust,
-    NSURLCredential, NSURLProtectionSpace, NSURLSessionAuthChallengeDisposition, ns_string,
+    NSError, NSString, NSURL, NSURLAuthenticationChallenge, NSURLAuthenticationMethodServerTrust,
+    NSURLCredential, NSURLSessionAuthChallengeDisposition, ns_string,
 };
 use objc2_security::{
     SecCertificate, SecTrust, errSecCertificateExpired, errSecCertificateNotValidYet,
@@ -19,6 +24,7 @@ use objc2_security::{
 };
 use std::{
     cell::RefCell,
+    mem,
     ptr::{self, NonNull},
     rc::Rc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -45,13 +51,6 @@ impl Server {
             host: host.to_string().to_lowercase(),
             port: url.port().map_or(443, |port| port.as_isize()),
         })
-    }
-
-    fn of(space: &NSURLProtectionSpace) -> Self {
-        Self {
-            host: space.host().to_string().to_lowercase(),
-            port: space.port(),
-        }
     }
 }
 
@@ -123,7 +122,7 @@ impl AcceptedCertificates {
         challenge: &NSURLAuthenticationChallenge,
         answer: &dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
     ) {
-        match self.find_credential(&challenge.protectionSpace()) {
+        match self.find_credential(challenge) {
             Some(credential) => answer(
                 NSURLSessionAuthChallengeDisposition::UseCredential,
                 Retained::as_ptr(&credential).cast_mut(),
@@ -135,21 +134,59 @@ impl AcceptedCertificates {
         }
     }
 
-    fn find_credential(&self, space: &NSURLProtectionSpace) -> Option<Retained<NSURLCredential>> {
-        // SAFETY: This is a constant.
-        let is_about_certificate =
-            *space.authenticationMethod() == *unsafe { NSURLAuthenticationMethodServerTrust };
-        if !is_about_certificate || self.0.borrow().is_empty() {
+    fn find_credential(
+        &self,
+        challenge: &NSURLAuthenticationChallenge,
+    ) -> Option<Retained<NSURLCredential>> {
+        if self.0.borrow().is_empty() {
             return None;
         }
-        // SAFETY: Both methods have these types in Apple's headers.
-        let trust: Option<Retained<SecTrust>> = unsafe { msg_send![space, serverTrust] };
-        let trust = trust?;
+        let (server, trust) = read_challenge(challenge)?;
         let certificate = find_certificate_of_website(&trust)?;
         // SAFETY: It only reads the certificate.
         let bytes = unsafe { certificate.data() }.to_vec();
-        self.find(&Server::of(space), &bytes)?;
+        self.find(&server, &bytes)?;
+        // SAFETY: The method has these types in Apple's headers.
         unsafe { msg_send![NSURLCredential::class(), credentialForTrust: &*trust] }
+    }
+}
+
+/// Which server wants to be trusted. `None` if this is about something else, such as a password.
+fn read_challenge(
+    challenge: &NSURLAuthenticationChallenge,
+) -> Option<(Server, Retained<SecTrust>)> {
+    // SAFETY: These methods have these types in Apple's headers. The first is a constant.
+    unsafe {
+        let space: *mut AnyObject = ask_stand_in(challenge, sel!(protectionSpace));
+        let space = Retained::retain(space)?;
+        let method: *mut NSString = ask_stand_in(&space, sel!(authenticationMethod));
+        if *Retained::retain(method)? != *NSURLAuthenticationMethodServerTrust {
+            return None;
+        }
+        let host: *mut NSString = ask_stand_in(&space, sel!(host));
+        let server = Server {
+            host: Retained::retain(host)?.to_string().to_lowercase(),
+            port: ask_stand_in(&space, sel!(port)),
+        };
+        let trust: *mut SecTrust = ask_stand_in(&space, sel!(serverTrust));
+        Some((server, Retained::retain(trust)?))
+    }
+}
+
+/// WebKit's challenge only passes messages on to the real one. `msg_send!` looks for the method
+/// first in debug builds, doesn't find it, and stops the browser. So this doesn't look.
+///
+/// # Safety
+///
+/// The object must understand the message, which takes nothing and returns this type: a pointer
+/// or an integer.
+unsafe fn ask_stand_in<Answer>(stand_in: &AnyObject, message: Sel) -> Answer {
+    type Send<Answer> = unsafe extern "C-unwind" fn(*const AnyObject, Sel) -> Answer;
+    // SAFETY: The caller promises that these are its types.
+    unsafe {
+        let send: Send<Answer> =
+            mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn());
+        send(stand_in, message)
     }
 }
 
@@ -387,9 +424,7 @@ mod tests {
 
     #[test]
     fn a_server_is_a_host_and_a_port_with_encryption() {
-        let at = |url: &str| {
-            Server::at(&NSURL::URLWithString(&objc2_foundation::NSString::from_str(url)).unwrap())
-        };
+        let at = |url: &str| Server::at(&NSURL::URLWithString(&NSString::from_str(url)).unwrap());
         let expected = Some(shown_by("dev.example", 443, b"").server);
         assert_eq!(at("https://Dev.Example/path"), expected);
         assert_eq!(at("https://dev.example:443/"), expected);

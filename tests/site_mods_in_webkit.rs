@@ -1055,7 +1055,8 @@ fn an_unsafe_or_empty_answer_is_explained(browser: &Browser) {
 
     let page = browser.order(&format!("https://{SITE}:{}/page", website.port));
     assert_eq!(page["address"], "/page?after-warning", "{page}");
-    browser.wait_for_log("warns true, certificate expired from Describe tests");
+    // It is also expired, but macOS says first that nobody it trusts vouches for it.
+    browser.wait_for_log("warns true, certificate notTrusted from Describe tests");
     browser.wait_for_log("afterwards, certificate none");
 
     let page = browser.order(&format!("http://{SITE}:{port}/empty-error"));
