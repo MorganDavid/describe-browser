@@ -1,11 +1,12 @@
 //! The only door between JavaScript and the browser: the functions that mods
 //! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
-//! `core/page`, `core/downloads`, `core/setup-folder` and `core/actions`. Only plain data goes through. Also
+//! `core/page`, `core/downloads`, `core/setup-folder`, `core/clipboard` and `core/actions`. Only plain data goes through. Also
 //! `core/component-library`, which is JavaScript that uses those. See
 //! plans/03-tabs.md and plans/11-data-mods-plan.md.
 
 mod component_library;
 mod core_actions;
+mod core_clipboard;
 mod core_data;
 mod core_downloads;
 mod core_mods;
@@ -34,6 +35,7 @@ use crate::{
 use anyhow::Result;
 use component_library::COMPONENT_LIBRARY;
 use core_actions::make_core_actions;
+use core_clipboard::make_core_clipboard;
 use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
@@ -136,6 +138,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                     ModKind::Site => modules.clear(),
                     ModKind::View => modules.extend([
                         make_core_actions(caller.clone()),
+                        make_core_clipboard(caller.clone()),
                         make_core_data_for_view_mods(&caller),
                         make_core_downloads(caller.clone()),
                         make_core_mods(caller.clone()),
@@ -146,6 +149,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                     ]),
                     ModKind::Data => modules.extend([
                         make_core_actions(caller.clone()),
+                        make_core_clipboard(caller.clone()),
                         make_core_data_for_data_mods(&caller),
                         make_run_data_mod(
                             &caller.calling_mod,
@@ -161,6 +165,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             let caller = make_caller(calling_mod);
             vec![
                 make_core_actions(caller.clone()),
+                make_core_clipboard(caller.clone()),
                 make_core_data_for_types(&caller),
                 make_core_downloads(caller.clone()),
                 make_core_theme(caller.clone()),

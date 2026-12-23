@@ -30,5 +30,6 @@
   "cmd--": "browser.zoomOut",
   "cmd-0": "browser.resetZoom",
   "cmd-shift-t": "history.reopenLastClosedTab",
-  "cmd-shift-l": "browser.openNativePasswordManager"
+  "cmd-shift-l": "browser.openNativePasswordManager",
+  "cmd-shift-c": "tab-organizer.copyAddressOfTabInFront"
 }
