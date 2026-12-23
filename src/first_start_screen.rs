@@ -10,9 +10,13 @@ use crate::{
 use anyhow::Result;
 use gpui::{
     App, Context, Div, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, prelude::FluentBuilder as _, px, relative,
+    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px, relative,
 };
+
+/// How round the corners of a drawn window are, inside its line. What fills a corner needs
+/// it too, because GPUI doesn't cut that off.
+const INSIDE_WINDOW: Pixels = px(9.);
 
 /// Gets the name of the template. If it fails, the screen says why and stays.
 pub type UseTemplate = Box<dyn Fn(&str, &mut Window, &mut App) -> Result<()>>;
@@ -125,7 +129,7 @@ impl FirstStartScreen {
             .h(px(184.))
             .flex()
             .overflow_hidden()
-            .rounded(px(10.))
+            .rounded(INSIDE_WINDOW + px(1.))
             .border_1()
             .border_color(line)
             .bg(colors.surface);
@@ -164,7 +168,7 @@ impl FirstStartScreen {
                             .bg(colors.background),
                     )
                     .children(tabs.map(tab));
-                window.child(sidebar).child(page())
+                window.child(sidebar).child(page().rounded_r(INSIDE_WINDOW))
             }
             "horizontal-tabs" => {
                 // The tab on screen is wide, because the address is in it.
@@ -194,9 +198,12 @@ impl FirstStartScreen {
                     .border_color(line)
                     .child(buttons())
                     .children([tab(52., false), tab(116., true), tab(52., false)]);
-                window.flex_col().child(bar).child(page())
+                window
+                    .flex_col()
+                    .child(bar)
+                    .child(page().rounded_b(INSIDE_WINDOW))
             }
-            _ => window.child(page()),
+            _ => window.child(page().rounded(INSIDE_WINDOW)),
         }
     }
 }
