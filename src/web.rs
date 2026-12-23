@@ -2,6 +2,7 @@
 
 mod downloads;
 mod icon_links;
+mod native_password_manager;
 mod questions_of_page;
 mod site_mods_in_webkit;
 mod text_in_pages;
@@ -23,6 +24,7 @@ use downloads::{Downloads, decide_about_response};
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{Modifiers, MouseButton};
 use icon_links::{IconLinksOfPage, let_script_into_pages_of};
+use native_password_manager::NativePasswordManager;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
@@ -80,6 +82,8 @@ struct ForEveryPage {
     downloads: Retained<Downloads>,
     /// `None` if macOS is too old.
     site_mods: Option<Rc<SiteModsInWebKit>>,
+    /// `None` if this macOS can't open it on a page.
+    native_password_manager: Option<NativePasswordManager>,
     /// Those that were made. They may have closed.
     pages: Rc<RefCell<Vec<Weak<WKWebView>>>>,
     /// Whether websites are told that you like them dark.
@@ -107,6 +111,7 @@ impl WebKit {
                 questions,
                 downloads: Downloads::new(file_events, main_thread),
                 site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
+                native_password_manager: NativePasswordManager::new(main_thread),
                 pages: Rc::default(),
                 is_dark: Rc::default(),
             },
@@ -146,6 +151,9 @@ impl WebEngine for WebKit {
         };
         let_script_into_pages_of(&configuration, self.main_thread);
         let_text_script_into_pages_of(&configuration, self.main_thread);
+        if let Some(password_manager) = &self.for_every_page.native_password_manager {
+            password_manager.show_key_in_pages_of(&configuration, self.main_thread);
+        }
         if let Some(site_mods) = &self.for_every_page.site_mods {
             site_mods.let_into_pages_of(&configuration);
         }
@@ -363,6 +371,10 @@ impl WebPage for WebKitPage {
             .text_in_page()
             .scroll_to(&self.web_view, range);
     }
+
+    fn open_native_password_manager(&self) {
+        self.observer.open_native_password_manager(&self.web_view);
+    }
 }
 
 fn address(url: &NSURL) -> Option<String> {
@@ -484,6 +496,18 @@ define_class!(
             if let Some(url) = settled_address(web_view) {
                 self.send(PageEvent::Reached { tab: self.ivars().tab, url });
             }
+        }
+    }
+
+    impl PageObserver {
+        /// You clicked the key in a login field. Not in Apple's headers.
+        #[unsafe(method(_webView:didClickAutoFillButtonWithUserInfo:))]
+        fn webview_did_click_auto_fill_button(
+            &self,
+            web_view: &WKWebView,
+            _user_info: Option<&AnyObject>,
+        ) {
+            self.open_native_password_manager(web_view);
         }
     }
 
@@ -747,6 +771,12 @@ impl PageObserver {
 
     fn text_in_page(&self) -> &TextInPage {
         &self.ivars().text_in_page
+    }
+
+    fn open_native_password_manager(&self, web_view: &WKWebView) {
+        if let Some(password_manager) = &self.ivars().for_every_page.native_password_manager {
+            password_manager.open_on(web_view);
+        }
     }
 
     fn tell_failure(&self, error: &NSError) {

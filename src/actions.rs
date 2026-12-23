@@ -24,7 +24,7 @@ use std::{
 
 /// What the browser can do without any mod, so that you can always close a tab and go
 /// back. Each is about the tab on screen, and does nothing without one.
-const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 7] = [
+const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 8] = [
     ("closeShownTab", |browser, tab, cause, window, cx| {
         browser.close(tab, cause, window, cx);
         Ok(())
@@ -52,6 +52,13 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 7] = [
         browser.zoom(tab, ZoomChange::Reset);
         Ok(())
     }),
+    (
+        "openNativePasswordManager",
+        |browser, tab, _, window, cx| {
+            browser.open_native_password_manager(tab, window, cx);
+            Ok(())
+        },
+    ),
 ];
 
 /// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
