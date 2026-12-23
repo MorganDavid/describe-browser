@@ -2,7 +2,7 @@
 //! this, these go all the way round, with only the web engine faked.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::color_at};
-use crate::temporary_folder::TemporaryFolder;
+use crate::{tabs::TabId, temporary_folder::TemporaryFolder};
 use gpui::{Modifiers, NavigationDirection, Rgba, TestAppContext, VisualTestContext, point, px};
 
 const CMD_T_OPENS_A_BOX: &str = r#"{ "cmd-t": "search-box.openFloatingPanel" }"#;
@@ -690,4 +690,111 @@ fn a_release_is_heard_while_you_type(cx: &mut TestAppContext) {
     let_key_up("cmd-1", cx);
     hold_modifiers(Modifiers::none(), cx);
     assert_eq!(take_said(&setup), ["press", "chosen", "press", "up"]);
+}
+
+/// Opens a tab that was never on screen, and closes it.
+const OPENS_AND_CLOSES_IN_THE_BACKGROUND: &str = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
+export default { actions: {
+  openInBackground() { openTab("https://background.example/", { show: false, label: "background" }); },
+  closeTheOneInBackground() {
+    for (const tab of getOpenTabs()) if (tab.label === "background") closeTab(tab.id);
+  },
+} };"#;
+
+const CTRL_TAB_IN_RECENTLY_VIEWED_ORDER: &str = r#"{
+  "ctrl-tab": { "action": "tab-organizer.chooseNextRecentlyViewedTab",
+                "whenModifiersAreReleased": "tab-organizer.showChosenTab" },
+  "ctrl-shift-tab": { "action": "tab-organizer.choosePreviousRecentlyViewedTab",
+                      "whenModifiersAreReleased": "tab-organizer.showChosenTab" },
+  "cmd-n": "tab-opener.openNewTab",
+  "cmd-7": "helper.openInBackground",
+  "ctrl-9": "helper.closeTheOneInBackground"
+}"#;
+
+/// So that each tab that comes on screen has a time of its own, in milliseconds.
+fn wait_a_moment() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+/// Holds Ctrl, presses these keys one after another, checks that the tab on screen stays
+/// meanwhile, and lets go.
+fn hold_ctrl_and_press(keys: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
+    let shown = setup.find_shown_tab(cx);
+    hold_modifiers(Modifiers::control(), cx);
+    for key in keys {
+        let held = match key.contains("shift") {
+            true => ctrl_and_shift(),
+            false => Modifiers::control(),
+        };
+        hold_modifiers(held, cx);
+        press_keys(key, cx);
+        assert_eq!(setup.find_shown_tab(cx), shown, "{key}");
+    }
+    wait_a_moment();
+    hold_modifiers(Modifiers::none(), cx);
+}
+
+#[gpui::test]
+fn ctrl_tab_goes_back_through_the_tabs_you_viewed_last(cx: &mut TestAppContext) {
+    let mods = [("data", "helper", OPENS_AND_CLOSES_IN_THE_BACKGROUND)];
+    let (setup, cx) = open_with_shortcuts(CTRL_TAB_IN_RECENTLY_VIEWED_ORDER, &mods, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    for _ in 0..3 {
+        wait_a_moment();
+        press_keys("cmd-n", cx);
+    }
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 4);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
+
+    // A quick tap goes to the one before, and back.
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
+    // Further back, in the order they were viewed: 3, 2, 1, 0.
+    hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+    // Now 0, 3, 2, 1. Shift goes the other way, and after the first comes the last.
+    hold_ctrl_and_press(&["ctrl-tab", "ctrl-shift-tab", "ctrl-shift-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    // Going round comes back to where it started.
+    hold_ctrl_and_press(&["ctrl-tab"; 4], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+}
+
+#[gpui::test]
+fn a_tab_never_viewed_comes_last_and_a_closed_one_is_skipped(cx: &mut TestAppContext) {
+    let mods = [("data", "helper", OPENS_AND_CLOSES_IN_THE_BACKGROUND)];
+    let (setup, cx) = open_with_shortcuts(CTRL_TAB_IN_RECENTLY_VIEWED_ORDER, &mods, cx);
+    wait_a_moment();
+    press_keys("cmd-n cmd-7", cx);
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 3);
+    let is_in_background = |tab: &&TabId| {
+        let calls = setup.web.calls(**tab);
+        calls.iter().any(|call| call.contains("background.example"))
+    };
+    let background = *tabs.iter().find(is_in_background).unwrap();
+    let others: Vec<_> = tabs.iter().copied().filter(|tab| *tab != background).collect();
+    // 1, 0, and last the one never viewed.
+    assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
+    hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(background));
+    wait_a_moment();
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
+
+    // Now 1, background, 0. The one in the background closes during the hold.
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab ctrl-9", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    hold_modifiers(ctrl_and_shift(), cx);
+    press_keys("ctrl-shift-tab", cx);
+    hold_modifiers(Modifiers::control(), cx);
+    // From the first, past the closed one, to the last.
+    press_keys("ctrl-tab", cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(others[0]));
 }

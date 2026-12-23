@@ -24,6 +24,13 @@ const pinsBeingOpened = new Set();
  */
 const newTabsOfOpeningPins = new Map();
 
+/**
+ * While you go through tabs in the order you viewed them: that order, kept from the first press
+ * so that it doesn't change meanwhile, and which of them is chosen. `null` otherwise.
+ * @type {{ order: string[], chosen: number } | null}
+ */
+let recentlyViewedTabsBeingChosen = null;
+
 /** The saved items, with the new tab of each pin that is opening already in it. */
 async function getAllItems() {
   const saved = await readItemsAsSaved();
@@ -57,6 +64,23 @@ const dataMod = {
     /** The one below in the order you see, also if its folder is closed. After the last comes the first. */
     showNextTab: () => showTabAfterSteps(1),
     showPreviousTab: () => showTabAfterSteps(-1),
+
+    /**
+     * Chooses the tab you viewed before the chosen one, and shows nothing yet. The first time,
+     * the chosen one is the tab on screen. Put `showChosenTab` on letting go of the keys, as in
+     * `"ctrl-tab": { "action": "tab-organizer.chooseNextRecentlyViewedTab",
+     * "whenModifiersAreReleased": "tab-organizer.showChosenTab" }`. After the last comes the first.
+     */
+    chooseNextRecentlyViewedTab: () => chooseRecentlyViewedTabAfterSteps(1),
+    /** The other way round: towards the tab you viewed last. */
+    choosePreviousRecentlyViewedTab: () => chooseRecentlyViewedTabAfterSteps(-1),
+    /** Shows the tab that was chosen, if it is still open, and forgets the order. */
+    showChosenTab() {
+      const choosing = recentlyViewedTabsBeingChosen;
+      recentlyViewedTabsBeingChosen = null;
+      const chosen = choosing?.order[choosing.chosen];
+      if (chosen && getIdsOfOpenTabs().includes(chosen)) showTab(chosen);
+    },
 
     /**
      * Puts a tab or folder straight after another, or first if there is no `after`. With a
@@ -178,9 +202,7 @@ const dataMod = {
 
     /** The most recently viewed one. Change this to go to the tab below, or to the opener. */
     "tab.onCloseDecision"() {
-      const lastUsed = (/** @type {import("core/tabs").Tab} */ tab) => tab.lastViewedAt ?? 0;
-      const [next] = [...getOpenTabs()].sort((a, b) => lastUsed(b) - lastUsed(a) || b.openedAt - a.openedAt);
-      return next?.id;
+      return sortTabsByWhenViewed(getOpenTabs(), undefined)[0];
     },
   },
 };
@@ -263,6 +285,42 @@ async function showTabAfterSteps(steps) {
   const tabs = items.filter((item) => item.type === "tab" && item.isOpen);
   const index = tabs.findIndex((tab) => tab.id === getShownTab()?.id);
   if (index !== -1) showTab(tabs[(index + steps + tabs.length) % tabs.length].id);
+}
+
+/**
+ * Moves the choice through the tabs in the order you viewed them. A tab closed meanwhile is
+ * skipped.
+ * @param {number} steps 1 or -1
+ */
+function chooseRecentlyViewedTabAfterSteps(steps) {
+  const shown = getShownTab()?.id;
+  // Another tab came on screen, so this is a new start.
+  if (recentlyViewedTabsBeingChosen?.order[0] !== shown) {
+    recentlyViewedTabsBeingChosen = { order: sortTabsByWhenViewed(getOpenTabs(), shown), chosen: 0 };
+  }
+  const choosing = recentlyViewedTabsBeingChosen;
+  const isOpen = new Set(getIdsOfOpenTabs());
+  const count = choosing.order.length;
+  for (let step = 1; step <= count; step += 1) {
+    const index = (((choosing.chosen + steps * step) % count) + count) % count;
+    if (isOpen.has(choosing.order[index])) {
+      choosing.chosen = index;
+      return;
+    }
+  }
+}
+
+/**
+ * The IDs of the tabs, the one on screen first, then the one you viewed last, and so on. One
+ * that was never viewed comes after those that were, the newest first.
+ * @param {import("core/tabs").Tab[]} tabs
+ * @param {string | undefined} shown
+ */
+function sortTabsByWhenViewed(tabs, shown) {
+  const lastViewed = (/** @type {import("core/tabs").Tab} */ tab) => tab.lastViewedAt ?? 0;
+  const sorted = [...tabs].sort((a, b) => lastViewed(b) - lastViewed(a) || b.openedAt - a.openedAt);
+  const ids = sorted.map((tab) => tab.id);
+  return shown && ids.includes(shown) ? [shown, ...ids.filter((id) => id !== shown)] : ids;
 }
 
 function getIdsOfOpenTabs() {
