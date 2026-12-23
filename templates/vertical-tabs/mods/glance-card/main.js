@@ -31,8 +31,11 @@ import { IconButton, TabPage } from "core/ui";
 
 /** The `hiddenTabKind` of a glance's tab, which `glance` gives it. */
 const GLANCE_KIND = "glance";
-/** How much of the page behind still shows through the dimming, from 0 to 255, in hex. */
-const DIMMING = "8c";
+/**
+ * Over the page behind: black, in dark mode too, so that the page goes back instead of being
+ * tinted. The last two digits say how much it covers, from 00 to ff.
+ */
+const DIMMING = "#0000008c";
 /** How long each movement takes, in milliseconds. */
 const OPENING_TAKES = 240;
 const CLOSING_TAKES = 160;
@@ -208,7 +211,6 @@ export default class GlanceCard extends View {
     const motion = { duration: this.movement === "closing" ? CLOSING_TAKES : OPENING_TAKES, easing: "ease-out" };
     const tab = getOpenTabs().find(({ id }) => id === tabId);
     const isPageReady = tab?.live === "ready" || this.hasWaitedForPage || this.movement === "expanding";
-    const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${DIMMING}`);
     const close = () => {
       if (this.isSteady()) runAction("glance.closeGlance");
     };
@@ -221,7 +223,7 @@ export default class GlanceCard extends View {
       })
       // The page behind shows through the dimming, which has its corners, so that they stay round.
       .child(div().id("glance-dimming").absolute().top(0).left(0).size_full()
-        .rounded(getCornerRadiusOfPages()).bg(dimming)
+        .rounded(getCornerRadiusOfPages()).bg(DIMMING)
         .opacity(look.shown).transition("opacity", motion))
       .child(div().id("glance-place").relative().w(`${look.widthPercent}%`).h_full()
         .top(look.below).transition("top", motion)
