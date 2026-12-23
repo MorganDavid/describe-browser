@@ -8,10 +8,63 @@ use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
 
+const SEARCH_BOX: &str = "panel floating search-box";
+
+/// With a page in the first tab, because a new browser has only a blank tab with the search box over it.
 pub(super) fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    let (setup, cx) = open_vertical_tabs_without_page(cx);
+    load_page_in_blank_first_tab(cx);
+    (setup, cx)
+}
+
+fn open_vertical_tabs_without_page(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
     write_config_from_template(&folder, "vertical-tabs");
     open_in(folder, cx)
+}
+
+/// What you type in the search box of `mod://new-tab` loads in that tab.
+pub(super) fn load_page_in_blank_first_tab(cx: &mut VisualTestContext) {
+    cx.simulate_input("start.example");
+    press_keys("enter", cx);
+}
+
+#[gpui::test]
+fn a_blank_tab_with_the_search_box_is_there_at_the_start_and_after_the_last_tab(
+    cx: &mut TestAppContext,
+) {
+    let (setup, cx) = open_vertical_tabs_without_page(cx);
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    assert!(setup.web.open_tabs().is_empty());
+    // It loads there, and no other tab opens.
+    load_page_in_blank_first_tab(cx);
+    assert!(!is_floating_panel_open(cx));
+    let tab = setup.web.open_tabs()[0];
+    assert_eq!(setup.web.open_tabs(), [tab]);
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        "load https://start.example"
+    );
+    setup.web.set_url(tab, "https://start.example/", cx);
+    setup.web.reach(tab, "https://start.example/", cx);
+    // After the last tab, there is a blank one again.
+    press_keys("cmd-w", cx);
+    assert!(setup.web.open_tabs().is_empty());
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
+    // A visited page loads in it too, and Escape leaves it blank.
+    cx.simulate_input("start");
+    press_keys("down enter", cx);
+    let tab = setup.web.open_tabs()[0];
+    assert_eq!(setup.web.open_tabs(), [tab]);
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        "load https://start.example/"
+    );
+    press_keys("cmd-w", cx);
+    press_keys("escape", cx);
+    assert!(!is_floating_panel_open(cx));
+    assert!(setup.web.open_tabs().is_empty());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]
@@ -63,7 +116,7 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
     // “New tab” is the row below the only tab.
     let row = bounds_of(ICON, cx).center();
     click(row + point(px(20.), px(38.)), cx);
-    assert!(cx.debug_bounds("panel floating search-box").is_some());
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
     cx.simulate_input("second.example");
     press_keys("enter", cx);
     assert!(!is_floating_panel_open(cx));
@@ -89,30 +142,27 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
     // What was typed comes first, then the open tab.
     search("apple", "down enter", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tab));
-    assert_eq!(setup.web.open_tabs().len(), 2);
+    // The blank tab of the menu item “New Tab” has no page yet.
+    assert_eq!(setup.web.open_tabs().len(), 1);
     // The tab on screen isn't offered, so now the visited page is next, and also the last one.
     for keys in ["down enter", "up enter"] {
         search("apple", keys, cx);
-        assert_eq!(setup.web.open_tabs().len(), 3);
+        assert_eq!(setup.web.open_tabs().len(), 2);
         let loaded = address_of_newest_tab(&setup);
         assert_eq!(loaded, format!("load {VISITED_PAGE}"));
         press_keys("cmd-w", cx);
         assert_eq!(setup.find_shown_tab(cx), Some(tab));
     }
-    // From another tab, the page of the open tab is below it, to open without switching.
+    // From another tab, the page of the open tab is below it, to open without switching. In the
+    // blank tab, it opens there.
     open_new_tabs(1, cx);
-    let before = setup.web.open_tabs().len();
     search("apple", "down down enter", cx);
-    assert_eq!(setup.web.open_tabs().len(), before + 1);
+    assert_eq!(setup.web.open_tabs().len(), 2);
     let loaded = address_of_newest_tab(&setup);
     assert_eq!(loaded, "load https://apple.example/open");
-    press_keys("cmd-w", cx);
-    press_keys("cmd-w", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(tab));
     // Without any text, the tab that was on screen before is first.
-    let before = newest_tab(&setup);
     search("", "enter", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(before));
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
     search("apple", "enter", cx);
     let loaded = address_of_newest_tab(&setup);
     assert_eq!(loaded, "load https://duckduckgo.com/?q=apple");
@@ -124,6 +174,8 @@ fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppConte
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
     let (setup, cx) = open_vertical_tabs(cx);
     visit_two_pages_about_apples(&setup, cx);
+    // Closes the search box over the blank tab.
+    press_keys("escape", cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_none());
     press_keys("cmd-y", cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_some());
@@ -151,12 +203,17 @@ fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppC
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
     let (setup, cx) = open_vertical_tabs(cx);
     visit_two_pages_about_apples(&setup, cx);
+    // Closes the search box over the blank tab.
+    press_keys("escape", cx);
     press_keys("cmd-y", cx);
     let pages = bounds_of("pages", cx);
     let half_width = (f32::from(pages.size.width) - 48.).min(820.) / 2.;
     let right = f32::from(pages.center().x) + half_width;
     let click_at = |from_right: f32, from_top: f32, cx: &mut VisualTestContext| {
-        click(point(px(right - from_right), pages.top() + px(from_top)), cx);
+        click(
+            point(px(right - from_right), pages.top() + px(from_top)),
+            cx,
+        );
         cx.run_until_parked();
     };
     // “Clear…”, a choice in its menu, and then the button that does it, where “Clear…” was.

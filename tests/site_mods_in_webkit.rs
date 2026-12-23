@@ -1538,7 +1538,10 @@ export default class Clearer extends View {
 fn website_data_is_cleared(browser: &Browser) {
     let sent_cookie = |address: &str| {
         let website = browser.website.0.lock().unwrap();
-        website.requests_with_cookie.iter().any(|sent| sent == address)
+        website
+            .requests_with_cookie
+            .iter()
+            .any(|sent| sent == address)
     };
     // Each page sets a cookie.
     browser.visit(SITE, "/page?sets-cookie");

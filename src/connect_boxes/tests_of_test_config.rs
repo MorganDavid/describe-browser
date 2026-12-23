@@ -2,7 +2,10 @@
 //! with `./open-test-config.sh`. Each test has the name of its step. It looks at the
 //! browser itself, and then at whether the checklist says the same.
 
-use super::{tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*};
+use super::{
+    tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*,
+    tests_of_vertical_tabs_template::open_vertical_tabs,
+};
 use crate::{
     browser::{LinkPress, PageEvent, WebsiteData},
     fake_web_engine::make_icon_file,
@@ -2462,9 +2465,7 @@ fn a_context_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
 /// Its menu has the same width below a row and below a tile.
 #[gpui::test]
 fn the_tabs_of_vertical_tabs_have_the_same_menu(cx: &mut TestAppContext) {
-    let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "vertical-tabs");
-    let (setup, cx) = open_in(folder, cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     setup.web.set_url(tab, "https://example.com/first", cx);
     let icon = "letter of https://example.com/first";
