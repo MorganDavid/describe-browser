@@ -10,17 +10,48 @@ A mod is a folder of plain JavaScript that draws part of the browser. There is n
 ## What works so far
 
 - The browser loads every mod named in `layout.json`. The shipped layout has one, `vertical-tabs`, the list of tabs on the left.
-- Saving a mod or the layout does nothing until the browser is restarted.
+- Saving a mod or `layout.json` updates the window within a second. No page reloads.
+- If what you saved is broken, the version before it stays on screen, with the error above it.
+- A reloaded mod loses its state, such as anything kept on `this`.
 - Nothing is saved when the browser quits: tabs, logins and mod state all go.
 
-Not built yet: live reload, `props`, splitting the page area, and replacing the shortcuts or the right-click menu. If a request needs one of these, say so. Don't work around it in Rust.
+Not built yet: `props`, splitting the page area, and replacing the shortcuts or the right-click menu. If a request needs one of these, say so. Don't work around it in Rust.
 
 ## Change a mod
 
 1. Find the setup folder: `~/.config/change-browse/`, or the one given with `--config`.
 2. If `mods/vertical-tabs/` isn't in it, copy the shipped one there: `mods/vertical-tabs/` in this repository, or `Contents/Resources/mods/` inside the app. Edit the copy. It is used instead of the shipped one.
 3. Edit `main.js`.
-4. Restart the browser and check the result. In this repository: `./run.sh [--config <folder>]`.
+4. [Run `check`](#check-every-change), and fix what it reports until it exits with 0.
+5. Tell the user what changed, and that you haven't seen it. Don't restart the browser, open a second one, take screenshots or write Rust tests unless they ask.
+
+You don't need the browser's Rust source to write a mod. If this guide and `types/core.d.ts` don't answer a question, say which one.
+
+## Check every change
+
+Run this after every change to a mod or to `layout.json`, without being asked:
+
+```sh
+browser=$(ps -axo comm= | grep -m1 'change-browse.app/Contents/MacOS/change-browse$')
+"$browser" check --config <setup folder>
+```
+
+The first line finds the browser that is open. Leave `--config` out if the setup folder is `~/.config/change-browse/`.
+
+It checks the types in all your mods, then loads what you saved and asks the browser what is wrong. You can run it straight after saving.
+
+| Exit code | Means |
+|---|---|
+| 0 | No errors were found |
+| 1 | There are errors. Each names the file, and usually the line |
+| 2 | Part of it was **not checked**, and it says which part and why. Don't report this as success |
+
+- "The previous version is still showing" means that your change isn't running.
+- "Running now" lists the mods in the layout. If yours isn't there, add it to `layout.json`.
+- Clicks and other events aren't tried. Their errors appear after someone has used the mod, so run it again then.
+- Misspelled theme colours aren't found, because `cx` has no type.
+- `"$browser" errors` is the same without the types.
+- If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps` isn't allowed, ask them for the path to the app.
 
 ## Choose the file to change
 
@@ -46,6 +77,15 @@ A mod can't choose its own place. Never set a panel's position or width in its c
 - `mod` is the name of a mod's folder. `pages` is the web page. Use it once.
 - Optional, on any entry: `size`, `min` and `max` in pixels along the row or column, `resizable` (`false` stops its edges being dragged), `hidden`, and `id`.
 - Entries without a `size` share the space that is left. Usually only `pages` has none.
+- A bar with a fixed height goes in a `column`, with `"resizable": false`:
+
+  ```json
+  { "column": [
+    { "mod": "address-bar", "size": 40, "resizable": false },
+    { "row": [ { "mod": "vertical-tabs", "size": 240 }, { "pages": true } ] }
+  ] }
+  ```
+
 - To use one mod twice, give one of them an `id`.
 - It is plain JSON: no comments, and no comma after the last entry.
 
@@ -53,7 +93,9 @@ A mod can't choose its own place. Never set a panel's position or width in its c
 
 1. Create `mods/<name>/` in the setup folder, with the two files below.
 2. Add `{ "mod": "<name>", "size": 200 }` to `layout.json`.
-3. Restart the browser.
+3. [Run `check`](#check-every-change).
+
+Write the mod first. Otherwise the window says that it isn't installed until you have.
 
 ## Files
 
@@ -97,6 +139,48 @@ export default class VerticalTabs extends View {
 - Give each row and anything clickable an `.id()`.
 - For any other element or style, search `types/core.d.ts` in the setup folder. It is written at every start and matches the installed version. It is very large, so search it rather than reading it all.
 
+## Text fields and buttons
+
+```js
+import { View } from "gpui-kit";
+import { Button, h_flex, Input, InputState } from "gpui-base";
+import { getShownTab, navigateTab, reloadTab } from "core/tabs";
+
+export default class AddressField extends View {
+  init() {
+    this.lastUrl = "";
+    this.field = InputState.new({ placeholder: "Address" });
+    this.field.on("submit", () => {
+      const tab = getShownTab();
+      if (tab) navigateTab(tab.id, this.field.value());
+    });
+  }
+
+  render(cx) {
+    const tab = getShownTab();
+    const url = tab?.url ?? "";
+    if (url !== this.lastUrl) {
+      this.lastUrl = url;
+      this.field.set_value(url);
+    }
+    return h_flex().id("bar").size_full().items_center().px(8).gap(4)
+      .child(Button.new("reload").size(28).tooltip("Reload").disabled(!tab)
+        .child("↻").on_click(() => reloadTab(tab.id)))
+      .child(Input.new(this.field).flex_1().h(28).px(10).bg(cx.theme().colors.muted));
+  }
+}
+```
+
+- Make `InputState` in `init()`, never in `render()`. Keep it on `this`.
+- `set_value()` is allowed in `render()`, and sends no event. Call it only when the value has changed, or it overwrites what is being typed.
+- Events are `change`, `submit` (Enter), `focus` and `blur`. Read the text with `this.field.value()`.
+- Typing doesn't draw the mod again. If `render()` uses the text, call `cx.notify()` on `change`.
+- To tell whether someone has typed, compare `value()` with what you last set. Don't count `change` events.
+- For other keys, such as Escape, put `.on_key_down((event, cx) => …)` on an element around the `Input`.
+- For colours, use `cx.theme().colors`, such as `muted` and `border`. The type `ColorToken` in `types/core.d.ts` lists them all.
+- For text that should shrink to fit in a row, use `.flex_1().min_w_0().truncate()`.
+- To look up a function in `types/core.d.ts`, search for its name with `<` or `(` after it, such as `grep -nE '\btruncate[<(]'`.
+
 ## Tabs: `core/tabs`
 
 | Function | Use it |
@@ -116,16 +200,17 @@ A tab is `{ id, title, url, live, openedAt, lastViewedAt }`.
 
 ## Rules
 
-1. **`render()` only reads.** Changing a tab there is an error.
+1. **`render()` never changes tabs.** That is an error. Changing the mod's own state there, such as a field's text, is fine.
 2. **Don't subscribe to tabs.** The mod draws again by itself when any tab changes. Call `cx.notify()` only after changing your own state on `this`.
 3. **A change happens just after the click.** Reading tabs later in the same click still shows the old state.
 4. **Returned tabs are copies.** Changing one does nothing.
-5. **Keep `render()` fast.** It runs on every change, and a slow one freezes the whole window.
+5. **Keep `render()` fast.** It runs on every change, and a slow one freezes the whole window. One that takes 2 seconds is stopped, and no longer hears about tabs until you fix it.
 6. **No files, network or programs.** Mods can't use them.
 
 ## When something goes wrong
 
-- Errors from loading or drawing appear in the mod's place and in the terminal, with the mod's name and usually the file and line.
-- If your copy can't load, the shipped one runs instead, with the error above it. Seeing tabs doesn't prove that your copy works.
-- If `layout.json` has a mistake, the shipped layout is used and the error is shown at the top of the window. Settings the browser doesn't know are ignored, with a warning in the terminal.
-- Errors in clicks, and `console.log()`, appear only in the terminal.
+- [Run `check`](#check-every-change). It has every error that the window shows, with the mod's name and usually the file and line.
+- Errors from clicks stay in the list until the mod is reloaded.
+- If your copy has never worked since the browser was opened, the shipped one runs instead. Seeing tabs doesn't prove that your copy works.
+- If `layout.json` has a mistake, all of it is refused. Settings the browser doesn't know are ignored, with a warning from `check`.
+- `console.log()` messages are at the end of what `check` prints, and in the terminal the browser was started from.
