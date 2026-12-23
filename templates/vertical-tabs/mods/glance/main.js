@@ -65,6 +65,7 @@ function openGlancedPage() {
     show: false,
     openerId: openGlance.openerTabId,
     hiddenTabKind: GLANCE_KIND,
+    isLeftOutOfTabLists: true,
   });
   openGlance = { ...openGlance, glanceTabId };
   return glanceTabId;

@@ -271,11 +271,11 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             let caller = caller.clone();
             move |arguments| {
                 let url = read_address("openTab", arguments, 0)?;
-                let [show, opener, hidden_tab_kind] = read_options(
+                let [show, opener, hidden_tab_kind, is_left_out_of_tab_lists] = read_options(
                     "openTab",
                     arguments,
                     1,
-                    ["show", "openerId", "hiddenTabKind"],
+                    ["show", "openerId", "hiddenTabKind", "isLeftOutOfTabLists"],
                 )?;
                 let new_tab = NewTab {
                     show: read_switch("openTab", "show", show)?.unwrap_or(true),
@@ -284,6 +284,12 @@ fn make_core_tabs(caller: Caller) -> HostModule {
                         Some(opener) => Some(understand_tab_id("openTab", opener)?),
                     },
                     hidden_tab_kind: read_hidden_tab_kind("openTab", hidden_tab_kind)?,
+                    is_left_out_of_tab_lists: read_switch(
+                        "openTab",
+                        "isLeftOutOfTabLists",
+                        is_left_out_of_tab_lists,
+                    )?
+                    .unwrap_or(false),
                     ..NewTab::with_url(&url)
                 };
                 let id = new_tab.id.to_string();
@@ -300,6 +306,26 @@ fn make_core_tabs(caller: Caller) -> HostModule {
                 let hidden_tab_kind = read_hidden_tab_kind("setHiddenTabKind", arguments.get(1))?;
                 caller.request("setHiddenTabKind", move |browser, _, _, cx| {
                     browser.set_hidden_tab_kind(tab, hidden_tab_kind, cx);
+                    Ok(())
+                })
+            }
+        })
+        .function("setTabIsLeftOutOfTabLists", {
+            let caller = caller.clone();
+            move |arguments| {
+                const FUNCTION: &str = "setTabIsLeftOutOfTabLists";
+                let tab = read_tab_id(FUNCTION, arguments, 0)?;
+                let is_left_out_of_tab_lists = match arguments.get(1) {
+                    Some(HostValue::Bool(is_left_out)) => *is_left_out,
+                    other => {
+                        return Err(HostError::new(format!(
+                            "{FUNCTION}() takes true or false after the tab's `id`, but got {}",
+                            other.map_or("nothing".into(), |other| other.describe())
+                        )));
+                    }
+                };
+                caller.request(FUNCTION, move |browser, _, _, cx| {
+                    browser.set_tab_is_left_out_of_tab_lists(tab, is_left_out_of_tab_lists, cx);
                     Ok(())
                 })
             }
@@ -602,7 +628,8 @@ fn plain_tab(tab: &Tab) -> HostValue {
         .field("live", live)
         .field("canGoBack", tab.can_go_back)
         .field("canGoForward", tab.can_go_forward)
-        .field("openedAt", milliseconds(tab.opened_at));
+        .field("openedAt", milliseconds(tab.opened_at))
+        .field("isLeftOutOfTabLists", tab.is_left_out_of_tab_lists);
     let plain = match tab.last_viewed_at {
         Some(time) => plain.field("lastViewedAt", milliseconds(time)),
         None => plain,

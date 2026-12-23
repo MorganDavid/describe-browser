@@ -1501,6 +1501,7 @@ export default class TestMod extends View {{
             "canGoBack",
             "canGoForward",
             "openedAt",
+            "isLeftOutOfTabLists",
             "lastViewedAt",
         ];
         assert_eq!(names, expected);

@@ -171,5 +171,6 @@ fn restore_tab(saved: &SavedTab) -> Tab {
         last_viewed_at: saved.last_viewed_at.map(time),
         opener: None,
         hidden_tab_kind: None,
+        is_left_out_of_tab_lists: false,
     }
 }
