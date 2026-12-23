@@ -53,7 +53,7 @@ export const EXAMPLE_REQUESTS = [
 ];
 
 const NOTE_FOR_AI_CHATS =
-  "Open my change-browse config folder and start my AI agent, ready to build my ideal browser";
+  "Open my change-browse config folder and start my AI agent, ready to build my ideal browser. Agents, see AGENTS.md in the config folder";
 
 /**
  * Opens the agent in the setup folder, when it is pasted in Terminal. The first line does nothing
