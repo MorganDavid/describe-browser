@@ -450,10 +450,15 @@ impl Browser {
         );
         assert!(layout.contains("terminalId"));
         folder.write("setup/configs/test/layout.json", &layout);
-        // As if you had pressed Turn On Terminals.
+        // As if you had pressed Turn On Terminals, and Always Allow when an agent in the
+        // terminal asked for the site.
         folder.write(
             &format!("{}/permissions.json", find_data_folder(&folder)),
-            r#"{ "allowTerminals": true }"#,
+            &json!({
+                "allowTerminals": true,
+                "sitesThatTerminalsMayUse": { "test": { "main": { "always": [format!("http://{SITE}/*")] } } },
+            })
+            .to_string(),
         );
         // zsh reads this first, as a login shell too. It says what the shell was given.
         folder.write(
@@ -837,10 +842,14 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 19] = [
+    let checks: [(&str, Check); 20] = [
         (
             "the terminal starts your shell",
             the_terminal_starts_your_shell,
+        ),
+        (
+            "an agent in the terminal calls tools of a page",
+            an_agent_in_the_terminal_calls_tools_of_a_page,
         ),
         ("files are downloaded", files_are_downloaded),
         ("a page that fails shows why", a_page_that_fails_shows_why),
@@ -1639,6 +1648,106 @@ fn the_terminal_starts_your_shell(browser: &Browser) {
     assert_eq!(mode, 0o700);
     let left = fs::read_dir(folder).unwrap().count();
     assert_eq!(left, 0, "the start script deletes itself");
+    browser.assert_no_problems();
+}
+
+/// With the checklist's site mod, in the page's own world, and `describe-browser mcp` as an
+/// agent in the terminal runs it: with the secret and the setup folder that its shell got.
+fn an_agent_in_the_terminal_calls_tools_of_a_page(browser: &Browser) {
+    let given = browser.folder.path().join(WHAT_THE_SHELL_WAS_GIVEN);
+    if !given.exists() {
+        println!("an agent calls tools of a page: needs the secret, which only zsh writes");
+        return;
+    }
+    let secret = browser.folder.read(WHAT_THE_SHELL_WAS_GIVEN);
+    let secret = secret.split_whitespace().next().unwrap().to_string();
+    copy_from_checklist(
+        browser,
+        "page-tools-for-agents",
+        "https://example.com/*",
+        &format!("http://{SITE}/*"),
+    );
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?tools");
+
+    let program = browser.folder.path().join("Describe.app/Contents/MacOS/describe-browser");
+    let mut server = Command::new(program)
+        .arg("mcp")
+        .env("DESCRIBE_TERMINAL_SECRET", &secret)
+        .env("DESCRIBE_SETUP_FOLDER", browser.folder.path().join("setup"))
+        .env("HOME", browser.folder.path().join("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap());
+    let mut ask = |method: &str, params: Value| -> Value {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        writeln!(input, "{line}").unwrap();
+        let mut answer = String::new();
+        output.read_line(&mut answer).unwrap();
+        serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer:?}"))
+    };
+    let mut call = |name: &str, arguments: Value| -> (String, bool) {
+        let answer = ask("tools/call", json!({ "name": name, "arguments": arguments }));
+        let result = &answer["result"];
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        (text.to_string(), result["isError"] == true)
+    };
+    let (text, is_error) = call("list_tabs", json!({}));
+    assert!(!is_error, "{text}");
+    let tabs: Value = serde_json::from_str(&text).unwrap();
+    let on_screen = &tabs["tabs"][0];
+    assert_eq!(on_screen["isOnScreen"], true, "{text}");
+    assert!(on_screen["url"].as_str().unwrap().ends_with("/page?tools"), "{text}");
+    assert_eq!(on_screen["mayUse"], true, "{text}");
+    let names: Vec<_> = on_screen["tools"].as_array().unwrap_or_else(|| panic!("{text}")).iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["checklist_say_hello", "checklist_count_words", "checklist_change_heading"],
+        "{text}"
+    );
+    assert_eq!(on_screen["tools"][2]["description"].as_str().unwrap().is_empty(), false);
+    let tab = on_screen["id"].as_str().unwrap().to_string();
+    let mut call_on_page = |tool: &str, arguments: Value| {
+        call("call_page_tool", json!({ "tab": tab, "tool": tool, "arguments": arguments }))
+    };
+    let (hello, is_error) = call_on_page("checklist_say_hello", json!({ "name": "Claude" }));
+    assert!(!is_error, "{hello}");
+    assert!(hello.starts_with("Hello, Claude! This answer came from the page http://"), "{hello}");
+    let (before, _) = call_on_page("checklist_count_words", json!({}));
+    let words = |answer: &str| serde_json::from_str::<Value>(answer).unwrap()["words"].as_u64().unwrap();
+    let (changed, is_error) =
+        call_on_page("checklist_change_heading", json!({ "text": "Changed by an agent" }));
+    assert_eq!((changed.as_str(), is_error), ("The heading is now: Changed by an agent", false));
+    let (after, _) = call_on_page("checklist_count_words", json!({}));
+    assert_eq!(words(&after), words(&before) + 3, "{before} {after}");
+    // A name that the page never registered.
+    let (missing, is_error) = call_on_page("no_such_tool", json!({}));
+    assert!(is_error && missing.contains("no_such_tool"), "{missing}");
+
+    // A shell that isn't the terminal's.
+    drop(input);
+    server.wait().unwrap();
+    let mut stranger = Command::new(browser.folder.path().join("Describe.app/Contents/MacOS/describe-browser"))
+        .arg("mcp")
+        .env("DESCRIBE_TERMINAL_SECRET", "0".repeat(64))
+        .env("DESCRIBE_SETUP_FOLDER", browser.folder.path().join("setup"))
+        .env("HOME", browser.folder.path().join("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_tabs", "arguments": {} } });
+    writeln!(stranger.stdin.take().unwrap(), "{line}").unwrap();
+    let mut answer = String::new();
+    stranger.stdout.take().unwrap().read_to_string(&mut answer).unwrap();
+    stranger.wait().unwrap();
+    let answer: Value = serde_json::from_str(answer.trim()).unwrap();
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
     browser.assert_no_problems();
 }
 
