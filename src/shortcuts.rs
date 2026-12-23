@@ -231,7 +231,11 @@ impl Shortcuts {
                 if decided.contains_key(key) {
                     continue;
                 }
-                let actions: Vec<_> = line.runs.iter().flat_map(WhatAKeyRuns::every_action).collect();
+                let actions: Vec<_> = line
+                    .runs
+                    .iter()
+                    .flat_map(WhatAKeyRuns::every_action)
+                    .collect();
                 let is_for_nobody = actions.iter().any(|runs| match is_yours {
                     // So that the line can stay while its mod is off.
                     true => self.actions.is_turned_off(runs),

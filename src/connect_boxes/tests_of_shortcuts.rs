@@ -492,9 +492,9 @@ const LINES_THAT_WAIT_FOR_RELEASE: &str = r#"{
   "cmd-2": "mine.press"
 }"#;
 
-fn open_with_lines_that_wait_for_release<'a>(
-    cx: &'a mut TestAppContext,
-) -> (Setup, &'a mut VisualTestContext) {
+fn open_with_lines_that_wait_for_release(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let mods = [("data", "mine", SAYS_WHAT_RAN)];
     let (setup, cx) = open_with_shortcuts(LINES_THAT_WAIT_FOR_RELEASE, &mods, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
@@ -674,8 +674,14 @@ fn release_actions_are_checked_like_the_others(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", SAYS_WHAT_RAN)], cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
-    assert_has(&text, "\"ctrl-tab\": the mod \"mine\" has no action \"chosne\"");
-    assert_has(&text, "\"f5\": \"whenModifiersAreReleased\" needs a key with a modifier");
+    assert_has(
+        &text,
+        "\"ctrl-tab\": the mod \"mine\" has no action \"chosne\"",
+    );
+    assert_has(
+        &text,
+        "\"f5\": \"whenModifiersAreReleased\" needs a key with a modifier",
+    );
 }
 
 #[gpui::test]
@@ -735,7 +741,7 @@ pub(super) fn hold_ctrl_and_press(keys: &[&str], setup: &Setup, cx: &mut VisualT
 }
 
 #[gpui::test]
-fn ctrl_tab_goes_back_through_the_tabs_you_viewed_last(cx: &mut TestAppContext) {
+fn tabs_are_chosen_in_the_order_you_viewed_them(cx: &mut TestAppContext) {
     let mods = [("data", "helper", OPENS_AND_CLOSES_IN_THE_BACKGROUND)];
     let (setup, cx) = open_with_shortcuts(CTRL_TAB_IN_RECENTLY_VIEWED_ORDER, &mods, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
@@ -757,7 +763,11 @@ fn ctrl_tab_goes_back_through_the_tabs_you_viewed_last(cx: &mut TestAppContext) 
     hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
     // Now 0, 3, 2, 1. Shift goes the other way, and after the first comes the last.
-    hold_ctrl_and_press(&["ctrl-tab", "ctrl-shift-tab", "ctrl-shift-tab"], &setup, cx);
+    hold_ctrl_and_press(
+        &["ctrl-tab", "ctrl-shift-tab", "ctrl-shift-tab"],
+        &setup,
+        cx,
+    );
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
     // Going round comes back to where it started.
     hold_ctrl_and_press(&["ctrl-tab"; 4], &setup, cx);
@@ -777,7 +787,11 @@ fn a_tab_never_viewed_comes_last_and_a_closed_one_is_skipped(cx: &mut TestAppCon
         calls.iter().any(|call| call.contains("background.example"))
     };
     let background = *tabs.iter().find(is_in_background).unwrap();
-    let others: Vec<_> = tabs.iter().copied().filter(|tab| *tab != background).collect();
+    let others: Vec<_> = tabs
+        .iter()
+        .copied()
+        .filter(|tab| *tab != background)
+        .collect();
     // 1, 0, and last the one never viewed.
     assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
     hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);

@@ -180,6 +180,23 @@ An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
 
 Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLastClosedTab`. The browser gives view mods some, such as `showOrHidePanel` and `openFloatingPanel`. Never write one with such a name yourself.
 
+### Run an action when keys are let go
+
+A line in `shortcuts.json` can run more when its keys come up. Mods never see keys, only the actions.
+
+```json
+"ctrl-tab": {
+  "action": "tab-organizer.chooseNextRecentlyViewedTab",
+  "whenModifiersAreReleased": "tab-organizer.showChosenTab"
+}
+```
+
+- `action` runs on every press, also when the key repeats.
+- `whenModifiersAreReleased` runs once, when none of the line's modifiers is held. Going from Ctrl+Shift+Tab to Ctrl+Tab lets go of Shift only, so it waits. Two held lines with the same action run it once.
+- `whenKeyIsReleased` runs once, when the key itself (not a modifier) comes up. Then `action` doesn't repeat while the key is held. Use it for a hold, such as hold-to-peek.
+- Both run after `action`, also when the user switches to another app meanwhile. Each is an action, or `{ "action", "arguments" }`.
+- `tab-organizer` has `chooseNextRecentlyViewedTab`, `choosePreviousRecentlyViewedTab` and `showChosenTab`, for Ctrl+Tab in the order the tabs were viewed, as in the vertical-tabs template. `showNextTab` and `showPreviousTab` go in the order of the list.
+
 ## Themes
 
 A theme has the colours, font and text size of the whole window. There is one for light and one for dark, and the browser shows the one that matches macOS, switching when macOS does. A view mod can choose `"system"`, `"light"` or `"dark"` with `setAppearance()` of `core/theme`. Three colours are enough, because the browser works out the others. Mods take their colours from the theme, so to change colours everywhere, change the theme and not the mods.

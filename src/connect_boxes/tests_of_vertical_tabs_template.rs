@@ -2,7 +2,9 @@
 //! mods. How its panel slides in and what its menus do is tested beside the same things of other
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
-use super::{tests::*, tests_of_floating_panels::*, tests_of_shortcuts::*, tests_of_test_config::*};
+use super::{
+    tests::*, tests_of_floating_panels::*, tests_of_shortcuts::*, tests_of_test_config::*,
+};
 use crate::{
     browser::{LinkPress, WebsiteData},
     styled_components_for_mods::is_text_field_focused,
@@ -395,12 +397,18 @@ fn a_link_for_a_new_tab_opens_in_a_glance(cx: &mut TestAppContext) {
     };
 
     click(Modifiers::default(), true, cx);
-    assert!(find_card(cx).is_some(), "a new-tab link should open in a glance");
+    assert!(
+        find_card(cx).is_some(),
+        "a new-tab link should open in a glance"
+    );
     press_keys("escape", cx);
     assert_eq!(setup.web.open_tabs(), [page]);
 
     click(Modifiers::shift(), false, cx);
-    assert!(find_card(cx).is_some(), "a Shift-click should open a glance");
+    assert!(
+        find_card(cx).is_some(),
+        "a Shift-click should open a glance"
+    );
     press_keys("escape", cx);
 
     // `tab-organizer` opens it in the background.

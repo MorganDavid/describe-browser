@@ -31,7 +31,10 @@ pub(super) struct WhatAKeyRuns {
 
 impl WhatAKeyRuns {
     pub fn every_action(&self) -> impl Iterator<Item = &ActionToRun> {
-        let released = [&self.when_modifiers_are_released, &self.when_key_is_released];
+        let released = [
+            &self.when_modifiers_are_released,
+            &self.when_key_is_released,
+        ];
         std::iter::once(&self.when_pressed).chain(released.into_iter().flatten())
     }
 }
@@ -250,7 +253,9 @@ fn understand_what_it_runs(value: Value, key: &str) -> Result<Option<WhatAKeyRun
     let arguments = understand_arguments(fields.remove("arguments"))?;
     let mut understand_release = |name: &str| {
         let value = fields.remove(name);
-        value.map(|value| understand_release(name, value)).transpose()
+        value
+            .map(|value| understand_release(name, value))
+            .transpose()
     };
     let when_modifiers_are_released = understand_release(WHEN_MODIFIERS_ARE_RELEASED)?;
     let when_key_is_released = understand_release(WHEN_KEY_IS_RELEASED)?;
@@ -523,7 +528,12 @@ mod tests {
         ] {
             let (modifiers, found) = split_into_modifiers_and_key(key);
             let expected = (platform, control, shift, rest);
-            let found = (modifiers.platform, modifiers.control, modifiers.shift, found);
+            let found = (
+                modifiers.platform,
+                modifiers.control,
+                modifiers.shift,
+                found,
+            );
             assert_eq!(found, expected, "{key}");
         }
     }
