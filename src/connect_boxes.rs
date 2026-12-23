@@ -3537,7 +3537,10 @@ export default class HorizontalTabs extends View {{
                 "^Work/ Work/2 ^1 0 3",
             ),
             // Pins stay, in their places. Normal tabs go.
-            ("closeTab(tabs[2]); closeTab(tabs[1]); closeTab(tabs[3]);", "^Work/ Work/~ ^~ 0"),
+            (
+                "closeTab(tabs[2]); closeTab(tabs[1]); closeTab(tabs[3]);",
+                "^Work/ Work/~ ^~ 0",
+            ),
             // A normal folder keeps no closed tabs.
             (
                 r#"await act("setSection", { id: idOf("Work"), section: "normal" });"#,

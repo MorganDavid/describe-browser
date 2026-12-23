@@ -380,20 +380,32 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     assert_eq!(icon.origin, pinned_row.origin);
     assert!(find_site_icon(pinned_page, cx).is_none());
     // "−" shows only while the mouse is over the row, also on the row on screen.
-    let (title, close) = (icon.center() + point(px(80.), px(0.)), point(right_of_rows(cx) - px(18.), icon.center().y));
+    let (title, close) = (
+        icon.center() + point(px(80.), px(0.)),
+        point(right_of_rows(cx) - px(18.), icon.center().y),
+    );
     move_mouse(icon.center() + point(px(0.), px(60.)), cx);
     assert!(!is_close_mark_shown(cx));
     move_mouse(title, cx);
     assert!(is_close_mark_shown(cx));
-    assert_eq!(color_under(icon.origin - point(px(5.), px(0.)), cx), color_under(title, cx));
+    assert_eq!(
+        color_under(icon.origin - point(px(5.), px(0.)), cx),
+        color_under(title, cx)
+    );
     // Over the icon, the left of the row darkens, "−" goes, and "Back to Pinned URL" shows. A
     // click there goes back to the pinned page, and drags nothing.
     move_mouse(icon.center(), cx);
     assert!(!is_close_mark_shown(cx));
-    assert_ne!(color_under(icon.origin - point(px(5.), px(0.)), cx), color_under(title, cx));
+    assert_ne!(
+        color_under(icon.origin - point(px(5.), px(0.)), cx),
+        color_under(title, cx)
+    );
     click(icon.center(), cx);
     wait_until_saves_are_noticed(cx);
-    assert_eq!(setup.web.calls(tab).last().unwrap(), &format!("load {pinned_page}"));
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        &format!("load {pinned_page}")
+    );
     setup.web.set_url(tab, pinned_page, cx);
     assert!(find_site_icon(other_page, cx).is_none());
     assert_nothing_is_dragged_after_click(pinned_page, icon.center(), cx);
@@ -422,11 +434,19 @@ fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(reopened));
 
     // A favorite on screen that left its page goes back when it is clicked.
-    choose_in_menu(move_to_favorites, 60., f32::from(closed.center().y) + 18., cx);
+    choose_in_menu(
+        move_to_favorites,
+        60.,
+        f32::from(closed.center().y) + 18.,
+        cx,
+    );
     setup.web.set_url(reopened, other_page, cx);
     click(find_site_icon(other_page, cx).unwrap().center(), cx);
     wait_until_saves_are_noticed(cx);
-    assert_eq!(setup.web.calls(reopened).last().unwrap(), &format!("load {pinned_page}"));
+    assert_eq!(
+        setup.web.calls(reopened).last().unwrap(),
+        &format!("load {pinned_page}")
+    );
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -461,7 +481,11 @@ fn color_under(at: Point<Pixels>, cx: &mut VisualTestContext) -> Hsla {
 
 /// A click on a part of a row mustn't leave the row held: then it would follow the mouse, and
 /// move where the button next goes up. The row of `url` stays where it is.
-fn assert_nothing_is_dragged_after_click(url: &str, clicked: Point<Pixels>, cx: &mut VisualTestContext) {
+fn assert_nothing_is_dragged_after_click(
+    url: &str,
+    clicked: Point<Pixels>,
+    cx: &mut VisualTestContext,
+) {
     let before = find_site_icon(url, cx).expect("the row");
     for down in [10., 20., 30., 40.] {
         move_mouse(clicked + point(px(0.), px(down)), cx);
@@ -471,5 +495,9 @@ fn assert_nothing_is_dragged_after_click(url: &str, clicked: Point<Pixels>, cx: 
     cx.simulate_mouse_up(clicked + point(px(0.), px(40.)), MouseButton::Left, none);
     cx.run_until_parked();
     wait_until_saves_are_noticed(cx);
-    assert_eq!(find_site_icon(url, cx), Some(before), "the row was dropped somewhere else");
+    assert_eq!(
+        find_site_icon(url, cx),
+        Some(before),
+        "the row was dropped somewhere else"
+    );
 }
