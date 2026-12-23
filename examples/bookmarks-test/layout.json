@@ -3,7 +3,7 @@
   { "mod": "bookmarks-panel", "id": "bookmarks-left", "size": 240 },
   { "mod": "bookmarks-panel", "id": "bookmarks-right", "size": 240 },
   { "column": [
-    { "mod": "address-bar", "size": 44 },
+    { "mod": "address-bar", "size": 44, "resizable": false },
     { "pages": true }
   ] }
 ], "floating": [

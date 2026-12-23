@@ -20,7 +20,7 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 ```json
 { "row": [
   { "column": [
-    { "mod": "address-bar", "size": 44 },
+    { "mod": "address-bar", "size": 44, "resizable": false },
     { "pages": true }
   ] },
   { "size": 240, "column": [
@@ -32,7 +32,7 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 
 A layout without `address-bar` has nowhere to type an address, so keep it if you want one.
 
-Drag the line between two panels to resize them. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
+Drag the line between two panels to resize them, unless one of them has `"resizable": false`, like the address bar. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 
 To try a data mod, open the example with two bookmark panels that share one list. Your own setup isn't touched:
 

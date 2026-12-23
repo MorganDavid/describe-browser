@@ -1337,6 +1337,10 @@ export default class Field extends View {
         let pages = bounds_of("pages", cx);
         assert_eq!((tabs.left(), tabs.right()), (px(0.), px(240.)));
         assert_eq!(pages.left(), tabs.right());
+        // The address bar is just a bar, so it can't be dragged taller.
+        let line_below_bar = point(pages.center().x, pages.top());
+        drag_to(line_below_bar, line_below_bar + point(px(0.), px(30.)), cx);
+        assert_eq!(bounds_of("pages", cx), pages);
         assert!(setup.problems.borrow().is_empty());
         assert!(cx.debug_bounds("layout-problems").is_none());
     }

@@ -1149,6 +1149,35 @@ fn a_mod_in_a_loop_is_stopped(cx: &mut TestAppContext) {
     assert!(setup.web.calls(tab).last().unwrap().starts_with("zoom"));
 }
 
+#[gpui::test]
+fn the_address_bar_keeps_its_height(cx: &mut TestAppContext) {
+    const ADDRESS_BAR: &str = "panel address-bar";
+    let (setup, cx) = open_test_config(cx);
+    let (bar, pages) = (bounds_of(ADDRESS_BAR, cx), bounds_of("pages", cx));
+    let line_below_bar = point(pages.center().x, pages.top());
+    drag_to(line_below_bar, line_below_bar + point(px(0.), px(50.)), cx);
+    assert_eq!(bounds_of(ADDRESS_BAR, cx), bar);
+    assert_eq!(bounds_of("pages", cx), pages);
+
+    // The line beside the list of tabs still moves.
+    let line_beside_tabs = point(pages.left(), pages.center().y);
+    drag_to(
+        line_beside_tabs,
+        line_beside_tabs + point(px(50.), px(0.)),
+        cx,
+    );
+    assert_eq!(bounds_of("pages", cx).left(), pages.left() + px(50.));
+    assert_eq!(bounds_of(ADDRESS_BAR, cx).size.height, bar.size.height);
+
+    // Without the setting, the first line moves too.
+    change_layout(&setup, ", \"resizable\": false", "");
+    wait_a_second(cx);
+    drag_to(line_below_bar, line_below_bar + point(px(0.), px(50.)), cx);
+    let height = bounds_of(ADDRESS_BAR, cx).size.height;
+    assert_eq!(height, bar.size.height + px(50.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// Returns what was in the file before.
 fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
     let before = setup.folder.read("setup/layout.json");
