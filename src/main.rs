@@ -2,6 +2,7 @@ mod actions;
 mod browser;
 mod causes;
 mod commands_for_agents;
+mod commands_of_site_mods;
 mod config_images;
 mod connect_boxes;
 mod core_api_for_mods;
