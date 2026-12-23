@@ -1,7 +1,7 @@
 //! Reads `themes/<name>.json`. See docs/14-themes-plan.md#a-theme-file.
 
 use super::colors::{Colors, GivenColors};
-use serde::Deserialize;
+use serde::{Deserialize, de::IgnoredAny};
 use std::ops::RangeInclusive;
 
 /// Ships with the app.
@@ -29,6 +29,9 @@ pub struct Font {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThemeFile {
+    /// For editors and agents.
+    #[serde(default, rename = "$schema")]
+    _schema: IgnoredAny,
     colors: GivenColors,
     #[serde(default)]
     font: GivenFont,

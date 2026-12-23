@@ -1,4 +1,5 @@
 {
+  "$schema": "./reference/schemas/layout.schema.json",
   "row": [
     { "mod": "vertical-tabs", "size": 240 },
     { "column": [
@@ -9,13 +10,15 @@
   "floating": [
     { "mod": "search-box", "position": "center", "frameless": true },
     { "mod": "installed-mods-list", "position": "center", "width": 480, "height": 640 },
-    { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false }
+    { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false },
+    { "mod": "downloads-list", "position": "topRight", "width": 380, "height": 480, "closeOnClickOutside": false }
   ],
   "menu": {
     "tabs": [
       { "title": "New Tab", "action": "tab-opener.openNewTab" },
       { "title": "Close Tab", "action": "browser.closeShownTab" },
-      { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" }
+      { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
+      { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
     ],
     "mods": [
       { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" }

@@ -2,7 +2,10 @@
 //! of a mod, and the text of `layout.json`, `shortcuts.json`, `settings.json` and themes. Yours
 //! come first. Nothing else knows where they live, or how `mod.json` is read.
 
+mod reference_folder;
+
 use anyhow::{Context as _, Result, bail};
+use reference_folder::{ReferenceFolder, remove_old_types};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -13,7 +16,7 @@ use std::{
 };
 use uuid::Uuid;
 
-/// Tells editors and `check` how to check mods against the types beside it.
+/// Tells editors and `check` how to check mods against the types in `reference/`.
 /// Plain JavaScript can't say what type `cx` or a caught `error` is, so
 /// `noImplicitAny` and `useUnknownInCatchVariables` would complain about every mod.
 /// `types` keeps out packages in folders above.
@@ -29,35 +32,19 @@ const EDITOR_SETTINGS: &str = r#"{
     "noImplicitAny": false,
     "strictNullChecks": false,
     "useUnknownInCatchVariables": false,
-    "noEmit": true
+    "noEmit": true,
+    "paths": { "core/component-library": ["./reference/component-library/index.js"] }
   },
-  "include": ["types", "mods"]
+  "include": ["reference/api", "mods"]
 }
 "#;
 const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
-                          /types/\n/jsconfig.json\n/AGENTS.md\n/CLAUDE.md\n/SKILL.md\n";
+                          /jsconfig.json\n/AGENTS.md\n/CLAUDE.md\n/SKILL.md\n";
 
 /// Inside the program, so that the guide is always about this version of it.
 const MOD_WRITING_SKILL: &str = include_str!("../.claude/skills/change-mod-writing/SKILL.md");
-/// Only says where the guide is, so that there is one guide to keep up to date.
-const INSTRUCTIONS_FOR_AGENTS: &str = "\
-<!-- change-browse writes this file again at every start, so changes to it are lost.
-If you want to add custom instructions, add them to AGENTS.user.md. -->
-
-# A change-browse setup folder
-
-This folder decides how the user's browser, change-browse, looks and behaves.
-
-Before you answer a question about the browser or change anything here, read `SKILL.md`,
-beside this file. It is the guide to changing the browser.
-
-Also read all of [AGENTS.user.md](AGENTS.user.md) before you work, if it is there. It has
-the user's own instructions. If the user wants to add custom instructions, add them to that
-file and not to this one.
-
-If you can't find `SKILL.md`, ask the user to quit change-browse and open it again. It
-writes that file at every start.
-";
+/// The index of everything that an agent should or can read.
+const INSTRUCTIONS_FOR_AGENTS: &str = include_str!("mod_finder/index_for_agents.md");
 /// Claude Code reads this file, and not `AGENTS.md`.
 const INSTRUCTIONS_FOR_CLAUDE: &str = "@AGENTS.md\n@AGENTS.user.md\n";
 /// Only a start. The file is the user's.
@@ -278,6 +265,11 @@ impl ModFinder {
         Ok(id.unwrap_or_else(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, BUNDLE_ID.as_bytes())))
     }
 
+    /// The mods, themes and settings that come with the app.
+    pub fn shipped_folder(&self) -> &Path {
+        &self.shipped_folder
+    }
+
     /// Where the checker for types is, if the app came with it.
     pub fn typescript_folder(&self) -> PathBuf {
         self.shipped_folder.join("typescript")
@@ -482,13 +474,22 @@ impl ModFinder {
         folders.map(|folder| folder.join("mods")).collect()
     }
 
-    /// Puts type declarations, and the settings that make editors use them, in
-    /// your setup folder. Replaces those from the last start.
-    pub fn write_types_for_editors(&self, type_declarations: &str) -> Result<()> {
-        let types_folder = self.setup_folder.join("types");
-        fs::create_dir_all(&types_folder)
-            .with_context(|| format!("could not create {}", types_folder.display()))?;
-        write_file(&types_folder.join("core.d.ts"), type_declarations)?;
+    /// Writes `reference/` in your setup folder, for agents, editors and `check`, and the
+    /// settings that make editors use the types in it. Replaces those from the last start.
+    /// Also puts the shipped layout in your folder, unless you have one of your own.
+    /// Each file of `types` and `component_library` has a name and its text.
+    pub fn write_reference_folder(
+        &self,
+        types: &[(String, String)],
+        component_library: &[(&str, &str)],
+    ) -> Result<()> {
+        fs::create_dir_all(&self.setup_folder)
+            .with_context(|| format!("could not create {}", self.setup_folder.display()))?;
+        // First, because it looks at the default layout from the last start.
+        self.put_shipped_layout_in_your_folder()?;
+        self.reference_folder()
+            .write(types, component_library, &self.shipped_folder)?;
+        remove_old_types(&self.setup_folder);
         write_file_if_different(
             &self.setup_folder.join("jsconfig.json"),
             &self.describe_settings_for_editors()?,
@@ -498,6 +499,33 @@ impl ModFinder {
             write_file(&git_ignore, GIT_IGNORE)?;
         }
         Ok(())
+    }
+
+    /// So that there is a whole layout to edit. One that you never changed follows the shipped
+    /// one, or you would miss the panels of later versions. One that you changed stays.
+    fn put_shipped_layout_in_your_folder(&self) -> Result<()> {
+        let Ok(shipped) = fs::read_to_string(self.shipped_folder.join("layout.json")) else {
+            return Ok(()); // Reported by whoever needs it.
+        };
+        let yours = self.setup_folder.join("layout.json");
+        // Checked without following links, so that a broken link stays.
+        let you_have_one = fs::symlink_metadata(&yours).is_ok();
+        let default_from_last_start = self.reference_folder().default_layout();
+        let is_unchanged = || match (
+            fs::read_to_string(&yours),
+            fs::read_to_string(default_from_last_start),
+        ) {
+            (Ok(yours), Ok(default)) => yours == default,
+            _ => false,
+        };
+        if you_have_one && !is_unchanged() {
+            return Ok(());
+        }
+        write_file_if_different(&yours, &shipped)
+    }
+
+    fn reference_folder(&self) -> ReferenceFolder {
+        ReferenceFolder::in_setup_folder(&self.setup_folder)
     }
 
     /// Puts the guide to writing mods in your setup folder, so that an agent started there
@@ -532,14 +560,9 @@ impl ModFinder {
             ignores_your_files: false,
             ..self.clone()
         };
-        write_file_if_different(
-            &self.setup_folder.join("types/data-mods.d.ts"),
-            &all.describe_data_mods(),
-        )?;
-        write_file_if_different(
-            &self.setup_folder.join("types/actions.d.ts"),
-            &all.describe_actions(),
-        )?;
+        let api = self.reference_folder().api();
+        write_file_if_different(&api.join("data-mods.d.ts"), &all.describe_data_mods())?;
+        write_file_if_different(&api.join("actions.d.ts"), &all.describe_actions())?;
         write_file_if_different(
             &self.setup_folder.join("jsconfig.json"),
             &all.describe_settings_for_editors()?,
@@ -596,12 +619,13 @@ impl ModFinder {
         let describe = |mod_id: String| {
             let copies = self.find_mod_folders(&mod_id).into_iter().flatten();
             let found_mod = copies.into_iter().next()?;
-            let entry = found_mod.folder.join(&found_mod.code.as_ref()?.entry_file);
-            // Yours relative, so that the folder can be moved.
-            let entry = match entry.strip_prefix(&self.setup_folder) {
-                Ok(entry) => Path::new("..").join(entry),
-                Err(_) => entry,
+            // Relative, so that the folder can be moved.
+            let mods = match self.is_in_your_folder(&found_mod.folder) {
+                true => "../../mods",
+                false => "../built-in-mods",
             };
+            let entry_file = &found_mod.code.as_ref()?.entry_file;
+            let entry = Path::new(mods).join(&found_mod.id).join(entry_file);
             let entry = quote(&entry.to_string_lossy());
             let code = format!("typeof import({entry}).default");
             Some((quote(&mod_id), found_mod.kind, code))
@@ -1154,18 +1178,76 @@ mod tests {
     }
 
     #[test]
-    fn types_are_replaced_at_every_start_but_your_git_ignore_is_kept() {
+    fn the_reference_folder_is_replaced_at_every_start() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
-        finder.write_types_for_editors("old").unwrap();
-        assert!(folder.read("setup/.gitignore").contains("/types/"));
+        let write = |text: &str| {
+            let types = [("core-tabs.d.ts".to_string(), text.to_string())];
+            let library = [("index.js", text)];
+            finder.write_reference_folder(&types, &library).unwrap();
+        };
+        folder.write("shipped/layout.json", "the layout");
+        folder.write("shipped/themes/light.json", "a theme");
+        folder.write("shipped/mods/tabs/mod.json", GOOD);
+        folder.write("shipped/mods/tabs/parts/row.js", "a row");
+        folder.write("shipped/mods/blocker/manifest.json", "{}");
+        // From a version of the browser without this folder.
+        folder.write("setup/types/core.d.ts", "old");
+        folder.write("setup/types/component-library/index.js", "old");
+        write("old");
+        assert!(!folder.path().join("setup/types").exists());
+        assert!(folder.read("setup/.gitignore").contains("/SKILL.md"));
 
         folder.write("setup/.gitignore", "mine");
         folder.write("setup/jsconfig.json", "out of date");
-        finder.write_types_for_editors("new").unwrap();
-        assert_eq!(folder.read("setup/types/core.d.ts"), "new");
+        folder.write("setup/reference/built-in-mods/gone/main.js", "");
+        folder.write("setup/types/mine.d.ts", "mine");
+        write("new");
+        let reference = |path: &str| folder.read(&format!("setup/reference/{path}"));
+        assert_eq!(reference("api/core-tabs.d.ts"), "new");
+        assert!(reference("component-library/index.js").ends_with("\nnew"));
+        assert_eq!(reference("defaults/layout.json"), "the layout");
+        assert_eq!(reference("defaults/themes/light.json"), "a theme");
+        assert_eq!(reference("built-in-mods/tabs/mod.json"), GOOD);
+        assert_eq!(reference("built-in-mods/tabs/parts/row.js"), "a row");
+        assert!(reference("schemas/layout.schema.json").contains("floating"));
+        // Git ignores all of it, also if your own file doesn't say so.
+        assert!(reference(".gitignore").ends_with("\n*\n"));
+        assert!(reference("AGENTS.md").contains("Never edit anything in this folder."));
+        assert_eq!(reference("CLAUDE.md"), "@AGENTS.md\n");
+        let mods = folder.path().join("setup/reference/built-in-mods");
+        assert!(!mods.join("gone").exists() && !mods.join("blocker").exists());
         assert!(folder.read("setup/jsconfig.json").contains("checkJs"));
         assert_eq!(folder.read("setup/.gitignore"), "mine");
+        assert_eq!(folder.read("setup/types/mine.d.ts"), "mine");
+    }
+
+    #[test]
+    fn your_layout_follows_the_shipped_one_until_you_change_it() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        let start = |shipped: &str| {
+            folder.write("shipped/layout.json", shipped);
+            finder.write_reference_folder(&[], &[]).unwrap();
+            folder.read("setup/layout.json")
+        };
+        assert_eq!(start("first"), "first");
+        assert_eq!(start("second"), "second");
+        folder.write("setup/layout.json", "mine");
+        assert_eq!(start("second"), "mine");
+        assert_eq!(start("third"), "mine");
+        // To go back, you delete it.
+        fs::remove_file(folder.path().join("setup/layout.json")).unwrap();
+        assert_eq!(start("third"), "third");
+    }
+
+    #[test]
+    fn a_layout_from_before_there_were_defaults_stays() {
+        let folder = TemporaryFolder::new();
+        folder.write("shipped/layout.json", "shipped");
+        folder.write("setup/layout.json", "mine");
+        finder_in(&folder).write_reference_folder(&[], &[]).unwrap();
+        assert_eq!(folder.read("setup/layout.json"), "mine");
     }
 
     #[test]
@@ -1178,7 +1260,7 @@ mod tests {
         let first = written();
         assert!(first[0].starts_with("---\nname: change-mod-writing\n"));
         assert!(first[1].contains("`SKILL.md`"));
-        assert!(first[1].contains("(AGENTS.user.md)"));
+        assert!(first[1].contains("`AGENTS.user.md`"));
         assert_eq!(first[2], "@AGENTS.md\n@AGENTS.user.md\n");
         assert!(folder.read("setup/AGENTS.user.md").contains("Optional"));
 
@@ -1195,7 +1277,7 @@ mod tests {
     fn the_types_list_the_copy_of_each_data_mod_that_would_run() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
-        finder.write_types_for_editors("").unwrap();
+        finder.write_reference_folder(&[], &[]).unwrap();
         let describe =
             |kind: &str| format!(r#"{{"type": "{kind}", "entry": "main.js", "core": "1"}}"#);
         folder.write("setup/mods/yours/mod.json", &describe("data"));
@@ -1203,20 +1285,16 @@ mod tests {
         folder.write("setup/mods/broken/mod.json", "{");
         folder.write("shipped/mods/broken/mod.json", &describe("data"));
         finder.describe_installed_mods_for_editors().unwrap();
-        let types = folder.read("setup/types/data-mods.d.ts");
-        let shipped = folder.path().join("shipped/mods/broken/main.js");
-        let shipped = format!(
-            r#""broken": typeof import("{}").default;"#,
-            shipped.display()
-        );
-        assert!(types.contains(&shipped), "{types}");
-        let yours = r#""yours": typeof import("../mods/yours/main.js").default;"#;
+        let types = folder.read("setup/reference/api/data-mods.d.ts");
+        let shipped = r#""broken": typeof import("../built-in-mods/broken/main.js").default;"#;
+        assert!(types.contains(shipped), "{types}");
+        let yours = r#""yours": typeof import("../../mods/yours/main.js").default;"#;
         assert!(types.contains(yours), "{types}");
         assert!(!types.contains("panel"), "{types}");
-        let actions = folder.read("setup/types/actions.d.ts");
+        let actions = folder.read("setup/reference/api/actions.d.ts");
         for expected in [
-            r#""yours": ActionsOfDataMod<typeof import("../mods/yours/main.js").default>;"#,
-            r#""panel": ActionsOfViewMod<typeof import("../mods/panel/main.js").default>;"#,
+            r#""yours": ActionsOfDataMod<typeof import("../../mods/yours/main.js").default>;"#,
+            r#""panel": ActionsOfViewMod<typeof import("../../mods/panel/main.js").default>;"#,
         ] {
             assert!(actions.contains(expected), "{actions}");
         }

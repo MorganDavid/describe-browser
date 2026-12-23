@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "themes/<name>.json",
+  "description": "The colours, font and text size of the window. The shipped ones are `default-light` and `default-dark`, in `reference/defaults/themes/`. To change one, copy it into `themes/` under the same name: your copy replaces it. Change both, so that light and dark fit. A theme with another name must be chosen in `settings.json`. It doesn't change websites.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The path to this schema. Keep it as the first line."
+    },
+    "colors": {
+      "description": "Each is `#` and six hexadecimal digits. Names, three digits and transparency don't work. `background`, `foreground` and `primary` are needed. The browser works out the ones you leave out, so add others only if the user wants them different.",
+      "type": "object",
+      "properties": {
+        "background": {
+          "$ref": "#/$defs/color",
+          "description": "Text fields, menus, popovers and the selected row."
+        },
+        "foreground": {
+          "$ref": "#/$defs/color",
+          "description": "Normal text."
+        },
+        "surface": {
+          "$ref": "#/$defs/color",
+          "description": "Behind every panel."
+        },
+        "surface_foreground": { "$ref": "#/$defs/color", "description": "Text on `surface`." },
+        "primary": {
+          "$ref": "#/$defs/color",
+          "description": "The main button of a panel. The bright colour."
+        },
+        "primary_foreground": { "$ref": "#/$defs/color", "description": "Text on `primary`." },
+        "secondary": { "$ref": "#/$defs/color", "description": "Ordinary buttons." },
+        "secondary_foreground": { "$ref": "#/$defs/color", "description": "Text on `secondary`." },
+        "muted": {
+          "$ref": "#/$defs/color",
+          "description": "A quiet area, such as a group or a code block."
+        },
+        "muted_foreground": {
+          "$ref": "#/$defs/color",
+          "description": "Less important text: addresses, dates, hints, icons."
+        },
+        "accent": {
+          "$ref": "#/$defs/color",
+          "description": "A row or button under the mouse. A quiet colour."
+        },
+        "accent_foreground": { "$ref": "#/$defs/color", "description": "Text on `accent`." },
+        "destructive": {
+          "$ref": "#/$defs/color",
+          "description": "Error text, and buttons that delete."
+        },
+        "destructive_foreground": {
+          "$ref": "#/$defs/color",
+          "description": "Text on `destructive`."
+        },
+        "border": {
+          "$ref": "#/$defs/color",
+          "description": "Lines between things, and around menus."
+        },
+        "input": { "$ref": "#/$defs/color", "description": "The edge of a text field." },
+        "ring": {
+          "$ref": "#/$defs/color",
+          "description": "Keyboard focus, and the line where something will be dropped."
+        },
+        "selection": {
+          "$ref": "#/$defs/color",
+          "description": "Behind selected text."
+        },
+        "highlight": {
+          "$ref": "#/$defs/color",
+          "description": "Behind text that is found in a page, such as with Cmd+F."
+        },
+        "highlight_strong": {
+          "$ref": "#/$defs/color",
+          "description": "The same, for the one that should stand out."
+        }
+      },
+      "required": ["background", "foreground", "primary"],
+      "additionalProperties": false
+    },
+    "font": {
+      "description": "For all text in the window.",
+      "type": "object",
+      "properties": {
+        "family": {
+          "description": "The name of a font that is installed on this Mac. Inter comes with the browser.",
+          "type": "string",
+          "default": "Inter"
+        },
+        "size": {
+          "description": "Pixels of normal text. Larger and smaller text follows it.",
+          "type": "number",
+          "minimum": 11,
+          "maximum": 18,
+          "default": 13
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["colors"],
+  "additionalProperties": false,
+  "$defs": {
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    }
+  },
+  "examples": [
+    {
+      "$schema": "../reference/schemas/theme.schema.json",
+      "colors": { "background": "#17191d", "foreground": "#eeeeef", "primary": "#96b2d7" },
+      "font": { "family": "Inter", "size": 15 }
+    }
+  ]
+}

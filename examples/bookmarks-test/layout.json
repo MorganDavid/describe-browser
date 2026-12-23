@@ -1,4 +1,4 @@
-{ "row": [
+{ "$schema": "./reference/schemas/layout.schema.json", "row": [
   { "mod": "vertical-tabs", "size": 200 },
   { "mod": "bookmarks-panel", "id": "bookmarks-left", "size": 240 },
   { "mod": "bookmarks-panel", "id": "bookmarks-right", "size": 240 },

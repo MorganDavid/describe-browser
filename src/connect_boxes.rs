@@ -11,9 +11,10 @@ use crate::{
     },
     core_api_for_mods::{
         WhatModsActOn, core_api_for_mods, let_data_mods_decide, list_highlight_colors,
-        tell_data_mods, tell_data_mods_that_the_browser_started,
+        tell_data_mods, tell_data_mods_about_download, tell_data_mods_that_the_browser_started,
     },
     data_mods::{DataModNews, DataMods},
+    downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
     installed_mods::InstalledMods,
     layout::WindowLayout,
     live_reload::{FrozenMod, LiveReload},
@@ -33,7 +34,11 @@ use crate::{
     window_picture::take_picture_of_window,
 };
 use anyhow::Result;
-use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use futures::{
+    StreamExt,
+    channel::mpsc::{UnboundedReceiver, unbounded},
+    stream::select,
+};
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Task, Window, prelude::*};
 use std::{
     cell::OnceCell,
@@ -52,6 +57,10 @@ pub struct OutsideWorld {
     pub icon_downloader: Rc<dyn IconDownloader>,
     /// From the same web engine, for you.
     pub page_questions: UnboundedReceiver<PageQuestion>,
+    /// From the same web engine.
+    pub file_events: UnboundedReceiver<FileEvent>,
+    pub folders_for_downloads: FoldersForDownloads,
+    pub show_file: ShowFile,
     /// The same web engine, for mods that run in pages.
     pub site_mod_engine: Box<dyn SiteModEngine>,
     pub site_mod_events: UnboundedReceiver<SiteModEvent>,
@@ -79,6 +88,9 @@ pub fn connect_boxes(
         icon_events,
         icon_downloader,
         page_questions,
+        file_events,
+        folders_for_downloads,
+        show_file,
         site_mod_engine,
         site_mod_events,
         questions,
@@ -95,7 +107,16 @@ pub fn connect_boxes(
             problems.set_notice(YOUR_MODS_ARE_OFF.into(), cx)
         });
     }
-    ask_questions_of_pages(page_questions, window, cx);
+    // In one line, so that there is only one dialog at a time.
+    let (questions_of_downloads, asked) = unbounded();
+    ask_questions_of_pages(select(page_questions, asked), window, cx);
+    let downloads = Downloads::start(
+        file_events,
+        questions_of_downloads,
+        folders_for_downloads,
+        show_file,
+        cx,
+    );
     let browser = cx.new(|cx| Browser::new(engine, page_events, reserve_shortcuts, window, cx));
 
     let listed = problems.clone();
@@ -114,7 +135,13 @@ pub fn connect_boxes(
         cx,
     );
     let site_icons = SiteIcons::start(icon_downloader, icon_events, storage.clone(), cx);
-    save_everything_before_quitting(tab_saver, site_icons, storage.clone(), cx);
+    save_everything_before_quitting(
+        tab_saver,
+        site_icons,
+        downloads.clone(),
+        storage.clone(),
+        cx,
+    );
 
     let listed = problems.clone();
     // Live reload needs the boxes that tell it about freezes, so it is made last.
@@ -159,7 +186,7 @@ pub fn connect_boxes(
             cx,
         )
     });
-    let_data_mods_decide(&browser, &data_mods, cx);
+    let_data_mods_decide(&browser, &downloads, &data_mods, cx);
     let theme = cx.new(|cx| Theme::new(cx));
     let installed_mods = cx.new(|_| InstalledMods::default());
     let window_layout = cx.new(|cx| {
@@ -183,6 +210,7 @@ pub fn connect_boxes(
     let core_api = core_api_for_mods(WhatModsActOn {
         browser: &browser,
         data_mods: &data_mods,
+        downloads: &downloads,
         storage,
         theme: &theme,
         installed_mods: &installed_mods,
@@ -215,12 +243,13 @@ pub fn connect_boxes(
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
-        // And data mods can't read the theme, the list of mods or icons.
+        // And data mods can't read the theme, the list of mods, icons or downloads.
         Key::DataMod(_)
         | Key::DataModResult { .. }
         | Key::Theme
         | Key::InstalledMods
-        | Key::SiteIcons => {}
+        | Key::SiteIcons
+        | Key::Downloads => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
@@ -265,6 +294,13 @@ pub fn connect_boxes(
         }
     };
     cx.subscribe(&browser, pass_on_event).detach();
+    let told = data_mods.downgrade();
+    let pass_on_download = move |_: Entity<Downloads>, event: &DownloadEvent, cx: &mut App| {
+        if let Some(data_mods) = told.upgrade() {
+            tell_data_mods_about_download(event, &data_mods, cx);
+        }
+    };
+    cx.subscribe(&downloads, pass_on_download).detach();
 
     let actions = Rc::new(Actions::new(
         browser,
@@ -359,12 +395,14 @@ async fn answer_questions(
 fn save_everything_before_quitting(
     tab_saver: Rc<TabSaver>,
     site_icons: Entity<SiteIcons>,
+    downloads: Entity<Downloads>,
     storage: Storage,
     cx: &mut App,
 ) {
     cx.on_app_quit(move |cx| {
         tab_saver.save_before_quitting(cx);
         site_icons.update(cx, |icons, cx| icons.save_before_quitting(cx));
+        downloads.update(cx, |downloads, _| downloads.stop_all_before_quitting());
         // GPUI gives a future very little time, so this waits here.
         if !storage.finish(LONGEST_WAIT_BEFORE_QUITTING) {
             eprintln!("the disk is too slow, so the last changes may not have been saved");
@@ -444,9 +482,15 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
 
 /// The types that a real browser writes.
 #[cfg(test)]
-pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
+pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> Vec<(String, String)> {
     let (setup, _) = tests::open(None, cx);
-    setup.folder.read("setup/types/core.d.ts")
+    let folder = setup.folder.path().join("setup/reference/api");
+    let files = std::fs::read_dir(folder).unwrap().flatten().map(|file| {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(file.path()).unwrap();
+        (name, text)
+    });
+    files.collect()
 }
 
 #[cfg(test)]
@@ -454,11 +498,15 @@ mod tests_of_core_actions;
 #[cfg(test)]
 mod tests_of_core_page;
 #[cfg(test)]
+mod tests_of_downloads;
+#[cfg(test)]
 mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_hooks;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
+#[cfg(test)]
+mod tests_of_schemas;
 #[cfg(test)]
 mod tests_of_shortcuts;
 #[cfg(test)]
@@ -481,7 +529,10 @@ mod tests {
         Bounds, Modifiers, MouseButton, NavigationDirection, Pixels, Point, TestAppContext,
         VisualTestContext, point, px,
     };
-    use std::{cell::RefCell, path::Path};
+    use std::{
+        cell::RefCell,
+        path::{Path, PathBuf},
+    };
 
     pub(super) struct Setup {
         pub(super) web: FakeWeb,
@@ -489,6 +540,8 @@ mod tests {
         pub(super) folder: TemporaryFolder,
         questions: UnboundedSender<Question>,
         problems: Rc<RefCell<Vec<String>>>,
+        /// What Finder was asked to show.
+        pub(super) shown_files: Rc<RefCell<Vec<PathBuf>>>,
         storage: Storage,
     }
 
@@ -525,9 +578,8 @@ mod tests {
     /// A browser that opens in a folder with this file uses only the shipped mods.
     pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
     /// The `shortcuts.json` of a test that has none. Cmd+N opens the start page at once.
-    /// Cmd+T and Cmd+F are off, because each needs a box that few layouts of tests have.
-    pub(super) const CMD_N_OPENS_A_TAB: &str =
-        r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null, "cmd-f": null }"#;
+    /// Cmd+T, Cmd+F and Cmd+Shift+J are off, because each needs a box that few layouts of tests have.
+    pub(super) const CMD_N_OPENS_A_TAB: &str = r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null, "cmd-f": null, "cmd-shift-j": null }"#;
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
 
@@ -577,6 +629,7 @@ mod tests {
             questions: sender,
             folder,
             problems: Rc::default(),
+            shown_files: Rc::default(),
             storage: storage.clone(),
         };
         let shortcuts = setup.folder.path().join("setup/shortcuts.json");
@@ -587,7 +640,7 @@ mod tests {
         }
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-        let mut mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
+        let mut mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped.clone());
         if setup.folder.path().join(IGNORE_YOUR_FILES).exists() {
             mod_finder = mod_finder.ignoring_your_files();
         }
@@ -598,6 +651,15 @@ mod tests {
         let icon_events = setup.web.icons.listen();
         let icon_downloader = setup.web.icons.clone();
         let page_questions = setup.web.listen_to_questions();
+        let file_events = setup.web.files.listen();
+        let folder = setup.folder.path();
+        let folders_for_downloads = FoldersForDownloads {
+            home: folder.join("home"),
+            unfinished: folder.join("data/unfinished-downloads"),
+            never: vec![folder.join("setup"), folder.join("data"), shipped.clone()],
+        };
+        let shown = setup.shown_files.clone();
+        let show_file = move |file: &Path, _: &App| shown.borrow_mut().push(file.into());
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
@@ -607,6 +669,9 @@ mod tests {
                 icon_events,
                 icon_downloader,
                 page_questions,
+                file_events,
+                folders_for_downloads,
+                show_file: Box::new(show_file),
                 site_mod_engine: Box::new(site_mod_engine),
                 site_mod_events,
                 questions,
@@ -936,22 +1001,25 @@ export default class TestMod extends View {{
     fn types_that_can_not_be_written_are_an_error(cx: &mut TestAppContext) {
         let folder = TemporaryFolder::new();
         // A file is where the folder should be.
-        folder.write("setup/types", "");
+        folder.write("setup/reference", "");
         let (setup, cx) = open_in(folder, cx);
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1, "{text}");
-        assert!(text.contains("could not write types"), "{text}");
+        assert!(
+            text.contains("could not write the reference folder"),
+            "{text}"
+        );
         assert!(!text.contains(": nothing"), "{text}");
 
         // The next save tries again.
-        std::fs::remove_file(setup.folder.path().join("setup/types")).unwrap();
+        std::fs::remove_file(setup.folder.path().join("setup/reference")).unwrap();
         setup.write_mod("vertical-tabs", &test_mod("", ""));
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 0, "{text}");
         assert!(
             setup
                 .folder
-                .read("setup/types/core.d.ts")
+                .read("setup/reference/api/core-tabs.d.ts")
                 .contains("core/tabs")
         );
     }
@@ -960,7 +1028,7 @@ export default class TestMod extends View {{
     fn the_types_follow_the_installed_data_mods(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
         let listed = |setup: &Setup| {
-            let types = setup.folder.read("setup/types/data-mods.d.ts");
+            let types = setup.folder.read("setup/reference/api/data-mods.d.ts");
             types.contains(r#""numbers": "#)
         };
         assert!(!listed(&setup));
@@ -1146,14 +1214,25 @@ export default class TestMod extends View {{
     #[gpui::test]
     fn starting_writes_types_to_the_setup_folder(cx: &mut TestAppContext) {
         let (setup, _) = open(None, cx);
-        let types = setup.folder.read("setup/types/core.d.ts");
-        assert!(types.contains(r#"declare module "core/tabs""#));
-        assert!(types.contains("export function getOpenTabs(): readonly Tab[];"));
-        for function in ["readFromDataMod", "runAction", "newId"] {
-            let declared = format!("export function {function}");
-            assert!(types.contains(&declared), "{function}");
+        for (module, function) in [
+            ("tabs", "getOpenTabs(): readonly Tab[];"),
+            ("data", "readFromDataMod"),
+            ("data", "newId"),
+            ("actions", "runAction"),
+        ] {
+            let types = setup
+                .folder
+                .read(&format!("setup/reference/api/core-{module}.d.ts"));
+            let declared = format!("declare module \"core/{module}\" {{");
+            assert!(types.starts_with(&declared), "{types}");
+            assert!(types.ends_with("\n}\n"), "{types}");
+            assert!(types.contains(&format!("export function {function}")));
+            assert_eq!(types.matches("declare module").count(), 1);
         }
-        assert!(!types.contains("core/run-data-mod"));
+        let others = setup.folder.read("setup/reference/api/gpui.d.ts");
+        assert!(others.contains("declare module \"gpui-kit\""));
+        assert!(!others.contains("declare module \"core/"));
+        assert!(!others.contains("core/run-data-mod"));
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
     }
 

@@ -5,6 +5,7 @@ mod commands_for_agents;
 mod connect_boxes;
 mod core_api_for_mods;
 mod data_mods;
+mod downloads;
 #[cfg(test)]
 mod fake_web_engine;
 mod installed_mods;
@@ -35,6 +36,7 @@ use commands_for_agents::{
     COULD_NOT_TELL, Command, listen_for_questions, run_command, understand_arguments,
 };
 use connect_boxes::{OutsideWorld, connect_boxes};
+use downloads::FoldersForDownloads;
 use gpui::{App, QuitMode, TitlebarOptions, WindowOptions};
 use mod_finder::ModFinder;
 use site_icons::DownloadWithoutCookies;
@@ -82,6 +84,16 @@ fn main() -> ExitCode {
             return ExitCode::from(COULD_NOT_TELL);
         }
     };
+    let folders_for_downloads = FoldersForDownloads {
+        // `data_folder` has checked that there is one.
+        home: std::env::home_dir().unwrap_or_default(),
+        unfinished: data_folder.join("unfinished-downloads"),
+        never: vec![
+            mod_finder.setup_folder().into(),
+            mod_finder.shipped_folder().into(),
+            data_folder,
+        ],
+    };
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
         eprintln!("commands such as `config-problems` can't reach this browser: {error:#}");
         // One that never has a question.
@@ -106,10 +118,12 @@ fn main() -> ExitCode {
                 let (site_mod_sender, site_mod_events) = futures::channel::mpsc::unbounded();
                 let (icon_sender, icon_events) = futures::channel::mpsc::unbounded();
                 let (question_sender, page_questions) = futures::channel::mpsc::unbounded();
+                let (file_sender, file_events) = futures::channel::mpsc::unbounded();
                 let engine = WebKit::new(
                     sender,
                     icon_sender,
                     question_sender,
+                    file_sender,
                     site_mod_sender,
                     id_of_setup,
                 );
@@ -120,6 +134,9 @@ fn main() -> ExitCode {
                     page_events,
                     icon_events,
                     page_questions,
+                    file_events,
+                    folders_for_downloads,
+                    show_file: Box::new(|file, cx| cx.reveal_path(file)),
                     icon_downloader: Rc::new(DownloadWithoutCookies),
                     questions,
                     mod_finder,

@@ -9,6 +9,9 @@ export const LINKS = {
   broken: "https://this-website-does-not-exist.invalid/",
 };
 
+/** A decision in `main.js` chooses a folder for a file with this name. */
+export const FILE_FOR_A_FOLDER = "change-browse folder test.txt";
+
 /** The mod `pretend-ad-blocker` blocks it. */
 const PRETEND_AD = "https://example.com/?pretend-ad";
 
@@ -22,6 +25,7 @@ export const TEST_PAGE = makePage("Test page", `
   <p><a href="mod://counter-page">Link to a mod</a>,
     <a href="mod://counter-page" target="_blank">and one in a new tab</a></p>
   <p><a href="data:text/plain,It%20works." download="change-browse test.txt">Download a file</a></p>
+  <p><a href="data:text/plain,It%20works." download="${FILE_FOR_A_FOLDER}">Download into a folder</a></p>
   <p><label>Files: <input type="file" multiple></label></p>
   <p><button onclick="alert('This is a message.')">Show a message</button>
     <button onclick="this.textContent = confirm('Are you sure?') ? 'You agreed' : 'You canceled'">Ask me</button>

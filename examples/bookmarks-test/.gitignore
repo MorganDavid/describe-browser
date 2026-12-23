@@ -1,5 +1,5 @@
 # change-browse writes these again at every start.
-/types/
+/reference/
 /jsconfig.json
 /AGENTS.md
 /CLAUDE.md

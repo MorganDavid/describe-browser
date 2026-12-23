@@ -3,9 +3,11 @@
 //! refuses files from outside a mod's folder. So the code that does that is put in
 //! the copy. Errors must still name the mod's own files.
 
+use super::ModuleInJavaScript;
 use anyhow::{Context as _, Result, ensure};
 use std::{
     fs::{self, DirBuilder},
+    ops::Range,
     os::unix::fs::{DirBuilderExt, symlink},
     path::{Path, PathBuf},
     rc::Rc,
@@ -21,7 +23,7 @@ const MOST_FILES: usize = 2000;
 const DEEPEST_FOLDER: usize = 8;
 /// gpui-shell resolves these for every mod. A data mod that used them could never
 /// move to another thread.
-const MODULES_THAT_DRAW: [&str; 6] = [
+const MODULES_OF_GPUI: [&str; 6] = [
     "gpui-kit",
     "gpui-base",
     "gpui-component",
@@ -65,12 +67,14 @@ pub(super) struct CopyOfMod {
 
 impl CopyOfMod {
     /// `start_code` imports the mod from [`ENTRY_IN_START_CODE`]. If the mod doesn't
-    /// `may_draw`, importing something that draws is refused.
+    /// `may_draw`, importing something that draws is refused, such as `component_library`. If it
+    /// imports that, the copy gets its files.
     pub fn make(
         mod_folder: &Path,
         entry_file: &str,
         start_code: &str,
         may_draw: bool,
+        component_library: ModuleInJavaScript,
         folder_for_copies: &FolderForCopies,
     ) -> Result<Self> {
         ensure!(
@@ -89,11 +93,14 @@ impl CopyOfMod {
         // gpui-shell names files this way. So do the links below.
         let folder = folder.canonicalize()?;
         let start_file = format!("start-{id}.js");
+        let library_folder = format!("component-library-{id}");
         let copy = Self {
             names: FileNames(Some(Rc::new(CopiedFrom {
                 copy: folder.display().to_string(),
                 original: mod_folder.display().to_string(),
                 start_file: start_file.clone(),
+                library_folder: library_folder.clone(),
+                library_name: component_library.name,
             }))),
             folder,
             start_file,
@@ -103,9 +110,19 @@ impl CopyOfMod {
             copy: &copy.folder,
             shown_as: mod_folder,
             may_draw,
+            component_library,
+            library_folder: &library_folder,
+            needs_library: false,
             files: 0,
         };
         copying.copy_folder(Path::new(""), 0)?;
+        if copying.needs_library {
+            let library_folder = copy.folder.join(&library_folder);
+            fs::create_dir(&library_folder)?;
+            for (name, code) in component_library.files {
+                fs::write(library_folder.join(name), code)?;
+            }
+        }
         let entry = serde_json::to_string(&format!("./{entry_file}"))?;
         let start_code = start_code.replace(&format!("\"{ENTRY_IN_START_CODE}\""), &entry);
         fs::write(copy.folder.join(&copy.start_file), start_code)?;
@@ -140,6 +157,8 @@ struct CopiedFrom {
     copy: String,
     original: String,
     start_file: String,
+    library_folder: String,
+    library_name: &'static str,
 }
 
 impl FileNames {
@@ -153,7 +172,10 @@ impl FileNames {
         let lines = text.lines().filter(is_about_the_mod);
         let lines: Vec<_> = lines.map(without_version_of_file).collect();
         let text = lines.join("\n");
-        text.replace(&copied_from.copy, &copied_from.original)
+        // The component library isn't in the mod's folder.
+        let library = format!("{}/{}", copied_from.copy, copied_from.library_folder);
+        text.replace(&library, copied_from.library_name)
+            .replace(&copied_from.copy, &copied_from.original)
     }
 }
 
@@ -181,6 +203,11 @@ struct Copying<'a> {
     /// What to call `original` in errors.
     shown_as: &'a Path,
     may_draw: bool,
+    component_library: ModuleInJavaScript,
+    /// Where the copy has it.
+    library_folder: &'a str,
+    /// Whether any file imports it.
+    needs_library: bool,
     files: usize,
 }
 
@@ -220,8 +247,10 @@ impl Copying<'_> {
         let shown = self.shown_as.join(path);
         let code = fs::read(self.original.join(path))
             .with_context(|| format!("could not read {}", shown.display()))?;
+        let text = String::from_utf8_lossy(&code);
+        let library = self.component_library.name;
         if !self.may_draw
-            && let Some((line, module)) = find_import_that_draws(&String::from_utf8_lossy(&code))
+            && let Some((line, module)) = find_import_that_draws(&text, library)
         {
             anyhow::bail!(
                 "{}:{line}: a data mod can't import \"{module}\", because it never draws. \
@@ -229,7 +258,22 @@ impl Copying<'_> {
                 shown.display()
             );
         }
-        fs::write(self.copy.join(path), code)?;
+        let imports = find_imports_of(library, &text);
+        if imports.is_empty() {
+            fs::write(self.copy.join(path), code)?;
+            return Ok(());
+        }
+        // gpui-shell would look for a file with this name in the copy, because it knows no
+        // modules in JavaScript. So the import leads to one.
+        self.needs_library = true;
+        let up = "../".repeat(path.components().count() - 1);
+        let first_file = self.component_library.first_file;
+        let leads_to = format!("./{up}{}/{first_file}", self.library_folder);
+        let mut text = text.into_owned();
+        for import in imports.into_iter().rev() {
+            text.replace_range(import.name, &leads_to);
+        }
+        fs::write(self.copy.join(path), text)?;
         Ok(())
     }
 
@@ -253,32 +297,54 @@ fn is_code(path: &Path) -> bool {
     CODE_FILE_TYPES.contains(&file_type.as_ref())
 }
 
-/// Returns its line too. This finds mistakes, not attacks: it doesn't understand
-/// all of JavaScript.
-fn find_import_that_draws(code: &str) -> Option<(usize, &'static str)> {
-    for (index, line) in code.lines().enumerate() {
-        let line = line.trim_start();
-        if line.starts_with("//") || line.starts_with('*') || line.starts_with("/*") {
-            continue;
-        }
-        for module in MODULES_THAT_DRAW {
-            for quote in ['"', '\''] {
-                let name = format!("{quote}{module}{quote}");
-                let is_imported = line.match_indices(&name).any(|(at, _)| {
-                    let before = line[..at].trim_end();
-                    let before = before.strip_suffix('(').unwrap_or(before).trim_end();
-                    let word = before
-                        .rsplit(|letter: char| !letter.is_alphanumeric())
-                        .next();
-                    matches!(word, Some("from" | "import"))
+/// Returns its line too.
+fn find_import_that_draws<'a>(code: &str, component_library: &'a str) -> Option<(usize, &'a str)> {
+    let modules = MODULES_OF_GPUI.into_iter().chain([component_library]);
+    let imports = modules.flat_map(|module| {
+        let imports = find_imports_of(module, code).into_iter();
+        imports.map(move |import| (import.line, module))
+    });
+    imports.min_by_key(|(line, _)| *line)
+}
+
+struct Import {
+    line: usize,
+    /// Where the module's name is in the code, without its quotes.
+    name: Range<usize>,
+}
+
+/// In the order of the code. This doesn't understand all of JavaScript, so it can miss one that
+/// is written in an unusual way.
+fn find_imports_of(module: &str, code: &str) -> Vec<Import> {
+    let mut imports = Vec::new();
+    let mut start_of_line = 0;
+    for (index, line) in code.split_inclusive('\n').enumerate() {
+        let trimmed = line.trim_start();
+        let is_comment = ["//", "*", "/*"]
+            .iter()
+            .any(|sign| trimmed.starts_with(sign));
+        for (at, _) in line.match_indices(module).filter(|_| !is_comment) {
+            let (before, after) = (&line[..at], &line[at + module.len()..]);
+            let quote = before.chars().next_back();
+            let Some(quote @ ('"' | '\'')) = quote else {
+                continue;
+            };
+            let before = before[..before.len() - 1].trim_end();
+            let before = before.strip_suffix('(').unwrap_or(before).trim_end();
+            let word = before
+                .rsplit(|letter: char| !letter.is_alphanumeric())
+                .next();
+            if after.starts_with(quote) && matches!(word, Some("from" | "import")) {
+                let start = start_of_line + at;
+                imports.push(Import {
+                    line: index + 1,
+                    name: start..start + module.len(),
                 });
-                if is_imported {
-                    return Some((index + 1, module));
-                }
             }
         }
+        start_of_line += line.len();
     }
-    None
+    imports
 }
 
 #[cfg(test)]
@@ -287,6 +353,11 @@ mod tests {
     use crate::temporary_folder::TemporaryFolder;
 
     const START_CODE: &str = "import * as file from \"ENTRY_OF_THE_MOD\";";
+    const LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
+        name: "core/library",
+        first_file: "index.js",
+        files: &[("index.js", "index"), ("button.js", "button")],
+    };
 
     #[test]
     fn a_copy_has_the_code_and_goes_away() {
@@ -302,7 +373,16 @@ mod tests {
 
         let copies = FolderForCopies::new();
         let mod_folder = folder.path().join("mod");
-        let make = || CopyOfMod::make(&mod_folder, "src/main.js", START_CODE, false, &copies);
+        let make = || {
+            CopyOfMod::make(
+                &mod_folder,
+                "src/main.js",
+                START_CODE,
+                false,
+                LIBRARY,
+                &copies,
+            )
+        };
         let copy = make().unwrap();
         let read = |file: &str| fs::read_to_string(copy.folder().join(file)).unwrap();
         assert_eq!(read("src/main.js"), "main");
@@ -330,7 +410,8 @@ mod tests {
         folder.write("mod/main.js", "");
         let copies = FolderForCopies::new();
         let mod_folder = folder.path().join("mod");
-        let copy = CopyOfMod::make(&mod_folder, "main.js", START_CODE, false, &copies).unwrap();
+        let copy =
+            CopyOfMod::make(&mod_folder, "main.js", START_CODE, false, LIBRARY, &copies).unwrap();
         let in_copy = |file: &str| copy.folder().join(file).display().to_string();
         let text = format!(
             "oh no\n    at add ({}?v=12:5:1)\n    at run ({}:9:1)",
@@ -352,11 +433,70 @@ mod tests {
             ),
             ("await import(\"gpui-base\")", Some((1, "gpui-base"))),
             ("import \"gpui\";", Some((1, "gpui"))),
+            (
+                "import a from \"core/library\"; import b from \"gpui\";",
+                Some((1, "gpui")),
+            ),
+            ("import a from 'core/library';", Some((1, "core/library"))),
             ("// import { View } from \"gpui-kit\";", None),
             ("const name = \"gpui-kit\";", None),
             ("import { x } from \"./gpui-kit.js\";", None),
         ] {
-            assert_eq!(find_import_that_draws(code), expected, "{code}");
+            assert_eq!(
+                find_import_that_draws(code, LIBRARY.name),
+                expected,
+                "{code}"
+            );
         }
+    }
+
+    #[test]
+    fn a_mod_gets_the_library_if_it_imports_it() {
+        let folder = TemporaryFolder::new();
+        let copies = FolderForCopies::new();
+        let mod_folder = folder.path().join("mod");
+        let make = |may_draw| {
+            let entry = "main.js";
+            CopyOfMod::make(&mod_folder, entry, START_CODE, may_draw, LIBRARY, &copies)
+        };
+        folder.write("mod/main.js", "const name = \"core/library\";");
+        let copy = make(true).unwrap();
+        let library = |copy: &CopyOfMod| {
+            let files = fs::read_dir(copy.folder()).unwrap();
+            let mut folders = files.map(|file| file.unwrap().path());
+            folders.find(|path| path.is_dir() && path.join("button.js").exists())
+        };
+        assert_eq!(library(&copy), None);
+
+        let code =
+            "import { a } from \"core/library\"; // \"core/library\"\nimport('core/library')";
+        folder.write("mod/main.js", code);
+        folder.write("mod/rows/deep/row.js", code);
+        let copy = make(true).unwrap();
+        let library = library(&copy).unwrap();
+        let name = library.file_name().unwrap().to_string_lossy();
+        for (file, up) in [("main.js", "./"), ("rows/deep/row.js", "./../../")] {
+            let expected = format!(
+                "import {{ a }} from \"{up}{name}/index.js\"; // \"core/library\"\n\
+                 import('{up}{name}/index.js')"
+            );
+            let copied = copy.folder().join(file);
+            assert_eq!(fs::read_to_string(&copied).unwrap(), expected);
+            let leads_to = copied
+                .parent()
+                .unwrap()
+                .join(format!("{up}{name}/index.js"));
+            assert_eq!(fs::read_to_string(leads_to).unwrap(), "index");
+        }
+        let error = format!("oh no\n    at a ({}/button.js?v=3:5:1)", library.display());
+        assert_eq!(
+            copy.names().use_original_names(&error),
+            "oh no\n    at a (core/library/button.js:5:1)"
+        );
+        let error = make(false).err().unwrap().to_string();
+        assert!(
+            error.contains(":1: a data mod can't import \"core/library\""),
+            "{error}"
+        );
     }
 }

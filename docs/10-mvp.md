@@ -151,7 +151,7 @@ flowchart LR
 4. **Redrawing.** When something changes, refresh every mod, at most once per frame.
 5. **The `vertical-tabs` mod**, replacing the Rust tab list. Click a title to switch. Shortcuts and the test menu stay in Rust until stage 7.
 6. **Failures.** Show the error in the mod's panel. If your copy of a mod can't load, use the shipped one and say so.
-7. **Types.** Turn off gpui-shell's editor files. At each start, write `types/` and `jsconfig.json` to the setup folder, and a `.gitignore` for them if there isn't one.
+7. **Types.** Turn off gpui-shell's editor files. At each start, write `reference/` and `jsconfig.json` to the setup folder, and a `.gitignore` for them if there isn't one.
 
 ```js
 import { View, div } from "gpui-kit";
@@ -279,7 +279,7 @@ Types catch mistakes in code that hasn't run yet, such as a misspelled function 
 
 **Build**
 - Set `noImplicitAny` to `false` in the `jsconfig.json` we write. Without that, the trial gave about 30 complaints about working mods, which would hide the real mistakes. With it, two were left, both about one array argument.
-- Run TypeScript's checker with the types in `types/`. For the MVP it needs Node, and `run.sh` copies a fixed version of TypeScript into the app. Mods still run without either.
+- Run TypeScript's checker with the types in `reference/api/`. For the MVP it needs Node, and `run.sh` copies a fixed version of TypeScript into the app. Mods still run without either.
 - If Node is missing, or the browser isn't running, say which half was skipped and exit with 2.
 - Tell agents to run it after every change, in the [mod-writing skill](../.claude/skills/change-mod-writing/SKILL.md).
 

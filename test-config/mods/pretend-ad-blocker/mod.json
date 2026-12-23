@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Pretend ad blocker",
   "description": "Blocks the pretend ad on the test page.",
   "type": "site",

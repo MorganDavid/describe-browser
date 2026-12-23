@@ -39,6 +39,11 @@ declare module "core/tabs" {
    * Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com".
    * "mod://bookmarks-page" opens that view mod, in one more tab if there is one already. The
    * action `tab-opener.openTypedText` shows the one that is open.
+   *
+   * A mod in a tab keeps running behind other tabs, and stops when its tab closes. Its own
+   * actions only run while its tab is on screen. Its title is the one in `mod.json`. Long content
+   * must scroll by itself. Open websites from it with `openTab()`: with `navigateTab()` the
+   * website takes its place, and Back doesn't return to it. Websites can't open `mod://`.
    * Returns the tab's `id`, though `getOpenTabs()` doesn't have it until later.
    */
   export function openTab(url: string, options?: {

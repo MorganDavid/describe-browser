@@ -1,27 +1,30 @@
-//! Saves files in your Downloads folder. A download goes on when its page closes.
+//! Does what the downloads box asks, with WebKit. It only reports, and never decides where a
+//! file goes. A download goes on when its page closes.
 
-use block2::DynBlock;
+use crate::{
+    downloads::{ComingFile, FileEvent, FileTransfer},
+    tabs::TabId,
+};
+use block2::{DynBlock, RcBlock};
+use futures::channel::mpsc::UnboundedSender;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::Retained,
-    runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject},
+    runtime::{NSObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_foundation::{
-    NSData, NSDictionary, NSError, NSHTTPURLResponse, NSString, NSURL,
-    NSURLQuarantinePropertiesKey, NSURLResponse, ns_string,
+    NSData, NSError, NSHTTPURLResponse, NSProgressReporting as _, NSString, NSURL, NSURLResponse,
+    ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKDownloadDelegate, WKNavigationResponse, WKNavigationResponsePolicy,
 };
 use std::{
-    cell::RefCell,
-    fs,
-    path::{Path, PathBuf},
+    cell::{Cell, RefCell},
+    path::Path,
     ptr,
 };
-
-/// Longer names don't fit in macOS, which allows 255 bytes. This leaves room for a number.
-const MOST_BYTES_IN_A_NAME: usize = 200;
+use uuid::Uuid;
 
 /// Whether to show what a website sent, or to save it.
 pub(super) fn decide_about_response(answer: &WKNavigationResponse) -> WKNavigationResponsePolicy {
@@ -44,19 +47,21 @@ fn is_for_saving(content_disposition: &str) -> bool {
     kind.trim().eq_ignore_ascii_case("attachment")
 }
 
-pub(super) struct RunningDownload {
+struct RunningDownload {
+    id: Uuid,
+    /// Where it came from.
+    tab: TabId,
     /// WebKit may forget it otherwise, once its page has closed.
     download: Retained<WKDownload>,
-    /// `None` until the website has said what it is called.
-    file: Option<PathBuf>,
 }
 
 pub(super) struct DownloadsState {
+    events: UnboundedSender<FileEvent>,
     running: RefCell<Vec<RunningDownload>>,
 }
 
 define_class!(
-    /// Takes care of every download, of all pages.
+    /// Hears about every download, of all pages.
     // SAFETY: NSObject has no subclassing requirements, and this type doesn't implement
     // `Drop`.
     #[unsafe(super(NSObject))]
@@ -73,29 +78,48 @@ define_class!(
         fn download_decideDestinationUsingResponse_suggestedFilename_completionHandler(
             &self,
             download: &WKDownload,
-            _response: &NSURLResponse,
+            response: &NSURLResponse,
             suggested_name: &NSString,
-            completion_handler: &DynBlock<dyn Fn(*mut NSURL)>,
+            completion_handler: &DynBlock<PlaceHandler>,
         ) {
-            let file = self.choose_file(&suggested_name.to_string());
-            let url = file.as_ref().and_then(NSURL::from_file_path);
-            let Some(url) = url else {
-                eprintln!("could not download {suggested_name}: there is no Downloads folder");
-                // This cancels it.
-                return completion_handler.call((ptr::null_mut(),));
+            let transfer = WaitingTransfer {
+                id: Uuid::now_v7(),
+                downloads: objc2::Message::retain(self),
+                download: objc2::Message::retain(download),
+                place_handler: Cell::new(Some(completion_handler.copy())),
             };
-            for running in self.ivars().running.borrow_mut().iter_mut() {
-                if ptr::eq(&*running.download, download) {
-                    running.file = file.clone();
-                }
-            }
-            completion_handler.call((Retained::as_ptr(&url).cast_mut(),));
+            let mut running = self.ivars().running.borrow_mut();
+            let known = running
+                .iter_mut()
+                .find(|it| ptr::eq(&*it.download, download));
+            let Some(known) = known else {
+                drop(running);
+                return; // Dropping it refuses the file.
+            };
+            known.id = transfer.id;
+            let tab = known.tab;
+            drop(running);
+            // SAFETY: We are on the main thread.
+            let asked_for = unsafe { download.originalRequest() }.and_then(|it| it.URL());
+            let url = asked_for.or_else(|| response.URL());
+            self.send(FileEvent::Coming(ComingFile {
+                id: transfer.id,
+                tab,
+                url: url
+                    .and_then(|url| url.absoluteString())
+                    .map(|url| url.to_string())
+                    .unwrap_or_default(),
+                suggested_name: suggested_name.to_string(),
+                // It is -1 if the website doesn't say.
+                bytes: response.expectedContentLength().try_into().ok(),
+                transfer: Box::new(transfer),
+            }));
         }
 
         #[unsafe(method(downloadDidFinish:))]
         fn downloadDidFinish(&self, download: &WKDownload) {
-            if let Some(file) = self.forget(download) {
-                mark_as_downloaded(&file);
+            if let Some(id) = self.forget(download) {
+                self.send(FileEvent::Complete { id });
             }
         }
 
@@ -106,156 +130,94 @@ define_class!(
             error: &NSError,
             _resume_data: Option<&NSData>,
         ) {
-            let problem = error.localizedDescription();
-            match self.forget(download) {
-                Some(file) => {
-                    eprintln!("could not download {}: {problem}", file.display());
-                    // Half a file looks like a whole one.
-                    fs::remove_file(file).ok();
-                }
-                None => eprintln!("could not download a file: {problem}"),
+            // Also called for a file that we refused, but that one is forgotten already.
+            if let Some(id) = self.forget(download) {
+                let problem = error.localizedDescription().to_string();
+                self.send(FileEvent::Broken { id, problem });
             }
         }
     }
 );
 
 impl Downloads {
-    pub fn new(main_thread: MainThreadMarker) -> Retained<Self> {
+    pub fn new(
+        events: UnboundedSender<FileEvent>,
+        main_thread: MainThreadMarker,
+    ) -> Retained<Self> {
         let downloads = Self::alloc(main_thread).set_ivars(DownloadsState {
+            events,
             running: RefCell::default(),
         });
         // SAFETY: This is NSObject's initializer.
         unsafe { msg_send![super(downloads), init] }
     }
 
-    pub fn take_care_of(&self, download: &WKDownload) {
+    pub fn take_care_of(&self, download: &WKDownload, tab: TabId) {
         // SAFETY: We are on the main thread, and the browser keeps this object for as long as
         // there are pages.
         unsafe { download.setDelegate(Some(ProtocolObject::from_ref(self))) };
         self.ivars().running.borrow_mut().push(RunningDownload {
+            id: Uuid::now_v7(),
+            tab,
             download: objc2::Message::retain(download),
-            file: None,
         });
     }
 
-    fn choose_file(&self, suggested_name: &str) -> Option<PathBuf> {
-        let folder = Path::new(&std::env::var_os("HOME")?).join("Downloads");
-        fs::create_dir_all(&folder).ok()?;
-        let running = self.ivars().running.borrow();
-        let is_taken = |file: &Path| {
-            let is_coming = running.iter().any(|it| it.file.as_deref() == Some(file));
-            // Also a link that leads nowhere.
-            is_coming || file.symlink_metadata().is_ok()
-        };
-        Some(find_free_name(&folder, suggested_name, is_taken))
-    }
-
-    fn forget(&self, download: &WKDownload) -> Option<PathBuf> {
+    fn forget(&self, download: &WKDownload) -> Option<Uuid> {
         let mut running = self.ivars().running.borrow_mut();
         let place = running
             .iter()
             .position(|it| ptr::eq(&*it.download, download))?;
-        running.remove(place).file
+        Some(running.remove(place).id)
+    }
+
+    fn send(&self, event: FileEvent) {
+        // This fails only while the window is closing.
+        self.ivars().events.unbounded_send(event).ok();
     }
 }
 
-/// `report.pdf`, or `report 2.pdf` if that is taken, as Finder does.
-fn find_free_name(folder: &Path, suggested: &str, is_taken: impl Fn(&Path) -> bool) -> PathBuf {
-    let name = make_safe_name(suggested);
-    let (start, ending) = match name.rfind('.') {
-        Some(dot) if dot > 0 => name.split_at(dot),
-        _ => (&*name, ""),
-    };
-    let names = (2..).map(|number| folder.join(format!("{start} {number}{ending}")));
-    let mut names = std::iter::once(folder.join(&name)).chain(names);
-    names
-        .find(|file| !is_taken(file))
-        .expect("there is always another number")
+type PlaceHandler = dyn Fn(*mut NSURL);
+
+/// WebKit must get an answer about the place exactly once, or it stops the whole browser.
+struct WaitingTransfer {
+    id: Uuid,
+    downloads: Retained<Downloads>,
+    download: Retained<WKDownload>,
+    place_handler: Cell<Option<RcBlock<PlaceHandler>>>,
 }
 
-/// A website chooses the name. It must stay in the folder, and be seen there.
-fn make_safe_name(suggested: &str) -> String {
-    let readable = suggested.chars().map(|character| match character {
-        '/' | ':' | '\\' => '-',
-        other => other,
-    });
-    let readable: String = readable
-        .filter(|character| !character.is_control())
-        .collect();
-    let name = readable.trim().trim_start_matches('.').trim_start();
-    if name.is_empty() {
-        return "download".into();
+impl FileTransfer for WaitingTransfer {
+    fn save_to(&self, file: &Path) {
+        // Without an address, it is refused when this is dropped.
+        if let Some(url) = NSURL::from_file_path(file)
+            && let Some(handler) = self.place_handler.take()
+        {
+            handler.call((Retained::as_ptr(&url).cast_mut(),));
+        }
     }
-    if name.len() <= MOST_BYTES_IN_A_NAME {
-        return name.into();
+
+    fn received_bytes(&self) -> u64 {
+        let received = self.download.progress().completedUnitCount();
+        received.try_into().unwrap_or(0)
     }
-    // The ending says what opens it.
-    let ending = name.rfind('.').map(|dot| &name[dot..]);
-    let ending = ending
-        .filter(|ending| ending.len() <= 20)
-        .unwrap_or_default();
-    let mut start = MOST_BYTES_IN_A_NAME - ending.len();
-    while !name.is_char_boundary(start) {
-        start -= 1;
-    }
-    format!("{}{ending}", &name[..start])
 }
 
-/// So that macOS checks a program from the internet before it opens it.
-fn mark_as_downloaded(file: &Path) {
-    let Some(url) = NSURL::from_file_path(file) else {
-        return;
-    };
-    // These are `kLSQuarantineTypeKey`, `kLSQuarantineTypeWebDownload` and
-    // `kLSQuarantineAgentNameKey` in Apple's headers.
-    let details = NSDictionary::from_slices(
-        &[
-            ns_string!("LSQuarantineType"),
-            ns_string!("LSQuarantineAgentName"),
-        ],
-        &[
-            ns_string!("LSQuarantineTypeWebDownload"),
-            ns_string!("change-browse"),
-        ],
-    );
-    let details: &AnyObject = details.as_ref();
-    // SAFETY: The value has the type that this key needs.
-    let marked =
-        unsafe { url.setResourceValue_forKey_error(Some(details), NSURLQuarantinePropertiesKey) };
-    if let Err(error) = marked {
-        eprintln!("could not mark {} as downloaded: {error}", file.display());
+impl Drop for WaitingTransfer {
+    fn drop(&mut self) {
+        let was_running = self.downloads.forget(&self.download).is_some();
+        match self.place_handler.take() {
+            Some(handler) => handler.call((ptr::null_mut(),)),
+            // SAFETY: We are on the main thread.
+            None if was_running => unsafe { self.download.cancel(None) },
+            None => {}
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_name_stays_in_the_folder_and_can_be_seen() {
-        for (suggested, expected) in [
-            ("report.pdf", "report.pdf"),
-            ("../../.zshrc", "-..-.zshrc"),
-            (".zshrc", "zshrc"),
-            ("a/b:c\\d\n.txt", "a-b-c-d.txt"),
-            ("...", "download"),
-            ("", "download"),
-        ] {
-            assert_eq!(make_safe_name(suggested), expected);
-        }
-        let long = make_safe_name(&format!("{}.pdf", "ö".repeat(500)));
-        assert!(long.len() <= MOST_BYTES_IN_A_NAME && long.ends_with("ö.pdf"));
-    }
-
-    #[test]
-    fn a_file_is_never_replaced() {
-        let taken = ["/d/a.pdf", "/d/a 2.pdf", "/d/b"].map(PathBuf::from);
-        let choose =
-            |name| find_free_name(Path::new("/d"), name, |it| taken.iter().any(|t| t == it));
-        assert_eq!(choose("a.pdf"), Path::new("/d/a 3.pdf"));
-        assert_eq!(choose("b"), Path::new("/d/b 2"));
-        assert_eq!(choose("c.tar.gz"), Path::new("/d/c.tar.gz"));
-    }
 
     #[test]
     fn only_attachments_are_for_saving() {

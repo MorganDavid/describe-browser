@@ -1,0 +1,8 @@
+{
+  "$schema": "../../reference/schemas/mod.schema.json",
+  "title": "Downloads: data",
+  "description": "Asks you where to save each file, remembers what you downloaded, and opens the list when a download starts.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

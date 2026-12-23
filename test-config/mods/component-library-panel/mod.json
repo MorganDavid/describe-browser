@@ -1,0 +1,8 @@
+{
+  "$schema": "../../reference/schemas/mod.schema.json",
+  "title": "Component library",
+  "description": "Buttons that the address bar has too, to try them somewhere else. The last one is this mod's own copy, with another look.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

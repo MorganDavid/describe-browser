@@ -52,6 +52,19 @@ pub struct CoreApi {
     /// `make_modules_for`. It imports the mod from `"ENTRY_OF_THE_MOD"`, and exports
     /// a class whose `init()` starts it.
     pub code_that_starts_data_mods: &'static str,
+    /// What only view mods can import besides those modules.
+    pub component_library: ModuleInJavaScript,
+}
+
+/// A module that isn't made of Rust functions. Each mod that imports it runs its own copy.
+#[derive(Clone, Copy)]
+pub struct ModuleInJavaScript {
+    /// What mods import it as.
+    pub name: &'static str,
+    /// The one with everything that can be imported.
+    pub first_file: &'static str,
+    /// The name of each file, and its code.
+    pub files: &'static [(&'static str, &'static str)],
 }
 
 /// The mod that a set of core functions belongs to.
@@ -630,13 +643,22 @@ impl ModRuntime {
         }
     }
 
-    /// TypeScript declarations for everything a mod can import.
-    pub fn type_declarations(&self) -> Result<String> {
+    /// For editors, and for agents to copy from.
+    pub fn component_library(&self) -> ModuleInJavaScript {
+        self.core_api.component_library
+    }
+
+    /// TypeScript declarations for everything a mod can import, except the component library.
+    /// Files with a name and their text: a small one for each of our own modules, and a huge
+    /// one for the rest.
+    pub fn type_declarations(&self) -> Result<Vec<(String, String)>> {
         let version = Version::default();
         let calling_mod = CallingMod::new("types", ModKind::View, &version, &Rc::default());
         let modules = (self.core_api.make_modules_for_types)(calling_mod);
         self.with_policy_for(&version, modules, || {
-            Ok(self.shell_runtime.type_declarations())
+            Ok(split_by_core_module(
+                &self.shell_runtime.type_declarations(),
+            ))
         })
     }
 
@@ -686,7 +708,9 @@ impl ModRuntime {
             );
             ModFailure {
                 mod_id: found_mod.id,
-                message: explain_waiting(version.file_names.use_original_names(&message)),
+                message: explain_failed_import(explain_waiting(
+                    version.file_names.use_original_names(&message),
+                )),
             }
         })
     }
@@ -720,6 +744,7 @@ impl ModRuntime {
                 &code.entry_file,
                 start_code,
                 may_draw,
+                self.core_api.component_library,
                 &self.folder_for_copies,
             )
         };
@@ -795,12 +820,43 @@ impl ModRuntime {
     }
 }
 
+/// So that nobody has to find `core/tabs` in 800 KB of GPUI.
+fn split_by_core_module(declarations: &str) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    let mut rest = String::new();
+    let mut core_module: Option<(String, String)> = None;
+    for line in declarations.split_inclusive('\n') {
+        let name = line.strip_prefix("declare module \"core/");
+        if let Some((name, _)) = name.and_then(|name| name.split_once('"')) {
+            core_module = Some((format!("core-{name}.d.ts"), String::new()));
+        }
+        match &mut core_module {
+            Some((_, text)) => text.push_str(line),
+            None => rest.push_str(line),
+        }
+        if line.trim_end() == "}" {
+            files.extend(core_module.take());
+        }
+    }
+    files.push(("gpui.d.ts".into(), rest));
+    files
+}
+
 /// gpui-shell's own words don't say what to do about it.
 fn explain_waiting(problem: String) -> String {
     problem.replace(
         "Error blocking on a promise resulted in a dead lock",
         "it has an `await` outside a function, and nothing can arrive while a file loads. Move \
          it into a function",
+    )
+}
+
+/// Agents may try to share a file between mods.
+fn explain_failed_import(problem: String) -> String {
+    problem.replace(
+        "cannot resolve module",
+        "a mod can only import its own files and the modules of the browser. To use a file of \
+         another mod, copy it into this mod's folder. Cannot resolve module",
     )
 }
 
@@ -1341,6 +1397,16 @@ mod tests {
                 // Enough to see a data mod start.
                 code_that_starts_data_mods: r#"import start from "ENTRY_OF_THE_MOD";
 export default class { init() { start(); } }"#,
+                component_library: ModuleInJavaScript {
+                    name: "core/test-library",
+                    first_file: "index.js",
+                    files: &[(
+                        "index.js",
+                        "import { note } from 'core/test';\n\
+                         export const noteTwice = (text) => { note(text); note(text); };\n\
+                         export const fail = () => { throw new Error('in the library'); };",
+                    )],
+                },
             };
             let told = Rc::new(RefCell::new(Told::default()));
             let heard = told.clone();
@@ -1633,6 +1699,37 @@ export default class TestMod extends View {{
         }
         let used_instead = setup.told.borrow().used_instead.clone().unwrap();
         assert!(used_instead.contains("/working "), "{used_instead}");
+    }
+
+    #[gpui::test]
+    fn a_view_mod_can_import_a_module_in_javascript(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let code = r#"import { View, div } from "gpui-kit";
+import { noteTwice, fail } from "core/test-library";
+export default class Mod extends View {
+  init() { noteTwice("hi"); }
+  render() { return div().id("area").size_full().on_click(() => fail()); }
+}"#;
+        let found_mod = setup.write_mod_file("mod", code);
+        setup.start(vec![Ok(found_mod)], cx);
+        assert_eq!(setup.told.borrow().loading, [""; 0]);
+        assert_eq!(*setup.notes.borrow(), ["test-mod hi", "test-mod hi"]);
+    }
+
+    #[gpui::test]
+    fn importing_from_another_mod_says_what_to_do(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        setup.folder.write("other/row.js", "export const row = 1;");
+        let code = r#"import { row } from "../other/row.js";"#;
+        let found_mod = setup.write_mod_file("mod", code);
+        setup.start(vec![Ok(found_mod)], cx);
+        let told = setup.told.borrow();
+        let problem = &told.loading[0];
+        assert!(
+            problem.contains("copy it into this mod's folder"),
+            "{problem}"
+        );
+        assert!(problem.contains("../other/row.js"), "{problem}");
     }
 
     #[gpui::test]
@@ -2065,9 +2162,16 @@ export default class TestMod extends View {
         setup.start(vec![Ok(found_mod)], cx);
 
         let types = setup.runtime.type_declarations().unwrap();
-        assert!(types.contains(r#"declare module "gpui-kit""#));
-        assert!(types.contains(r#"declare module "core/test""#));
-        assert!(types.contains("export function note(text: string): void;"));
+        let find = |name: &str| &types.iter().find(|(file, _)| file == name).unwrap().1;
+        let gpui = find("gpui.d.ts");
+        assert!(gpui.contains(r#"declare module "gpui-kit""#));
+        assert!(!gpui.contains(r#"declare module "core/"#));
+        // After the last module there is more, which isn't about that one.
+        assert!(gpui.contains("declare const localStorage"));
+        let of_test = find("core-test.d.ts");
+        assert!(of_test.starts_with("declare module \"core/test\" {\n"));
+        assert!(of_test.contains("export function note(text: string): void;"));
+        assert!(of_test.ends_with("\n}\n"), "{of_test}");
         let files: Vec<_> = std::fs::read_dir(mod_folder)
             .unwrap()
             .map(|file| file.unwrap().file_name())

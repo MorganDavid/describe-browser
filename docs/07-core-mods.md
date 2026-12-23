@@ -132,6 +132,7 @@ flowchart LR
         org["tab-organizer"]
         bm["bookmarks"]
         hist["history"]
+        dd["downloads"]
     end
     subgraph views["View mods"]
         bp["bookmarks-panel"]
@@ -139,11 +140,12 @@ flowchart LR
         ht["horizontal-tabs"]
         ab["address-bar"]
         pal["command-palette"]
-        dl["downloads"]
+        dl["downloads-list"]
     end
     org --> vt
     org --> ht
     bm --> bp
+    dd --> dl
     org -.->|"suggest"| ab
     bm -.->|"suggest"| ab
     hist -.->|"suggest"| ab
@@ -152,7 +154,7 @@ flowchart LR
     hist -.->|"suggest"| pal
 ```
 
-Arrows show data flowing from data mods to views. Solid means the view is of little use without it; dotted means it simply adds results. Nothing crashes if any of them is off. `downloads` reads the core directly, so it has no arrow.
+Arrows show data flowing from data mods to views. Solid means the view is of little use without it; dotted means it simply adds results. Nothing crashes if any of them is off. `downloads-list` gets running downloads from the core directly, and those that ended from `downloads`. See [the downloads plan](20-downloads-plan.md).
 
 No data mod points to another. That is [the rule](04-storage-and-data-mods.md#the-three-rules) that keeps this simple.
 

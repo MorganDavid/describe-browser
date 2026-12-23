@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Checklist steps",
   "description": "Keeps the steps of the checklist, and notices which ones worked.",
   "type": "data",

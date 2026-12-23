@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Counter",
   "description": "Counts whatever you type, to try a view mod that has a whole tab: mod://counter-page.",
   "type": "view",

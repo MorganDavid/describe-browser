@@ -157,12 +157,12 @@ export default class AddressBar extends View {
 
 ### Actions from view mods
 
-**Built on 14 December 2026.** A view mod runs any action by the name that it has here, with `runAction("vertical-tabs.hidePanel")` from `core/actions`. It replaced `runDataModAction`, which could only reach data mods.
+**Built on 14 December 2026.** A view mod runs any action by the name that it has here, with `runAction("vertical-tabs.hidePanel")` from `core/actions`. It replaced `runDataModAction`, which could only reach data mods. Since [the component library](21-component-library.md), data mods have it too.
 
 | Question | Decision |
 |---|---|
 | Who can use it? | View mods. A data mod never uses another mod, and site mods can't reach the core |
-| Is it typed? | Yes. The browser lists what every mod exports in `types/actions.d.ts`, so names, arguments and results come from the mods themselves |
+| Is it typed? | Yes. The browser lists what every mod exports in `reference/api/actions.d.ts`, so names, arguments and results come from the mods themselves |
 | Do functions such as `openTab` become actions? | No. They work on any tab, and data mods need them too. What you would put on a key is an action |
 | What about two views that run each other's actions without end? | Nothing in the design can rule that out. So a mod may run 100 actions in a second, and is named in an error after that. Following the chain isn't possible, because a view that has waited no longer knows what it was asked |
 

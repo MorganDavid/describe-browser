@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "layout.json",
+  "description": "Where each panel of the window is, which boxes can open over the page, and the menu items. It has the whole window: the browser puts the shipped one in the folder, and what you leave out is gone. So keep the lines in `floating` and `menu`, or Cmd+T, Cmd+F and the downloads stop working. The file itself is one entry, usually a `row`, and only that one can have `floating` and `menu`. It is plain JSON without comments, and one mistake can make the browser refuse all of it. The browser draws the lines between panels, and a mod can't choose its own place or size. The example is the shipped file with two new mods: `notes` below the tabs, and `bookmarks-list` in a box over the page.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The path to this schema. Keep it as the first line."
+    },
+    "row": { "$ref": "#/$defs/entry/properties/row" },
+    "column": { "$ref": "#/$defs/entry/properties/column" },
+    "mod": { "$ref": "#/$defs/entry/properties/mod" },
+    "pages": { "$ref": "#/$defs/entry/properties/pages" },
+    "size": { "$ref": "#/$defs/entry/properties/size" },
+    "min": { "$ref": "#/$defs/entry/properties/min" },
+    "max": { "$ref": "#/$defs/entry/properties/max" },
+    "resizable": { "$ref": "#/$defs/entry/properties/resizable" },
+    "hidden": { "$ref": "#/$defs/entry/properties/hidden" },
+    "id": { "$ref": "#/$defs/entry/properties/id" },
+    "floating": {
+      "description": "Boxes over the page. Their order doesn't matter.",
+      "type": "array",
+      "items": {
+        "description": "A view mod in a box over the page. Nothing opens it by itself: run its action `openFloatingPanel` from a key, a menu item or a button. The browser draws its title, × and border, so the mod doesn't. Its first text field has the keyboard at once. Escape and × close it, and so does `closeFloatingPanel()` of `core/panel`. The mod starts again each time it opens, so what should stay goes in a data mod.",
+        "type": "object",
+        "properties": {
+          "mod": { "description": "The folder name of the view mod.", "type": "string" },
+          "width": {
+            "description": "Pixels. Needed, unless it is `frameless`.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "height": {
+            "description": "Pixels. Needed, unless it is `frameless`. The title bar takes 44 of them.",
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "position": {
+            "description": "Where it is over the page.",
+            "enum": ["center", "topLeft", "topRight", "bottomLeft", "bottomRight"],
+            "default": "center"
+          },
+          "closeOnClickOutside": {
+            "description": "`false` keeps it open while the user works in the page. Use that with a corner.",
+            "type": "boolean",
+            "default": true
+          },
+          "frameless": {
+            "description": "Only for a small box that draws everything itself, such as `search-box`. Leave out `width` and `height`. In the mod, the outermost element of `render()` must be the visible box, with a background, a width in `rem` and no margin. Copy how `reference/built-in-mods/search-box` does it.",
+            "type": "boolean",
+            "default": false
+          },
+          "id": {
+            "description": "Only needed if the same mod is in `floating` twice.",
+            "type": "string"
+          }
+        },
+        "required": ["mod"],
+        "if": { "properties": { "frameless": { "const": true } }, "required": ["frameless"] },
+        "then": { "properties": { "width": false, "height": false } },
+        "else": { "required": ["width", "height"] },
+        "additionalProperties": false
+      }
+    },
+    "menu": {
+      "description": "Items in the menu bar. Only these two menus can have any.",
+      "type": "object",
+      "properties": {
+        "tabs": { "description": "The menu Tabs.", "$ref": "#/$defs/menuItems" },
+        "mods": { "description": "The menu Mods.", "$ref": "#/$defs/menuItems" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "oneOf": [
+    { "required": ["row"] },
+    { "required": ["column"] },
+    { "required": ["mod"] },
+    { "required": ["pages"] }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "entry": {
+      "description": "Exactly one of `row`, `column`, `mod` and `pages`, and settings for its place.",
+      "type": "object",
+      "properties": {
+        "row": {
+          "description": "Entries side by side, from the left.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/entry" }
+        },
+        "column": {
+          "description": "Entries above each other, from the top.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/entry" }
+        },
+        "mod": {
+          "description": "The folder name of a view mod. Never a data or site mod: those run without a place. A mod that is here gets the actions `showPanel`, `hidePanel` and `showOrHidePanel`, for a key, menu item or button.",
+          "type": "string"
+        },
+        "pages": {
+          "description": "The web page. Have it exactly once, or no page can be seen.",
+          "const": true
+        },
+        "size": {
+          "description": "Pixels: the width in a `row`, the height in a `column`. Entries without one share the space that is left. Usually only the one with `pages` has none.",
+          "type": "number",
+          "minimum": 0
+        },
+        "min": {
+          "description": "The fewest pixels it can be dragged to.",
+          "type": "number",
+          "minimum": 0,
+          "default": 40
+        },
+        "max": {
+          "description": "The most pixels. Not less than `min`.",
+          "type": "number",
+          "minimum": 0
+        },
+        "resizable": {
+          "description": "Whether the user can drag its edge.",
+          "type": "boolean",
+          "default": true
+        },
+        "hidden": {
+          "description": "Whether it starts hidden. A hidden panel keeps running.",
+          "type": "boolean",
+          "default": false
+        },
+        "id": {
+          "description": "Any text. Only needed if the same mod is in rows and columns twice: no two may have the same one. Without it, it is the mod's name.",
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        { "required": ["row"] },
+        { "required": ["column"] },
+        { "required": ["mod"] },
+        { "required": ["pages"] }
+      ],
+      "additionalProperties": false
+    },
+    "menuItems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "What the menu shows. End it with … if it opens something.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "action": {
+            "description": "What it runs: `<mod>.<action>`. It can be anything that a key can run, see `shortcuts.schema.json`.",
+            "type": "string",
+            "pattern": "^.+\\.[^.]+$"
+          },
+          "arguments": {
+            "description": "The object that the action gets, if it needs one.",
+            "type": ["object", "null"]
+          }
+        },
+        "required": ["title", "action"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "examples": [
+    {
+      "$schema": "./reference/schemas/layout.schema.json",
+      "row": [
+        {
+          "column": [{"mod": "vertical-tabs"}, {"mod": "notes", "size": 200, "min": 100}],
+          "size": 240
+        },
+        { "column": [{"mod": "address-bar", "size": 44, "resizable": false}, {"pages": true}] }
+      ],
+      "floating": [
+        { "mod": "search-box", "position": "center", "frameless": true },
+        { "mod": "installed-mods-list", "position": "center", "width": 480, "height": 640 },
+        {
+          "mod": "find-in-page",
+          "position": "topRight",
+          "frameless": true,
+          "closeOnClickOutside": false
+        },
+        {
+          "mod": "downloads-list",
+          "position": "topRight",
+          "width": 380,
+          "height": 480,
+          "closeOnClickOutside": false
+        },
+        { "mod": "bookmarks-list", "width": 440, "height": 520 }
+      ],
+      "menu": {
+        "tabs": [
+          { "title": "New Tab", "action": "tab-opener.openNewTab" },
+          { "title": "Close Tab", "action": "browser.closeShownTab" },
+          { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
+          { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
+        ],
+        "mods": [
+          { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" },
+          { "title": "Show Bookmarks…", "action": "bookmarks-list.openFloatingPanel" }
+        ]
+      }
+    }
+  ]
+}

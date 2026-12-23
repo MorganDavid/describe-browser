@@ -1,4 +1,5 @@
 {
+  "$schema": "./reference/schemas/shortcuts.schema.json",
   "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "example.com" } },
   "cmd-2": "hooks-checklist.openTestPage",
   "cmd-shift-b": "address-bar.showOrHidePanel",
