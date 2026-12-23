@@ -31,15 +31,13 @@ cargo build --locked
 
 mkdir -p "$trial_configs_folder"
 mkdir "$trial_config_folder"
-# A copy, so that the folder keeps the guide that its agent was given.
-mkdir -p "$trial_config_folder/.claude/skills"
-cp -R .claude/skills/change-mod-writing "$trial_config_folder/.claude/skills/"
 
 cat <<MESSAGE
 
 New config: $trial_config_folder
 
-When the window is open, start an agent in another terminal:
+When the window is open, start an agent in another terminal. The browser has
+written its guide in that folder by then:
     cd "$trial_config_folder" && claude
 
 To open this browser again later:

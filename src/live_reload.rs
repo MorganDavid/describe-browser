@@ -550,15 +550,17 @@ impl LiveReload {
         Ok(())
     }
 
-    /// What mods can use, for editors and `check`. Once that is written, only the
-    /// list of mods can change.
+    /// What mods can use, for editors and `check`, and the guide for agents. Once those
+    /// are written, only the list of mods can change.
     fn write_types(&self, cx: &mut App) {
         let mod_finder = &self.mod_finder;
         let had_failed = !self.has_written_types.get();
         let mut written = Ok(());
         if had_failed {
             let types = self.mod_runtime.type_declarations();
-            written = types.and_then(|types| mod_finder.write_types_for_editors(&types));
+            written = types
+                .and_then(|types| mod_finder.write_types_for_editors(&types))
+                .and_then(|()| mod_finder.write_guide_for_agents());
         }
         let written = written.and_then(|()| mod_finder.describe_installed_mods_for_editors());
         self.has_written_types.set(written.is_ok());
@@ -566,7 +568,10 @@ impl LiveReload {
             return;
         }
         let problem = written.err().map(|error| {
-            format!("could not write types for mods, so `check` may use old ones: {error:#}")
+            format!(
+                "could not write types for mods and the guide for agents, so `check` and \
+                 your agent may use old ones: {error:#}"
+            )
         });
         let result = LoadResult {
             is_new_version: problem.is_none(),

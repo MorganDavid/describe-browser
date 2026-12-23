@@ -281,7 +281,7 @@ Mods are trusted code, so only add them from people you trust.
 
 `config-problems`, a first `check` and `shot` came with [stage 6 of the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m). That `check` covers types and the errors in the running browser; the rest follows later. Until there is an installed `browser` command, they are run as `change-browse config-problems` and so on.
 
-`AGENTS.md` and the type files are rewritten at every start to match the installed version. Because the style is less familiar to agents, **the guide and example mods are part of the product**, not an extra.
+The [mod-writing skill](../.claude/skills/change-mod-writing/SKILL.md), the `AGENTS.md` and `CLAUDE.md` that point to it, and the type files are rewritten at every start to match the installed version. So an agent started in the setup folder needs nothing installed. Because the style is less familiar to agents, **the guide and example mods are part of the product**, not an extra.
 
 Two cautions:
 
