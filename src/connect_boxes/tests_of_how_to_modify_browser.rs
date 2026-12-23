@@ -56,8 +56,7 @@ fn click_down_the_page(
 
 fn write_command_to_open(setup: &Setup, number: usize) -> String {
     let folder = setup.folder.path().join("setup");
-    let name = &list_values_of("name")[number];
-    let note = format!(": 'For Terminal, not an AI chat. Opens {name} to modify my browser.'");
+    let note = ": 'Open my change-browse config folder and start my AI agent, ready to build my ideal browser'";
     format!("{note}\ncd '{}' && {}", folder.display(), AGENTS[number])
 }
 

@@ -52,16 +52,18 @@ export const EXAMPLE_REQUESTS = [
   { icon: "undo-2", request: "Undo your last change" },
 ];
 
+const NOTE_FOR_AI_CHATS =
+  "Open my change-browse config folder and start my AI agent, ready to build my ideal browser";
+
 /**
  * Opens the agent in the setup folder, when it is pasted in Terminal. The first line does nothing
- * there. It is for an AI chat, if someone pastes it in one, so that it can say where this belongs.
+ * there. It is for an AI chat, if someone pastes it in one, so that it knows what this is for.
  * It isn't a comment with `#`, because zsh would give that to the agent when it is pasted.
  * @param {Agent} agent
  * @param {string} setupFolder
  */
 export function writeCommandToOpen(agent, setupFolder) {
-  const note = `For Terminal, not an AI chat. Opens ${agent.name} to modify my browser.`;
-  return `: ${quoteForTerminal(note)}\ncd ${quoteForTerminal(setupFolder)} && ${agent.startsWith}`;
+  return `: ${quoteForTerminal(NOTE_FOR_AI_CHATS)}\ncd ${quoteForTerminal(setupFolder)} && ${agent.startsWith}`;
 }
 
 /**
