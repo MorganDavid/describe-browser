@@ -156,7 +156,10 @@ fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppC
     let half_width = (f32::from(pages.size.width) - 48.).min(820.) / 2.;
     let right = f32::from(pages.center().x) + half_width;
     let click_at = |from_right: f32, from_top: f32, cx: &mut VisualTestContext| {
-        click(point(px(right - from_right), pages.top() + px(from_top)), cx);
+        click(
+            point(px(right - from_right), pages.top() + px(from_top)),
+            cx,
+        );
         cx.run_until_parked();
     };
     // “Clear…”, a choice in its menu, and then the button that does it, where “Clear…” was.

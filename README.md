@@ -18,6 +18,7 @@ cd ~/.config/describe-browser && claude   # then ask for a change
 - **gpui-shell runs view and data mods.** Each one is plain JavaScript, with no compile step. gpui-shell runs it in QuickJS and turns what it describes into GPUI elements, styled with gpui-component.
 - **Mods do the rest.** View mods draw panels, such as the tab list. Data mods own data, such as tab order or history, and never draw. Site mods change websites.
 - **`layout.json`** says where each mod and the page go. Saving a view mod or `layout.json` updates the window without reloading pages.
+- **Updates.** Describe → Check for Updates… opens [describebrowser.com](https://describebrowser.com) in a new tab. Like Quit, Load Config and Restart in Safe Mode, it is built in, so it works with any config.
 - **Agents check their work** with `describe-browser check`, `config-problems` and `shot`.
 
 The code is split into black boxes with clear inputs and outputs: see the [architecture map](docs/architecture.html).

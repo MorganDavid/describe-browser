@@ -418,9 +418,15 @@ const STEPS = [
   },
   {
     id: "the_page_about_modifying_the_browser_opens_from_the_menu",
-    title: "How to modify your browser",
-    todo: "Choose Mods → How to Modify Your Browser…. Choose each agent, and press a few of the copy buttons. Press the docs link, and then choose the menu item again.",
+    title: "Modify your browser",
+    todo: "Choose Mods → Modify Your Browser…. Choose each agent, and press a few of the copy buttons. Press the docs link, and then choose the menu item again.",
     expected: "The page opens in one tab, and the second time that tab is shown. The docs open in a tab of their own. What you paste in Terminal opens the agent in the folder of this test config.",
+  },
+  {
+    id: "check_for_updates_opens_the_website",
+    title: "Check for updates",
+    todo: "Choose Describe → Check for Updates…, and then choose it again.",
+    expected: "describebrowser.com opens in a new tab each time, and is shown.",
   },
   {
     id: "cancel_a_running_download",
@@ -744,7 +750,7 @@ const STEPS = [
     id: "a_new_user_gets_a_config_of_their_own",
     title: "Start as a new user",
     todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Choose “Vertical tabs”. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
-    expected: "The window says “This is just the beginning” and asks how to start, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left, and its only tab is “How to Modify Your Browser”. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
+    expected: "The window says “This is just the beginning” and asks how to start, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left, and its only tab is “Modify Your Browser”. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
   },
   {
     id: "an_editor_explains_the_files",

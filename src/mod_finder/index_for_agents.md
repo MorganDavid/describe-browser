@@ -45,6 +45,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: `configs/<config>/layout.json`. Never delete it: without one, only the page shows
 - Read first: `reference/schemas/layout.schema.json`, and the file itself
+- The menu Describe, with Check for Updates… and Quit, is fixed: no mod or layout can change it
 
 ### Show a hidden panel when the mouse is at its edge
 
@@ -167,7 +168,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 - `find-in-page`: the box that Cmd+F opens
 - `installed-mods-list`: the list of mods that are on, in the menu Mods
-- `how-to-modify-browser`: the page for the user about changing the browser with an agent, in a tab at `mod://how-to-modify-browser`. Mods → How to Modify Your Browser… opens it. That item is always there, so keep the folder
+- `how-to-modify-browser`: the page for the user about changing the browser with an agent, in a tab at `mod://how-to-modify-browser`. Mods → Modify Your Browser… opens it. That item is always there, so keep the folder
 
 ### Data mods
 
