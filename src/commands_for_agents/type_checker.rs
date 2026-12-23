@@ -124,7 +124,12 @@ mod tests {
             assert!(copy.status().unwrap().success());
         }
         list_data_mods(&folder);
-        for name in ["vertical-tabs", "bookmarks", "bookmarks-panel"] {
+        for name in [
+            "vertical-tabs",
+            "tab-organizer",
+            "bookmarks",
+            "bookmarks-panel",
+        ] {
             let code = folder.path().join("mods").join(name).join("main.js");
             assert!(code.is_file(), "{name}");
         }

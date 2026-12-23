@@ -2145,4 +2145,349 @@ export default {
         first.quit();
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 2);
     }
+
+    /// A view that shows the list of `tab-organizer` in one line, from left to right.
+    /// It does `work` when its left half is clicked, and reports the list when its
+    /// right half is. Tabs are numbers, in the order they were opened. `*` is a pin.
+    fn horizontal_tabs(work: &str) -> String {
+        format!(
+            r#"import {{ View, div }} from "gpui-kit";
+import {{ h_flex }} from "gpui-base";
+import {{ getOpenTabs, getShownTab, navigateTab, closeTab }} from "core/tabs";
+import {{ readFromDataMod, runDataModAction }} from "core/data";
+const act = (action, options) => runDataModAction("tab-organizer", action, options);
+export default class HorizontalTabs extends View {{
+  render() {{
+    const tabs = getOpenTabs().map((tab) => tab.id);
+    const {{ data }} = readFromDataMod("tab-organizer", "items");
+    const items = data ?? [];
+    const folders = Object.fromEntries(items.filter((item) => item.type === "folder").map((item) => [item.id, item.name]));
+    const describe = (item) => item.type === "folder" ? `${{item.name}}/`
+      : `${{item.pinned ? "*" : ""}}${{item.folder ? `${{folders[item.folder]}}/` : ""}}${{tabs.indexOf(item.id)}}`;
+    const list = items.map(describe).join(" ");
+    return h_flex().size_full()
+      .child(div().id("work").flex_1().h_full().on_click((event, cx) => {{
+        cx.spawn(async (cx) => {{
+          const idOf = (name) => items.find((item) => item.name === name)?.id;
+          {work}
+        }});
+      }}))
+      .child(div().id("report").flex_1().h_full().on_click(() =>
+        navigateTab(getShownTab().id, "data:," + JSON.stringify(list))));
+  }}
+}}"#
+        )
+    }
+
+    /// Opens four tabs, with the shipped `vertical-tabs` on the left and
+    /// [`horizontal_tabs`] above the page.
+    fn open_both_views(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+        let layout = r#"{ "row": [
+            { "mod": "vertical-tabs", "size": 240 },
+            { "column": [{ "mod": "horizontal", "size": 40 }, { "pages": true }] }
+        ] }"#;
+        let (setup, cx) = open_with(Some(layout), &[("horizontal", &horizontal_tabs(""))], cx);
+        cx.simulate_keystrokes("cmd-t cmd-t cmd-t");
+        (setup, cx)
+    }
+
+    /// What the horizontal view shows.
+    fn arrangement(setup: &Setup, cx: &mut VisualTestContext) -> String {
+        let place = bounds_of("place horizontal", cx);
+        click(place.center() + point(px(50.), px(0.)), cx);
+        let shown = setup.find_shown_tab(cx).unwrap();
+        let calls = setup.web.calls(shown);
+        let mut reports = calls.iter().rev();
+        let report = reports.find_map(|call| call.strip_prefix("load data:,"));
+        let report = report.unwrap_or_else(|| panic!("{:?}", setup.problems));
+        serde_json::from_str(report).unwrap()
+    }
+
+    /// Runs `work` in the horizontal view, and returns what it shows then.
+    fn rearrange(work: &str, setup: &Setup, cx: &mut VisualTestContext) -> String {
+        setup.write_mod("horizontal", &horizontal_tabs(work));
+        wait_a_second(cx);
+        let place = bounds_of("place horizontal", cx);
+        click(place.center() - point(px(50.), px(0.)), cx);
+        arrangement(setup, cx)
+    }
+
+    #[gpui::test]
+    fn the_tab_organizer_keeps_order_folders_and_pins(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open_both_views(&mut first);
+        assert_eq!(arrangement(&setup, window), "0 1 2 3");
+        for (work, expected) in [
+            (
+                r#"await act("move", { id: tabs[3], after: tabs[0] });"#,
+                "0 3 1 2",
+            ),
+            (r#"await act("move", { id: tabs[2] });"#, "2 0 3 1"),
+            (
+                r#"await act("createFolder", { name: " Work " });"#,
+                "Work/ 2 0 3 1",
+            ),
+            // Both at once. Neither may undo the other.
+            (
+                r#"await Promise.all([0, 1].map((tab) => act("move", { id: tabs[tab], folder: idOf("Work") })));"#,
+                "Work/ Work/1 Work/0 2 3",
+            ),
+            (
+                r#"await act("move", { id: tabs[2], after: tabs[1], folder: idOf("Work") });"#,
+                "Work/ Work/1 Work/2 Work/0 3",
+            ),
+            (
+                r#"await act("move", { id: idOf("Work"), after: tabs[3] });"#,
+                "3 Work/ Work/1 Work/2 Work/0",
+            ),
+            (
+                r#"await act("setPinned", { tabId: tabs[2], on: true });"#,
+                "*2 3 Work/ Work/1 Work/0",
+            ),
+            (
+                r#"await act("setPinned", { tabId: tabs[0], on: true });"#,
+                "*2 *0 3 Work/ Work/1",
+            ),
+            // Pinned ones stay first, and others stay behind them.
+            (
+                r#"await act("move", { id: tabs[2], after: tabs[3] });"#,
+                "*0 *2 3 Work/ Work/1",
+            ),
+            (
+                r#"await act("move", { id: tabs[3], after: tabs[0] });"#,
+                "*0 *2 3 Work/ Work/1",
+            ),
+            (
+                r#"await act("move", { id: tabs[2], folder: idOf("Work") });"#,
+                "*0 3 Work/ Work/2 Work/1",
+            ),
+            (
+                r#"await act("setPinned", { tabId: tabs[0], on: false });"#,
+                "0 3 Work/ Work/2 Work/1",
+            ),
+            (
+                r#"await act("renameFolder", { id: idOf("Work"), name: "Home" });"#,
+                "0 3 Home/ Home/2 Home/1",
+            ),
+            // What has gone does nothing.
+            (
+                r#"const gone = "01a26ee6-8ca9-7398-bac9-1dcc54545f92";
+                   await act("move", { id: gone }); await act("move", { id: tabs[0], folder: gone });
+                   await act("removeFolder", { id: gone }); await act("renameFolder", { id: gone, name: "a" });
+                   await act("setPinned", { tabId: gone, on: true });"#,
+                "0 3 Home/ Home/2 Home/1",
+            ),
+        ] {
+            assert_eq!(rearrange(work, &setup, window), expected, "{work}");
+            assert!(setup.take_problems().is_empty(), "{work}");
+        }
+        wait_a_second(window);
+
+        let (setup, cx) = open_again(setup, cx);
+        assert_eq!(arrangement(&setup, cx), "0 3 Home/ Home/2 Home/1");
+        // A new tab goes at the end, and one that was closed leaves no hole.
+        cx.simulate_keystrokes("cmd-t");
+        let closed = rearrange("closeTab(tabs[2]);", &setup, cx);
+        assert_eq!(closed, "0 2 Home/ Home/1 3");
+        // The tabs in a folder stay when it goes.
+        let removed = rearrange(
+            r#"await act("removeFolder", { id: idOf("Home") });"#,
+            &setup,
+            cx,
+        );
+        assert_eq!(removed, "0 2 1 3");
+        let nested =
+            r#"await act("createFolder", { name: "A" }); await act("createFolder", { name: "" });"#;
+        assert_eq!(rearrange(nested, &setup, cx), "Folder/ A/ 0 2 1 3");
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+        rearrange(
+            r#"await act("move", { id: idOf("A"), folder: idOf("Folder") });"#,
+            &setup,
+            cx,
+        );
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("a folder can't go in a folder"), "{text}");
+    }
+
+    /// The tabs in the shipped `vertical-tabs`, from the top, with the middle of each
+    /// row. Clicks in between, such as on a folder, are skipped.
+    fn find_rows(setup: &Setup, cx: &mut VisualTestContext) -> Vec<(usize, f32)> {
+        let mut all = setup.web.open_tabs();
+        // Their IDs start with the time they were made.
+        all.sort_by_key(|tab| tab.uuid());
+        let mut rows: Vec<(usize, Vec<f32>)> = Vec::new();
+        for y in 0..200 {
+            // Something else first, so that each click shows what it hit.
+            let y = y as f32;
+            let before = setup.find_shown_tab(cx);
+            click_panel(y, cx);
+            let shown = setup.find_shown_tab(cx).unwrap();
+            let number = all.iter().position(|tab| *tab == shown).unwrap();
+            match rows.last_mut() {
+                Some((last, seen)) if *last == number && before == Some(shown) => seen.push(y),
+                _ => rows.push((number, vec![y])),
+            }
+        }
+        rows.iter()
+            .map(|(tab, seen)| (*tab, seen[0] + 10.))
+            .collect()
+    }
+
+    fn drag(from: f32, to: f32, cx: &mut VisualTestContext) {
+        let at = |y| point(px(60.), px(y));
+        let (none, left) = (Modifiers::default(), MouseButton::Left);
+        cx.simulate_mouse_move(at(from), None, none);
+        cx.simulate_mouse_down(at(from), left, none);
+        for y in [from, (from + to) / 2., to] {
+            cx.simulate_mouse_move(at(y), left, none);
+        }
+        cx.simulate_mouse_up(at(to), left, none);
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_move_in_either_view_shows_in_both(cx: &mut TestAppContext) {
+        let (setup, cx) = open_both_views(cx);
+        let order = |rows: &[(usize, f32)]| rows.iter().map(|(tab, _)| *tab).collect::<Vec<_>>();
+        // Start from another one, so that the first row can be found.
+        cx.simulate_keystrokes("ctrl-shift-tab");
+        let rows = find_rows(&setup, cx);
+        assert_eq!(order(&rows).last(), Some(&3));
+        let y_of = |tab: usize| rows.iter().rev().find(|row| row.0 == tab).unwrap().1;
+        let shown = setup.find_shown_tab(cx);
+        // Onto the lower part of the third row, and the upper part of the first.
+        drag(y_of(0), y_of(2) + 7., cx);
+        assert_eq!(arrangement(&setup, cx), "1 2 0 3");
+        drag(y_of(3), y_of(0) - 7., cx);
+        assert_eq!(arrangement(&setup, cx), "3 1 2 0");
+        // That wasn't a click.
+        assert_eq!(setup.find_shown_tab(cx), shown);
+
+        // Leaving the panel lets go of it.
+        let at = |x, y| point(px(x), px(y));
+        let (none, left) = (Modifiers::default(), MouseButton::Left);
+        cx.simulate_mouse_down(at(60., y_of(0)), left, none);
+        cx.simulate_mouse_move(at(60., y_of(2)), left, none);
+        cx.simulate_mouse_move(at(600., 400.), left, none);
+        cx.simulate_mouse_up(at(600., 400.), left, none);
+        cx.simulate_mouse_move(at(60., y_of(1)), None, none);
+        cx.simulate_mouse_up(at(60., y_of(1)), left, none);
+        cx.run_until_parked();
+        assert_eq!(arrangement(&setup, cx), "3 1 2 0");
+
+        // The other way round.
+        let moved = rearrange(r#"await act("move", { id: tabs[2] });"#, &setup, cx);
+        assert_eq!(moved, "2 3 1 0");
+        cx.simulate_keystrokes("ctrl-tab");
+        let rows = find_rows(&setup, cx);
+        assert!(order(&rows).ends_with(&[2, 3, 1, 0]), "{rows:?}");
+        assert!(setup.take_problems().is_empty());
+    }
+
+    #[gpui::test]
+    fn the_shipped_tabs_have_buttons_for_pins_and_folders(cx: &mut TestAppContext) {
+        let (setup, cx) = open_both_views(cx);
+        let shown = setup.find_shown_tab(cx);
+        let click_at = |x: f32, y: f32, cx: &mut VisualTestContext| {
+            click(point(px(x), px(y)), cx);
+            wait_a_second(cx);
+        };
+        // Each row is as high as the first.
+        let rows = find_rows(&setup, cx);
+        let height = rows[rows.len() - 1].1 - rows[rows.len() - 2].1;
+        let row = |number: usize| 8. + height * (number as f32 + 0.5);
+        let (pin, rename, remove) = (214., 190., 214.);
+        click_panel(row(3), cx);
+        assert_eq!(setup.find_shown_tab(cx), shown);
+
+        click_at(pin, row(2), cx);
+        assert_eq!(arrangement(&setup, cx), "*2 0 1 3");
+        // The row itself wasn't clicked.
+        assert_eq!(setup.find_shown_tab(cx), shown);
+        click_at(pin, row(0), cx);
+        assert_eq!(arrangement(&setup, cx), "2 0 1 3");
+
+        let bottom = cx.update(|window, _| window.viewport_size().height);
+        let new_folder = f32::from(bottom) - 20.;
+        click_at(40., new_folder, cx);
+        // Its name can be changed at once.
+        click_at(150., row(0), cx);
+        cx.simulate_keystrokes("cmd-a");
+        cx.simulate_input("Work");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(arrangement(&setup, cx), "Work/ 2 0 1 3");
+        click_at(rename, row(0), cx);
+        click_at(150., row(0), cx);
+        cx.simulate_input("ing");
+        cx.simulate_keystrokes("escape");
+        assert_eq!(arrangement(&setup, cx), "Work/ 2 0 1 3");
+
+        drag(row(4), row(0) + 2., cx);
+        assert_eq!(arrangement(&setup, cx), "Work/ Work/3 2 0 1");
+        drag(row(4), row(1) + 7., cx);
+        assert_eq!(arrangement(&setup, cx), "Work/ Work/3 Work/1 2 0");
+        // Closed, it hides its tabs, except the one on screen.
+        assert_eq!(setup.find_shown_tab(cx), shown);
+        click_at(60., row(0), cx);
+        click_at(60., row(3), cx);
+        let third = setup.find_shown_tab(cx).unwrap();
+        assert_eq!(
+            setup.web.calls(third)[0],
+            format!("load {}", "https://duckduckgo.com/")
+        );
+        assert_ne!(Some(third), shown);
+        click_at(60., row(0), cx);
+
+        // As a whole, behind the last tab.
+        drag(row(0), row(4) + 7., cx);
+        assert_eq!(arrangement(&setup, cx), "2 0 Work/ Work/3 Work/1");
+        click_at(remove, row(2), cx);
+        assert_eq!(arrangement(&setup, cx), "2 0 3 1");
+        assert_eq!(setup.web.open_tabs().len(), 4);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+    }
+
+    #[gpui::test]
+    fn the_shipped_tabs_are_a_plain_list_without_the_tab_organizer(cx: &mut TestAppContext) {
+        for (code, problems) in [
+            (
+                "export default { queries: { items() { throw new Error('oh no'); } } };",
+                1,
+            ),
+            (
+                "export default { queries: { items: () => new Promise(() => {}) } };",
+                0,
+            ),
+        ] {
+            let mut cx = cx.new_app();
+            let folder = TemporaryFolder::new();
+            write_mod_of_kind(&folder, "data", "tab-organizer", code);
+            let (setup, cx) = open_in(folder, &mut cx);
+            cx.simulate_keystrokes("cmd-t cmd-t");
+            cx.simulate_keystrokes("ctrl-tab");
+            assert_eq!(click_every_row(&setup, cx), setup.web.open_tabs());
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, problems, "{text}");
+        }
+    }
+
+    #[gpui::test]
+    fn places_of_closed_tabs_are_remembered_but_not_forever(cx: &mut TestAppContext) {
+        let (setup, cx) = open_both_views(cx);
+        rearrange(r#"await act("move", { id: tabs[3] });"#, &setup, cx);
+        let closed = (0..600).map(|position| {
+            let fields = serde_json::json!({
+                "type": "tab", "tabId": uuid::Uuid::now_v7().to_string(), "folder": null,
+                "pinned": false, "position": position,
+            });
+            (None, fields.as_object().unwrap().clone())
+        });
+        let saved = setup.storage.save_items("tab-organizer", closed.collect());
+        futures::executor::block_on(saved).unwrap().unwrap();
+        let moved = rearrange(r#"await act("move", { id: tabs[2] });"#, &setup, cx);
+        assert_eq!(moved, "2 3 0 1");
+        let left = setup.storage.get_all_items("tab-organizer");
+        let left = futures::executor::block_on(left).unwrap().unwrap();
+        assert_eq!(left.len(), 4 + 500);
+    }
 }

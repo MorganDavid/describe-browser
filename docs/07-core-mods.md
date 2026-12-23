@@ -81,42 +81,33 @@ Mods never talk to each other here. The address bar hears about the new tab in t
 
 ## What `tab-organizer` offers
 
-```ts
-// mods/tab-organizer/types.d.ts
-type Item =
-  | { type: "tab"; id: TabId; folder: string | null; pinned: boolean; name?: string }
-  | { type: "folder"; id: string; key?: string; name: string; parent: string | null };
+**Built so far**, in `mods/tab-organizer/main.js`:
 
-interface TabOrganizer {
-  queries: {
-    items(q: { list: string }): Item[];          // tabs and folders, in order
-    lists(): { id: string; count: number }[];
-  };
-  actions: {
-    move(a: { id: string; list?: string; folder?: string | null; after?: string | null }): void;
-    createFolder(a: { list: string; name: string }): string;
-    renameFolder(a: { id: string; name: string }): void;
-    removeFolder(a: { id: string }): void;       // tabs inside move out, never close
-    setPinned(a: { tabId: string; on: boolean }): void;
-    setName(a: { tabId: string; name: string | null }): void;
-    nextTab(): void;
-    previousTab(): void;
-    attach(a: { list: string; viewId: string }): void;   // "I am showing this list"
-    detach(a: { viewId: string }): void;
-  };
-}
+| Query or action | Does |
+|---|---|
+| `items()` | Every open tab and every folder, in one flat list, in order. Pinned tabs come first. The tabs of a folder come straight after it |
+| `move({ id, after, folder })` | Puts a tab or folder straight after another, or first without `after`. With `folder`, the tab goes in there |
+| `createFolder({ name })` | Returns the ID of the new folder, which goes before everything that isn't pinned |
+| `renameFolder({ id, name })` | |
+| `removeFolder({ id })` | Its tabs take its place, and never close |
+| `setPinned({ tabId, on })` | A pinned tab leaves its folder |
+
+```ts
+type Item =
+  | { type: "tab"; id: string; folder: string | null; pinned: boolean }
+  | { type: "folder"; id: string; name: string };
 ```
 
 Views use it like any data mod:
 
 ```js
-const { data } = useDatamod("tab-organizer").items({ list: "main" });   // while drawing
-datamod("tab-organizer").setPinned({ tabId, on: true });                // in a click
+const { data } = readFromDataMod("tab-organizer", "items");                  // while drawing
+runDataModAction("tab-organizer", "setPinned", { tabId, on: true });         // in a click
 ```
 
-`items` returns one flat list in display order. Each item names its folder, so a view can indent or hide it.
+Each item names its folder, so a view can indent or hide it. Titles aren't in it, because the browser owns them: a view gets those from `getOpenTabs()`.
 
-`attach` keeps tabs from disappearing. If `assign` sends a tab to the list `google` but no view shows it, the tab organizer returns it in the default list until one does. A collapsed sidebar still counts as showing its list.
+**Planned:** more than one list (`lists()`, and `list` in `items` and `move`), folders in folders, `setName` for tabs, `nextTab` and `previousTab`, and `attach` and `detach`, with which a view says that it shows a list. `attach` keeps tabs from disappearing. If `assign` sends a tab to the list `google` but no view shows it, the tab organizer returns it in the default list until one does. A collapsed sidebar still counts as showing its list.
 
 ### It works for any direction
 

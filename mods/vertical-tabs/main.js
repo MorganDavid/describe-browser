@@ -1,33 +1,225 @@
-// The list of open tabs. Click one to show it.
+// The list of open tabs. Click one to show it, or drag it to move it. The data mod
+// `tab-organizer` remembers the order, folders and pins. Without it, this is a plain
+// list.
 
 import { View, div } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { Button, h_flex, Input, InputState, v_flex } from "gpui-base";
+import { readFromDataMod, runDataModAction } from "core/data";
 import { getOpenTabs, getShownTab, showTab } from "core/tabs";
 
+const HOVER_COLOR = "#e4e4e7";
+const LINE_COLOR = "#2563eb";
+
 export default class VerticalTabs extends View {
-  render(cx) {
-    const shownTab = getShownTab();
-    return v_flex()
-      .id("tabs")
-      .size_full()
-      .overflow_y_scroll()
-      .p(8)
-      .gap(4)
-      .children(getOpenTabs().map((tab) => this.renderTab(tab, tab.id === shownTab?.id)));
+  init() {
+    this.problem = "";
+    /** The IDs of folders whose tabs are hidden. */
+    this.closedFolders = new Set();
+    /** What is held with the mouse, or `null`. */
+    this.held = null;
+    /** Where it would go: `{ row, part }`, with a part of that row. */
+    this.target = null;
+    this.renamed = null; // The ID of a folder.
+    this.nameField = InputState.new({ placeholder: "Name of the folder" });
+    this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
   }
 
-  renderTab(tab, isShown) {
+  render(cx) {
+    const { status, data } = readFromDataMod("tab-organizer", "items");
+    const canArrange = status === "ready";
+    this.items = this.joinWithOpenTabs(data ?? []);
+    const shownId = getShownTab()?.id;
+    const rows = this.items.filter((item) => this.isVisible(item, shownId));
+    return v_flex().size_full()
+      .child(v_flex().id("tabs").flex_1().min_h_0().overflow_y_scroll().p(8)
+        .on_hover((isHovered, cx) => {
+          if (!isHovered) this.letGo(cx);
+        })
+        .on_mouse_up("left", (event, cx) => this.drop(cx))
+        .children(rows.map((item) =>
+          this.renderPlace(item, canArrange, item.type === "folder"
+            ? this.renderFolder(item)
+            : this.renderTab(item, item.id === shownId, canArrange, cx)))))
+      .when(this.problem !== "", (panel) => panel.child(div().flex_none().p(8).child(this.problem)))
+      .when(canArrange, (panel) => panel.child(
+        Button.new("new-folder").flex_none().m(8).px(8).py(4).rounded(6)
+          .hover((button) => button.bg(HOVER_COLOR))
+          .child("New folder")
+          .on_click((event, cx) => this.createFolder(cx))));
+  }
+
+  /**
+   * Titles come from the browser, and the arrangement from `tab-organizer`. A tab that
+   * just opened or closed may not be in both yet.
+   */
+  joinWithOpenTabs(items) {
+    const openTabs = new Map(getOpenTabs().map((tab) => [tab.id, tab]));
+    const joined = [];
+    for (const item of items) {
+      if (item.type === "folder") joined.push(item);
+      const tab = openTabs.get(item.id);
+      if (tab) joined.push({ ...item, tab });
+      openTabs.delete(item.id);
+    }
+    for (const tab of openTabs.values()) {
+      joined.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab });
+    }
+    return joined;
+  }
+
+  /** The tab on screen stays in the list when its folder is closed. */
+  isVisible(item, shownId) {
+    return !this.closedFolders.has(item.folder) || item.id === shownId;
+  }
+
+  /** A row, with room for the line that shows where something would go. */
+  renderPlace(item, canArrange, row) {
+    const part = this.target?.row === item.id ? this.target.part : null;
+    const line = (isHere) => div().flex_none().h(2).when(isHere, (line) => line.bg(LINE_COLOR));
+    return v_flex().id(`place-${item.id}`).flex_none()
+      .when(this.held === item.id && this.target !== null, (place) => place.opacity(0.5))
+      .when(canArrange, (place) => place
+        .on_mouse_down("left", () => {
+          this.held = item.id;
+        })
+        .on_mouse_move((event, cx) => this.aimAt(item, event, cx)))
+      .child(line(part === "before"))
+      .child(row.when(part === "inside", (row) => row.bg(HOVER_COLOR)))
+      .child(line(part === "after"));
+  }
+
+  renderTab({ id, tab, folder, pinned }, isShown, canArrange, cx) {
     const name = tab.title || tab.url;
-    return div()
-      .id(tab.id)
-      .flex_none()
-      .px(8)
-      .py(4)
-      .rounded(6)
-      .truncate()
-      .hover((row) => row.bg("#e4e4e7"))
+    return h_flex().id(id).group(id).gap(4).pl(folder ? 28 : 8).pr(4).py(2).rounded(6)
+      .hover((row) => row.bg(HOVER_COLOR))
       .when(isShown, (row) => row.font_bold())
-      .child(tab.live === "loading" ? `${name} …` : name)
-      .on_click(() => showTab(tab.id));
+      .child(div().flex_1().min_w_0().truncate()
+        .child(tab.live === "loading" ? `${name} …` : name))
+      .when(canArrange, (row) => row.child(
+        Button.new(`pin-${id}`).flex_none().size(20).rounded(4)
+          .tooltip(pinned ? "Unpin" : "Pin")
+          .when(!pinned, (button) => button.opacity(0).group_hover(id, (button) => button.opacity(0.6)))
+          .child("📌")
+          .on_click((event, cx) => {
+            this.ignoreRow(cx);
+            this.change(cx, "setPinned", { tabId: id, on: !pinned });
+          })))
+      .on_click(() => showTab(id));
+  }
+
+  renderFolder({ id, name }) {
+    if (this.renamed === id) {
+      return div().id(`rename-${id}`).px(4).py(2)
+        .on_mouse_down_out((event, cx) => this.finishRenaming(cx))
+        .on_key_down((event, cx) => {
+          if (event.keystroke !== "escape") return;
+          this.renamed = null;
+          cx.notify();
+        })
+        .child(Input.new(this.nameField).h(24).px(6));
+    }
+    return h_flex().id(id).group(id).gap(4).px(8).pr(4).py(2).rounded(6)
+      .hover((row) => row.bg(HOVER_COLOR))
+      .child(div().flex_none().w(12).child(this.closedFolders.has(id) ? "▸" : "▾"))
+      .child(div().flex_1().min_w_0().truncate().child(name))
+      .child(this.renderFolderButton(id, "rename", "✎", "Rename", () => this.startRenaming(id, name)))
+      .child(this.renderFolderButton(id, "remove", "×", "Remove the folder, but keep its tabs", (cx) =>
+        this.change(cx, "removeFolder", { id })))
+      .on_click((event, cx) => {
+        if (!this.closedFolders.delete(id)) this.closedFolders.add(id);
+        cx.notify();
+      });
+  }
+
+  renderFolderButton(id, action, label, tooltip, act) {
+    return Button.new(`${action}-${id}`).flex_none().size(20).rounded(4).tooltip(tooltip)
+      .opacity(0).group_hover(id, (button) => button.opacity(0.6))
+      .child(label)
+      .on_click((event, cx) => {
+        this.ignoreRow(cx);
+        act(cx);
+        cx.notify();
+      });
+  }
+
+  /** For a button in a row, so that the click isn't for the row too. */
+  ignoreRow(cx) {
+    cx.stop_propagation();
+    this.held = null;
+  }
+
+  createFolder(cx) {
+    this.change(cx, "createFolder", { name: "New folder" }, (id) => this.startRenaming(id, "New folder"));
+  }
+
+  startRenaming(id, name) {
+    this.renamed = id;
+    this.nameField.set_value(name);
+  }
+
+  finishRenaming(cx) {
+    const id = this.renamed;
+    if (id === null) return;
+    this.renamed = null;
+    this.change(cx, "renameFolder", { id, name: this.nameField.value() });
+    cx.notify();
+  }
+
+  /** Notes which part of a row the mouse is over while something is held. */
+  aimAt(item, { local_position, bounds }, cx) {
+    if (this.held === null || !local_position || !bounds) return;
+    const depth = local_position.y / bounds.height;
+    const held = this.items.find(({ id }) => id === this.held);
+    let part = depth < 0.5 ? "before" : "after";
+    // Most of a folder's row means "in it", for tabs.
+    if (item.type === "folder" && held?.type === "tab" && depth > 0.25) part = "inside";
+    if (this.held === item.id) part = null;
+    const target = part && { row: item.id, part };
+    if (target?.row === this.target?.row && target?.part === this.target?.part) return;
+    this.target = target;
+    cx.notify();
+  }
+
+  letGo(cx) {
+    this.held = null;
+    if (this.target === null) return;
+    this.target = null;
+    cx.notify();
+  }
+
+  drop(cx) {
+    const { held, target } = this;
+    this.letGo(cx);
+    const row = this.items.find(({ id }) => id === target?.row);
+    if (held === null || !row) return;
+    if (target.part === "inside") {
+      this.closedFolders.delete(row.id);
+      return this.change(cx, "move", { id: held, folder: row.id });
+    }
+    // A folder can't go in another, so it goes beside that one.
+    const isFolder = this.items.some(({ id, type }) => id === held && type === "folder");
+    const folder = isFolder ? null : row.folder ?? null;
+    const anchor = isFolder && row.folder ? row.folder : row.id;
+    const after = target.part === "after" ? anchor : this.findItemBefore(anchor, folder, held);
+    this.change(cx, "move", { id: held, after, folder });
+  }
+
+  /** The item that this one comes straight after, in the same folder, or `null`. */
+  findItemBefore(id, folder, held) {
+    const siblings = this.items.filter((item) => (item.folder ?? null) === folder && item.id !== held);
+    return siblings[siblings.findIndex((item) => item.id === id) - 1]?.id ?? null;
+  }
+
+  /** Asks `tab-organizer` for a change, and shows why if that fails. */
+  change(cx, action, options, whenDone = (_result) => {}) {
+    cx.spawn(async (cx) => {
+      try {
+        whenDone(await runDataModAction("tab-organizer", action, options));
+        this.problem = "";
+      } catch (error) {
+        this.problem = `Could not change your tabs: ${error.message}`;
+      }
+      cx.notify();
+    });
   }
 }
