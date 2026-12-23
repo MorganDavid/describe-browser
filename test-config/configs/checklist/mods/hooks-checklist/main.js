@@ -317,8 +317,8 @@ const STEPS = [
   {
     id: "ctrl_tab_goes_back_through_the_tabs_you_viewed_last",
     title: "Ctrl+Tab goes back through the tabs you viewed last",
-    todo: "In test-config/configs/checklist/shortcuts.json, add \"ctrl-tab\": { \"action\": \"tab-organizer.chooseNextRecentlyViewedTab\", \"whenModifiersAreReleased\": \"tab-organizer.showChosenTab\" }, and the same for \"ctrl-shift-tab\" with \"choosePreviousRecentlyViewedTab\". Open three tabs, one after the other. Tap Ctrl+Tab twice. Then hold Ctrl, press Tab twice, and let go. Do it again with the cursor in a text field of a page, and in a password field, and once switch to another app while you hold Ctrl. Take the lines out again.",
-    expected: "A tap shows the tab you were on before, and the next tap brings you back. While you hold Ctrl, the tab on screen stays, and letting go shows the one you viewed two tabs back. Ctrl+Shift+Tab goes the other way. Switching to another app shows the chosen tab at once.",
+    todo: "In test-config/configs/checklist/shortcuts.json, add \"ctrl-tab\": { \"action\": \"tab-organizer.showNextRecentlyViewedTab\", \"whenModifiersAreReleased\": \"tab-organizer.stopGoingThroughRecentlyViewedTabs\" }, and the same for \"ctrl-shift-tab\" with \"showPreviousRecentlyViewedTab\". Open three tabs, one after the other. Tap Ctrl+Tab twice. Then hold Ctrl, press Tab twice, and let go. Do it again with the cursor in a text field of a page, and in a password field, and once switch to another app while you hold Ctrl. Take the lines out again.",
+    expected: "A tap shows the tab you were on before, and the next tap brings you back. While you hold Ctrl, each Tab shows the tab viewed before that one, and letting go keeps it. The tabs you passed don't count as viewed: the next tap goes back to the tab you started from. Ctrl+Shift+Tab goes the other way. Switching to another app counts as letting go.",
   },
   {
     id: "jump_to_the_address_bar",

@@ -297,7 +297,7 @@ fn understand_arguments(arguments: Option<Value>) -> Result<Value, String> {
 fn understand_release(name: &str, value: Value) -> Result<ActionToRun, String> {
     let wrong = || {
         format!(
-            "\"{name}\" is an action such as \"tab-organizer.showChosenTab\", or \
+            "\"{name}\" is an action such as \"tab-organizer.stopGoingThroughRecentlyViewedTabs\", or \
              {{ \"action\": …, \"arguments\": {{ … }} }}"
         )
     };

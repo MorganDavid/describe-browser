@@ -708,10 +708,10 @@ export default { actions: {
 } };"#;
 
 const CTRL_TAB_IN_RECENTLY_VIEWED_ORDER: &str = r#"{
-  "ctrl-tab": { "action": "tab-organizer.chooseNextRecentlyViewedTab",
-                "whenModifiersAreReleased": "tab-organizer.showChosenTab" },
-  "ctrl-shift-tab": { "action": "tab-organizer.choosePreviousRecentlyViewedTab",
-                      "whenModifiersAreReleased": "tab-organizer.showChosenTab" },
+  "ctrl-tab": { "action": "tab-organizer.showNextRecentlyViewedTab",
+                "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" },
+  "ctrl-shift-tab": { "action": "tab-organizer.showPreviousRecentlyViewedTab",
+                      "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" },
   "cmd-n": "tab-opener.openNewTab",
   "cmd-7": "helper.openInBackground",
   "ctrl-9": "helper.closeTheOneInBackground"
@@ -722,22 +722,30 @@ pub(super) fn wait_a_moment() {
     std::thread::sleep(std::time::Duration::from_millis(5));
 }
 
-/// Holds Ctrl, presses these keys one after another, checks that the tab on screen stays
-/// meanwhile, and lets go.
-pub(super) fn hold_ctrl_and_press(keys: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
-    let shown = setup.find_shown_tab(cx);
+/// Holds Ctrl, presses these keys one after another, and lets go. Returns the tab on screen
+/// after each press.
+pub(super) fn hold_ctrl_and_press(
+    keys: &[&str],
+    setup: &Setup,
+    cx: &mut VisualTestContext,
+) -> Vec<Option<TabId>> {
     hold_modifiers(Modifiers::control(), cx);
+    let mut shown_after_each_press = Vec::new();
     for key in keys {
         let held = match key.contains("shift") {
             true => ctrl_and_shift(),
             false => Modifiers::control(),
         };
         hold_modifiers(held, cx);
+        wait_a_moment();
         press_keys(key, cx);
-        assert_eq!(setup.find_shown_tab(cx), shown, "{key}");
+        shown_after_each_press.push(setup.find_shown_tab(cx));
     }
+    let shown_before_letting_go = setup.find_shown_tab(cx);
     wait_a_moment();
     hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(setup.find_shown_tab(cx), shown_before_letting_go, "letting go");
+    shown_after_each_press
 }
 
 #[gpui::test]
@@ -759,16 +767,17 @@ fn tabs_are_chosen_in_the_order_you_viewed_them(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
     hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
-    // Further back, in the order they were viewed: 3, 2, 1, 0.
-    hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
-    // Now 0, 3, 2, 1. Shift goes the other way, and after the first comes the last.
-    hold_ctrl_and_press(
+    // Further back, in the order they were viewed: 3, 2, 1, 0. Each press shows its tab.
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[2]), Some(tabs[1]), Some(tabs[0])]);
+    // Now 0, 3, 2, 1: the tabs it passed don't count as viewed. Shift goes the other way, and
+    // after the first comes the last.
+    let shown = hold_ctrl_and_press(
         &["ctrl-tab", "ctrl-shift-tab", "ctrl-shift-tab"],
         &setup,
         cx,
     );
-    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    assert_eq!(shown, [Some(tabs[3]), Some(tabs[0]), Some(tabs[1])]);
     // Going round comes back to where it started.
     hold_ctrl_and_press(&["ctrl-tab"; 4], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
@@ -800,15 +809,15 @@ fn a_tab_never_viewed_comes_last_and_a_closed_one_is_skipped(cx: &mut TestAppCon
     hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
     assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
 
-    // Now 1, background, 0. The one in the background closes during the hold.
+    // Now 1, background, 0. Go to 0, and close the one in the background during the hold.
     hold_modifiers(Modifiers::control(), cx);
-    press_keys("ctrl-tab ctrl-9", cx);
+    press_keys("ctrl-tab ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(others[0]));
+    press_keys("ctrl-9", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
+    // Back from 0, past the closed one, to 1.
     hold_modifiers(ctrl_and_shift(), cx);
     press_keys("ctrl-shift-tab", cx);
-    hold_modifiers(Modifiers::control(), cx);
-    // From the first, past the closed one, to the last.
-    press_keys("ctrl-tab", cx);
     hold_modifiers(Modifiers::none(), cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(others[0]));
+    assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
 }
