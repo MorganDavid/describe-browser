@@ -7,7 +7,7 @@ Written on 18 December 2026, and built the same day on the branch `unloading-idl
 - It first asks the box as if no page played anything. Only if a tab could go are the pages asked, so hidden pages aren't woken every minute.
 - `settings.json` is read by `read_settings_for_unloading_tabs()`, in the box that decides, and live reload gives the result to the browser.
 - The test config keeps at most **3** tabs loaded, not 2, so that the other steps of the checklist are less disturbed. Tests of the checklist that count pages turn unloading off.
-- `requestMediaPlaybackState` wasn't checked by hand with a YouTube video in a hidden view. The checklist step "Keep a playing video loaded" does that.
+- `requestMediaPlaybackState` is checked with real WebKit in `tests/site_mods_in_webkit.rs`: a hidden tab that plays a nearly silent tone stays loaded, and the tab after it goes instead. A YouTube video is only checked by hand, with the checklist step "Keep a playing video loaded".
 
 **The goal: a tab that you haven't looked at for a while gives back its memory, and when you show it again, it comes back where you were.** The core does it by itself, with two settings. Mods can see which tabs are unloaded.
 
