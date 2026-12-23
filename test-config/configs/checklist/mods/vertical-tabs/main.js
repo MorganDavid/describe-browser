@@ -8,10 +8,12 @@ import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import {
   ContextMenu,
+  renderEmptySpaceForWindowButtonsIfInCorner,
   renderWindowDragArea,
   renderWithRightClickMenu,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
+import { getPanelPosition } from "core/panel";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, ListRow, SiteIcon, TextField, TextFieldState } from "core/ui";
@@ -40,7 +42,7 @@ export default class VerticalTabs extends View {
     const shownId = getShownTab()?.id;
     const pinned = this.items.filter((item) => item.pinned);
     const others = this.items.filter((item) => !item.pinned && this.isVisible(item, shownId));
-    return v_flex().size_full()
+    return v_flex().relative().size_full()
       .child(this.renderTopRow())
       .child(v_flex().id("tabs").flex_1().min_h_0().overflow_y_scroll().px(10).pb(10)
         .on_hover((isHovered, cx) => {
@@ -57,12 +59,15 @@ export default class VerticalTabs extends View {
             : this.renderTab(item, item.id === shownId)))))
       .when(this.problem !== "", (panel) => panel.child(
         div().flex_none().px(12).py(8).text_color(getTheme().destructive).child(this.problem)))
-      .child(this.renderBottomBar(canArrange));
+      .child(this.renderBottomBar(canArrange))
+      .children(renderLinesTowardWhatIsBeside());
   }
 
-  /** macOS draws the buttons of the window over the first 80 pixels. */
+  /** Room for the buttons of macOS, while this panel is in their corner. */
   renderTopRow() {
-    return h_flex().flex_none().h(44).pl(80).child(renderWindowDragArea());
+    return h_flex().flex_none().h(44)
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      .child(renderWindowDragArea());
   }
 
   renderBottomBar(canArrange) {
@@ -305,4 +310,22 @@ export default class VerticalTabs extends View {
       cx.notify();
     });
   }
+}
+
+/**
+ * A line on each edge beside the page or a row or column of several, in this panel's outermost
+ * pixel. Not toward another panel, so that two beside each other don't draw two lines. The browser
+ * draws none.
+ */
+function renderLinesTowardWhatIsBeside() {
+  const position = getPanelPosition();
+  if (position?.type !== "docked") return [];
+  const needsLine = (beside) => beside === "pages" || beside === "several";
+  const line = () => div().absolute().bg(getTheme().border);
+  return [
+    needsLine(position.left) && line().top(0).left(0).h_full().w(1),
+    needsLine(position.right) && line().top(0).right(0).h_full().w(1),
+    needsLine(position.top) && line().top(0).left(0).w_full().h(1),
+    needsLine(position.bottom) && line().bottom(0).left(0).w_full().h(1),
+  ].filter(Boolean);
 }

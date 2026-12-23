@@ -12,7 +12,6 @@ use super::{
         FeelOfPanelsAtEdges, PanelAtEdge, StateOfPanelAtEdge, WatcherOfMouseAtEdges,
         WhatIsKnownAboutTheMouse, WhatToDoWithPanelAtEdge,
     },
-    place_along,
     place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge},
     room_for_window_buttons::{Room, make_room, make_room_while_peeking},
     where_mouse_is::ask_where_mouse_is,
@@ -677,7 +676,6 @@ impl WindowLayout {
 
     /// Each at its edge, and over everything that is docked.
     pub(super) fn render_panels_over_pages(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let line_color = self.theme.read(cx).colors().border;
         let feel = &self.at_edges.feel;
         let draw = |peeking: &PanelOverPages| {
             let PanelOverPages { entry, edge, .. } = *peeking;
@@ -694,11 +692,6 @@ impl WindowLayout {
                 EdgeOfWindow::Right => panel.right(beyond_edge),
                 EdgeOfWindow::Top => panel.top(beyond_edge),
                 EdgeOfWindow::Bottom => panel.bottom(beyond_edge),
-            };
-            // Where a docked panel has it: in the first pixel of whatever comes second.
-            let line = match edge.is_at_start() {
-                true => place_along(edge.axis(), length, px(1.)),
-                false => place_along(edge.axis(), px(0.), px(1.)),
             };
             let shadow = BoxShadow {
                 color: hsla(0., 0., 0., feel.darkness_of_shadow * share),
@@ -730,8 +723,7 @@ impl WindowLayout {
                         .size_full()
                         .overflow_hidden()
                         .child(self.render_entry(entry, cx)),
-                )
-                .child(line.bg(line_color));
+                );
             match &peeking.docked_place {
                 None => panel.into_any_element(),
                 Some(place) => PlacedOverArea {
@@ -766,11 +758,7 @@ impl WindowLayout {
         for panel in &self.at_edges.over_pages {
             let room = match &panel.docked_place {
                 Some(place) => place.room,
-                None => panel.edge.is_at_start().then(|| {
-                    let length = self.find_length_at_edge(panel.entry, panel.edge);
-                    let is_at_top = panel.edge == EdgeOfWindow::Top;
-                    make_room_while_peeking(is_at_top.then_some(length))
-                }),
+                None => panel.edge.is_at_start().then(make_room_while_peeking),
             };
             rooms.extend(room.map(|room| (panel.entry, room)));
         }

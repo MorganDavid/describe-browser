@@ -412,7 +412,9 @@ fn connect_boxes(
         | Key::InstalledMods
         | Key::SiteIcons
         | Key::ConfigImages
-        | Key::Downloads => {}
+        | Key::Downloads
+        | Key::Layout
+        | Key::FullScreen => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();

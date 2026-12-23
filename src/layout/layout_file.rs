@@ -163,6 +163,16 @@ impl EdgeOfWindow {
     }
 }
 
+/// What a panel sees at one of its edges.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WhatIsBeside {
+    Pages,
+    /// By its ID.
+    Panel(String),
+    /// A row or column with more than one entry along that edge.
+    Several,
+}
+
 pub(super) enum Shows {
     Split {
         axis: Axis,
@@ -411,6 +421,65 @@ impl LayoutTree {
             self.entries[entry].hidden = hidden;
         }
         answer
+    }
+
+    /// What is beside an entry at one of its edges. `None` where it is at the edge of the
+    /// window. Hidden entries are skipped, unless `include_hidden`. The entry itself may be
+    /// hidden, such as a panel that slides in.
+    pub fn find_what_is_beside(
+        &self,
+        entry: EntryIndex,
+        edge: EdgeOfWindow,
+        include_hidden: bool,
+    ) -> Option<WhatIsBeside> {
+        let counts = |child: EntryIndex| include_hidden || self.takes_space(child);
+        let path = self.find_path_to(entry)?;
+        for pair in path.windows(2).rev() {
+            let Shows::Split { axis, children } = &self.entries[pair[0]].shows else {
+                continue;
+            };
+            if *axis != edge.axis() {
+                continue;
+            }
+            let place = children.iter().position(|&child| child == pair[1])?;
+            let next = match edge.is_at_start() {
+                true => children[..place].iter().rev().find(|&&child| counts(child)),
+                false => children[place + 1..].iter().find(|&&child| counts(child)),
+            };
+            if let Some(&next) = next {
+                return Some(self.describe_side_of(next, edge, include_hidden));
+            }
+        }
+        None
+    }
+
+    /// The part of `entry` that faces back across `edge`.
+    fn describe_side_of(
+        &self,
+        entry: EntryIndex,
+        edge: EdgeOfWindow,
+        include_hidden: bool,
+    ) -> WhatIsBeside {
+        match &self.entries[entry].shows {
+            Shows::Pages => WhatIsBeside::Pages,
+            Shows::Mod(panel) => WhatIsBeside::Panel(panel.id.clone()),
+            Shows::Split { axis, children } => {
+                let children: Vec<_> = match include_hidden {
+                    true => children.clone(),
+                    false => self.visible_among(children),
+                };
+                let facing = match (*axis == edge.axis(), edge.is_at_start()) {
+                    (true, true) => children.last(),
+                    (true, false) => children.first(),
+                    (false, _) if children.len() == 1 => children.first(),
+                    (false, _) => None,
+                };
+                match facing {
+                    Some(&child) => self.describe_side_of(child, edge, include_hidden),
+                    None => WhatIsBeside::Several,
+                }
+            }
+        }
     }
 
     fn find_path_to(&self, entry: EntryIndex) -> Option<Vec<EntryIndex>> {
@@ -1134,6 +1203,56 @@ mod tests {
             }
         }
         assert_eq!(edge_of("a", r#"{ "mod": "a" }"#), None);
+    }
+
+    #[test]
+    fn a_panel_knows_what_is_beside_it_at_each_edge() {
+        use WhatIsBeside::{Pages, Panel, Several};
+        // The Arc config: strips around the page, and a sidebar beside them.
+        let (_, layout) = choose(
+            r#"{ "row": [
+                { "mod": "tabs", "hidden": true },
+                { "column": [
+                    { "mod": "frame", "id": "frame-top" },
+                    { "row": [{ "pages": true }, { "mod": "frame", "id": "frame-right" }] },
+                    { "mod": "frame", "id": "frame-bottom" }
+                ] }
+            ] }"#,
+        );
+        let tree = layout.tree;
+        let beside_with = |id: &str, include_hidden: bool| {
+            let is_it =
+                |entry: &&Entry| matches!(&entry.shows, Shows::Mod(panel) if panel.id == id);
+            let entry = tree.entries.iter().position(|entry| is_it(&entry)).unwrap();
+            let edges = [
+                EdgeOfWindow::Left,
+                EdgeOfWindow::Right,
+                EdgeOfWindow::Top,
+                EdgeOfWindow::Bottom,
+            ];
+            edges.map(|edge| tree.find_what_is_beside(entry, edge, include_hidden))
+        };
+        let beside = |id: &str| beside_with(id, true);
+        let panel = |id: &str| Some(Panel(id.into()));
+        // With hidden ones, as in the file.
+        assert_eq!(beside("tabs"), [None, Some(Several), None, None]);
+        assert_eq!(
+            beside("frame-top"),
+            [panel("tabs"), None, None, Some(Several)]
+        );
+        assert_eq!(
+            beside("frame-right"),
+            [Some(Pages), None, panel("frame-top"), panel("frame-bottom")]
+        );
+        assert_eq!(
+            beside("frame-bottom"),
+            [panel("tabs"), None, Some(Several), None]
+        );
+        // As on screen. A hidden panel itself still knows where it would be, to slide in there.
+        let on_screen = |id: &str| beside_with(id, false);
+        assert_eq!(on_screen("frame-top"), [None, None, None, Some(Several)]);
+        assert_eq!(on_screen("frame-bottom"), [None, None, Some(Several), None]);
+        assert_eq!(on_screen("tabs"), [None, Some(Several), None, None]);
     }
 
     #[test]

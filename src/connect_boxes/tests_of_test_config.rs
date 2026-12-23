@@ -2624,8 +2624,8 @@ fn drag_the_window_by_its_blank_parts(cx: &mut TestAppContext) {
         drag_to(from, BLANK_PART, cx);
     }
     press_keys("cmd-s", cx);
-    assert_eq!(bounds_of("panel address-bar", cx).left(), px(80.));
-    assert!(cx.debug_bounds("window buttons").is_some());
+    // In the corner now, where it leaves room for the buttons itself.
+    assert_eq!(bounds_of("panel address-bar", cx).left(), px(0.));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -3792,4 +3792,113 @@ fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
             "there is no test `{test}`"
         );
     }
+}
+
+/// The browser draws no line between a panel and the page. The mod draws its own, and the edge can
+/// still be dragged, also where the mod draws.
+#[gpui::test]
+fn lines_between_panels_are_drawn_by_mods(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_test_config(cx);
+    let tabs = bounds_of(TABS, cx);
+    let border = cx.update(|_, cx| cx.theme().border);
+    let width = f32::from(tabs.size.width);
+    assert_eq!(color_at(TABS, width - 0.5, 300., cx), border);
+    assert_ne!(color_at(TABS, width - 1.5, 300., cx), border);
+    // No line is drawn over the first pixel of the page, where the browser had one.
+    let page = bounds_of("pages", cx);
+    let at_page = page.origin + point(px(0.5), px(300.));
+    let lines_over_page = cx.update(|window, _| {
+        let (at, thin) = (
+            at_page.scale(window.scale_factor()),
+            px(4.).scale(window.scale_factor()),
+        );
+        let quads = window.painted_quads();
+        let mut quads = quads.iter().filter(|quad| quad.bounds.contains(&at));
+        quads.filter(|quad| quad.bounds.size.width < thin).count()
+    });
+    assert_eq!(lines_over_page, 0);
+    // Pressed on the line that the mod draws.
+    let from = point(tabs.right() - px(0.5), tabs.top() + px(300.));
+    drag_to(from, from + point(px(40.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(40.));
+}
+
+/// A line that a mod draws wider than the browser's reach to drag it. Near the edge a press drags;
+/// further in, the mod gets it.
+#[gpui::test]
+fn a_wide_line_that_a_mod_draws_can_be_dragged_at_its_edge(cx: &mut TestAppContext) {
+    const WIDE_LINE: &str = r#"import { View, div } from "gpui-kit";
+import { getPanelPosition } from "core/panel";
+import { getTheme } from "core/theme";
+export default class WideLine extends View {
+  render() {
+    const { right } = getPanelPosition();
+    return div().relative().size_full()
+      .child(div().id("wide-line").absolute().top(0).right(0).h_full().w(5).bg(getTheme().primary)
+        .on_mouse_down("left", () => console.log(`pressed beside ${right}`)));
+  }
+}"#;
+    let layout = r#"{ "row": [{ "mod": "side", "size": 200 }, { "pages": true }] }"#;
+    let (setup, cx) = open_with(Some(layout), &[("side", WIDE_LINE)], cx);
+    let side = bounds_of("panel side", cx);
+    setup.take_problems();
+    let inside_reach = point(side.right() - px(2.), px(100.));
+    drag_to(inside_reach, inside_reach + point(px(30.), px(0.)), cx);
+    assert_eq!(bounds_of("panel side", cx).size.width, px(230.));
+    assert!(
+        setup
+            .take_problems()
+            .iter()
+            .all(|said| !said.contains("pressed"))
+    );
+    let side = bounds_of("panel side", cx);
+    click(point(side.right() - px(4.5), px(100.)), cx);
+    assert_eq!(bounds_of("panel side", cx).size.width, px(230.));
+    let said = setup.take_problems();
+    assert!(
+        said.iter()
+            .any(|said| said.ends_with("pressed beside pages")),
+        "{said:?}"
+    );
+}
+
+/// The space from the component library is there only while the panel is in the top left corner,
+/// and the window isn't in full screen.
+#[gpui::test]
+fn the_empty_space_for_window_buttons_is_only_in_their_corner(cx: &mut TestAppContext) {
+    const BAR: &str = r#"import { View, div } from "gpui-kit";
+import { renderEmptySpaceForWindowButtonsIfInCorner } from "core/component-library";
+import { Image } from "core/ui";
+export default class Bar extends View {
+  render() {
+    return div().flex().size_full()
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      .child(Image.new("marker.svg").size(16));
+  }
+}"#;
+    let layout = r#"{ "row": [
+        { "mod": "vertical-tabs", "size": 200 },
+        { "column": [{ "mod": "bar", "size": 44 }, { "pages": true }] }
+    ] }"#;
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", layout);
+    write_mod_in(&folder, "bar", BAR);
+    let marker = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#;
+    folder.write("setup/configs/test/images/marker.svg", marker);
+    let (setup, cx) = open_in(folder, cx);
+    let marker = |cx: &mut VisualTestContext| {
+        let marker = cx.debug_bounds("image marker.svg").unwrap();
+        marker.left() - bounds_of("panel bar", cx).left()
+    };
+    assert_eq!(marker(cx), px(0.));
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of("panel bar", cx).left(), px(0.));
+    assert_eq!(marker(cx), px(80.));
+    cx.update(|window, _| {
+        window.toggle_fullscreen();
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert_eq!(marker(cx), px(0.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

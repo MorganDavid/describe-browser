@@ -97,6 +97,27 @@ Give a new data mod a name of its own, so that it can't read another one's data 
 
 `layout.json` has the whole window, so what you leave out of it is gone. `shortcuts.json` is different: the keys of the browser and of app mods work also without a line there.
 
+### Lines between panels
+
+The browser draws no line between panels, or between a panel and the page. A mod draws its own, so it decides their colour and width, or that there are none. Dragging an edge still resizes, also over a line that the mod draws: the browser takes presses within 3 pixels of the edge.
+
+`getPanelPosition()` from `core/panel` says what is beside the panel at each edge, so that the line is on the right side wherever `layout.json` puts it:
+
+- `{ type: "docked", left, right, top, bottom }`. Each is `"pages"`, the ID of another panel, `"several"` for a row or column, or `null` at the edge of the window. Hidden panels are skipped: it is what is on screen. `getPanelPosition({ includeHidden: true })` counts them, as in `layout.json`, such as to show a button for a hidden panel beside it.
+- `{ type: "floating" }` or `{ type: "inTab" }`, which have no lines.
+
+Draw it absolute, in the panel's outermost pixel, so that nothing in it moves. Give the panel `.relative()`:
+
+```js
+const { right } = getPanelPosition() ?? {};
+return div().relative().size_full()
+  .child(/* the panel */)
+  .when(Boolean(right), (panel) =>
+    panel.child(div().absolute().top(0).right(0).h_full().w(1).bg(getTheme().border)));
+```
+
+If two panels are beside each other and both draw a line toward the other, there are two. Let one of them draw it.
+
 ### Show a hidden panel when the mouse is at its edge
 
 Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its `mod`. While it is hidden, such as by `showOrHidePanel`, it slides in over the page when the mouse is at its side of the window, or goes past it.
@@ -133,11 +154,12 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. And `renderWindowDragArea`, to move the window.
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
-- `core/panel`: `closeFloatingPanel`.
+- `core/panel`: `closeFloatingPanel`, and `getPanelPosition`: what is beside the panel at each edge.
+- `core/window`: `isFullScreen`.
 - `core/setup-folder`: the full path of the setup folder, to show or copy it.
 - `gpui-kit`, `gpui-base`: elements and styles.
 
@@ -285,17 +307,19 @@ Icon.new("loader-circle").rotates(this.isLoading)
 
 ### The top of the window
 
-There is no title bar. macOS draws its red, yellow and green buttons over **the top left 80 × 44 pixels of the window**. They can't be moved, and a click there never reaches a mod. `shot` shows them, so look whether something is under them.
+There is no title bar. macOS draws its red, yellow and green buttons over the top left corner of the window, **80 × 44 pixels**, in the middle of a row 44 pixels high. They can't be moved, and macOS gets the clicks on them. Around them, the corner belongs to whatever is there: the mod draws behind the buttons and gets the clicks beside them. In full screen, macOS hides them. `shot` shows them, so look whether something is under them.
 
-- **A high panel in that corner**, such as a list of tabs at the left, keeps it empty itself. It can use the rest of that row. Start its `render()` with:
+- **Every panel at the top**, a bar or a high list of tabs, starts its top row with `renderEmptySpaceForWindowButtonsIfInCorner()` from `core/component-library`. It is 80 pixels wide while the panel is in the corner, and nothing when a panel at its left or above it is shown, or in full screen. Dragging it moves the window. Never write `.pl(80)` instead: it is wrong in full screen and when the panel beside it is hidden.
 
   ```js
-  h_flex().flex_none().h(44).pl(80)
+  h_flex().flex_none().h(44)
+    .child(renderEmptySpaceForWindowButtonsIfInCorner())
     // Buttons of yours go here.
     .child(renderWindowDragArea())
   ```
-- **A low bar** (at most 60 pixels high, with something below it) and **the page** need nothing: the browser moves them out of the way.
-- **`renderWindowDragArea()`** from `core/component-library` is the blank part that the user drags to move the window. Nothing else moves it, besides the corner itself. It fills what is left of a row. Put nothing in it.
+- **A narrow panel in the corner**, such as a strip of icons 50 pixels wide, gets the space too, so it is pushed wider. Give it a top row that is empty, or nothing at the top that matters.
+- **The page** in the corner has the buttons over it. The website can't avoid them.
+- **`renderWindowDragArea()`** from `core/component-library` is the blank part that the user drags to move the window. Nothing else moves it. It fills what is left of a row. Put nothing in it.
 - **To move the window with every blank part of a panel**, also the margins, put one behind everything, as the first child of a `.relative()` panel. A press also reaches what is behind, so everything that isn't blank must stop it: each tab, button, text field and menu row, or a `div` around it. Use only this one then, because two on top of each other undo a double-click.
 
   ```js
