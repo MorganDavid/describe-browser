@@ -1,7 +1,8 @@
 //! Knows how everything in the window is coloured, and with what font. It is the only
 //! box that understands theme files and works out colours. What it decides reaches
 //! gpui-component, and through that gpui-base, so that their parts follow too. See
-//! plans/14-themes-plan.md.
+//! plans/14-themes-plan.md. It shows the light or the dark theme as macOS does, unless a
+//! mod chose one.
 
 mod choose_themes;
 mod colors;
@@ -12,12 +13,21 @@ pub use colors::{Color, Colors};
 pub use theme_file::{Font, LoadedTheme};
 
 use crate::reactivity::{Key, publish};
-use gpui::{App, Context, SharedString};
+use gpui::{App, Context, SharedString, Window, WindowAppearance};
 use gpui_component::{ThemeConfig, ThemeMode};
 use std::rc::Rc;
 
+/// What is shown: the light theme or the dark one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Appearance {
+    Light,
+    Dark,
+}
+
+/// What a mod chose. `System` shows what macOS shows, and follows it when it changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppearanceChoice {
+    System,
     Light,
     Dark,
 }
@@ -26,22 +36,30 @@ pub enum Appearance {
 /// again when [`Key::Theme`] is published.
 pub struct Theme {
     themes: ChosenThemes,
-    appearance: Appearance,
+    appearance_choice: AppearanceChoice,
+    system_appearance: Appearance,
 }
 
 impl Theme {
-    /// Starts light, with the standard themes. Needs `gpui_component::init` first.
-    pub fn new(cx: &mut App) -> Self {
+    /// Starts with the standard themes, following macOS in `window`, also when it
+    /// changes. Needs `gpui_component::init` first.
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe_window_appearance(window, |theme, window, cx| {
+            let system_appearance = understand_window_appearance(window.appearance());
+            theme.follow_system_appearance(system_appearance, cx);
+        })
+        .detach();
         let this = Self {
             themes: ChosenThemes::standard(),
-            appearance: Appearance::Light,
+            appearance_choice: AppearanceChoice::System,
+            system_appearance: understand_window_appearance(window.appearance()),
         };
         color_components(this.shown(), cx);
         this
     }
 
     fn shown(&self) -> &LoadedTheme {
-        match self.appearance {
+        match self.appearance() {
             Appearance::Light => &self.themes.light,
             Appearance::Dark => &self.themes.dark,
         }
@@ -55,13 +73,33 @@ impl Theme {
         &self.shown().font
     }
 
+    /// What is shown: the choice, or what macOS shows if the choice is `System`.
     pub fn appearance(&self) -> Appearance {
-        self.appearance
+        decide_shown_appearance(self.appearance_choice, self.system_appearance)
     }
 
-    pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
-        if self.appearance != appearance {
-            self.appearance = appearance;
+    pub fn appearance_choice(&self) -> AppearanceChoice {
+        self.appearance_choice
+    }
+
+    /// Publishes whenever the choice changed, even if the colours stay, so that whatever
+    /// shows the choice is drawn again.
+    pub fn choose_appearance(
+        &mut self,
+        appearance_choice: AppearanceChoice,
+        cx: &mut Context<Self>,
+    ) {
+        if self.appearance_choice != appearance_choice {
+            self.appearance_choice = appearance_choice;
+            self.show_change(cx);
+        }
+    }
+
+    /// When macOS changed. It only shows if the choice is `System`.
+    fn follow_system_appearance(&mut self, system_appearance: Appearance, cx: &mut Context<Self>) {
+        let shown_before = self.appearance();
+        self.system_appearance = system_appearance;
+        if self.appearance() != shown_before {
             self.show_change(cx);
         }
     }
@@ -76,6 +114,25 @@ impl Theme {
     fn show_change(&self, cx: &mut Context<Self>) {
         color_components(self.shown(), cx);
         publish(Key::Theme, cx);
+    }
+}
+
+fn decide_shown_appearance(
+    appearance_choice: AppearanceChoice,
+    system_appearance: Appearance,
+) -> Appearance {
+    match appearance_choice {
+        AppearanceChoice::System => system_appearance,
+        AppearanceChoice::Light => Appearance::Light,
+        AppearanceChoice::Dark => Appearance::Dark,
+    }
+}
+
+/// Vibrant ones are only how macOS draws its own parts.
+fn understand_window_appearance(window_appearance: WindowAppearance) -> Appearance {
+    match window_appearance {
+        WindowAppearance::Light | WindowAppearance::VibrantLight => Appearance::Light,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark => Appearance::Dark,
     }
 }
 

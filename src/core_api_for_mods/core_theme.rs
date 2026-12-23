@@ -3,7 +3,7 @@
 use super::{Caller, read_types_inside_module, with_app};
 use crate::{
     reactivity::{Key, read},
-    theme::{Appearance, Theme},
+    theme::{Appearance, AppearanceChoice, Theme},
 };
 use gpui::{Entity, WeakEntity};
 use gpui_shell::{HostError, HostModule, HostObject, HostResult, HostValue};
@@ -27,13 +27,24 @@ pub(super) fn make_core_theme(caller: Caller) -> HostModule {
                 })
             }
         })
+        .function("getAppearanceChoice", {
+            let theme = caller.theme.clone();
+            move |_| {
+                read_theme(&theme, |theme| match theme.appearance_choice() {
+                    AppearanceChoice::System => "system".into(),
+                    AppearanceChoice::Light => "light".into(),
+                    AppearanceChoice::Dark => "dark".into(),
+                })
+            }
+        })
         .function("setAppearance", move |arguments| {
-            let appearance = match arguments.value(0)?.as_str() {
-                Some("light") => Appearance::Light,
-                Some("dark") => Appearance::Dark,
+            let appearance_choice = match arguments.value(0)?.as_str() {
+                Some("system") => AppearanceChoice::System,
+                Some("light") => AppearanceChoice::Light,
+                Some("dark") => AppearanceChoice::Dark,
                 _ => {
                     return Err(HostError::new(
-                        "setAppearance() needs \"light\" or \"dark\"",
+                        "setAppearance() needs \"system\", \"light\" or \"dark\"",
                     ));
                 }
             };
@@ -43,7 +54,9 @@ pub(super) fn make_core_theme(caller: Caller) -> HostModule {
                 // Every mod is drawn again, which can't happen while one runs.
                 cx.defer(move |cx| {
                     theme
-                        .update(cx, |theme, cx| theme.set_appearance(appearance, cx))
+                        .update(cx, |theme, cx| {
+                            theme.choose_appearance(appearance_choice, cx)
+                        })
                         .ok();
                 });
                 Ok(HostValue::Null)

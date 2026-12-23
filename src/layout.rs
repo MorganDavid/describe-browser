@@ -1615,7 +1615,7 @@ mod tests {
         let (view, cx) = cx.add_window_view(|window, cx| {
             let browser = cx.new(|cx| Browser::new(engine, events, |_| {}, window, cx));
             let problems = cx.new(|_| ProblemList::new("/setup".into(), |_| {}));
-            let theme = cx.new(|cx| Theme::new(cx));
+            let theme = cx.new(|cx| Theme::new(window, cx));
             let installed = cx.new(|_| InstalledMods::default());
             let mut view = WindowLayout::new(browser, problems, theme, installed, window, cx);
             show_layout(&mut view, layout, cx);
