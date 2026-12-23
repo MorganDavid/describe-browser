@@ -418,12 +418,16 @@ fn the_bar_shows_the_sites_of_the_terminal_and_the_cross_removes_them(cx: &mut T
     let place = cx.debug_bounds("terminal main").unwrap();
     assert_eq!(shell.bottom(), place.bottom());
     assert!(text_of_bar(cx).is_empty());
+    assert!(cx.debug_bounds("icon of the connections of terminal main").is_some());
+    assert!(cx.debug_bounds("no connections of terminal main").is_some());
 
     allow(&setup, "https://github.com/*", HowLong::Always, cx);
     allow(&setup, "http://localhost/*", HowLong::ForAWhile, cx);
     assert_eq!(text_of_bar(cx), ["https://github.com/*", "http://localhost/*"]);
     assert!(cx.debug_bounds("site https://github.com/* of terminal second").is_none());
-    // The bar was blank and as high, so the shell doesn't move.
+    assert!(cx.debug_bounds("no connections of terminal main").is_none());
+    assert!(cx.debug_bounds("icon of the connections of terminal main").is_some());
+    // The bar was as high with its words, so the shell doesn't move.
     let bar_with_sites = cx.debug_bounds("sites of terminal main").unwrap();
     assert_eq!(bar_with_sites.size.height, bar.size.height);
     assert_eq!(cx.debug_bounds("fake shell").unwrap().top(), shell.top());
