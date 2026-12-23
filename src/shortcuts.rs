@@ -21,7 +21,7 @@ use std::{collections::BTreeMap, rc::Rc};
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
 /// whole kinds of actions, whatever their keys are.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = change_browse, no_json)]
+#[action(namespace = describe_browser, no_json)]
 struct RunShortcut {
     /// The [`Shortcuts`] it belongs to.
     owner: EntityId,

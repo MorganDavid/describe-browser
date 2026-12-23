@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 # Not in this repository: an agent started in there would also read our AGENTS.md
 # and source, which someone who only uses the browser doesn't have.
-trial_configs_folder="$HOME/.config/change-browse-trial-configs"
+trial_configs_folder="$HOME/.config/describe-browser-trial-configs"
 
 name=${1-}
 case "$name" in

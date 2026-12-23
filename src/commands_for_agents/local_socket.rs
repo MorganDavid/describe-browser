@@ -177,7 +177,7 @@ fn find_socket(setup_folder: &Path) -> Result<PathBuf> {
     let real_path = fs::canonicalize(setup_folder)
         .or_else(|_| std::path::absolute(setup_folder))
         .context("could not find the setup folder")?;
-    let parent = find_private_folder()?.join("change-browse");
+    let parent = find_private_folder()?.join("describe-browser");
     match DirBuilder::new().mode(0o700).create(&parent) {
         Err(error) if error.kind() != ErrorKind::AlreadyExists => {
             return Err(error).with_context(|| format!("could not create {}", parent.display()));

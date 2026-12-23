@@ -659,7 +659,7 @@ fn set_up(connection: &mut Connection, owner: &Owner) -> Result<()> {
     let steps = owner.steps();
     if version > steps.len() {
         bail!(
-            "{} was saved by a newer version of change-browse, and this one can't read it",
+            "{} was saved by a newer version of Describe, and this one can't read it",
             owner.describe()
         );
     }
@@ -1215,7 +1215,7 @@ mod tests {
         let before = fs::read(&file).unwrap();
         let (storage, _) = open(&folder);
         let error = save(&storage, "notes", None, json!({})).unwrap_err();
-        assert!(error.contains("newer version of change-browse"), "{error}");
+        assert!(error.contains("newer version of Describe"), "{error}");
         assert_eq!(fs::read(&file).unwrap(), before);
     }
 }

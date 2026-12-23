@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes a release of the version in Cargo.toml: tests, builds, signs with your Developer ID,
-# notarises, and leaves target/release/change-browse.dmg. With --publish, it also publishes
+# notarises, and leaves target/release/Describe.dmg. With --publish, it also publishes
 # it as a GitHub release, with its section of CHANGELOG.md as the notes, and makes the tag.
 # .github/workflows/release.yml runs it with --publish when you push to the branch release.
 #
@@ -28,8 +28,8 @@ signing_identity="Developer ID Application"
 notary_keychain_profile=change-browse-notary
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 tag="v$version"
-app="$project/target/release/change-browse.app"
-disk_image="$project/target/release/change-browse.dmg"
+app="$project/target/release/Describe.app"
+disk_image="$project/target/release/Describe.dmg"
 
 stop() {
     echo "stopped: $1" >&2
@@ -105,7 +105,7 @@ commit=$(git rev-parse HEAD)
 # 2. Unit tests. tests/site_mods_in_webkit.rs opens the real browser, so you run it locally.
 
 say_which_step_this_is "Unit tests"
-cargo test --locked --bin change-browse
+cargo test --locked --bin describe-browser
 cargo test --locked --test pinned_versions
 
 # 3. Build, with the ad blocker and TypeScript, and 4. the version, which make-app.sh sets.
@@ -128,7 +128,7 @@ codesign --verify --strict --verbose=2 "$app"
 say_which_step_this_is "Starting the signed program"
 mkdir "$temporary_folder/empty-setup-folder"
 exit_code=0
-"$app/Contents/MacOS/change-browse" check --config "$temporary_folder/empty-setup-folder" \
+"$app/Contents/MacOS/describe-browser" check --config "$temporary_folder/empty-setup-folder" \
     >/dev/null 2>&1 || exit_code=$?
 if [ "$exit_code" -gt 2 ]; then
     stop "the signed program didn't start (exit code $exit_code). Is macos/entitlements.plist missing something?"
@@ -141,7 +141,7 @@ mkdir "$temporary_folder/disk-image-contents"
 cp -R "$app" "$temporary_folder/disk-image-contents/"
 ln -s /Applications "$temporary_folder/disk-image-contents/Applications"
 rm -f "$disk_image"
-hdiutil create -quiet -volname change-browse -srcfolder "$temporary_folder/disk-image-contents" \
+hdiutil create -quiet -volname Describe -srcfolder "$temporary_folder/disk-image-contents" \
     -format UDZO "$disk_image"
 codesign --force --timestamp --sign "$signing_identity" "$disk_image"
 
@@ -174,7 +174,7 @@ say_which_step_this_is "Checking it as another Mac would"
 spctl --assess --type open --context context:primary-signature --verbose "$disk_image"
 mkdir "$mounted_disk_image"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mounted_disk_image" "$disk_image"
-spctl --assess --type execute --verbose=2 "$mounted_disk_image/change-browse.app"
+spctl --assess --type execute --verbose=2 "$mounted_disk_image/Describe.app"
 hdiutil detach -quiet "$mounted_disk_image"
 rmdir "$mounted_disk_image"
 

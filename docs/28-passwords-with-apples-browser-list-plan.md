@@ -177,7 +177,7 @@ A button that downloads the extension from Apple's page in the store, checks its
 **Done when** the request is accepted. After a macOS update, this shows whether we are in:
 
 ```sh
-grep -c dev.changebrowse.browser /System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariCore.framework/Versions/A/Resources/ExtensionDistributionInformation.json
+grep -c com.describebrowser.browser /System/Volumes/Preboot/Cryptexes/OS/System/Library/PrivateFrameworks/SafariCore.framework/Versions/A/Resources/ExtensionDistributionInformation.json
 ```
 
 Then the panel must show "Suggested" on a real login page.

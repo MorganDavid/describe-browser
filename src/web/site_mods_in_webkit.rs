@@ -571,7 +571,7 @@ type Done = DynBlock<dyn Fn(*mut NSError)>;
 
 /// Without these, WebKit would do it by itself.
 fn refuse(done: &Done) {
-    let error = NSError::new(1, ns_string!("change-browse"));
+    let error = NSError::new(1, ns_string!("describe-browser"));
     done.call((Retained::as_ptr(&error).cast_mut(),));
 }
 
@@ -678,7 +678,7 @@ define_class!(
             _context: &WKWebExtensionContext,
             done: &DynBlock<dyn Fn(*mut NSImage, *mut NSError)>,
         ) {
-            let error = NSError::new(1, ns_string!("change-browse"));
+            let error = NSError::new(1, ns_string!("describe-browser"));
             done.call((ptr::null_mut(), Retained::as_ptr(&error).cast_mut()));
         }
     }

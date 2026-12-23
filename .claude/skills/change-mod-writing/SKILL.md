@@ -1,9 +1,9 @@
 ---
 name: change-mod-writing
-description: How to change the change-browse browser by editing its setup folder. Use when asked to change how the browser looks or behaves, such as its tab list, address bar, colours or font, to add, change or turn off a keyboard shortcut or menu item, to show something in a panel, a box over the page or a whole tab, to move, resize, hide or remove parts of the window, to show a picture or logo, or buttons made of pictures, to change the search engine or where downloads go, to change, hide or block something on websites, or to create, edit or debug a mod.
+description: How to change the Describe browser by editing its setup folder. Use when asked to change how the browser looks or behaves, such as its tab list, address bar, colours or font, to add, change or turn off a keyboard shortcut or menu item, to show something in a panel, a box over the page or a whole tab, to move, resize, hide or remove parts of the window, to show a picture or logo, or buttons made of pictures, to change the search engine or where downloads go, to change, hide or block something on websites, or to create, edit or debug a mod.
 ---
 
-# Changing the change-browse browser
+# Changing the Describe browser
 
 `AGENTS.md`, beside this file, lists every file to edit or look up. Read it first.
 
@@ -15,7 +15,7 @@ There are three types:
 - `data`: keeps data and reacts to events. Never draws.
 - `site`: changes websites. It is a web extension, the only type with HTML and CSS.
 
-All changes go in the **setup folder**: the one given with `--config`, or `~/.config/change-browse/`. This file and `AGENTS.md` are in it, and paths here start there. In it, every change goes in the **config in use**, `configs/<config>/`, which `settings.json` names. `<config>` below always means that one. Built-in themes, the shortcuts of the browser, and the code behind links to app mods come from the app. `reference/` has copies of those to look at. The browser writes it again at every start, so never edit it.
+All changes go in the **setup folder**: the one given with `--config`, or `~/.config/describe-browser/`. This file and `AGENTS.md` are in it, and paths here start there. In it, every change goes in the **config in use**, `configs/<config>/`, which `settings.json` names. `<config>` below always means that one. Built-in themes, the shortcuts of the browser, and the code behind links to app mods come from the app. `reference/` has copies of those to look at. The browser writes it again at every start, so never edit it.
 
 ## Always work like this
 
@@ -33,7 +33,7 @@ Don't restart the browser, open a second one, capture the screen or read the bro
 The browser must be open. Your shell may forget variables, so begin **every** command with the first line:
 
 ```sh
-browser=$(ps -axo comm= | grep -m1 'change-browse.app/Contents/MacOS/change-browse$')
+browser=$(ps -axo comm= | grep -m1 'Describe.app/Contents/MacOS/describe-browser$')
 "$browser" check --config <setup folder>
 ```
 
@@ -412,7 +412,7 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 - A mod that froze twice stays stopped until you save it.
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
 - If the window can't be used any more, the user can choose **Mods → Restart in Safe Mode**. Their files and data stay.
-- If the browser crashed or acts strangely, read `~/Library/Logs/change-browse/`: `browser.log` has what it said lately, and `crash-<time>.txt` what it was doing when it crashed. Never edit these files.
+- If the browser crashed or acts strangely, read `~/Library/Logs/describe-browser/`: `browser.log` has what it said lately, and `crash-<time>.txt` what it was doing when it crashed. Never edit these files.
 
 ## Not possible yet
 

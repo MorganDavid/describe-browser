@@ -1,5 +1,5 @@
 #!/bin/sh
-# Downloads the TypeScript checker that `change-browse check` uses, once, and
+# Downloads the TypeScript checker that `describe-browser check` uses, once, and
 # prints the folder it is in. Mods don't need it to run.
 set -eu
 cd "$(dirname "$0")"
