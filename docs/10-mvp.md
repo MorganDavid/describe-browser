@@ -13,7 +13,9 @@ It is three mods and the smallest core that supports them. Where this document a
 | **`vertical-tabs` mod** | Address field, tab list, switch, close |
 | **`browser-view` mod** | Shows the current tab's page |
 
-**Not included:** data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened and are lost when you quit.
+**Not included:** data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened.
+
+**Nothing is saved.** Everything is in memory: tabs, mod state, cookies and logins. Quitting gives you a clean start. The only files the MVP reads are the mods themselves.
 
 ## The stages
 
@@ -41,7 +43,7 @@ Sizes are rough guesses: **S** is a day or two, **M** is several days to two wee
 **Build**
 - Install Rust. Full Xcode isn't needed.
 - A Rust project in this repository that opens an empty GPUI window.
-- Run it as a real `.app` with a fixed bundle ID, because WebKit's storage location depends on it.
+- Run it as a real `.app` with a fixed bundle ID, because WebKit's storage location will depend on it once we start saving data.
 - Pin one GPUI version that has the `NativeView` click fix **and** works with gpui-shell. Add both now, even though gpui-shell isn't used until stage 4.
 
 **Done when** one command builds and opens the window, with GPUI, `NativeView` and gpui-shell all compiling together.
@@ -54,11 +56,12 @@ Sizes are rough guesses: **S** is a day or two, **M** is several days to two wee
 - A `WKWebView`, called directly from Rust, shown through `NativeView` in the right-hand part of the window.
 - An empty GPUI panel on the left, where the sidebar will go.
 - One fixed address.
+- WebKit's in-memory data store (`nonPersistentDataStore`), shared by all pages, so no cookies or site data are written to disk.
 
 **Done when**
 - The page loads, scrolls, plays video and accepts typing.
 - Resizing the window keeps the page in the right place.
-- You can sign in to a site, quit, reopen and still be signed in.
+- You can sign in to a site and stay signed in until you quit. After reopening, you are signed out.
 
 **If it fails:** run GPUI's own `native_view` example and compare.
 
@@ -106,7 +109,7 @@ flowchart LR
 - Live pages are kept separately, matched by tab ID. Mods get plain data, never the page.
 - Tabs are in Rust rather than a data mod because WebKit needs an immediate answer when a site opens a new window, and because a broken mod must not lose your tabs.
 
-**Does this need storage first?** No. Nothing in the MVP has to outlive the app except your logins, and WebKit saves cookies and site data itself. Saving tabs comes with SQLite after the MVP. Only the store will need to change: it will load tabs at startup and save after each change. `useTabs()` and every mod stay the same.
+**Does this need storage first?** No. The MVP saves nothing, so the list in memory is enough. When SQLite comes later, the store will load tabs at startup and save after each change. `useTabs()` and every mod stay the same.
 
 **Done when**
 - You can switch between five real sites without any of them reloading, and closing one shows another.
@@ -201,6 +204,7 @@ export default class Window extends View {
 
 ## Rules while building
 
+- **No saving.** No SQLite, settings file, `kv` or tab list on disk. If a mod needs to remember something, it keeps it on `this` and loses it on reload.
 - **No features in Rust.** If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. Stage 2's temporary menu is the one exception, and stage 7 removes it.
 - **Finish each stage's checks before starting the next.**
 - **Commit at the end of each stage**, so there is always a working version to return to.
@@ -209,7 +213,7 @@ export default class Window extends View {
 ## After the MVP
 
 1. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
-2. **Saving to SQLite:** first the tab store, so tabs survive quitting, then databases for data mods.
+2. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods.
 3. **`organizer`**, so order and folders are kept.
 4. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
 5. Dragging, then horizontal tabs.
