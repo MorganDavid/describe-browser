@@ -49,3 +49,5 @@ When implementing: make a worktree with a feature name outside of the repo in de
 
 # Mod Philosphy
 Mods are first class citizens. All functionality should go through mods where possible. This gives the user the most power to edit their browser however they want. Avoid hard coding anything in Rust, especially UI.
+
+Every shortcut, from a key or a mouse button, goes through the shortcuts box (`src/shortcuts.rs`) and `shortcuts.json`. Never bind input anywhere else.
