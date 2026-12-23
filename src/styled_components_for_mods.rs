@@ -10,8 +10,8 @@ mod icons;
 mod inputs;
 mod list_row;
 mod panel_header;
+mod rotating_icon;
 mod site_icon;
-mod turning_icon;
 
 pub use icons::Icons;
 pub use inputs::is_text_field_focused;
@@ -69,6 +69,7 @@ pub fn make_components_for_mods() -> FrozenComponentRegistry {
                 .with_initializer(gpui_component::init);
         components.register(buttons::describe_button())?;
         components.register(buttons::describe_icon_button())?;
+        components.register(rotating_icon::describe_icon())?;
         components.register(list_row::describe_list_row())?;
         components.register(site_icon::describe_site_icon())?;
         components.register_state(inputs::describe_state_of_text_field())?;

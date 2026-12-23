@@ -88,6 +88,6 @@ New ones:
 
 Try it after step 2, with a real trackpad and a release build. Then, in this order:
 
-1. **The reload icon.** It causes most of the drawing that is left: the panel with the address bar is drawn again in every frame. Turn it without drawing that panel, or start it only if a page takes longer than a moment.
+1. **The reload icon.** It causes most of the drawing that is left: the panel with the address bar is drawn again in every frame. Turn it without drawing that panel, or start it only if a page takes longer than a moment. **Done:** see [Animations](24-animations-plan.md).
 2. **The burst from WebKit.** Handle all its changes for one frame together, instead of one at a time.
 3. **WebKit itself.** If the main thread is free and it still stutters, our drawing isn't the cause. Compare with the same page in an empty window that has only a `WKWebView`.

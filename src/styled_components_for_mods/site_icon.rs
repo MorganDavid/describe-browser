@@ -27,9 +27,12 @@ pub(super) fn describe_site_icon() -> ComponentDescriptor {
          it is the first letter of the website. You never load or save anything, and the view \
          draws again by itself. It is 16 × 16; `.size(20)` makes it larger.",
         &["url"],
-        |arguments| MadeSiteIcon {
-            url: arguments[0].clone(),
+        |arguments| {
+            Ok(MadeSiteIcon {
+                url: arguments[0].clone(),
+            })
         },
+        Vec::new(),
         draw_site_icon,
     )
 }

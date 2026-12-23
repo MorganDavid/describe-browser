@@ -201,6 +201,15 @@ impl FakeWeb {
         self.send(PageEvent::Changed(tab), cx);
     }
 
+    /// Until it has a title.
+    pub fn start_to_load(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
+        self.with_page(tab, |page| {
+            page.url = url.into();
+            page.is_loading = true;
+        });
+        self.send(PageEvent::Changed(tab), cx);
+    }
+
     pub fn set_url(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
         self.with_page(tab, |page| page.url = url.into());
         self.send(PageEvent::Changed(tab), cx);

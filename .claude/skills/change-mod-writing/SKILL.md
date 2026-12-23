@@ -120,7 +120,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 
 ### Modules for view mods only
 
-- `core/ui`: `Button`, `IconButton`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
+- `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
 - `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. And `renderWindowDragArea`, to move the window.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
@@ -236,6 +236,14 @@ export default class BookmarksList extends View {
 - A menu, also on right-click: copy `renderWithMenu` from `vertical-tabs`.
 - The top left corner of the window is taken: see "The top of the window".
 - `SiteIcon` needs the full address of the page. Never load icons from a website or a service.
+
+### Rotating an icon
+
+To make an icon rotate, add `.rotates(isOn)` to an `Icon` or `IconButton`. It rotates while `isOn` is true, then slows down and stops upright. Only icons can rotate, not text, buttons or boxes. Don't use a timer for it.
+
+```js
+Icon.new("loader-circle").rotates(this.isLoading)
+```
 
 ### The top of the window
 

@@ -330,13 +330,19 @@ const STEPS = [
     id: "the_reload_button_turns_while_a_page_loads",
     title: "See the reload button turn",
     todo: "Open a large website, such as theguardian.com, and press the reload button in the address bar. Press it again while it turns.",
-    expected: "The arrow speeds up gently and turns until the page has loaded. Then it slows down and stops upright, without a jump.",
+    expected: "The arrow turns evenly until the page has loaded. Then it slows down and stops upright, without a jump.",
   },
   {
     id: "buttons_work_in_another_mod",
     title: "Use the buttons of the address bar somewhere else",
     todo: "Press Cmd+Shift+B to hide the address bar. Try the small buttons in the panel on the right, and then “Reload” beside them.",
     expected: "Back, forward, reload, new tab and downloads work as in the address bar. “Reload” is a changed copy: it has words, and is grey while the page loads.",
+  },
+  {
+    id: "a_mod_shows_that_it_is_busy",
+    title: "See an icon turn in another mod",
+    todo: "In the panel with the small buttons, click the round icon after the downloads button. Click it again, and once more before it stops.",
+    expected: "It turns evenly. Then it slows down and stops upright. If you click while it slows down, it turns on from where it is.",
   },
   {
     id: "cancel_a_running_download",

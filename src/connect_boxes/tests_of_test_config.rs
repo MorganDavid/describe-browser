@@ -1361,7 +1361,12 @@ pub(super) fn watch_for(milliseconds: u64, cx: &mut VisualTestContext) -> bool {
     still_moves
 }
 
-/// How it moves is tested in turning_icon.rs.
+const TURNING: &str = "turning icons/rotate-cw.svg";
+const LANDING: &str = "landing icons/rotate-cw.svg";
+const STILL: &str = "still icons/rotate-cw.svg";
+
+/// How it moves is tested in rotating_icon.rs. No frame is asked for meanwhile, so this looks at
+/// which part of its motion is drawn.
 #[gpui::test]
 fn the_reload_button_turns_while_a_page_loads(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
@@ -1369,16 +1374,42 @@ fn the_reload_button_turns_while_a_page_loads(cx: &mut TestAppContext) {
     setup.web.set_title(first, "Ready", cx);
     watch_for(2000, cx);
     assert!(!watch_for(100, cx));
+    assert!(cx.debug_bounds(STILL).is_some());
+    assert!(cx.debug_bounds(TURNING).is_none());
     setup.web.pages_keep_loading.set(true);
     open_new_tabs(1, cx);
-    assert!(watch_for(5000, cx));
+    watch_for(5000, cx);
+    assert!(cx.debug_bounds(TURNING).is_some());
     // It can be pressed meanwhile.
     let tab = newest_tab(&setup);
     click_in("panel address-bar", 86., 22., cx);
     assert_eq!(setup.web.calls(tab).last().unwrap(), "reload");
     setup.web.set_title(tab, "Ready", cx);
-    assert!(watch_for(100, cx));
-    assert!(!watch_for(1500, cx));
+    watch_for(100, cx);
+    assert!(cx.debug_bounds(LANDING).is_some());
+    assert!(cx.debug_bounds(TURNING).is_none());
+    assert!(!watch_for(2100, cx));
+    assert!(cx.debug_bounds(LANDING).is_none());
+    assert!(cx.debug_bounds(STILL).is_some());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// The reload button has its own icon inside Rust. This is the other way to turn one, and a mod
+/// asks for it with state of its own.
+#[gpui::test]
+fn a_mod_shows_that_it_is_busy(cx: &mut TestAppContext) {
+    const PANEL: &str = "panel component-library-panel";
+    const ICON: &str = "icons/loader-circle.svg";
+    let (setup, cx) = open_test_config(cx);
+    assert!(cx.debug_bounds(&*format!("still {ICON}").leak()).is_some());
+    for parts in [["turning"].as_slice(), &["landing", "still"]] {
+        click_in(PANEL, 202., 24., cx);
+        for part in parts {
+            let name = format!("{part} {ICON}").leak();
+            assert!(cx.debug_bounds(name).is_some(), "{part}");
+            watch_for(2200, cx);
+        }
+    }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -1435,6 +1466,87 @@ fn buttons_work_in_another_mod(cx: &mut TestAppContext) {
     click_in(PANEL, own_reload, 24., cx);
     assert_eq!(setup.web.calls(tab).len(), before);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// An agent copies what the guide says, so its example must work as it is. And it learns what
+/// `.rotates()` takes from the error, if it guesses wrong.
+#[gpui::test]
+fn the_rotating_icon_in_the_guide_works(cx: &mut TestAppContext) {
+    const PANEL: &str = "panel vertical-tabs";
+    let guide = include_str!("../../.claude/skills/change-mod-writing/SKILL.md");
+    let (_, section) = guide.split_once("### Rotating an icon").unwrap();
+    let (section, _) = section.split_once("\n### ").unwrap();
+    let (_, example) = section.split_once("```js").unwrap();
+    let (icon, _) = example.split_once("```").unwrap();
+    let write = |icon: &str| {
+        format!(
+            r##"import {{ View, div }} from "gpui-kit";
+import {{ v_flex }} from "gpui-base";
+import {{ Icon, IconButton }} from "core/ui";
+export default class extends View {{
+  init() {{ this.isLoading = false; }}
+  render() {{
+    return v_flex().size_full()
+      .child(div().id("change").w_full().h(40).on_click((event, cx) => {{
+        this.isLoading = !this.isLoading;
+        cx.notify();
+      }}))
+      .child({icon});
+  }}
+}}"##
+        )
+    };
+    let (setup, cx) = open(None, cx);
+    let save = |icon: &str, cx: &mut VisualTestContext| {
+        setup.write_mod("vertical-tabs", &write(icon));
+        wait_until_saves_are_noticed(cx);
+        setup.take_problems()
+    };
+    assert_eq!(save(icon, cx), [""; 0]);
+    click_in(PANEL, 100., 20., cx);
+    assert!(cx.debug_bounds("turning icons/loader-circle.svg").is_some());
+
+    // Each button and icon turns by itself, its icon is in its middle, and it can stop at once.
+    let others = r#"IconButton.new("a", "loader-circle").rotates(this.isLoading, 1600, "none"))
+      .child(Icon.new("rotate-cw").id("own").size(30).rotates(!this.isLoading, undefined, "ease-out")"#;
+    assert_eq!(save(others, cx), [""; 0]);
+    let turning = bounds_of("turning icons/rotate-cw.svg", cx);
+    assert_eq!(turning.size.width, px(30.));
+    let button_icon = bounds_of("still icons/loader-circle.svg", cx);
+    assert_eq!(button_icon.size.width, px(18.));
+    let left = bounds_of(PANEL, cx).left();
+    assert_eq!(button_icon.center().x - left, px(18.));
+    click_in(PANEL, 100., 20., cx);
+    assert!(cx.debug_bounds("landing icons/rotate-cw.svg").is_some());
+    assert!(cx.debug_bounds("turning icons/loader-circle.svg").is_some());
+    click_in(PANEL, 100., 20., cx);
+    assert!(cx.debug_bounds("still icons/loader-circle.svg").is_some());
+    for (reduced, expected) in [(true, "still"), (false, "turning")] {
+        cx.update(|_, cx| cx.set_reduce_motion(reduced));
+        cx.run_until_parked();
+        let name = format!("{expected} icons/rotate-cw.svg").leak();
+        assert!(cx.debug_bounds(name).is_some(), "{name}");
+    }
+
+    for (wrong, expected) in [
+        (
+            "rotates(true, 100)",
+            "from 200 to 3600000 milliseconds, not 100",
+        ),
+        ("rotates(true, 1e300)", "from 200 to 3600000 milliseconds"),
+        ("rotates(true, 800, \"bounce\")", "`ease-out`, `none`"),
+        ("rotates(\"yes\")", "boolean"),
+        (
+            "rotates(true, { duration: 900 })",
+            "unsupported argument type",
+        ),
+        ("turning(true)", "turning"),
+    ] {
+        let problems = save(&format!("Icon.new(\"rotate-cw\").{wrong}"), cx).join("\n");
+        assert!(problems.contains(expected), "{wrong}: {problems}");
+    }
+    let problems = save("Icon.new(\"loader-circel\")", cx).join("\n");
+    assert!(problems.contains("loader-circel"), "{problems}");
 }
 
 #[gpui::test]
