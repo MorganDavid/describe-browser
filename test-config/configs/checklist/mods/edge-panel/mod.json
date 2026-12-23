@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Edge panel",
+  "description": "Is hidden at the bottom of the window. Opens a box and a card, to try whether it stays while they are open.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

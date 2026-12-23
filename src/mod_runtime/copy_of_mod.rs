@@ -92,13 +92,13 @@ impl CopyOfMod {
             .with_context(|| format!("could not create {}", folder.display()))?;
         // gpui-shell names files this way. So do the links below.
         let folder = folder.canonicalize()?;
-        let start_file = format!("start-{id}.js");
+        let start_file = name_start_file(&id.to_string());
         let library_folder = format!("component-library-{id}");
         let copy = Self {
             names: FileNames(Some(Rc::new(CopiedFrom {
+                folder_of_copies: format!("{}/", folder.parent().unwrap_or(&folder).display()),
                 copy: folder.display().to_string(),
                 original: mod_folder.display().to_string(),
-                start_file: start_file.clone(),
                 library_folder: library_folder.clone(),
                 library_name: component_library.name,
             }))),
@@ -154,9 +154,10 @@ impl Drop for CopyOfMod {
 pub(super) struct FileNames(Option<Rc<CopiedFrom>>);
 
 struct CopiedFrom {
+    /// Has those of all mods. Ends with `/`.
+    folder_of_copies: String,
     copy: String,
     original: String,
-    start_file: String,
     library_folder: String,
     library_name: &'static str,
 }
@@ -166,9 +167,10 @@ impl FileNames {
         let Some(copied_from) = &self.0 else {
             return text.into();
         };
-        // The mod's author never wrote the start code, so it isn't in their stack.
+        // The mod's author never wrote the start code, so it isn't in their stack. That can also
+        // be the code of another mod, because the first one changes the popovers of all.
         let is_about_the_mod =
-            |line: &&str| !(is_stack_line(line) && line.contains(&copied_from.start_file));
+            |line: &&str| !(is_stack_line(line) && copied_from.is_in_start_code(line));
         let lines = text.lines().filter(is_about_the_mod);
         let lines: Vec<_> = lines.map(without_version_of_file).collect();
         let text = lines.join("\n");
@@ -177,6 +179,18 @@ impl FileNames {
         text.replace(&library, copied_from.library_name)
             .replace(&copied_from.copy, &copied_from.original)
     }
+}
+
+impl CopiedFrom {
+    fn is_in_start_code(&self, line: &str) -> bool {
+        let after_folder = line.split_once(&self.folder_of_copies);
+        let id_and_file = after_folder.and_then(|(_, rest)| rest.split_once('/'));
+        id_and_file.is_some_and(|(id, file)| file.starts_with(&name_start_file(id)))
+    }
+}
+
+fn name_start_file(id: &str) -> String {
+    format!("start-{id}.js")
 }
 
 fn is_stack_line(line: &str) -> bool {

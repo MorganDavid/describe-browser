@@ -1076,6 +1076,7 @@ fn the_listed_shortcuts_work(cx: &mut TestAppContext) {
     for key in ours.union(&shipped) {
         let mut cx = cx.new_app();
         let (setup, cx) = open_test_config(&mut cx);
+        stop_motion(cx);
         // So that the next tab and the previous one are different.
         open_new_tabs(2, cx);
         press_listed_shortcut(key, &setup, cx);
@@ -1399,6 +1400,7 @@ fn the_list_opens_when_a_download_starts(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_opens_without_the_address_bar(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     press_keys("cmd-shift-b", cx);
     assert!(cx.debug_bounds("panel address-bar").is_none());
     send_file(&setup, "a.txt", cx);
@@ -1932,6 +1934,7 @@ fn only_what_changed_is_redrawn(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     let calls = setup.web.calls(tab).len();
     let (pages, list) = (bounds_of("pages", cx), bounds_of(TABS, cx));
@@ -1960,9 +1963,133 @@ fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.update(|window, _| window.activate_window());
+    let first = setup.find_shown_tab(cx).unwrap();
+    setup.web.set_url(first, "https://example.com/first", cx);
+    open_new_tabs(1, cx);
+    let (pages, list) = (bounds_of("pages", cx), bounds_of(TABS, cx));
+    let hover = |x: f32, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(point(px(x), px(400.)), None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    hover(700., cx);
+    press_keys("cmd-s", cx);
+    watch_for(200, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    let alone = bounds_of("pages", cx);
+    assert_eq!((alone.left(), alone.right()), (px(0.), pages.right()));
+
+    hover(3., cx);
+    for _ in 0..8 {
+        watch_for(32, cx);
+        assert_eq!(bounds_of("pages", cx), alone);
+    }
+    assert_eq!(bounds_of(TABS, cx), list);
+    // Its rows work.
+    let row = bounds_of("letter of https://example.com/first", cx).center();
+    click(row, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    // So does the menu of a row, also where it reaches outside the panel.
+    right_click(row, cx);
+    hover(700., cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    let reload = point(list.right() + px(30.), row.y + px(41.));
+    click(reload, cx);
+    assert_eq!(setup.web.calls(first).last().unwrap(), "reload");
+    // The menu gives the keyboard back to the row, and a click on the page takes it from there.
+    click(pages.center(), cx);
+    watch_for(176, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    hover(3., cx);
+    watch_for(224, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+
+    hover(700., cx);
+    watch_for(256, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    watch_for(256, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+
+    // Cmd+S while it is there keeps it, and only now does the page make room.
+    hover(3., cx);
+    watch_for(224, cx);
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(bounds_of("pages", cx), pages);
+    hover(700., cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_panel_at_the_edge_stays_while_it_has_something_open(cx: &mut TestAppContext) {
+    const EDGE_PANEL: &str = "panel edge-panel";
+    let (setup, cx) = open_test_config(cx);
+    cx.update(|window, _| window.activate_window());
+    let pages = bounds_of("pages", cx);
+    let hover = |at: Point<Pixels>, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    let on_page = pages.center();
+    let peek = |cx: &mut VisualTestContext| {
+        hover(on_page, cx);
+        hover(point(on_page.x, pages.bottom() - px(2.)), cx);
+        watch_for(224, cx);
+        let panel = bounds_of(EDGE_PANEL, cx);
+        assert_eq!(
+            (panel.bottom(), panel.size.height),
+            (pages.bottom(), px(64.))
+        );
+        panel
+    };
+    let goes_after_a_moment = |cx: &mut VisualTestContext| {
+        watch_for(256, cx);
+        assert_eq!(bounds_of(EDGE_PANEL, cx).bottom(), pages.bottom());
+        watch_for(256, cx);
+        assert!(cx.debug_bounds(EDGE_PANEL).is_none());
+    };
+
+    let panel = peek(cx);
+    click(panel.origin + point(px(72.), px(32.)), cx);
+    let the_box = bounds_of("floating panel", cx);
+    assert_eq!(the_box.left(), pages.left() + px(12.));
+    assert_eq!(the_box.bottom(), panel.top() - px(12.));
+    hover(the_box.center(), cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(EDGE_PANEL, cx), panel);
+    assert_eq!(bounds_of("floating panel", cx), the_box);
+    hover(on_page, cx);
+    click(on_page, cx);
+    assert!(!is_floating_panel_open(cx));
+    goes_after_a_moment(cx);
+
+    let panel = peek(cx);
+    hover(panel.origin + point(px(200.), px(32.)), cx);
+    watch_for(700, cx);
+    // Above the panel, and over the page.
+    hover(panel.origin + point(px(200.), px(-40.)), cx);
+    watch_for(2000, cx);
+    assert_eq!(bounds_of(EDGE_PANEL, cx), panel);
+    hover(on_page, cx);
+    // The card waits before it closes, and then the panel does.
+    watch_for(304, cx);
+    goes_after_a_moment(cx);
+    assert_eq!(bounds_of("pages", cx), pages);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
     const ADDRESS_BAR: &str = "panel address-bar";
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     let pages = bounds_of("pages", cx);
     // The second time, the field has the keyboard when the bar goes away.
@@ -1986,6 +2113,7 @@ const BLANK_PART: Point<Pixels> = point(px(160.), px(20.));
 #[gpui::test]
 fn drag_the_window_by_its_blank_parts(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     // What begins elsewhere doesn't move the window. GPUI's window for tests would panic.
     let address = bounds_of("panel address-bar", cx).center();
     let tab = point(px(60.), px(middle_of_row(0)));
@@ -2046,6 +2174,7 @@ const RUN_ACTIONS_PANEL: &str = "panel run-actions-panel";
 #[gpui::test]
 fn a_mod_runs_any_action(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     click_in(RUN_ACTIONS_PANEL, 155., 24., cx);
     assert!(is_floating_panel_open(cx));

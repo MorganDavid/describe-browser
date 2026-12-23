@@ -2,8 +2,11 @@
 //! that a mod has a panel, but not what the mod is for. See docs/05-ui.md.
 
 mod layout_file;
+mod mouse_at_edges;
+mod panels_at_edges;
 mod place_over_pages;
 mod room_for_window_buttons;
+mod where_mouse_is;
 
 pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
 pub use room_for_window_buttons::{describe_title_bar, find_window_buttons};
@@ -24,7 +27,8 @@ use gpui::{
     Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
-use place_over_pages::{AreaOfPages, PlacedOverPages};
+use panels_at_edges::PanelsAtEdges;
+use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
 use room_for_window_buttons::{CORNER, Room, make_room, move_window_with, render_corner};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
@@ -76,12 +80,18 @@ pub struct WindowLayout {
     /// The tabs that show a mod, once they have been on screen. The last one to close may
     /// still be here, until the next tab is chosen.
     panels_in_tabs: Vec<PanelInTab>,
-    area_of_pages: AreaOfPages,
+    area_of_pages: AreaInWindow,
+    /// Where the messages about the browser are, with what is below them.
+    area_with_messages: AreaInWindow,
     /// For the entries that would be under the buttons of the window. Found again each time
     /// the window is drawn.
     rooms: HashMap<EntryIndex, Room>,
     /// `None` until someone wants those presses.
     use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
+    /// `None` until someone knows.
+    ask_for_open_popover: Option<AskForOpenPopover>,
+    /// Those that slide in or out, and the mouse that makes them.
+    at_edges: PanelsAtEdges,
 }
 
 /// A floating panel was open, and isn't any more. Its view has been used, so the next time
@@ -119,6 +129,8 @@ struct OpenFloatingPanel {
 
 /// Returns whether it used the press. Then nothing else gets it.
 type UseSideButtonOfMouse = Rc<dyn Fn(NavigationDirection, &mut App) -> bool>;
+/// Gets the ID of a panel.
+type AskForOpenPopover = Box<dyn Fn(&str, &App) -> bool>;
 type ClosePanel = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The line between two entries that are beside or above each other.
@@ -195,6 +207,7 @@ impl WindowLayout {
             }
         })
         .detach();
+        Self::follow_activation(window, cx);
         let mut this = Self {
             browser,
             problems,
@@ -208,8 +221,11 @@ impl WindowLayout {
             open_floating_panels: Vec::new(),
             panels_in_tabs: Vec::new(),
             area_of_pages: Rc::default(),
+            area_with_messages: Rc::default(),
             rooms: HashMap::new(),
             use_side_button_of_mouse: None,
+            ask_for_open_popover: None,
+            at_edges: PanelsAtEdges::default(),
         };
         // Tabs from before the browser was closed are there already.
         this.follow_tabs(cx);
@@ -228,6 +244,12 @@ impl WindowLayout {
         self.use_side_button_of_mouse = Some(Rc::new(use_press));
     }
 
+    /// Asks this whether the mod in a panel shows something in front of everything else, also
+    /// outside its panel. A panel that is there only because of the mouse stays meanwhile.
+    pub fn ask_for_open_popovers_with(&mut self, ask: impl Fn(&str, &App) -> bool + 'static) {
+        self.ask_for_open_popover = Some(Box::new(ask));
+    }
+
     /// Every panel of the layout on screen, including hidden ones and closed floating ones.
     /// Then the mods in tabs, also in tabs that aren't on screen now.
     pub fn panels(&self) -> impl Iterator<Item = &Panel> {
@@ -235,10 +257,16 @@ impl WindowLayout {
         self.tree.panels().chain(in_tabs)
     }
 
-    /// Those that you can see, in the order of the layout. Then the mod in the tab on screen,
-    /// and open floating ones are last.
+    /// Those that you can see, in the order of the layout. Then hidden ones that show at an edge
+    /// now, the mod in the tab on screen, and open floating ones are last.
     pub fn panels_on_screen(&self, cx: &App) -> Vec<&Panel> {
         let mut panels = self.tree.panels_on_screen();
+        panels.extend(self.panels_that_came_over_pages().filter_map(|entry| {
+            match &self.tree.entries[entry].shows {
+                Shows::Mod(panel) => Some(panel),
+                _ => None,
+            }
+        }));
         if self.tree.shows_pages() {
             panels.extend(self.shown_panel_in_tab(cx));
         }
@@ -310,27 +338,38 @@ impl WindowLayout {
     }
 
     /// Hides the docked panel with this mod, or shows it if it is hidden. Everything else
-    /// takes the space at once. Its view is kept, and so is its size. This lasts until
-    /// [`Self::set_layout`]. Returns whether there is one.
+    /// takes the space, and the panel slides over that. Its view is kept, and so is its size. This lasts until
+    /// [`Self::set_layout`]. One that only shows at its edge now is docked. Returns whether
+    /// there is one.
     pub fn show_or_hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
-        let is_there = self.tree.show_or_hide_docked_panel(mod_id);
-        self.draw_after_showing_or_hiding(cx);
-        is_there
+        let panel = self.tree.find_docked_panel(mod_id);
+        if panel.is_some_and(|panel| self.is_docked_or_will_be(panel)) {
+            return self.hide_docked_panel(mod_id, cx);
+        }
+        self.show_docked_panel(mod_id, cx)
     }
 
-    /// Shows the docked panel with this mod, if it is hidden. Returns whether there is one.
+    /// Shows the docked panel with this mod, if it is hidden. One that only shows at its edge
+    /// now is docked. Returns whether there is one.
     pub fn show_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
-        let is_there = self.tree.show_docked_panel(mod_id);
+        let panel = self.tree.find_docked_panel(mod_id);
+        if let Some(panel) = panel {
+            self.slide_docked_panel_in(panel, cx);
+        }
         self.draw_after_showing_or_hiding(cx);
-        is_there
+        panel.is_some()
     }
 
     /// Hides the docked panel with this mod, if it is on screen. Its view is kept, and so is
-    /// its size. Returns whether there is one.
+    /// its size. It doesn't show at its edge until the mouse has been elsewhere. Returns
+    /// whether there is one.
     pub fn hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
-        let is_there = self.tree.hide_docked_panel(mod_id);
+        let panel = self.tree.find_docked_panel(mod_id);
+        if let Some(panel) = panel {
+            self.slide_panel_out(panel, cx);
+        }
         self.draw_after_showing_or_hiding(cx);
-        is_there
+        panel.is_some()
     }
 
     fn draw_after_showing_or_hiding(&mut self, cx: &mut Context<Self>) {
@@ -398,6 +437,7 @@ impl WindowLayout {
                 wants_keyboard: true,
             });
         }
+        self.look_at_mouse(window, cx);
         true
     }
 
@@ -421,6 +461,8 @@ impl WindowLayout {
             }
         }
         cx.emit(FloatingPanelClosed(open.panel));
+        // A peeking panel may have stayed only for this one.
+        self.look_at_mouse(window, cx);
         cx.notify();
     }
 
@@ -498,6 +540,7 @@ impl WindowLayout {
             .sort_by_key(|open| open.blocks_window);
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
+        self.forget_panels_at_edges();
         cx.notify();
     }
 
@@ -510,6 +553,7 @@ impl WindowLayout {
     }
 
     fn start_dragging_line(&mut self, line: Line, pointer: Point<Pixels>, cx: &mut Context<Self>) {
+        self.dock_what_still_slides_in();
         let sizes_at_start = line
             .all
             .iter()
@@ -662,6 +706,7 @@ impl WindowLayout {
         }
         // The text fields in them are only known once they have been drawn.
         cx.defer_in(window, Self::give_keyboard_to_floating_panel);
+        let strips = self.find_strips_of_panels_over_pages();
         let mut drawn = Vec::new();
         for open in &self.open_floating_panels {
             let Some(floating) = self.find_floating(&open.panel) else {
@@ -689,18 +734,25 @@ impl WindowLayout {
                     .on_any_mouse_down(move |_, window, cx| close(window, cx));
                 drawn.push(shield.into_any_element());
             }
-            drawn.push(self.place_floating_panel(panel, floating.position));
+            drawn.push(self.place_floating_panel(panel, floating.position, &strips));
         }
         drawn
     }
 
-    /// It isn't wider or higher than what it is over.
-    fn place_floating_panel(&self, panel: AnyElement, position: FloatingPosition) -> AnyElement {
+    /// It isn't wider or higher than what it is over. One in a corner stays beside the panels
+    /// that are drawn over the page, if it fits there.
+    fn place_floating_panel(
+        &self,
+        panel: AnyElement,
+        position: FloatingPosition,
+        strips_over_pages: &[StripAtEdge],
+    ) -> AnyElement {
         let area = div().size_full().flex().child(panel);
         let in_corner = |area: Div| {
             let area = area.p(SPACE_AROUND_PANEL_IN_CORNER).into_any_element();
-            PlacedOverPages {
+            PlacedOverArea {
                 area: self.area_of_pages.clone(),
+                strips_to_stay_beside: strips_over_pages.to_vec(),
                 contents: area,
             }
             .into_any_element()
@@ -785,6 +837,7 @@ impl WindowLayout {
     ) -> impl IntoElement + use<> {
         let visible = self.tree.visible_among(children);
         let entries = &self.tree.entries;
+        let area_to_slide_in = self.render_area_to_slide_in(children);
         // If every size is fixed, the last entry takes what is left.
         let all_have_sizes = visible.iter().all(|&index| entries[index].size.is_some());
         let mut children = Vec::new();
@@ -831,6 +884,8 @@ impl WindowLayout {
             .flex()
             .when(axis == Axis::Vertical, |split| split.flex_col())
             .children(children)
+            // Last, because the others are measured in their order.
+            .children(area_to_slide_in)
             .on_children_prepainted(move |bounds, _, _| {
                 let lengths = bounds.iter().map(|bounds| bounds.size.along(axis));
                 let lengths = visible.iter().copied().zip(lengths);
@@ -924,18 +979,46 @@ impl WindowLayout {
     /// Messages about the whole browser are only above the page, so that they never move or
     /// cover a panel.
     fn render_pages_below_messages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let messages = self.render_messages_about_the_browser(cx);
+        let pages = self.render_pages(cx).into_any_element();
+        self.render_below_messages(messages, pages)
+    }
+
+    fn render_below_messages(&self, messages: Vec<Stateful<Div>>, below: AnyElement) -> Div {
+        let area_with_messages = self.area_with_messages.clone();
+        let note_area = canvas(
+            move |bounds, _, _| area_with_messages.set(Some(bounds)),
+            |_, _, _, _| {},
+        );
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
-            .children(self.render_messages_about_the_browser(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(self.render_pages(cx)),
-            )
+            .child(note_area.absolute().top_0().left_0().size_full())
+            .children(messages)
+            .child(div().flex_1().min_h_0().w_full().child(below))
+    }
+
+    /// The same messages once more, in the same place, because a panel that slid in over the
+    /// page may cover them.
+    fn render_messages_over_panels_over_pages(
+        &self,
+        messages: Vec<Stateful<Div>>,
+    ) -> Option<impl IntoElement> {
+        let is_needed = self.is_any_panel_over_pages() && !messages.is_empty();
+        let messages = messages.into_iter().map(|text| text.occlude());
+        is_needed.then(|| PlacedOverArea {
+            area: self.area_with_messages.clone(),
+            strips_to_stay_beside: Vec::new(),
+            contents: div()
+                .id("messages over panels")
+                .size_full()
+                .flex()
+                .flex_col()
+                .children(messages)
+                .into_any_element(),
+        })
     }
 
     /// What is special about this run, and what is wrong with anything but a panel.
@@ -971,12 +1054,13 @@ impl WindowLayout {
         for view in views.into_iter().flatten() {
             view.set_background(behind_pages, cx);
         }
-        let browser = self.browser.read(cx);
         let area_of_pages = self.area_of_pages.clone();
         let note_area = canvas(
             move |bounds, _, _| area_of_pages.set(Some(bounds)),
             |_, _, _, _| {},
         );
+        let listener = self.render_listener_over_page(cx);
+        let browser = self.browser.read(cx);
         div()
             .size_full()
             .relative()
@@ -1003,6 +1087,8 @@ impl WindowLayout {
                     None => area.p_4().child("No tab open"),
                 }
             })
+            // Over the page, which hears everything itself otherwise.
+            .children(listener)
     }
 
     /// At most half as high as what it is in, so that a mod which still works can
@@ -1127,31 +1213,44 @@ impl Render for WindowLayout {
         // Text sizes such as `text_xs()` follow it, here and in mods.
         window.set_rem_size(px(size_of_one_rem(theme.font())));
         let has_window_buttons = !window.is_fullscreen();
+        self.follow_slides(window, cx);
         self.rooms = match has_window_buttons {
             true => make_room(&self.tree),
             false => HashMap::new(),
         };
+        if has_window_buttons {
+            self.rooms.extend(self.find_rooms_of_panels_over_pages());
+        }
         let root = self.tree.root;
         let entry = self
             .tree
             .takes_space(root)
             .then(|| self.render_entry(root, cx));
+        let panels_over_pages = self.render_panels_over_pages(cx);
         let drag_listeners = self.render_drag_listeners(cx);
         // Noted again if they are drawn.
         self.area_of_pages.set(None);
+        self.area_with_messages.set(None);
         let floating_panels = self.render_floating_panels(window, cx);
         // Without an area for pages, they are at the top of the window.
-        let messages_without_pages = match self.tree.shows_pages() {
-            true => Vec::new(),
-            false => self.render_messages_about_the_browser(cx),
-        };
-        let left = match has_window_buttons {
+        let left_without_pages = match has_window_buttons && !self.tree.shows_pages() {
             true => CORNER.width,
             false => px(0.),
         };
-        let messages_without_pages = messages_without_pages
-            .into_iter()
-            .map(|text| leave_room_at_the_left(text, left));
+        let render_messages = |cx: &App| {
+            let messages = self.render_messages_about_the_browser(cx).into_iter();
+            let messages = messages.map(|text| leave_room_at_the_left(text, left_without_pages));
+            messages.collect::<Vec<_>>()
+        };
+        let messages_over_panels_over_pages =
+            self.render_messages_over_panels_over_pages(render_messages(cx));
+        let entry = div().size_full().children(entry).into_any_element();
+        let entry = match self.tree.shows_pages() {
+            true => entry,
+            false => self
+                .render_below_messages(render_messages(cx), entry)
+                .into_any_element(),
+        };
         // Shortcuts go to whatever has the keyboard. Without an area for pages,
         // the page that has it isn't drawn, so the window takes its place.
         let focus_without_pages = (!self.tree.shows_pages()).then(|| {
@@ -1163,14 +1262,16 @@ impl Render for WindowLayout {
             .flex()
             .flex_col()
             // First, because listeners are asked in the order in which they are drawn.
+            .children(self.render_listener_for_edges(cx))
             .child(self.render_side_button_listener())
             .bg(background)
             .text_sm()
             .text_color(foreground)
             .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
-            .children(messages_without_pages)
-            .child(div().flex_1().min_h_0().w_full().children(entry))
+            .child(div().flex_1().min_h_0().w_full().child(entry))
+            .children(panels_over_pages)
+            .children(messages_over_panels_over_pages)
             .child(drag_listeners)
             .when(has_window_buttons, |area| area.child(render_corner()))
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
@@ -1225,6 +1326,8 @@ mod tests {
         cx.update(|cx| {
             crate::styled_components_for_mods::init(cx);
             init(cx);
+            // So that everything is where it ends up. Tests of what slides turn it on again.
+            cx.set_reduce_motion(true);
         });
         let (web, events) = FakeWeb::new();
         let engine = Box::new(web.clone());
@@ -1900,5 +2003,627 @@ mod tests {
         let notice = bounds_of("notice", cx);
         assert_eq!(notice.origin, point(px(0.), px(0.)));
         assert_eq!(bounds_of("panel panel", cx).top(), notice.bottom());
+    }
+
+    const PEEKING: &str = "peeking panel";
+    const HIDDEN_PANEL_AND_PAGES: &str = r#"{ "row": [
+        { "mod": "panel", "size": 240, "hidden": true, "autoShowOnHoverIfHidden": true },
+        { "pages": true }
+    ] }"#;
+
+    fn open_moving<'a>(
+        layout: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<WindowLayout>, &'a mut VisualTestContext) {
+        let (view, _, cx) = open_with_layout(layout, cx);
+        cx.update(|window, cx| {
+            cx.set_reduce_motion(false);
+            window.activate_window();
+        });
+        hover(ON_PAGE, cx);
+        (view, cx)
+    }
+
+    fn hover(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    }
+
+    fn leave_to(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        cx.simulate_event(gpui::MouseExitEvent {
+            position: at,
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
+    }
+
+    /// Lets time pass, and draws the frames that were asked for.
+    fn wait(milliseconds: u64, cx: &mut VisualTestContext) {
+        for _ in 0..milliseconds / 10 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(10));
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+            cx.run_until_parked();
+        }
+    }
+
+    const AT_LEFT_EDGE: Point<Pixels> = point(px(4.), px(300.));
+
+    #[gpui::test]
+    fn a_hidden_panel_slides_in_over_the_page_and_out_again(cx: &mut TestAppContext) {
+        let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
+        let pages = bounds_of("pages", cx);
+        let draws = counter_in("panel", &view, cx);
+        hover(AT_LEFT_EDGE, cx);
+        let mut right_before = px(0.);
+        for _ in 0..15 {
+            wait(10, cx);
+            let panel = bounds_of(PEEKING, cx);
+            assert!(panel.right() > right_before && panel.right() < px(240.));
+            assert_eq!(panel.size.width, px(240.));
+            assert_eq!(bounds_of("pages", cx), pages);
+            right_before = panel.right();
+        }
+        wait(50, cx);
+        let panel = bounds_of(PEEKING, cx);
+        assert_eq!(panel.origin, point(px(0.), px(0.)));
+        assert_eq!(panel.size.height, pages.bottom());
+        assert_eq!(bounds_of("panel panel", cx), panel);
+        view.read_with(cx, |view, cx| {
+            assert_eq!(view.panels_on_screen(cx).len(), 1);
+        });
+        // Nothing is drawn while it just stays.
+        let before = redraws(&draws, cx);
+        hover(IN_PANEL, cx);
+        wait(2000, cx);
+        assert_eq!(redraws(&draws, cx), before);
+
+        hover(ON_PAGE, cx);
+        wait(290, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        wait(100, cx);
+        let right = bounds_of(PEEKING, cx).right();
+        assert!(right > px(0.) && right < px(240.));
+        // It comes back from there.
+        hover(AT_LEFT_EDGE, cx);
+        wait(10, cx);
+        assert!(bounds_of(PEEKING, cx).right() > right);
+        wait(200, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        hover(ON_PAGE, cx);
+        wait(480, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert_eq!(bounds_of("pages", cx), pages);
+    }
+
+    #[gpui::test]
+    fn a_fast_mouse_that_leaves_the_window_counts_until_it_goes_elsewhere(cx: &mut TestAppContext) {
+        let (_, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
+        let outside = point(px(-300.), px(300.));
+        leave_to(outside, cx);
+        wait(1000, cx);
+        assert_eq!(bounds_of(PEEKING, cx).left(), px(0.));
+        // Only macOS knows that it moved on, above the window.
+        let says = |position| where_mouse_is::tests::POSITION.with(|said| said.set(position));
+        says(Some(point(px(-300.), px(-500.))));
+        wait(540, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        says(None);
+    }
+
+    #[gpui::test]
+    fn without_the_setting_nothing_peeks(cx: &mut TestAppContext) {
+        let layout = HIDDEN_PANEL_AND_PAGES.replace(", \"autoShowOnHoverIfHidden\": true", "");
+        let (_, cx) = open_moving(&layout, cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(300, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+    }
+
+    #[gpui::test]
+    fn every_edge_works(cx: &mut TestAppContext) {
+        let auto = r#""hidden": true, "autoShowOnHoverIfHidden": true"#;
+        let layout = format!(
+            r#"{{ "column": [
+                {{ "mod": "top", "size": 50, {auto} }},
+                {{ "row": [{{ "pages": true }}, {{ "mod": "right", "size": 5000, "max": 150, {auto} }}] }},
+                {{ "mod": "bottom", "size": 5, "min": 70, {auto} }}
+            ] }}"#
+        );
+        let (_, cx) = open_moving(&layout, cx);
+        let window = cx.update(|window, _| window.viewport_size());
+        let pages = bounds_of("pages", cx);
+        let middle = point(window.width / 2., window.height / 2.);
+        for (at, origin, size) in [
+            (
+                point(middle.x, px(2.)),
+                point(px(0.), px(0.)),
+                gpui::size(window.width, px(50.)),
+            ),
+            (
+                point(window.width - px(2.), middle.y),
+                point(window.width - px(150.), px(0.)),
+                gpui::size(px(150.), window.height),
+            ),
+            (
+                point(middle.x, window.height - px(2.)),
+                point(px(0.), window.height - px(70.)),
+                gpui::size(window.width, px(70.)),
+            ),
+        ] {
+            hover(at, cx);
+            wait(200, cx);
+            assert_eq!(bounds_of(PEEKING, cx), Bounds::new(origin, size));
+            assert_eq!(bounds_of("pages", cx), pages);
+            hover(middle, cx);
+            wait(500, cx);
+            assert!(cx.debug_bounds(PEEKING).is_none());
+        }
+    }
+
+    #[gpui::test]
+    fn showing_a_peeking_panel_docks_it_where_it_is(cx: &mut TestAppContext) {
+        let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        let panel = bounds_of(PEEKING, cx);
+        show_or_hide(&view, "panel", cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert_eq!(bounds_of("panel panel", cx), panel);
+        assert_eq!(bounds_of("pages", cx).left(), px(240.));
+        hover(ON_PAGE, cx);
+        wait(1000, cx);
+        assert_eq!(bounds_of("panel panel", cx), panel);
+
+        // Hidden with the mouse over it, it stays away until the mouse has been elsewhere.
+        hover(IN_PANEL, cx);
+        show_or_hide(&view, "panel", cx);
+        wait(200, cx);
+        for at in [IN_PANEL, AT_LEFT_EDGE] {
+            hover(at, cx);
+            wait(300, cx);
+            assert!(cx.debug_bounds("panel panel").is_none());
+        }
+        hover(ON_PAGE, cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        // The same for one that was only peeking.
+        view.update(cx, |view, cx| assert!(view.hide_docked_panel("panel", cx)));
+        wait(200, cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+    }
+
+    #[gpui::test]
+    fn a_press_on_the_page_ends_peeking_and_one_on_the_panel_does_not(cx: &mut TestAppContext) {
+        let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
+        let open = |cx: &mut VisualTestContext| {
+            hover(ON_PAGE, cx);
+            hover(AT_LEFT_EDGE, cx);
+            wait(200, cx);
+            assert_eq!(bounds_of(PEEKING, cx).left(), px(0.));
+        };
+        open(cx);
+        press(IN_PANEL, cx);
+        release(IN_PANEL, cx);
+        wait(500, cx);
+        assert!(cx.debug_bounds(PEEKING).is_some());
+        assert!(page_is_focused(&view, cx));
+        // A drag out of it keeps it there until the button is let go.
+        press(IN_PANEL, cx);
+        move_to(ON_PAGE, cx);
+        wait(1000, cx);
+        assert_eq!(bounds_of(PEEKING, cx).left(), px(0.));
+        release(ON_PAGE, cx);
+        wait(480, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+
+        open(cx);
+        press(ON_PAGE, cx);
+        release(ON_PAGE, cx);
+        wait(160, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        // Selecting text towards the edge, and letting go there.
+        press(ON_PAGE, cx);
+        for at in [AT_LEFT_EDGE, point(px(-50.), px(300.))] {
+            move_to(at, cx);
+            wait(200, cx);
+        }
+        release(point(px(-50.), px(300.)), cx);
+        leave_to(point(px(-50.), px(300.)), cx);
+        wait(200, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+    }
+
+    #[gpui::test]
+    fn the_keyboard_keeps_a_panel_open_until_escape(cx: &mut TestAppContext) {
+        let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
+        let focus = cx.update(|_, cx| cx.focus_handle());
+        let field = focus.clone();
+        view.update(cx, |view, cx| {
+            let panel = view.panels().next().unwrap().clone();
+            let with_field = cx.new(|_| HasField(field));
+            view.replace_view(&panel, with_field.into(), cx);
+        });
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        let take_keyboard = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| window.focus(&focus, cx));
+            cx.run_until_parked();
+        };
+        take_keyboard(cx);
+        hover(ON_PAGE, cx);
+        wait(1000, cx);
+        assert_eq!(bounds_of(PEEKING, cx).left(), px(0.));
+        // When the page has it, the panel goes, also while the mouse is still.
+        view.update_in(cx, |view, window, cx| view.focus_page(window, cx));
+        cx.run_until_parked();
+        wait(480, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        take_keyboard(cx);
+        cx.simulate_keystrokes("escape");
+        wait(20, cx);
+        assert!(page_is_focused(&view, cx));
+        wait(160, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+    }
+
+    struct HasField(FocusHandle);
+
+    impl Render for HasField {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(div().size_4().track_focus(&self.0))
+        }
+    }
+
+    #[gpui::test]
+    fn the_background_and_a_box_over_the_window_end_or_stop_peeking(cx: &mut TestAppContext) {
+        let layout = HIDDEN_PANEL_AND_PAGES.replace(
+            "\"row\"",
+            r#""floating": [{ "mod": "box", "width": 200, "height": 100 }], "row""#,
+        );
+        let (view, cx) = open_moving(&layout, cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        cx.deactivate_window();
+        wait(170, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        hover(ON_PAGE, cx);
+        wait(500, cx);
+
+        view.update_in(cx, |view, window, cx| {
+            view.open_floating_panel("box", window, cx)
+        });
+        cx.run_until_parked();
+        hover(AT_LEFT_EDGE, cx);
+        wait(300, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        view.update_in(cx, |view, window, cx| {
+            view.close_floating_panel("floating box", window, cx);
+        });
+        cx.run_until_parked();
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        assert!(cx.debug_bounds(PEEKING).is_some());
+        // So does a new layout.
+        view.update(cx, |view, cx| {
+            show_layout(view, understand(HIDDEN_PANEL_AND_PAGES), cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(PEEKING).is_none());
+    }
+
+    /// The same layout, with these floating panels.
+    fn with_floating(layout: &str, floating: &str) -> String {
+        layout.replacen('{', &format!(r#"{{ "floating": [{floating}], "#), 1)
+    }
+
+    fn open_floating(view: &Entity<WindowLayout>, mod_id: &str, cx: &mut VisualTestContext) {
+        view.update_in(cx, |view, window, cx| {
+            assert!(view.open_floating_panel(mod_id, window, cx));
+        });
+        cx.run_until_parked();
+    }
+
+    fn close_floating(view: &Entity<WindowLayout>, mod_id: &str, cx: &mut VisualTestContext) {
+        view.update_in(cx, |view, window, cx| {
+            let panel = view.find_floating_panel(mod_id).unwrap().panel.id.clone();
+            view.close_floating_panel(&panel, window, cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_peeking_panel_stays_while_a_floating_panel_blocks_the_window(cx: &mut TestAppContext) {
+        let layout = with_floating(
+            HIDDEN_PANEL_AND_PAGES,
+            r#"{ "mod": "box", "width": 200, "height": 100, "position": "bottomLeft" },
+               { "mod": "next", "width": 200, "height": 100 },
+               { "mod": "stays", "width": 200, "height": 100, "position": "topRight",
+                 "closeOnClickOutside": false }"#,
+        );
+        let (view, cx) = open_moving(&layout, cx);
+        let peek = |cx: &mut VisualTestContext| {
+            hover(ON_PAGE, cx);
+            hover(AT_LEFT_EDGE, cx);
+            wait(200, cx);
+            assert_eq!(bounds_of(PEEKING, cx).left(), px(0.));
+        };
+        peek(cx);
+        hover(ON_PAGE, cx);
+        // In the middle of the wait, and without another move of the mouse.
+        wait(200, cx);
+        open_floating(&view, "box", cx);
+        wait(1000, cx);
+        hover(ON_PAGE + point(px(10.), px(0.)), cx);
+        wait(1000, cx);
+        let panel = bounds_of(PEEKING, cx);
+        assert_eq!(panel.left(), px(0.));
+        // One that takes its place holds it too, and so does either in the background.
+        open_floating(&view, "next", cx);
+        wait(1000, cx);
+        cx.deactivate_window();
+        wait(1000, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        assert!(cx.debug_bounds("floating panel").is_some());
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        // The usual wait starts when it closes, though the mouse is still.
+        close_floating(&view, "next", cx);
+        wait(290, cx);
+        assert_eq!(bounds_of(PEEKING, cx), panel);
+        wait(190, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+
+        // An action still hides it, and the floating panel stays open.
+        peek(cx);
+        open_floating(&view, "box", cx);
+        view.update(cx, |view, cx| assert!(view.hide_docked_panel("panel", cx)));
+        wait(1000, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert!(cx.debug_bounds("floating panel").is_some());
+        close_floating(&view, "box", cx);
+
+        // One that lets you use the page doesn't hold it.
+        peek(cx);
+        open_floating(&view, "stays", cx);
+        hover(ON_PAGE, cx);
+        wait(480, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
+        assert!(cx.debug_bounds("floating panel").is_some());
+    }
+
+    #[gpui::test]
+    fn a_floating_panel_in_a_corner_is_beside_what_peeks(cx: &mut TestAppContext) {
+        let auto = r#""hidden": true, "autoShowOnHoverIfHidden": true"#;
+        let boxes = ["topLeft", "topRight", "bottomLeft", "bottomRight", "center"];
+        let floating = boxes.map(|position| {
+            format!(
+                r#"{{ "mod": "{position}", "width": 200, "height": 100, "position": "{position}",
+                     "closeOnClickOutside": false }}"#
+            )
+        });
+        let layout = format!(
+            r#"{{ "column": [
+                {{ "mod": "top", "size": 100, {auto} }},
+                {{ "row": [
+                    {{ "mod": "left", "size": 240, {auto} }},
+                    {{ "pages": true }},
+                    {{ "mod": "right", "size": 150, {auto} }}
+                ] }},
+                {{ "mod": "bottom", "size": 70, {auto} }}
+            ] }}"#
+        );
+        let (view, cx) = open_moving(&with_floating(&layout, &floating.join(",")), cx);
+        let window = cx.update(|window, _| window.viewport_size());
+        let middle = point(window.width / 2., window.height / 2.);
+        let place_of = |position: &str, cx: &mut VisualTestContext| {
+            open_floating(&view, position, cx);
+            let place = bounds_of("floating panel", cx);
+            close_floating(&view, position, cx);
+            place
+        };
+        let alone = boxes.map(|position| place_of(position, cx));
+        let none = point(px(0.), px(0.));
+        for (at, [top_left, top_right, bottom_left, bottom_right]) in [
+            (point(px(2.), middle.y), {
+                let moved = point(px(240.), px(0.));
+                [moved, none, moved, none]
+            }),
+            (point(window.width - px(2.), middle.y), {
+                let moved = point(px(-150.), px(0.));
+                [none, moved, none, moved]
+            }),
+            (point(middle.x, px(2.)), {
+                // The row with the buttons of the window is above the page already.
+                let moved = point(px(0.), px(100.) - CORNER.height);
+                [moved, moved, none, none]
+            }),
+            (point(middle.x, window.height - px(2.)), {
+                let moved = point(px(0.), px(-70.));
+                [none, none, moved, moved]
+            }),
+        ] {
+            hover(at, cx);
+            wait(200, cx);
+            assert!(cx.debug_bounds(PEEKING).is_some());
+            let moved = [top_left, top_right, bottom_left, bottom_right, none];
+            for ((position, alone), moved) in boxes.iter().zip(alone).zip(moved) {
+                let expected = Bounds::new(alone.origin + moved, alone.size);
+                assert_eq!(place_of(position, cx), expected, "{position}");
+            }
+            hover(middle, cx);
+            wait(500, cx);
+            assert!(cx.debug_bounds(PEEKING).is_none());
+        }
+    }
+
+    #[gpui::test]
+    fn a_floating_panel_moves_with_the_edge_of_a_panel_that_slides(cx: &mut TestAppContext) {
+        let layout = with_floating(
+            HIDDEN_PANEL_AND_PAGES,
+            r#"{ "mod": "box", "width": 200, "height": 100, "position": "bottomLeft" },
+               { "mod": "wide", "width": 600, "height": 100, "position": "bottomLeft" }"#,
+        );
+        let (view, cx) = open_moving(&layout, cx);
+        let edge_of_panel = |cx: &mut VisualTestContext| {
+            let panel = cx.debug_bounds("panel panel");
+            panel.map_or(px(0.), |panel| panel.right())
+        };
+        let left_of_box = |cx: &mut VisualTestContext| bounds_of("floating panel", cx).left();
+        let space = SPACE_AROUND_PANEL_IN_CORNER;
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        open_floating(&view, "box", cx);
+        let beside_panel = bounds_of("floating panel", cx);
+        assert_eq!(beside_panel.left(), px(240.) + space);
+        // Docking what peeks moves nothing.
+        show_or_hide(&view, "panel", cx);
+        assert_eq!(bounds_of("pages", cx).left(), px(240.));
+        assert_eq!(bounds_of("floating panel", cx), beside_panel);
+
+        // Out, and in again.
+        for end in [px(0.), px(240.)] {
+            show_or_hide(&view, "panel", cx);
+            wait(80, cx);
+            let edge = edge_of_panel(cx);
+            assert!(edge > px(0.) && edge < px(240.), "{edge}");
+            assert!((left_of_box(cx) - edge - space).abs() <= px(1.));
+            wait(120, cx);
+            assert_eq!(edge_of_panel(cx), end);
+            assert_eq!(left_of_box(cx), end + space);
+        }
+        close_floating(&view, "box", cx);
+
+        // One that doesn't fit beside it covers it, at any moment of the slide.
+        let width = cx.update(|window, _| window.viewport_size().width);
+        let height = px(600.);
+        cx.simulate_resize(gpui::size(px(700.), height));
+        show_or_hide(&view, "panel", cx);
+        wait(200, cx);
+        hover(point(px(600.), px(300.)), cx);
+        hover(AT_LEFT_EDGE, cx);
+        open_floating(&view, "wide", cx);
+        for _ in 0..20 {
+            let wide = bounds_of("floating panel", cx);
+            assert_eq!((wide.left(), wide.size.width), (space, px(600.)));
+            wait(10, cx);
+        }
+        assert_eq!(edge_of_panel(cx), px(240.));
+        // It moves beside it as soon as there is room.
+        cx.simulate_resize(gpui::size(width.max(px(900.)), height));
+        assert_eq!(left_of_box(cx), px(240.) + space);
+    }
+
+    #[gpui::test]
+    fn a_docked_panel_slides_and_the_page_is_resized_once(cx: &mut TestAppContext) {
+        let layout = r#"{ "row": [
+            { "mod": "left", "size": 200 },
+            { "column": [{ "mod": "top", "size": 50 }, { "mod": "middle", "size": 60 }, { "pages": true }] },
+            { "size": 150, "column": [{ "mod": "right" }] }
+        ] }"#;
+        let (view, cx) = open_moving(layout, cx);
+        let pages = bounds_of("pages", cx);
+        let window_width = cx.update(|window, _| window.viewport_size().width);
+        let names = ["panel left", "panel right", "panel top"];
+        let docked = names.map(|name| bounds_of(name, cx));
+        let on_screen = |view: &Entity<WindowLayout>, cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, cx| view.panels_on_screen(cx).len())
+        };
+
+        // The page has all the space at once, and the panel goes out over it.
+        show_or_hide(&view, "left", cx);
+        assert_eq!(on_screen(&view, cx), 3);
+        let mut right_before = docked[0].right() + px(1.);
+        for _ in 0..15 {
+            let panel = bounds_of("panel left", cx);
+            assert_eq!(panel.size, docked[0].size);
+            assert!(panel.right() < right_before && panel.right() > px(0.));
+            assert_eq!(bounds_of("pages", cx).left(), px(0.));
+            assert!(cx.debug_bounds(PEEKING).is_none());
+            right_before = panel.right();
+            wait(10, cx);
+        }
+        wait(10, cx);
+        assert!(cx.debug_bounds("panel left").is_none());
+
+        // Coming back, the page is only resized at the end. Turning back goes on from there.
+        show_or_hide(&view, "left", cx);
+        assert_eq!(on_screen(&view, cx), 4);
+        wait(50, cx);
+        let on_the_way = bounds_of("panel left", cx).right();
+        assert!(on_the_way > px(0.) && on_the_way < px(200.));
+        show_or_hide(&view, "left", cx);
+        assert_eq!(bounds_of("panel left", cx).right(), on_the_way);
+        wait(20, cx);
+        assert!(bounds_of("panel left", cx).right() < on_the_way);
+        show_or_hide(&view, "left", cx);
+        wait(50, cx);
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+        wait(150, cx);
+        assert_eq!(bounds_of("pages", cx), pages);
+        assert_eq!(bounds_of("panel left", cx), docked[0]);
+
+        // One that isn't as long as the edge stays in its own place. The column goes with the
+        // only panel in it. Two can move at the same time.
+        show_or_hide(&view, "top", cx);
+        show_or_hide(&view, "right", cx);
+        wait(80, cx);
+        let (right, top) = (bounds_of("panel right", cx), bounds_of("panel top", cx));
+        assert_eq!(right.size, docked[1].size);
+        assert!(right.left() > docked[1].left() && right.left() < window_width);
+        assert_eq!(bounds_of("pages", cx).right(), window_width);
+        assert_eq!(top.left(), docked[2].left());
+        assert!(top.bottom() > px(0.) && top.bottom() < px(50.));
+        wait(80, cx);
+        assert!(cx.debug_bounds("panel right").is_none());
+        show_or_hide(&view, "right", cx);
+        show_or_hide(&view, "top", cx);
+        wait(200, cx);
+        assert_eq!(names.map(|name| bounds_of(name, cx)), docked);
+
+        // One that touches no edge is gone at once.
+        show_or_hide(&view, "middle", cx);
+        assert!(cx.debug_bounds("panel middle").is_none());
+        // A slow frame doesn't make it jump.
+        show_or_hide(&view, "left", cx);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(150));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(bounds_of("panel left", cx).right() > px(190.));
+    }
+
+    #[gpui::test]
+    fn messages_and_window_buttons_stay_above_a_peeking_panel(cx: &mut TestAppContext) {
+        let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
+        let problems = view.read_with(cx, |view, _| view.problems.clone());
+        problems.update(cx, |problems, cx| {
+            problems.set_notice("Something is special".into(), cx);
+        });
+        cx.run_until_parked();
+        let notice = bounds_of("notice", cx);
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        assert_eq!(bounds_of("notice", cx), notice);
+        // The one on top is the last that was drawn there.
+        let seen = cx.update(|window, _| {
+            let at = notice.origin + point(px(100.), px(5.));
+            let at = at.scale(window.scale_factor());
+            let quads = window.painted_quads();
+            let mut quads = quads.iter().filter(|quad| quad.bounds.contains(&at));
+            let seen = quads.rfind(|quad| !quad.background.is_transparent());
+            seen.unwrap().background.as_solid().unwrap()
+        });
+        assert_eq!(gpui::Rgba::from(seen), rgb(0xdbeafe));
+        drag(point(px(20.), px(20.)), point(px(30.), px(30.)), cx);
+        assert_eq!(count_moves(), 1);
     }
 }
