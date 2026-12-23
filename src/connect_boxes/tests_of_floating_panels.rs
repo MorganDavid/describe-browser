@@ -150,6 +150,8 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
         (
             "Mods",
             items(&[
+                "How to Modify Your Browser…",
+                "-",
                 "Show All Mods…",
                 "-",
                 "Load Config",
@@ -178,6 +180,8 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     let names: Vec<_> = menus.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["change-browse", "Edit", "Mods"]);
     let fixed = [
+        "How to Modify Your Browser…",
+        "-",
         "Load Config",
         "Create New Config from Template…",
         "-",
@@ -194,6 +198,8 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
     folder.write(IGNORE_YOUR_FILES, "");
     let (_setup, cx) = open_in(folder, cx);
     let expected = [
+        ("How to Modify Your Browser…".into(), true),
+        ("-".into(), false),
         ("Show All Mods…".into(), true),
         ("-".into(), false),
         ("Load Config".into(), true),

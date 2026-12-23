@@ -8,7 +8,7 @@ use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
 
-fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+pub(super) fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
     write_config_from_template(&folder, "vertical-tabs");
     open_in(folder, cx)

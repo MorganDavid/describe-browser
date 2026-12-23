@@ -375,6 +375,12 @@ const STEPS = [
     expected: "The icon is a check mark for a moment. What you paste is the full path of this test config.",
   },
   {
+    id: "the_page_about_modifying_the_browser_opens_from_the_menu",
+    title: "How to modify your browser",
+    todo: "Choose Mods → How to Modify Your Browser…. Choose each agent, and press a few of the copy buttons. Then choose the menu item again.",
+    expected: "The page opens in one tab, and the second time that tab is shown. What you paste in Terminal opens the agent in the folder of this test config.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",

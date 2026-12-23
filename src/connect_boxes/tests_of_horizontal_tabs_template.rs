@@ -4,7 +4,7 @@ use super::{tests::*, tests_of_test_config::VISITED_PAGE};
 use crate::temporary_folder::TemporaryFolder;
 use gpui::{TestAppContext, VisualTestContext};
 
-fn open_horizontal_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+pub(super) fn open_horizontal_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
     write_config_from_template(&folder, "horizontal-tabs");
     open_in(folder, cx)
