@@ -1,25 +1,36 @@
-//! What the user has allowed the browser to do, such as run terminals. It is the only box that
-//! knows `permissions.json`, which is in the browser's own data folder, not in the setup folder,
-//! so that no config, mod or agent that edits the setup changes it. Only the user changes it,
-//! with what the browser itself draws: the button in a terminal, and the menu bar. Without the
-//! file, or with one that can't be read, nothing is allowed.
+//! What the user has allowed the browser to do: run terminals, and let each terminal use page
+//! tools on some sites. It is the only box that knows `permissions.json`, which is in the
+//! browser's own data folder, not in the setup folder, so that no config, mod or agent that
+//! edits the setup changes it. Only the user changes it, with what the browser itself draws:
+//! the button in a terminal, the menu bar, the dialog that asks about a site, and the bar of a
+//! terminal. Without the file, or with one that can't be read, nothing is allowed.
 //!
 //! Goes in: the data folder, once, and what the user chose. Comes out: whether each is allowed
-//! now, and a notification when that changes.
+//! now, and a notification when that changes. It owns the rule for which sites may be allowed.
 
+mod time_in_the_file;
+
+use crate::site_patterns::SitePattern;
 use gpui::{App, AppContext as _, Context, Entity};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write as _,
     os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
 };
+use time_in_the_file::{read_time, write_time};
 
 /// In the data folder.
 pub const NAME_OF_THE_FILE_OF_PERMISSIONS: &str = "permissions.json";
 /// `true` lets terminals in the layout start your shell.
 const ALLOW_TERMINALS: &str = "allowTerminals";
+/// By config, then by terminal ID: `{ "always": [pattern], "forAWhile": [{ site, until }] }`.
+const SITES_THAT_TERMINALS_MAY_USE: &str = "sitesThatTerminalsMayUse";
+/// How long Allow for 5 Minutes lasts.
+pub const A_WHILE: Duration = Duration::from_secs(5 * 60);
 /// Said beside each way to allow terminals: what they are for.
 pub const WHAT_ALLOWING_TERMINALS_MEANS: &str =
     "Run AI agents right inside Describe through your terminal.";
@@ -32,12 +43,80 @@ pub const NOTE_FOR_AGENTS: &str = "# Agents must not edit this folder\n\n\
 This folder has security-critical permissions of the Describe browser, such as whether \
 terminals may run. Never create, change or delete anything in it, and never try to give a \
 permission another way. Tell the user that they must turn it on themselves, in the browser: \
-Describe → Allow Terminals, or the button in a terminal.\n";
+Describe → Allow Terminals, or the button in a terminal.\n\n\
+An agent in a Describe terminal that needs page tools on a website asks for it with the MCP \
+tool request_connection of `describe-browser mcp`. Only the user answers, in a dialog of the \
+browser.\n";
 
 pub struct Permissions {
     file: PathBuf,
     /// As the file says, with what this browser doesn't know yet, so that writing keeps it.
+    /// The sites of terminals are kept in `sites` instead.
     written: Map<String, Value>,
+    /// Only those that pass the rules.
+    sites: BTreeMap<TerminalOfConfig, SitesOfTerminal>,
+    clock: Clock,
+}
+
+/// Which terminal, as `layout.json` names it, in which config. Two configs may each have a
+/// terminal "main", and they don't share.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TerminalOfConfig {
+    /// The name of the config's folder.
+    pub config: String,
+    pub terminal_id: String,
+}
+
+#[derive(Default)]
+struct SitesOfTerminal {
+    always: Vec<SitePattern>,
+    /// Until that time. One whose time has passed counts for nothing, and isn't written again.
+    for_a_while: Vec<(SitePattern, SystemTime)>,
+}
+
+/// How long the user allowed a site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HowLong {
+    Always,
+    /// For [`A_WHILE`] from now.
+    ForAWhile,
+}
+
+/// One site that a terminal may use, for the bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SiteOfTerminal {
+    /// As it was understood.
+    pub pattern: String,
+    /// `None` for always.
+    pub time_left: Option<Duration>,
+}
+
+/// Whether a terminal may use the page at an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MayTerminalUseAddress {
+    Yes,
+    /// It could, until the time the user allowed ran out.
+    NoMoreBecauseTheTimeRanOut,
+    No,
+}
+
+/// What time it is. Tests move GPUI's clock, and this follows it.
+struct Clock {
+    opened_at: SystemTime,
+    #[cfg_attr(not(test), allow(dead_code))]
+    opened_at_by_gpui: Instant,
+}
+
+impl Clock {
+    fn now(&self, cx: &App) -> SystemTime {
+        #[cfg(test)]
+        return self.opened_at + (cx.background_executor().now() - self.opened_at_by_gpui);
+        #[cfg(not(test))]
+        {
+            let _ = (cx, self.opened_at);
+            SystemTime::now()
+        }
+    }
 }
 
 impl Permissions {
@@ -58,7 +137,17 @@ impl Permissions {
             Err(_) => Map::new(),
         };
         write_notes_for_agents(data_folder);
-        cx.new(|_| Self { file, written })
+        let sites = read_sites_of_terminals(written.get(SITES_THAT_TERMINALS_MAY_USE));
+        let clock = Clock {
+            opened_at: SystemTime::now(),
+            opened_at_by_gpui: cx.background_executor().now(),
+        };
+        cx.new(|_| Self {
+            file,
+            written,
+            sites,
+            clock,
+        })
     }
 
     /// Only `true` allows them.
@@ -84,6 +173,144 @@ impl Permissions {
         })
     }
 
+    /// Whether `text` is a pattern that a terminal may be allowed to use: a real domain, never
+    /// a wide one. The error says why, for the agent that asked, without the pattern.
+    pub fn check_pattern_for_terminal(text: &str) -> Result<SitePattern, String> {
+        let pattern = SitePattern::understand(text)?;
+        let Some(host) = pattern.names_host() else {
+            return Err("it names every site. Name one website".into());
+        };
+        let is_local = matches!(host, "localhost" | "127.0.0.1") && !pattern.includes_subdomains();
+        match pattern.names_scheme() {
+            None => return Err("write https:// or http://, not *://".into()),
+            Some("http") if !is_local => {
+                return Err("http is only allowed for localhost and 127.0.0.1. Use https".into());
+            }
+            Some(_) => {}
+        }
+        if !is_local && (!host.contains('.') || pattern.is_wide()) {
+            return Err(
+                "it names the sites of many people. Name one website, such as \
+                 https://*.example.com/*"
+                    .into(),
+            );
+        }
+        Ok(pattern)
+    }
+
+    /// Call this only for what the user chose, in the dialog the browser draws. Allowing a
+    /// site that is there for a while makes it always, or a new while. Returns when a while
+    /// ends. It applies at once; the error says if it won't last.
+    pub fn allow_site_for_terminal(
+        &mut self,
+        terminal: &TerminalOfConfig,
+        pattern: &SitePattern,
+        how_long: HowLong,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<SystemTime>, String> {
+        let now = self.clock.now(cx);
+        let sites = self.sites.entry(terminal.clone()).or_default();
+        sites.for_a_while.retain(|(known, _)| known != pattern);
+        let until = match how_long {
+            HowLong::Always => {
+                if !sites.always.contains(pattern) {
+                    sites.always.push(pattern.clone());
+                }
+                None
+            }
+            HowLong::ForAWhile => {
+                let until = now + A_WHILE;
+                sites.for_a_while.push((pattern.clone(), until));
+                Some(until)
+            }
+        };
+        cx.notify();
+        self.write_choice(cx).map(|()| until)
+    }
+
+    /// From the cross in the bar of a terminal. Takes away both kinds.
+    pub fn forbid_site_for_terminal(
+        &mut self,
+        terminal: &TerminalOfConfig,
+        pattern: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if let Some(sites) = self.sites.get_mut(terminal) {
+            sites.always.retain(|known| known.write() != pattern);
+            sites.for_a_while.retain(|(known, _)| known.write() != pattern);
+        }
+        cx.notify();
+        self.write_choice(cx)
+    }
+
+    /// Always first, then those for a while, each in the order it was allowed. Not those whose
+    /// time has run out.
+    pub fn list_sites_of_terminal(
+        &self,
+        terminal: &TerminalOfConfig,
+        cx: &App,
+    ) -> Vec<SiteOfTerminal> {
+        let Some(sites) = self.sites.get(terminal) else {
+            return Vec::new();
+        };
+        let now = self.clock.now(cx);
+        let always = sites.always.iter().map(|pattern| SiteOfTerminal {
+            pattern: pattern.write(),
+            time_left: None,
+        });
+        let for_a_while = sites.for_a_while.iter().filter_map(|(pattern, until)| {
+            let time_left = until.duration_since(now).ok().filter(|left| !left.is_zero())?;
+            Some(SiteOfTerminal {
+                pattern: pattern.write(),
+                time_left: Some(time_left),
+            })
+        });
+        always.chain(for_a_while).collect()
+    }
+
+    /// Whether the pattern is allowed always, so that nobody needs to be asked.
+    pub fn is_site_always_allowed(&self, terminal: &TerminalOfConfig, pattern: &SitePattern) -> bool {
+        let sites = self.sites.get(terminal);
+        sites.is_some_and(|sites| sites.always.contains(pattern))
+    }
+
+    pub fn terminal_may_use_address(
+        &self,
+        terminal: &TerminalOfConfig,
+        address: &str,
+        cx: &App,
+    ) -> MayTerminalUseAddress {
+        let Some(sites) = self.sites.get(terminal) else {
+            return MayTerminalUseAddress::No;
+        };
+        if sites.always.iter().any(|pattern| pattern.matches_address(address)) {
+            return MayTerminalUseAddress::Yes;
+        }
+        let now = self.clock.now(cx);
+        let mut matching = sites.for_a_while.iter();
+        let matching = matching.filter(|(pattern, _)| pattern.matches_address(address));
+        let ends: Vec<_> = matching.map(|(_, until)| *until).collect();
+        match ends.iter().any(|until| *until > now) {
+            true => MayTerminalUseAddress::Yes,
+            false if !ends.is_empty() => MayTerminalUseAddress::NoMoreBecauseTheTimeRanOut,
+            false => MayTerminalUseAddress::No,
+        }
+    }
+
+    fn write_choice(&mut self, cx: &App) -> Result<(), String> {
+        let now = self.clock.now(cx);
+        self.written.insert(
+            SITES_THAT_TERMINALS_MAY_USE.into(),
+            write_sites_of_terminals(&self.sites, now),
+        );
+        self.write().map_err(|error| {
+            format!(
+                "your choice lasts only until the browser quits, because {} can't be written: {error}",
+                self.file.display()
+            )
+        })
+    }
+
     /// Only you can read it. Written beside it first, so that it is never half there.
     fn write(&self) -> std::io::Result<()> {
         let text = serde_json::to_string_pretty(&self.written).expect("it is JSON") + "\n";
@@ -99,6 +326,84 @@ impl Permissions {
         fs::set_permissions(&unfinished, fs::Permissions::from_mode(0o600))?;
         fs::rename(&unfinished, &self.file)
     }
+}
+
+/// An entry that doesn't pass the rules is left out, with a line in the log. So a file that was
+/// edited by hand can't allow more than the dialog could.
+fn read_sites_of_terminals(written: Option<&Value>) -> BTreeMap<TerminalOfConfig, SitesOfTerminal> {
+    let mut sites = BTreeMap::new();
+    let Some(written) = written else {
+        return sites;
+    };
+    let skip = |what: &str| tracing::warn!("{NAME_OF_THE_FILE_OF_PERMISSIONS}: skipped {what}");
+    let Some(configs) = written.as_object() else {
+        skip(&format!("{SITES_THAT_TERMINALS_MAY_USE}, which isn't an object"));
+        return sites;
+    };
+    for (config, terminals) in configs {
+        let Some(terminals) = terminals.as_object() else {
+            skip(&format!("the terminals of the config \"{config}\""));
+            continue;
+        };
+        for (terminal_id, written) in terminals {
+            let mut of_terminal = SitesOfTerminal::default();
+            let understand = |text: Option<&str>| {
+                let checked = text.map(Permissions::check_pattern_for_terminal);
+                match checked {
+                    Some(Ok(pattern)) => Some(pattern),
+                    Some(Err(why)) => {
+                        skip(&format!("a site of the terminal \"{terminal_id}\": {why}"));
+                        None
+                    }
+                    None => {
+                        skip(&format!("a site of the terminal \"{terminal_id}\" that isn't text"));
+                        None
+                    }
+                }
+            };
+            let always = written["always"].as_array().into_iter().flatten();
+            of_terminal.always = always.filter_map(|site| understand(site.as_str())).collect();
+            let for_a_while = written["forAWhile"].as_array().into_iter().flatten();
+            for entry in for_a_while {
+                let until = entry["until"].as_str().and_then(read_time);
+                match (understand(entry["site"].as_str()), until) {
+                    (Some(pattern), Some(until)) => of_terminal.for_a_while.push((pattern, until)),
+                    (Some(_), None) => skip("a site with no time that it is allowed until"),
+                    (None, _) => {}
+                }
+            }
+            let key = TerminalOfConfig {
+                config: config.clone(),
+                terminal_id: terminal_id.clone(),
+            };
+            sites.insert(key, of_terminal);
+        }
+    }
+    sites
+}
+
+/// Without those whose time has passed, and without terminals that have none.
+fn write_sites_of_terminals(
+    sites: &BTreeMap<TerminalOfConfig, SitesOfTerminal>,
+    now: SystemTime,
+) -> Value {
+    let mut configs = Map::new();
+    for (terminal, of_terminal) in sites {
+        let always: Vec<_> = of_terminal.always.iter().map(SitePattern::write).collect();
+        let for_a_while = of_terminal.for_a_while.iter();
+        let for_a_while = for_a_while.filter(|(_, until)| *until > now);
+        let for_a_while: Vec<_> = for_a_while
+            .map(|(pattern, until)| json!({ "site": pattern.write(), "until": write_time(*until) }))
+            .collect();
+        if always.is_empty() && for_a_while.is_empty() {
+            continue;
+        }
+        let terminals = configs
+            .entry(terminal.config.clone())
+            .or_insert_with(|| Value::Object(Map::new()));
+        terminals[&terminal.terminal_id] = json!({ "always": always, "forAWhile": for_a_while });
+    }
+    Value::Object(configs)
 }
 
 /// Each time, in case one was changed or deleted. Without them, the browser still works.
@@ -191,5 +496,138 @@ mod tests {
             "{error}"
         );
         assert!(cx.read(|cx| permissions.read(cx).allows_terminals()));
+    }
+
+    fn terminal(config: &str, terminal_id: &str) -> TerminalOfConfig {
+        TerminalOfConfig {
+            config: config.into(),
+            terminal_id: terminal_id.into(),
+        }
+    }
+
+    fn pattern(text: &str) -> SitePattern {
+        Permissions::check_pattern_for_terminal(text).unwrap()
+    }
+
+    #[test]
+    fn only_a_site_of_one_website_may_be_allowed() {
+        for allowed in [
+            "https://github.com/MorganDavid/*/pull/*",
+            "https://*.github.com/*",
+            "https://example.co.uk/*",
+            "http://localhost/*",
+            "http://127.0.0.1/*",
+            "https://localhost/*",
+            "https://192.168.1.4/*",
+        ] {
+            assert!(Permissions::check_pattern_for_terminal(allowed).is_ok(), "{allowed}");
+        }
+        for (refused, why) in [
+            ("https://*/*", "every site"),
+            ("<all_urls>", "every site"),
+            ("*://example.com/*", "not *://"),
+            ("http://example.com/*", "only allowed for localhost"),
+            ("http://*.localhost/*", "only allowed for localhost"),
+            ("https://*.com/*", "many people"),
+            ("https://*.co.uk/*", "many people"),
+            ("https://intranet/*", "many people"),
+            ("file:///*", "files on this Mac"),
+            ("https://example.com", "no path"),
+        ] {
+            let error = Permissions::check_pattern_for_terminal(refused).unwrap_err();
+            assert!(error.contains(why), "{refused}: {error}");
+        }
+    }
+
+    #[gpui::test]
+    fn sites_are_kept_for_each_terminal_of_each_config(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        let permissions = cx.update(|cx| Permissions::open(folder.path(), cx));
+        let (main, other) = (terminal("work", "main"), terminal("play", "main"));
+        let github = pattern("https://github.com/MorganDavid/*/pull/*");
+        let local = pattern("http://localhost/*");
+        permissions.update(cx, |permissions, cx| {
+            let always = permissions.allow_site_for_terminal(&main, &github, HowLong::Always, cx);
+            assert_eq!(always, Ok(None));
+            let until = permissions.allow_site_for_terminal(&main, &local, HowLong::ForAWhile, cx);
+            assert!(until.unwrap().is_some());
+        });
+        let may = |permissions: &Entity<Permissions>, which: &TerminalOfConfig, address: &str, cx: &mut TestAppContext| {
+            cx.read(|cx| permissions.read(cx).terminal_may_use_address(which, address, cx))
+        };
+        let pull = "https://github.com/MorganDavid/describe/pull/42";
+        assert_eq!(may(&permissions, &main, pull, cx), MayTerminalUseAddress::Yes);
+        assert_eq!(may(&permissions, &other, pull, cx), MayTerminalUseAddress::No);
+        assert_eq!(may(&permissions, &main, "https://github.com/", cx), MayTerminalUseAddress::No);
+        assert_eq!(may(&permissions, &main, "http://localhost:3000/a", cx), MayTerminalUseAddress::Yes);
+        let listed = cx.read(|cx| permissions.read(cx).list_sites_of_terminal(&main, cx));
+        assert_eq!(listed[0].pattern, github.write());
+        assert_eq!(listed[0].time_left, None);
+        assert_eq!(listed[1].time_left, Some(A_WHILE));
+        let written: Value =
+            serde_json::from_str(&folder.read(NAME_OF_THE_FILE_OF_PERMISSIONS)).unwrap();
+        let of_main = &written[SITES_THAT_TERMINALS_MAY_USE]["work"]["main"];
+        assert_eq!(of_main["always"], json!([github.write()]));
+        assert_eq!(of_main["forAWhile"][0]["site"], "http://localhost/*");
+        assert!(read_time(of_main["forAWhile"][0]["until"].as_str().unwrap()).is_some());
+
+        // A restart doesn't end the while early.
+        cx.executor().advance_clock(Duration::from_secs(4 * 60));
+        let again = cx.update(|cx| Permissions::open(folder.path(), cx));
+        assert_eq!(may(&again, &main, "http://localhost/", cx), MayTerminalUseAddress::Yes);
+        let listed = cx.read(|cx| permissions.read(cx).list_sites_of_terminal(&main, cx));
+        assert_eq!(listed[1].time_left, Some(Duration::from_secs(60)));
+        cx.executor().advance_clock(Duration::from_secs(61));
+        assert_eq!(
+            may(&permissions, &main, "http://localhost/", cx),
+            MayTerminalUseAddress::NoMoreBecauseTheTimeRanOut
+        );
+        let listed = cx.read(|cx| permissions.read(cx).list_sites_of_terminal(&main, cx));
+        assert_eq!(listed.len(), 1);
+        assert!(cx.read(|cx| permissions.read(cx).is_site_always_allowed(&main, &github)));
+        assert!(!cx.read(|cx| permissions.read(cx).is_site_always_allowed(&main, &local)));
+
+        // Written again without the one whose time has passed. Then the cross takes away.
+        permissions.update(cx, |permissions, cx| {
+            permissions.forbid_site_for_terminal(&main, &github.write(), cx).unwrap();
+        });
+        assert_eq!(may(&permissions, &main, pull, cx), MayTerminalUseAddress::No);
+        let written: Value =
+            serde_json::from_str(&folder.read(NAME_OF_THE_FILE_OF_PERMISSIONS)).unwrap();
+        assert_eq!(written[SITES_THAT_TERMINALS_MAY_USE], json!({}));
+    }
+
+    #[gpui::test]
+    fn sites_in_the_file_that_the_dialog_could_not_allow_are_skipped(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        folder.write(
+            NAME_OF_THE_FILE_OF_PERMISSIONS,
+            &json!({
+                "allowTerminals": true,
+                SITES_THAT_TERMINALS_MAY_USE: {
+                    "work": {
+                        "main": {
+                            "always": ["https://*/*", "https://example.com/*", 4, "http://example.org/*"],
+                            "forAWhile": [
+                                { "site": "https://a.example/*", "until": "soon" },
+                                { "site": "*://*.com/*", "until": "2999-01-01T00:00:00Z" },
+                                { "site": "https://b.example/*", "until": "2999-01-01T00:00:00Z" },
+                            ],
+                        },
+                        "broken": "yes",
+                    },
+                },
+            })
+            .to_string(),
+        );
+        let permissions = cx.update(|cx| Permissions::open(folder.path(), cx));
+        let main = terminal("work", "main");
+        let listed = cx.read(|cx| permissions.read(cx).list_sites_of_terminal(&main, cx));
+        let patterns: Vec<_> = listed.iter().map(|site| &*site.pattern).collect();
+        assert_eq!(patterns, ["https://example.com/*", "https://b.example/*"]);
+        for refused in ["https://other.org/", "http://example.org/", "https://a.example/"] {
+            let may = cx.read(|cx| permissions.read(cx).terminal_may_use_address(&main, refused, cx));
+            assert_eq!(may, MayTerminalUseAddress::No, "{refused}");
+        }
     }
 }
