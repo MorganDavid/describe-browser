@@ -15,6 +15,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    os::unix::fs::PermissionsExt,
     path::Path,
     process::{Child, Command, Stdio},
     sync::{Arc, Condvar, Mutex},
@@ -26,6 +27,8 @@ use temporary_folder::TemporaryFolder;
 /// Both lead to the same server, but they are different sites. Only the first is ever
 /// named in a manifest.
 const SITE: &str = "127.0.0.1";
+/// What the `.zshenv` of the terminal's shell writes.
+const WHAT_THE_SHELL_WAS_GIVEN: &str = "what-the-shell-was-given.txt";
 const OTHER_SITE: &str = "localhost";
 
 /// What `layout-of-tests.json` shows, with code of the checklist.
@@ -439,11 +442,22 @@ impl Browser {
             .arg(contents.parent().unwrap());
         assert!(sign.output().unwrap().status.success());
 
-        // A config of its own, with the address bar that some tests replace.
+        // A config of its own, with the address bar that some tests replace, and a terminal.
         folder.write("setup/settings.json", r#"{ "config": "test" }"#);
+        let layout = include_str!("layout-of-tests.json").replace(
+            "      { \"pages\": true }\n    ] }\n  ],",
+            "      { \"pages\": true }\n    ] },\n    { \"terminalId\": \"main\", \"size\": 200 }\n  ],",
+        );
+        assert!(layout.contains("terminalId"));
+        folder.write("setup/configs/test/layout.json", &layout);
+        // zsh reads this first, as a login shell too. It says what the shell was given.
         folder.write(
-            "setup/configs/test/layout.json",
-            include_str!("layout-of-tests.json"),
+            "home/zsh/.zshenv",
+            &format!(
+                "print -r -- \"$DESCRIBE_TERMINAL_SECRET $([[ -o login ]] && print login) $PWD\" \
+                 > '{}'\n",
+                folder.path().join(WHAT_THE_SHELL_WAS_GIVEN).display()
+            ),
         );
         let browser = Self {
             folder,
@@ -579,6 +593,8 @@ export default {{
         let program = "Describe.app/Contents/MacOS/describe-browser";
         let mut command = Command::new(self.folder.path().join(program));
         command.env("HOME", self.folder.path().join("home"));
+        // The browser's shells get what it has.
+        command.env("ZDOTDIR", self.folder.path().join("home/zsh"));
         command
             .arg("--config")
             .arg(self.folder.path().join("setup"));
@@ -804,7 +820,11 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 18] = [
+    let checks: [(&str, Check); 19] = [
+        (
+            "the terminal starts your shell",
+            the_terminal_starts_your_shell,
+        ),
         ("files are downloaded", files_are_downloaded),
         ("a page that fails shows why", a_page_that_fails_shows_why),
         (
@@ -1525,6 +1545,84 @@ fn a_tab_knows_whether_it_can_go_back(browser: &Browser) {
     let said: Vec<_> = said.map(|(_, ways)| ways).collect();
     let [only_back, both] = ["back true, forward false", "back true, forward true"];
     assert_eq!(said, [only_back, both, only_back]);
+}
+
+/// With Ghostty, as a login shell in your home folder, with its secret. The secret is only
+/// in the start script, which is gone, and never on a command line. See
+/// plans/39-terminals-plan.md.
+fn the_terminal_starts_your_shell(browser: &Browser) {
+    let login_shell = Command::new("/usr/bin/dscl")
+        .args([".", "-read"])
+        .arg(format!(
+            "/Users/{}",
+            std::env::var("USER").unwrap_or_default()
+        ))
+        .arg("UserShell")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    if !login_shell.trim_end().ends_with("/zsh") {
+        println!(
+            "the terminal starts your shell: only zsh reads .zshenv, and yours is {login_shell}"
+        );
+        return;
+    }
+    let given = browser.folder.path().join(WHAT_THE_SHELL_WAS_GIVEN);
+    let began = Instant::now();
+    while !given.exists() {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "no shell started: {}",
+            browser.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let given = browser.folder.read(WHAT_THE_SHELL_WAS_GIVEN);
+    let mut parts = given.split_whitespace();
+    let secret = parts.next().unwrap_or_default();
+    assert_eq!(secret.len(), 64, "{given}");
+    assert!(
+        secret
+            .chars()
+            .all(|character| character.is_ascii_hexdigit()),
+        "{given}"
+    );
+    assert_eq!(parts.next(), Some("login"), "{given}");
+    // Ghostty gives the shell the home folder of your account, whatever HOME the browser has.
+    let home = Path::new(&std::env::var("HOME").unwrap())
+        .canonicalize()
+        .unwrap();
+    let in_folder = Path::new(parts.next().unwrap_or_default())
+        .canonicalize()
+        .unwrap();
+    assert_eq!(in_folder, home, "{given}");
+
+    let every_command_line = Command::new("/bin/ps")
+        .args(["-axww", "-o", "command"])
+        .output();
+    let every_command_line =
+        String::from_utf8_lossy(&every_command_line.unwrap().stdout).into_owned();
+    assert!(!every_command_line.contains(secret));
+    let library = browser
+        .folder
+        .path()
+        .join("home/Library/Application Support");
+    let folders = Command::new("/usr/bin/find")
+        .arg(&library)
+        .args(["-type", "d", "-name", "terminal-start-scripts"])
+        .output()
+        .unwrap();
+    let folders = String::from_utf8_lossy(&folders.stdout).into_owned();
+    let folder = folders
+        .lines()
+        .next()
+        .unwrap_or_else(|| panic!("no folder in {library:?}"));
+    let mode = fs::metadata(folder).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+    let left = fs::read_dir(folder).unwrap().count();
+    assert_eq!(left, 0, "the start script deletes itself");
+    browser.assert_no_problems();
 }
 
 /// Whatever macOS says, because both themes of the config are the same. The browser follows
