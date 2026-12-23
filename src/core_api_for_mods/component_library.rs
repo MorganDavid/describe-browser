@@ -30,6 +30,10 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
             "reload-button.js",
             include_str!("../../component-library/reload-button.js"),
         ),
+        (
+            "window-drag-area.js",
+            include_str!("../../component-library/window-drag-area.js"),
+        ),
     ],
 };
 

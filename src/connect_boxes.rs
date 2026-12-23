@@ -16,7 +16,7 @@ use crate::{
     data_mods::{DataModNews, DataMods},
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
     installed_mods::InstalledMods,
-    layout::WindowLayout,
+    layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
     menu_bar::MenuBar,
     mod_finder::ModFinder,
@@ -358,7 +358,10 @@ async fn answer_questions(
                 }
             }
             Request::Picture => {
-                match window.update(cx, |_, window, _| take_picture_of_window(window))? {
+                let picture = window.update(cx, |_, window, _| {
+                    take_picture_of_window(window, &find_window_buttons(window))
+                })?;
+                match picture {
                     Ok(picture) => Answer {
                         text: String::new(),
                         exit_code: ALL_IS_WELL,
@@ -791,7 +794,7 @@ export default class TestMod extends View {{
     }
 
     /// In the shipped `vertical-tabs`, below its row "New tab", without pinned tabs.
-    const FIRST_ROW: f32 = 48.;
+    const FIRST_ROW: f32 = 80.;
     const HEIGHT_OF_ROW: f32 = 38.;
 
     /// The middle of a row of the shipped `vertical-tabs`, for a tab or folder.
@@ -1079,7 +1082,7 @@ export default class TestMod extends View {{
         let (setup, cx) = open(Some(code), cx);
         let tabs_before = setup.web.open_tabs().len();
         // A click leaves the keyboard where it is.
-        click(point(px(60.), px(18.)), cx);
+        click(point(px(100.), px(18.)), cx);
         assert_eq!(setup.web.open_tabs().len(), tabs_before + 1);
         cx.update(|window, cx| {
             window.blur(cx);
@@ -1281,7 +1284,7 @@ export default class TestMod extends View {{
         wait_a_second(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
         assert!(setup.take_problems().is_empty());
-        click_panel(20., cx);
+        click_panel(100., cx);
         assert_eq!(address_of_newest_tab(&setup), "load https://two.example/");
     }
 
@@ -1393,7 +1396,8 @@ export default class Field extends View {
   render() { return v_flex().child(Input.new(this.field).h(40)); }
 }"#;
         let (setup, cx) = open(Some(field), cx);
-        click_panel(20., cx);
+        // Beside the buttons of the window.
+        click(point(px(100.), px(20.)), cx);
         setup.write_mod("vertical-tabs", &test_mod("", ""));
         wait_a_second(cx);
         press_keys("cmd-n", cx);
@@ -2827,7 +2831,7 @@ export default class HorizontalTabs extends View {{
         choose_in_menu(2, 60., row(2) + 18., cx);
         assert_eq!(arrangement(&setup, cx), "*2 0 1 3");
         assert_eq!(setup.find_shown_tab(cx), shown);
-        choose_in_menu(2, 30., 60., cx);
+        choose_in_menu(2, 30., 92., cx);
         assert_eq!(arrangement(&setup, cx), "2 0 1 3");
 
         let bottom = cx.update(|window, _| window.viewport_size().height);

@@ -96,7 +96,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`.
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. And `renderWindowDragArea`, to move the window.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
@@ -209,7 +209,31 @@ export default class BookmarksList extends View {
 - Text that should shrink in a row: `.flex_1().min_w_0().truncate()`. To wrap it: `.whitespace_normal()` instead of `.truncate()`.
 - A list that scrolls under something that stays: `.flex_1().min_h_0().overflow_y_scroll()` in a `v_flex().size_full()`.
 - A menu, also on right-click: copy `renderWithMenu` from `vertical-tabs`.
+- The top left corner of the window is taken: see "The top of the window".
 - `SiteIcon` needs the full address of the page. Never load icons from a website or a service.
+
+### The top of the window
+
+There is no title bar. macOS draws its red, yellow and green buttons over **the top left 80 × 44 pixels of the window**. They can't be moved, and a click there never reaches a mod. `shot` shows them, so look whether something is under them.
+
+- **A high panel in that corner**, such as a list of tabs at the left, keeps it empty itself. It can use the rest of that row. Start its `render()` with:
+
+  ```js
+  h_flex().flex_none().h(44).pl(80)
+    // Buttons of yours go here.
+    .child(renderWindowDragArea())
+  ```
+- **A low bar** (at most 60 pixels high, with something below it) and **the page** need nothing: the browser moves them out of the way.
+- **`renderWindowDragArea()`** from `core/component-library` is the blank part that the user drags to move the window. Nothing else moves it, besides the corner itself. It fills what is left of a row. Put nothing in it.
+- **To move the window with every blank part of a panel**, also the margins, put one behind everything, as the first child of a `.relative()` panel. A press also reaches what is behind, so everything that isn't blank must stop it: each tab, button, text field and menu row, or a `div` around it. Use only this one then, because two on top of each other undo a double-click.
+
+  ```js
+  v_flex().relative().size_full()
+    .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
+    .child(div().on_mouse_down("left", (event, cx) => cx.stop_propagation())
+      .child(ListRow.new("row").label("Open").on_click(() => open())))
+  ```
+- If you replace `vertical-tabs` or change its top row, keep a `renderWindowDragArea()` somewhere at the top. Don't use `window_control_area`, because it also moves the window while a tab or text is dragged over it.
 
 ### Text fields
 

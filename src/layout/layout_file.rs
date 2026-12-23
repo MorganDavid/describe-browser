@@ -275,7 +275,8 @@ impl LayoutTree {
         self.shows_pages_in(self.root)
     }
 
-    fn shows_pages_in(&self, entry: EntryIndex) -> bool {
+    /// Whether they have one in this entry.
+    pub fn shows_pages_in(&self, entry: EntryIndex) -> bool {
         let entry = &self.entries[entry];
         !entry.hidden
             && match &entry.shows {
