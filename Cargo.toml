@@ -35,6 +35,9 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAlert", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSImage", "NSResponder", "NSRunningApplication", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = "0.3"
+# Reads the certificates of websites.
+objc2-core-foundation = "0.3"
+objc2-security = "0.3"
 objc2-web-kit = "0.3"
 # To find the window of a dialog. The version that GPUI uses.
 raw-window-handle = "0.6"

@@ -6,11 +6,13 @@ import { h_flex } from "gpui-base";
 import {
   AddressField,
   renderBackAndForwardButtons,
+  renderConnectionProblem,
   renderDownloadsButton,
   renderNewTabButton,
   renderReloadButton,
 } from "core/component-library";
 import { getPanelPosition } from "core/panel";
+import { getTabInFront } from "core/tabs";
 import { getTheme } from "core/theme";
 import { SystemTrafficLightButtons } from "core/ui";
 
@@ -30,6 +32,8 @@ export default class AddressBar extends View {
       .children(isInTopLeftCorner() ? [SystemTrafficLightButtons.new().ml(5).mr(8)] : [])
       .child(renderBackAndForwardButtons())
       .child(renderReloadButton())
+      // “Not secure”, only if something is wrong.
+      .children(renderConnectionProblem("connection-problem", getTabInFront()))
       .child(this.addressField.render())
       .child(renderNewTabButton())
       .child(renderDownloadsButton())

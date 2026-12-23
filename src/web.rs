@@ -1,5 +1,6 @@
 //! Everything that touches WebKit. No WebKit type leaves this box.
 
+mod certificates;
 mod downloads;
 mod failure_page;
 mod icon_links;
@@ -17,13 +18,17 @@ use crate::{
     page_questions::PageQuestion,
     site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
-    tabs::{Live, ShownInTab, TabId},
+    tabs::{Certificate, Live, ShownInTab, TabId},
     user_agent::USER_AGENT_THAT_WEBSITES_SEE,
 };
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
+use certificates::{AcceptedCertificates, CertificateReader, Server, ShownCertificate};
 use downloads::{Downloads, decide_about_response};
-use failure_page::{Failure, write_failure_page};
+use failure_page::{
+    Failure, HTTP_ERROR, PressedButton, UnsafeWebsite, WarningButton, read_pressed_button,
+    write_failure_page, write_warning,
+};
 use futures::channel::{mpsc::UnboundedSender, oneshot};
 use gpui::{Modifiers, MouseButton};
 use icon_links::{IconLinksOfPage, let_script_into_pages_of};
@@ -39,10 +44,11 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSView, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey,
+    NSArray, NSData, NSDate, NSDictionary, NSError, NSHTTPURLResponse, NSKeyValueChangeKey,
     NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
-    NSRect, NSSet, NSString, NSURL, NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest,
-    NSURLRequestCachePolicy, ns_string,
+    NSRect, NSSet, NSString, NSURL, NSURLAuthenticationChallenge, NSURLConnection, NSURLCredential,
+    NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLRequestCachePolicy,
+    NSURLSessionAuthChallengeDisposition, ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureState, WKMediaCaptureType, WKMediaPlaybackState,
@@ -61,9 +67,9 @@ use std::{
     ffi::c_void,
     ptr::{self, NonNull},
     rc::Rc,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
-use text_in_pages::{TextInPage, let_text_script_into_pages_of};
+use text_in_pages::{TextInPage, ask_whether_page_is_empty, let_text_script_into_pages_of};
 use uuid::Uuid;
 
 /// How long an address that we load may send nothing. The usual minute would also end the
@@ -88,6 +94,7 @@ struct ForEveryPage {
     icon_events: UnboundedSender<PageIconEvent>,
     questions: UnboundedSender<PageQuestion>,
     downloads: Retained<Downloads>,
+    accepted_certificates: AcceptedCertificates,
     /// `None` if macOS is too old.
     site_mods: Option<Rc<SiteModsInWebKit>>,
     /// `None` if this macOS can't open it on a page.
@@ -111,13 +118,15 @@ impl WebKit {
         let main_thread = MainThreadMarker::new().expect("WebKit must run on the main thread");
         // SAFETY: We are on the main thread.
         let data_store = unsafe { WKWebsiteDataStore::defaultDataStore(main_thread) };
+        let accepted_certificates = AcceptedCertificates::default();
         Self {
             data_store,
             for_every_page: ForEveryPage {
                 events,
                 icon_events,
                 questions,
-                downloads: Downloads::new(file_events, main_thread),
+                downloads: Downloads::new(file_events, accepted_certificates.clone(), main_thread),
+                accepted_certificates,
                 site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
                 native_password_manager: NativePasswordManager::new(main_thread),
                 pages: Rc::default(),
@@ -345,13 +354,14 @@ impl Drop for WebKitPage {
 }
 
 /// The properties behind [`PageState`].
-fn observed_keys() -> [&'static NSString; 7] {
+fn observed_keys() -> [&'static NSString; 8] {
     [
         ns_string!("URL"),
         ns_string!("title"),
         ns_string!("loading"),
         ns_string!("canGoBack"),
         ns_string!("canGoForward"),
+        ns_string!("serverTrust"),
         ns_string!("cameraCaptureState"),
         ns_string!("microphoneCaptureState"),
     ]
@@ -380,6 +390,7 @@ impl WebPage for WebKitPage {
                 live: Live::Loading,
                 can_go_back,
                 can_go_forward,
+                certificate: None,
                 is_using_camera_or_microphone,
             };
         }
@@ -398,6 +409,7 @@ impl WebPage for WebKitPage {
                 },
                 can_go_back,
                 can_go_forward,
+                certificate: self.observer.find_certificate(&self.web_view),
                 is_using_camera_or_microphone,
             }
         }
@@ -523,6 +535,12 @@ fn settled_address(web_view: &WKWebView) -> Option<String> {
     address(&now).filter(|now| address(&settled).as_ref() == Some(now))
 }
 
+/// Nobody can guess it.
+fn make_secret() -> String {
+    let (_, random) = Uuid::now_v7().as_u64_pair();
+    format!("{random:016x}")
+}
+
 /// Not a failure: something else was loaded instead, or a link opened elsewhere.
 fn was_on_purpose(error: &NSError) -> bool {
     failure_page::was_on_purpose(&error.domain().to_string(), error.code())
@@ -598,8 +616,20 @@ struct ObserverState {
     /// The address of the failure page that loads now, if one does. It isn't a page that
     /// loaded.
     failure_page_at: RefCell<Option<String>>,
+    /// The warning about a certificate that is there now, if one is.
+    warning: RefCell<Option<Warning>>,
+    certificate_reader: CertificateReader,
+    /// What the website answered to the page that loads, such as 404.
+    http_status: Cell<Option<isize>>,
     /// When the process of the page last ended unexpectedly.
     process_ended_at: Cell<Option<Instant>>,
+}
+
+/// What the page that warns of a certificate may ask for.
+struct Warning {
+    /// Only the page knows it, so that no website can press its buttons.
+    secret: String,
+    certificate: ShownCertificate,
 }
 
 type DecisionHandler = dyn Fn(WKNavigationActionPolicy);
@@ -688,12 +718,18 @@ define_class!(
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
         fn webView_decidePolicyForNavigationAction_decisionHandler(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             action: &WKNavigationAction,
             decision_handler: &DynBlock<DecisionHandler>,
         ) {
             let mut link = WaitingLink { answer: Some(decision_handler.copy()) };
             let request = unsafe { action.request() };
+            let url = request.URL().and_then(|url| address(&url));
+            if let Some(asked) = url.as_deref().and_then(read_pressed_button) {
+                // It leads nowhere, whoever asks.
+                drop(link);
+                return self.hear_warning_page(web_view, &asked);
+            }
             let wants_new_tab = unsafe { action.targetFrame() }.is_none();
             let can_load = wants_new_tab
                 || NSURLConnection::canHandleRequest(&request)
@@ -746,7 +782,31 @@ define_class!(
             response: &WKNavigationResponse,
             decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
+            // SAFETY: We are on the main thread.
+            unsafe {
+                if response.isForMainFrame() {
+                    let answer = response.response();
+                    let status = answer.downcast_ref::<NSHTTPURLResponse>();
+                    self.ivars().http_status.set(status.map(|it| it.statusCode()));
+                }
+            }
             decision_handler.call((decide_about_response(response),));
+        }
+
+        /// For the first connection to a server, also of images and frames.
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn webView_didReceiveAuthenticationChallenge_completionHandler(
+            &self,
+            _web_view: &WKWebView,
+            challenge: &NSURLAuthenticationChallenge,
+            completion_handler: &DynBlock<
+                dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
+            >,
+        ) {
+            let accepted = &self.ivars().for_every_page.accepted_certificates;
+            accepted.answer(challenge, &|how, credential| {
+                completion_handler.call((how, credential));
+            });
         }
 
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
@@ -776,6 +836,7 @@ define_class!(
             _navigation: Option<&WKNavigation>,
         ) {
             self.ivars().loading_since.set(Some(Instant::now()));
+            self.ivars().http_status.set(None);
             if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
                 self.icon_links().tell_that_it_loads(url);
             }
@@ -788,7 +849,11 @@ define_class!(
             _navigation: Option<&WKNavigation>,
         ) {
             self.text_in_page().forget_frames();
-            if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
+            let url = unsafe { web_view.URL() }.and_then(|url| address(&url));
+            if *self.ivars().failure_page_at.borrow() != url {
+                self.ivars().warning.take();
+            }
+            if let Some(url) = url {
                 self.send(PageEvent::Reached { tab: self.ivars().tab, url });
             }
         }
@@ -805,12 +870,14 @@ define_class!(
             if url.is_some() && url == failure_page_at {
                 return;
             }
-            if let Some(url) = url {
-                self.send(PageEvent::Loaded {
-                    tab: self.ivars().tab,
-                    url,
-                    took: began.map(|began| began.elapsed()).unwrap_or_default(),
-                });
+            let Some(url) = url else {
+                return;
+            };
+            let took = began.map(|began| began.elapsed()).unwrap_or_default();
+            let status = self.ivars().http_status.get();
+            match status.filter(|status| *status >= 400) {
+                Some(status) => self.explain_if_empty(web_view, url, status, took),
+                None => self.send(PageEvent::Loaded { tab: self.ivars().tab, url, took }),
             }
         }
 
@@ -823,7 +890,15 @@ define_class!(
             error: &NSError,
         ) {
             self.tell_failure(error);
-            if !was_on_purpose(error) && let Some(url) = find_failed_address(error) {
+            if was_on_purpose(error) {
+                return;
+            }
+            let Some(url) = find_failed_address(error) else {
+                return;
+            };
+            if let Some(certificate) = ShownCertificate::that_was_refused(error, &url) {
+                self.show_warning(web_view, certificate, error, &url);
+            } else {
                 let failure = Failure {
                     url: &address(&url).unwrap_or_default(),
                     domain: &error.domain().to_string(),
@@ -982,6 +1057,9 @@ impl PageObserver {
             for_every_page,
             loading_since: Cell::default(),
             failure_page_at: RefCell::default(),
+            warning: RefCell::default(),
+            certificate_reader: CertificateReader::default(),
+            http_status: Cell::default(),
             process_ended_at: Cell::default(),
         });
         // SAFETY: This is NSObject's initializer.
@@ -1016,12 +1094,120 @@ impl PageObserver {
     }
 
     fn show_failure_page(&self, web_view: &WKWebView, failure: &Failure, url: &NSURL) {
-        let (_, random) = Uuid::now_v7().as_u64_pair();
-        let page = write_failure_page(failure, &format!("{random:016x}"));
+        let page = write_failure_page(failure, &make_secret());
+        self.ivars().warning.take();
         self.ivars()
             .failure_page_at
             .replace(Some(failure.url.into()));
         show_in_place_of(web_view, &page, url);
+    }
+
+    fn show_warning(
+        &self,
+        web_view: &WKWebView,
+        certificate: ShownCertificate,
+        error: &NSError,
+        url: &NSURL,
+    ) {
+        let secret = make_secret();
+        let website = UnsafeWebsite {
+            host: &url.host().map(|host| host.to_string()).unwrap_or_default(),
+            certificate: &certificate.certificate,
+            can_be_accepted: certificate.can_be_accepted(),
+            domain: &error.domain().to_string(),
+            code: error.code(),
+        };
+        let page = write_warning(&website, SystemTime::now(), &make_secret(), &secret);
+        self.ivars().warning.replace(Some(Warning {
+            secret,
+            certificate,
+        }));
+        self.ivars().failure_page_at.replace(address(url));
+        show_in_place_of(web_view, &page, url);
+    }
+
+    /// Does nothing unless the warning that is there now asks.
+    fn hear_warning_page(&self, web_view: &WKWebView, asked: &PressedButton) {
+        let warning = self.ivars().warning.borrow();
+        let is_from_warning = |warning: &&Warning| warning.secret == asked.secret;
+        let certificate = warning.as_ref().filter(is_from_warning);
+        let Some(certificate) = certificate.map(|warning| warning.certificate.clone()) else {
+            return;
+        };
+        // WebKit may call us during what follows.
+        drop(warning);
+        // SAFETY: We are on the main thread.
+        unsafe {
+            match asked.button {
+                WarningButton::Proceed if certificate.can_be_accepted() => {
+                    let accepted = &self.ivars().for_every_page.accepted_certificates;
+                    accepted.accept(certificate);
+                    web_view.reload();
+                }
+                WarningButton::Proceed => {}
+                WarningButton::BackToSafety if web_view.canGoBack() => {
+                    web_view.goBack();
+                }
+                // The tab has nothing else to show.
+                WarningButton::BackToSafety => self.send(PageEvent::Closed(self.ivars().tab)),
+            }
+        }
+    }
+
+    /// Of the website whose address the tab has now. `None` while another is on its way, because
+    /// WebKit still has the certificate of the page before.
+    fn find_certificate(&self, web_view: &WKWebView) -> Option<Certificate> {
+        // SAFETY: We are on the main thread.
+        let (server, trust, settled) = unsafe {
+            (
+                Server::at(&*web_view.URL()?)?,
+                web_view.serverTrust(),
+                web_view.backForwardList().currentItem(),
+            )
+        };
+        if let Some(warning) = &*self.ivars().warning.borrow() {
+            let shown = &warning.certificate;
+            return (shown.server == server).then(|| shown.certificate.clone());
+        }
+        let settled = Server::at(&*unsafe { settled?.URL() })?;
+        let accepted = &self.ivars().for_every_page.accepted_certificates;
+        let reader = &self.ivars().certificate_reader;
+        reader.read(trust.filter(|_| settled == server)?, server, accepted)
+    }
+
+    /// A website can answer that something is wrong, and nothing else. That would be a blank page.
+    fn explain_if_empty(&self, web_view: &WKWebView, url: String, status: isize, took: Duration) {
+        let observer = objc2::Message::retain(self);
+        let page = Weak::new(web_view);
+        ask_whether_page_is_empty(web_view, move |is_empty| {
+            let tab = observer.ivars().tab;
+            let page = page.load().filter(|_| is_empty);
+            // Another page may be there by now.
+            let failed = page.and_then(|page| {
+                let now = unsafe { page.URL() }?;
+                let is_there = address(&now).as_ref() == Some(&url) && !unsafe { page.isLoading() };
+                is_there.then_some((page, now))
+            });
+            let Some((page, address)) = failed else {
+                return observer.send(PageEvent::Loaded {
+                    tab,
+                    url: url.clone(),
+                    took,
+                });
+            };
+            let failure = Failure {
+                url: &url,
+                domain: HTTP_ERROR,
+                code: status,
+                description: failure_page::describe_http_error(status),
+            };
+            observer.send(PageEvent::LoadFailed {
+                tab,
+                url: url.clone(),
+                problem: format!("{HTTP_ERROR} {status}. {}", failure.description),
+            });
+            observer.show_failure_page(&page, &failure, &address);
+        });
     }
 
     fn send(&self, event: PageEvent) {

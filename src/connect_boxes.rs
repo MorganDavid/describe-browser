@@ -893,7 +893,7 @@ mod tests {
         layout,
         page_questions::TextDialog,
         styled_components_for_mods,
-        tabs::TabId,
+        tabs::{Certificate, CertificateProblem, TabId},
         temporary_folder::TemporaryFolder,
         theme::Appearance,
     };
@@ -902,11 +902,13 @@ mod tests {
         Bounds, Modifiers, MouseButton, NavigationDirection, Pixels, Point, TestAppContext,
         VisualTestContext, point, px,
     };
+    use serde_json::json;
     use std::{
         cell::RefCell,
         collections::VecDeque,
         os::unix::fs::symlink,
         path::{Path, PathBuf},
+        time::{Duration, UNIX_EPOCH},
     };
 
     pub(super) struct Setup {
@@ -1364,6 +1366,43 @@ export default class TestMod extends View {{
         }
     }
 
+    /// With the newest tab on screen, and its address drawn somewhere. Only what is unsafe is
+    /// shown, and a click on that shows why.
+    pub(super) fn assert_says_when_it_is_not_secure(setup: &Setup, cx: &mut VisualTestContext) {
+        const SIGN: &str = "still icons/triangle-alert.svg";
+        const URL: &str = "https://dev.example/";
+        let tab = *setup.web.open_tabs().last().unwrap();
+        for (url, problem, is_shown) in [
+            (URL, None, false),
+            (URL, Some(CertificateProblem::Expired), true),
+            // Another website, before the new page has begun to arrive.
+            ("https://other.example/", None, false),
+            ("http://dev.example/", None, true),
+            // Nothing leaves the computer.
+            ("http://localhost:3000/", None, false),
+            ("http://127.0.0.1:3000/", None, false),
+            (URL, Some(CertificateProblem::NotTrusted), true),
+        ] {
+            let certificate = (url == URL).then(|| describe_certificate_with(problem));
+            setup.web.show_certificate(tab, url, certificate, cx);
+            let sign = cx.debug_bounds(SIGN);
+            assert_eq!(sign.is_some(), is_shown, "{url} {problem:?}");
+        }
+        let sign = bounds_of(SIGN, cx).center();
+        let count_quads =
+            |cx: &mut VisualTestContext| cx.update(|window, _| window.painted_quads().len());
+        let before = count_quads(cx);
+        click(sign, cx);
+        // The details are open, and the click did nothing else.
+        assert!(count_quads(cx) > before);
+        assert!(cx.debug_bounds(SIGN).is_some());
+        assert_eq!(setup.web.open_tabs().last(), Some(&tab));
+        press_keys("escape", cx);
+        assert_eq!(count_quads(cx), before);
+        let (problems, count) = setup.ask_for_problems(cx);
+        assert_eq!(count, 0, "{problems}");
+    }
+
     /// Panels then hide and show at once, for tests that only look at where they end up.
     pub(super) fn stop_motion(cx: &mut VisualTestContext) {
         cx.update(|_, cx| cx.set_reduce_motion(true));
@@ -1524,6 +1563,59 @@ export default class TestMod extends View {{
         for time in ["openedAt", "lastViewedAt"] {
             let age = now - shown[time].as_f64().unwrap();
             assert!((0. ..60_000.).contains(&age), "{time} is {age} ms ago");
+        }
+    }
+
+    /// What a website showed, with nothing wrong unless you say so.
+    pub(super) fn describe_certificate_with(problem: Option<CertificateProblem>) -> Certificate {
+        Certificate {
+            problem,
+            issued_to: "dev.example".into(),
+            issued_by: "Let's Encrypt".into(),
+            websites: vec!["dev.example".into(), "*.dev.example".into()],
+            valid_from: None,
+            valid_until: Some(UNIX_EPOCH + Duration::from_secs(1_706_745_600)),
+        }
+    }
+
+    #[gpui::test]
+    fn mods_get_the_certificate_also_if_nothing_is_wrong(cx: &mut TestAppContext) {
+        const URL: &str = "https://dev.example/";
+        let code = test_mod("", "report(core.getShownTab().certificate ?? null);");
+        let (setup, cx) = open(Some(&code), cx);
+        let tab = setup.web.open_tabs()[0];
+        assert_eq!(setup.click_and_get_report(cx), json!(null));
+        let mut expected = json!({
+            "problem": null,
+            "issuedTo": "dev.example",
+            "issuedBy": "Let's Encrypt",
+            "websites": ["dev.example", "*.dev.example"],
+            "validFrom": null,
+            "validUntil": 1_706_745_600_000_u64,
+        });
+        for (problem, name) in [
+            (None, json!(null)),
+            (Some(CertificateProblem::Expired), json!("expired")),
+            (Some(CertificateProblem::NotYetValid), json!("notYetValid")),
+            (
+                Some(CertificateProblem::WrongWebsite),
+                json!("wrongWebsite"),
+            ),
+            (Some(CertificateProblem::NotTrusted), json!("notTrusted")),
+            (Some(CertificateProblem::Revoked), json!("revoked")),
+            (Some(CertificateProblem::Other), json!("other")),
+        ] {
+            let certificate = describe_certificate_with(problem);
+            setup.web.show_certificate(tab, URL, Some(certificate), cx);
+            expected["problem"] = name;
+            let report = setup.click_and_get_report(cx);
+            assert_eq!(
+                report["validUntil"].as_f64(),
+                expected["validUntil"].as_f64()
+            );
+            for field in ["problem", "issuedTo", "issuedBy", "websites", "validFrom"] {
+                assert_eq!(report[field], expected[field], "{field}");
+            }
         }
     }
 

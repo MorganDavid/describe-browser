@@ -5,6 +5,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { runAction } from "core/actions";
+import { describeConnectionProblem, renderConnectionProblem } from "core/component-library";
 import { getShownTab, navigateTab, openTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
@@ -106,14 +107,17 @@ export class AddressField {
     });
   }
 
-  /** @param {string} url Nothing for a blank tab. */
-  render(url) {
+  /**
+   * @param {string} url Nothing for a blank tab.
+   * @param {import("core/tabs").Certificate | null} certificate
+   */
+  render(url, certificate) {
     if (this.isTyping) return this.renderTextField();
     if (url === "") {
       return div().flex_1().min_w_0().truncate()
         .text_color(getTheme().muted_foreground).child(WHAT_TO_TYPE);
     }
-    return renderAddress(url);
+    return renderAddress(url, certificate);
   }
 
   /** Goes in the box around the address, which must be `.relative()`. */
@@ -134,11 +138,14 @@ export class AddressField {
 }
 
 /** The website stands out, because that is what tells you where you are. */
-function renderAddress(url) {
+function renderAddress(url, certificate) {
   const quiet = getTheme().muted_foreground;
   const { website, rest, isEncrypted } = splitAddress(url);
+  const tab = { url, certificate };
+  const hasProblem = describeConnectionProblem(tab) !== null;
   return h_flex().flex_1().min_w_0().items_center()
-    .when(isEncrypted !== null, (row) => row.child(
+    .children(renderConnectionProblem("connection-problem", tab))
+    .when(isEncrypted !== null && !hasProblem, (row) => row.child(
       svg(`icons/${isEncrypted ? "lock" : "lock-open"}.svg`).flex_none().size(12).mr(6).text_color(quiet)))
     .child(div().min_w_0().truncate().child(website))
     .child(div().flex_1().min_w_0().truncate().text_color(quiet).child(rest));

@@ -58,6 +58,10 @@ pub struct Tab {
     /// Whether its page has somewhere to go back to. Not saved, so `false` after a restart.
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    /// The certificate of the website, which proves who it is. `None` without one, such as for
+    /// `http://` or a mod, and until the page begins to arrive. Not saved, so `None` after a
+    /// restart.
+    pub certificate: Option<Certificate>,
     pub opened_at: SystemTime,
     /// When the tab was last on screen, set when it appears and again when it
     /// goes. `None` if it never was.
@@ -71,6 +75,35 @@ pub struct Tab {
     /// Lists of tabs skip it, as `tab-organizer` decides, such as a glance's tab. Set by a mod.
     /// The browser doesn't look at it. Not saved, so `false` after a restart.
     pub is_left_out_of_tab_lists: bool,
+}
+
+/// What a website showed to prove who it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Certificate {
+    /// Why it can't be trusted. The page is then the browser's warning, or you went on anyway.
+    pub problem: Option<CertificateProblem>,
+    /// Who has it, such as `example.com`.
+    pub issued_to: String,
+    /// Who vouches for it, such as `Let's Encrypt`.
+    pub issued_by: String,
+    /// The websites that it is for. They may begin with `*.`.
+    pub websites: Vec<String>,
+    pub valid_from: Option<SystemTime>,
+    pub valid_until: Option<SystemTime>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CertificateProblem {
+    Expired,
+    NotYetValid,
+    /// It is for other websites.
+    WrongWebsite,
+    /// Nobody that macOS trusts vouches for it, such as when the website made it itself.
+    NotTrusted,
+    /// Whoever gave it took it back.
+    Revoked,
+    /// It breaks another rule of macOS.
+    Other,
 }
 
 /// What a tab has in it, which follows from its address.
@@ -158,6 +191,7 @@ impl TabStore {
             live: Live::Loading,
             can_go_back: false,
             can_go_forward: false,
+            certificate: None,
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,

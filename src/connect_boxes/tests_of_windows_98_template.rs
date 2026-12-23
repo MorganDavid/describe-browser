@@ -56,3 +56,12 @@ fn the_toolbar_and_the_address_work(cx: &mut TestAppContext) {
     let (problems, count) = setup.ask_for_problems(cx);
     assert_eq!(count, 0, "{problems}");
 }
+
+#[gpui::test]
+fn the_address_row_says_when_it_is_not_secure(cx: &mut TestAppContext) {
+    let (setup, cx) = open_windows_98(cx);
+    press_keys("cmd-l", cx);
+    cx.simulate_input("dev.example");
+    press_keys("enter", cx);
+    assert_says_when_it_is_not_secure(&setup, cx);
+}

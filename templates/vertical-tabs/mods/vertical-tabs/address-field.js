@@ -5,6 +5,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
+import { renderConnectionProblem } from "core/component-library";
 import { getShownTab, getTabInFront, putTabInFront, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
@@ -53,6 +54,7 @@ export class AddressField {
         .on_key_down((event, cx) => {
           if (event.keystroke === "escape") this.giveKeyboardToPage(cx);
         })
+        .children(this.isTyping ? [] : renderConnectionProblem("connection-problem", getTabInFront()))
         .child(TextField.new(this.field).plain().accessibility_label("Address")
           .flex_1().min_w_0().h(30)))
       .when(this.problem !== "", (column) => column.child(

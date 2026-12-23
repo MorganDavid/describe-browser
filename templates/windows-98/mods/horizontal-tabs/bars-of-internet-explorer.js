@@ -9,6 +9,7 @@ import {
   closeTab, getShownTab, goBackInTab, goForwardInTab, navigateTab, openTab, reloadTab, showTab,
 } from "core/tabs";
 import { getTheme } from "core/theme";
+import { renderConnectionProblem } from "core/component-library";
 import { Image, SystemTrafficLightButtons } from "core/ui";
 import { raised, slightlyRaised, slightlySunken, sunken, titleBarColors } from "./windows-98.js";
 
@@ -228,6 +229,7 @@ export class BarsOfInternetExplorer {
         if (!this.addressField.isTyping) this.addressField.startTyping(address);
       })
       .child(Image.new("windows-98/icons/html-16.png").size(16))
+      .children(isTyping || address === "" ? [] : renderConnectionProblem("connection-problem", getShownTab()))
       .child(this.addressField.render(address))
       .child(h_flex().id("open-suggestions").role("button").flex_none().w(17).h(20)
         .items_center().justify_center().bg(theme.surface).shadow(isTyping ? sunken() : raised())

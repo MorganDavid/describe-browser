@@ -297,7 +297,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
         }
         "/cut.bin" | "/slow.bin" => return send_half_a_file(stream, page == "/slow.bin"),
         "/late.txt" => return send_a_file_in_two_parts(stream, website),
-        "/favicon.ico" => String::new(),
+        "/favicon.ico" | "/empty-error" => String::new(),
         _ if page.ends_with(".svg") => {
             kind = "image/svg+xml";
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>"#.into()
@@ -349,6 +349,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
     }
     let status = match headers.starts_with("Location") {
         true => "302 Found",
+        false if page == "/empty-error" => "500 Internal Server Error",
         false => "200 OK",
     };
     write!(
@@ -803,9 +804,13 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 17] = [
+    let checks: [(&str, Check); 18] = [
         ("files are downloaded", files_are_downloaded),
         ("a page that fails shows why", a_page_that_fails_shows_why),
+        (
+            "a warning shows why",
+            an_unsafe_or_empty_answer_is_explained,
+        ),
         ("icons are found", icons_are_found_without_cookies),
         (
             "pages and icons say Safari, then Describe",
@@ -923,6 +928,140 @@ export default {
   },
 };
 "#;
+
+/// Says what the browser shows in the place of a page, and then leaves it for `AFTER`.
+const WARNING_WATCHER: &str = r#"import { wait } from "core/data";
+import { findInPage } from "core/page";
+import { getOpenTabs, navigateTab } from "core/tabs";
+
+const seesText = async (tabId, text) => (await findInPage({ tabId, text })).count > 0;
+const describe = (tabId) => {
+  const certificate = getOpenTabs().find((tab) => tab.id === tabId).certificate;
+  return certificate ? `${certificate.problem} from ${certificate.issuedBy}` : "none";
+};
+
+export default {
+  events: {
+    async "page.onLoadFail"({ tabId, url, problem }) {
+      const isWarning = url.startsWith("https:");
+      const text = isWarning ? "Your connection is not private" : "This page isn't working";
+      for (let tries = 0; tries < 50 && !(await seesText(tabId, text)); tries++) await wait(100);
+      if (isWarning) {
+        // A site mod presses the button all this time.
+        await wait(700);
+        console.log(`warns ${await seesText(tabId, text)}, certificate ${describe(tabId)}`);
+      } else {
+        console.log(`explains ${await seesText(tabId, "HTTP ERROR 500")}: ${problem}`);
+      }
+      navigateTab(tabId, "AFTER");
+    },
+    "page.onLoad"({ tabId, url }) {
+      if (url.includes("after-warning")) console.log(`afterwards, certificate ${describe(tabId)}`);
+    },
+  },
+};
+"#;
+
+/// A server of macOS, with a certificate that was only good in January 2024.
+struct UnsafeWebsite {
+    process: Child,
+    port: u16,
+}
+
+impl UnsafeWebsite {
+    fn open(browser: &Browser) -> Self {
+        const SETTINGS: &str = "[ca]\ndefault_ca=here\n[here]\nnew_certs_dir=.\n\
+            database=index.txt\nserial=serial\ndefault_md=sha256\npolicy=policy\n\
+            x509_extensions=extensions\n[policy]\ncommonName=supplied\n\
+            organizationName=supplied\n[req]\ndistinguished_name=name\nprompt=no\n\
+            [name]\nO=Describe tests\nCN=127.0.0.1\n\
+            [extensions]\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n";
+        let folder = browser.folder.path().join("unsafe-website");
+        for (file, text) in [
+            ("settings", SETTINGS),
+            ("index.txt", ""),
+            ("serial", "01\n"),
+        ] {
+            browser
+                .folder
+                .write(&format!("unsafe-website/{file}"), text);
+        }
+        browser
+            .folder
+            .write("unsafe-website/page", "HTTP/1.0 200 OK\r\n\r\nYou went on.");
+        let openssl = |arguments: &str| {
+            let mut command = Command::new("/usr/bin/openssl");
+            command.args(arguments.split(' ')).current_dir(&folder);
+            command
+        };
+        for arguments in [
+            "req -new -newkey rsa:2048 -nodes -keyout key -out request -config settings",
+            "ca -batch -selfsign -keyfile key -in request -out certificate -config settings \
+             -startdate 240101000000Z -enddate 240201000000Z -notext",
+        ] {
+            let output = openssl(arguments).output().unwrap();
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{errors}");
+        }
+        let free = TcpListener::bind((SITE, 0)).unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let process = openssl(&format!(
+            "s_server -accept {port} -key key -cert certificate -HTTP"
+        ))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+        let website = Self { process, port };
+        let began = Instant::now();
+        while TcpStream::connect((SITE, port)).is_err() {
+            assert!(began.elapsed() < LONGEST_WAIT, "openssl doesn't listen");
+            thread::sleep(Duration::from_millis(50));
+        }
+        website
+    }
+}
+
+impl Drop for UnsafeWebsite {
+    fn drop(&mut self) {
+        self.process.kill().ok();
+        self.process.wait().ok();
+    }
+}
+
+/// Not a site mod either, but one tries to press the button of the warning. Only a person can.
+fn an_unsafe_or_empty_answer_is_explained(browser: &Browser) {
+    let website = UnsafeWebsite::open(browser);
+    let port = browser.website.0.lock().unwrap().port;
+    let after = format!("http://{SITE}:{port}/page?after-warning");
+    let data = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/warning-watcher/mod.json", data);
+    browser.write(
+        "mods/warning-watcher/main.js",
+        &WARNING_WATCHER.replace("AFTER", &after),
+    );
+    let site = format!("https://{SITE}/*");
+    let presses = json!({
+        "content_scripts": [{ "matches": [site], "js": ["press.js"], "run_at": "document_start" }],
+    });
+    browser.write_site_mod("button-presser", ORDINARY, presses);
+    browser.write(
+        "mods/button-presser/press.js",
+        "setInterval(() => document.getElementById('proceed')?.click(), 50);",
+    );
+    browser.assert_no_problems();
+
+    let page = browser.order(&format!("https://{SITE}:{}/page", website.port));
+    assert_eq!(page["address"], "/page?after-warning", "{page}");
+    browser.wait_for_log("warns true, certificate expired from Describe tests");
+    browser.wait_for_log("afterwards, certificate none");
+
+    let page = browser.order(&format!("http://{SITE}:{port}/empty-error"));
+    assert_eq!(page["address"], "/page?after-warning", "{page}");
+    browser.wait_for_log("explains true: HTTP ERROR 500");
+}
 
 /// Not a site mod either. WebKit shows the failure page at the address that failed.
 fn a_page_that_fails_shows_why(browser: &Browser) {

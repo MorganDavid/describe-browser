@@ -70,3 +70,13 @@ fn the_address_in_the_tab_suggests_tabs_and_visited_pages(cx: &mut TestAppContex
     let (problems, count) = setup.ask_for_problems(cx);
     assert_eq!(count, 0, "{problems}");
 }
+
+/// Its address is drawn from the items of `tab-organizer`, so those have the certificate too.
+#[gpui::test]
+fn the_address_in_the_tab_says_when_it_is_not_secure(cx: &mut TestAppContext) {
+    let (setup, cx) = open_horizontal_tabs(cx);
+    press_keys("cmd-l", cx);
+    cx.simulate_input("dev.example");
+    press_keys("enter", cx);
+    assert_says_when_it_is_not_secure(&setup, cx);
+}
