@@ -27,7 +27,7 @@ If any interface changed, end your reply with a section called **"Black box inte
 
 When planning or implementing: think, did the user ask me to build this? did the user ask me to add this to the plan? if it seems off-topic the user shuold have a say in defining requirements and you should ask if the feature is really needed and then if it is, ask the user for reuqirements.
 
-When implementing: Always work on main unless told otherwise by the user or an orchestrator agent.
+When implementing: make a worktree with a feature name outside of the repo in dev/worktrees. Always commit as you go in sensible intervals. Everything should be commited by the end.
 
 **Only one agent at a time may run `tests/site_mods_in_webkit.rs`**, which a plain `cargo test` includes. Two runs delete each other's WebKit data, so tests fail at random although the code is fine. Check first with `pgrep -f site_mods_in_webkit`. `cargo test --bin change-browse` is always safe.
 
