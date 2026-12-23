@@ -1,5 +1,6 @@
 //! `TabPage` and the tab in front: a mod draws another tab's page over the shown one, as a
-//! glance does, and shortcuts act on that tab. Only the web engine is faked.
+//! glance does, and shortcuts act on that tab, also Cmd+Shift+C, which copies its address.
+//! Only the web engine is faked.
 
 use super::{tests::*, tests_of_floating_panels::choose_menu_item};
 use crate::tabs::TabId;
@@ -85,6 +86,12 @@ fn shortcuts_act_on_the_page_that_a_mod_draws_over_the_shown_one(cx: &mut TestAp
     press_keys("cmd-r", cx);
     assert_eq!(count_reloads(&setup, glanced), 1);
     assert_eq!(count_reloads(&setup, shown), 0);
+    setup.web.set_url(shown, "https://shown.example/", cx);
+    setup.web.set_url(glanced, "https://glanced.example/page", cx);
+    press_keys("cmd-shift-c", cx);
+    cx.run_until_parked();
+    let copied = cx.update(|_, cx| cx.read_from_clipboard()?.text());
+    assert_eq!(copied.as_deref(), Some("https://glanced.example/page"));
 
     // Closing it puts the shown tab in front again.
     press_keys("cmd-w", cx);

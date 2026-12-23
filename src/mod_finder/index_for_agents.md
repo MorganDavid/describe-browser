@@ -71,6 +71,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/shortcuts.json`
 - Read first: `reference/schemas/shortcuts.schema.json`, and the file itself
 - To run an action when keys are let go, such as Ctrl+Tab that shows a tab when Ctrl comes up: `whenModifiersAreReleased` or `whenKeyIsReleased`. Read "Run an action when keys are let go" in `SKILL.md`
+- Cmd+Shift+C copies the address of the tab in front: `tab-organizer.copyAddressOfTabInFront`
 
 ### Clear cookies or website data
 
@@ -220,7 +221,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 ### Data mods
 
-- `tab-organizer`: the order, folders and sections of tabs (favorites, pinned, normal), the pinned page of each pin, names given to tabs, and pins whose tab closed
+- `tab-organizer`: the order, folders and sections of tabs (favorites, pinned, normal), the pinned page of each pin, names given to tabs, and pins whose tab closed. Also `copyAddressOfTabInFront`, for Cmd+Shift+C
 - `history`: visited pages and closed tabs. Its query `pages` has each page once, those visited most and most lately first, for suggestions. `visits` has each visit, the last first
 - `downloads`: asks where to save each file, and remembers them
 

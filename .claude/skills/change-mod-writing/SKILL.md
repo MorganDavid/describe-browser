@@ -216,6 +216,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 - `core/actions`: `runAction`, for the actions of mods and of the browser. The browser's `clearCookies` and `clearSiteData` don't ask first, so a mod that offers them should, as `history-page` does. `makeDefaultBrowser` asks macOS to make Describe the default browser, and macOS asks the user.
 - `core/data`: `readFromDataMod` for views. Saving, events and decisions for data mods.
 - `core/page`: find, colour and scroll to text on a page.
+- `core/clipboard`: `copyTextToClipboard`. See [Copying text](#copying-text).
 
 ### Modules for view mods only
 
@@ -437,11 +438,11 @@ Import the parts in `core/component-library`, such as `renderReloadButton()`. Th
 
 ### Copying text
 
-`renderCopyButton(id, text)` from `core/component-library` is a ready button. To copy in another way, such as from a menu, call `cx.write_to_clipboard(text)`. It is the clipboard of Cmd+C and Cmd+V.
+`renderCopyButton(id, text)` from `core/component-library` is a ready button. To copy in another way, such as from a menu or a shortcut, call `copyTextToClipboard(text)` from `core/clipboard`. It is the clipboard of Cmd+C and Cmd+V, and works in view mods and data mods. A view mod may also use `cx.write_to_clipboard(text)`.
 
-- Copy only when the user asks, in a click or an action, and never in `render()`. It replaces what they copied before.
-- An action gets no `cx`. Keep the one of `init(props, cx)`: `this.cx = cx`. The `cx` of an event can't be kept.
-- A data mod can't copy. Let a view mod do it.
+- Copy only when the user asks, in a click or an action, and never in `render()` or a query. It replaces what they copied before.
+- No mod can read the clipboard.
+- Example: `tab-organizer.copyAddressOfTabInFront`, which Cmd+Shift+C runs.
 - No mod can read the clipboard, because passwords may be on it.
 
 ### Suggestions while the user types

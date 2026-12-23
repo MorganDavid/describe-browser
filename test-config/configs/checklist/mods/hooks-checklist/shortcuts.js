@@ -32,6 +32,7 @@ export const SHORTCUTS = [
       { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },
       { key: "ctrl-shift-tab", name: "Ctrl+Shift+Tab", does: "Shows the previous tab in the list" },
       { key: "cmd-shift-l", name: "Cmd+Shift+L", does: "Opens the passwords of macOS for the login field you are in" },
+      { key: "cmd-shift-c", name: "Cmd+Shift+C", does: "Copies the address of the page. Paste it somewhere to see it" },
       { key: "cmd-r", name: "Cmd+R", does: "Reloads the page" },
       { key: "cmd-=", name: "Cmd+=", does: "Makes the page larger" },
       { key: "cmd-+", name: "Cmd++", does: "Makes the page larger" },
