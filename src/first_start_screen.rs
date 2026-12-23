@@ -258,11 +258,9 @@ impl Render for FirstStartScreen {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child("This is just the beginning"),
                             )
-                            .child(
-                                div().text_size(px(16.)).text_color(quiet).child(
-                                    "Your AI agent can change anything you see in Describe.",
-                                ),
-                            )
+                            .child(div().text_size(px(16.)).text_color(quiet).child(
+                                "Your AI agent can change anything you see in Describe.",
+                            ))
                             .child(
                                 div()
                                     .mt(px(22.))
