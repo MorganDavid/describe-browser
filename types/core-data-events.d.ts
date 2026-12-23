@@ -58,7 +58,8 @@ declare module "core/data" {
     /** A page has finished loading, which took `milliseconds`. `title` may be empty, and may change later. */
     "page.onLoad"?(event: { tabId: string, url: string, title: string, milliseconds: number }): void | Promise<void>;
     /**
-     * A page couldn't load. `problem` says why, in words for people. The tab then shows a
+     * A page couldn't load, its certificate can't be trusted, or the website answered with an
+     * error and nothing to read. `problem` says why, in words for people. The tab then shows a
      * page of the browser that says why, at the address that failed.
      */
     "page.onLoadFail"?(event: { tabId: string, url: string, problem: string }): void | Promise<void>;

@@ -132,7 +132,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - A favorite or pinned tab keeps its pinned page, and stays in the list, closed, when its tab closes
 - A tab can be given a name, with `tab-organizer.renameTab`, which lists show instead of the title of its page. In a vertical list, double-click a tab or folder, or choose Rename in its menu. A pin keeps its name when its page changes and when it closes
 - A tab in a folder has the section of its folder
-- `readFromDataMod("tab-organizer", "items")` has all that a list draws of each tab: `url`, `title`, `live`, `isOpen`, `pinnedPage` and `hasLeftPinnedPage`, from one moment. A tab with `isLeftOutOfTabLists` isn't in it, and Ctrl+Tab and closing a tab skip it while there is another. A list draws only that, and never joins it with `getOpenTabs()`, or a tab looks wrong for a moment
+- `readFromDataMod("tab-organizer", "items")` has all that a list draws of each tab: `url`, `title`, `live`, `certificate`, `isOpen`, `pinnedPage` and `hasLeftPinnedPage`, from one moment. A tab with `isLeftOutOfTabLists` isn't in it, and Ctrl+Tab and closing a tab skip it while there is another. A list draws only that, and never joins it with `getOpenTabs()`, or a tab looks wrong for a moment
 - Edit how a list shows and changes them: `configs/<config>/mods/vertical-tabs/main.js` or `horizontal-tabs/main.js`
 - Edit what is remembered: `tab-organizer`, as in "Where new tabs go in the list"
 - Read first:
@@ -144,6 +144,8 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. In `vertical-tabs`, Glance is these two: `glance` and `glance-card`. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
 - Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`. An address field shows it, and types into it
+- Whether the connection is safe: `certificate` of a tab in `core/tabs`, also when nothing is wrong. `renderConnectionProblem` from `core/component-library` draws an icon only when it is unsafe, and a click says why. Read `reference/component-library/connection-problem.js` to show more, such as a lock on every safe website
+- The pages that say why a page failed, and the warning about a certificate, are the browser's own. A mod can't change them or go on past the warning, and hears of them with `page.onLoadFail`
 - For a link, open the tab from `link.onPressDecision`, with `newHiddenTabKind` and `newTabIsLeftOutOfTabLists`, so that it has both from its first moment
 - To keep such a tab out of every tab list, open it with `isLeftOutOfTabLists: true`. `tab-organizer` leaves it out, so a list's `main.js` needs nothing. Give it a `hiddenTabKind` too, such as `"glance"`, so that your mods know it
 - Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`
