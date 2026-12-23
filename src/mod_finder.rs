@@ -230,6 +230,9 @@ pub struct FoundMod {
     /// What a site mod asks for, as it is written. Nobody has looked at whether that
     /// makes sense. Other mods have none yet.
     pub permissions: Vec<String>,
+    /// Of a site mod, from `commandsOnThisMac`: each name it asks with, and the program, as
+    /// they are written. Nobody has looked at them yet. Other mods have none.
+    pub commands_on_this_mac: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -287,6 +290,9 @@ struct ModDescriptionFile {
     core: Option<String>,
     #[serde(default)]
     permissions: serde_json::Value,
+    /// Only in a site mod: the programs on this Mac it may ask to run, by the names it asks with.
+    #[serde(default, rename = "commandsOnThisMac")]
+    commands_on_this_mac: serde_json::Value,
 }
 
 impl ModFinder {
@@ -1217,10 +1223,11 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     let (code, permissions) = match kind {
         ModKind::Site => (None, read_permissions(&description)),
         ModKind::View | ModKind::Data => (
-            Some(read_mod_code(description.entry, description.core)),
+            Some(read_mod_code(description.entry.clone(), description.core.clone())),
             Ok(Vec::new()),
         ),
     };
+    let commands_on_this_mac = read_commands_on_this_mac(&description, kind);
     let keep_if_any = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
     Ok(FoundMod {
         id: mod_id.into(),
@@ -1232,7 +1239,26 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
             .transpose()
             .with_context(|| path.display().to_string())?,
         permissions: permissions.with_context(|| path.display().to_string())?,
+        commands_on_this_mac: commands_on_this_mac
+            .with_context(|| path.display().to_string())?,
     })
+}
+
+fn read_commands_on_this_mac(
+    description: &ModDescriptionFile,
+    kind: ModKind,
+) -> Result<BTreeMap<String, String>> {
+    let commands = &description.commands_on_this_mac;
+    if commands.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    if kind != ModKind::Site {
+        bail!("only a site mod has \"commandsOnThisMac\"");
+    }
+    BTreeMap::deserialize(commands).context(
+        "\"commandsOnThisMac\" must be an object of names and programs, such as \
+         { \"openInZed\": \"zed\" }",
+    )
 }
 
 fn read_mod_code(entry: Option<String>, core: Option<String>) -> Result<ModCode> {
@@ -1366,6 +1392,7 @@ mod tests {
                 core_version: core_version.into(),
             }),
             permissions: Vec::new(),
+            commands_on_this_mac: BTreeMap::new(),
         };
         let description = "setup/configs/test/mods/tabs/mod.json";
         folder.write(description, r#"{ "$schema": "x", "use": "core/tabs" }"#);

@@ -2,7 +2,9 @@
 //! own processes. This decides what each one may do, and hides how that is read, checked
 //! and copied. The web engine only does as it is told. See plans/13-site-mods-plan.md.
 //!
-//! Site mods have no connection to other mods or the core.
+//! Site mods have no connection to other mods or the core. Their background code may send the
+//! browser a message, to run a command that their `mod.json` declares: this passes it on with
+//! what the mod declared, and the commands box decides.
 
 mod block_rules;
 mod copy_of_site_mod;
@@ -15,6 +17,7 @@ use crate::{
         FoundMod, MANIFEST_OF_SITE_MODS, ModFailure, ModKind, TextFile, read_mod_description,
     },
     problem_list::{About, LoadResult, ProblemList},
+    site_patterns::SitePattern,
     storage::Storage,
 };
 use block_rules::check_rules_and_add_ours;
@@ -27,7 +30,9 @@ use futures::{
 use gpui::{App, AppContext as _, AsyncApp, Context, Entity};
 use sites_to_leave_alone::read_sites_to_leave_alone;
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
+    fmt,
     path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
@@ -95,7 +100,91 @@ pub enum SiteModNews {
     HasMistake { problem: String },
     /// Its code failed, or logged an error. Websites can influence this text.
     Failed { message: String },
+    /// Its background code sent the browser a message with `runtime.sendNativeMessage`, as
+    /// JSON. Only the mod's own code can, not the website's.
+    SentMessage {
+        message: String,
+        reply: ReplyToSiteMod,
+    },
 }
+
+/// Answers a message of a site mod exactly once: with JSON, or with an error that its code
+/// sees. If it is dropped unanswered, the mod hears that the browser is closing.
+#[derive(Clone)]
+pub struct ReplyToSiteMod(Rc<WaitingReply>);
+
+struct WaitingReply(RefCell<Option<Box<dyn FnOnce(Result<String, String>)>>>);
+
+impl ReplyToSiteMod {
+    pub fn new(reply: impl FnOnce(Result<String, String>) + 'static) -> Self {
+        Self(Rc::new(WaitingReply(RefCell::new(Some(Box::new(reply))))))
+    }
+
+    pub fn give(&self, answer: Result<String, String>) {
+        let reply = self.0.0.borrow_mut().take();
+        if let Some(reply) = reply {
+            reply(answer);
+        }
+    }
+}
+
+impl Drop for WaitingReply {
+    fn drop(&mut self) {
+        if let Some(reply) = self.0.get_mut().take() {
+            reply(Err("Describe is closing.".into()));
+        }
+    }
+}
+
+impl fmt::Debug for ReplyToSiteMod {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ReplyToSiteMod")
+    }
+}
+
+impl PartialEq for ReplyToSiteMod {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// A message from the background code of a site mod that runs, with what its `mod.json`
+/// declares. For the commands box.
+pub struct MessageOfSiteMod {
+    pub mod_id: String,
+    /// Its `title`, or its ID. One line.
+    pub title_of_mod: String,
+    /// From `commandsOnThisMac`: each name, and its program as it is written.
+    pub commands: BTreeMap<String, String>,
+    pub sites: SitesOfSiteMod,
+    /// JSON, as the mod sent it.
+    pub message: String,
+    pub reply: ReplyToSiteMod,
+}
+
+/// Where a site mod runs.
+#[derive(Clone, Debug)]
+pub struct SitesOfSiteMod {
+    patterns: Vec<SitePattern>,
+    /// Names of sites, which mean their subdomains too.
+    left_alone: Vec<String>,
+}
+
+impl SitesOfSiteMod {
+    /// Whether the mod runs on the page at this address.
+    pub fn includes_address(&self, address: &str) -> bool {
+        let host = url::Url::parse(address)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_lowercase));
+        let Some(host) = host else { return false };
+        let is_left_alone = self.left_alone.iter().any(|site| {
+            host == *site || host.ends_with(&format!(".{site}"))
+        });
+        !is_left_alone && self.patterns.iter().any(|pattern| pattern.matches_address(address))
+    }
+}
+
+type HearMessage = Box<dyn Fn(MessageOfSiteMod, &mut App)>;
 
 pub struct SiteMods {
     engine: Box<dyn SiteModEngine>,
@@ -108,6 +197,8 @@ pub struct SiteMods {
     waiting: Vec<oneshot::Sender<()>>,
     /// Which sites no mod may touch. `None` until that could be read, and then no mod runs.
     sites_to_leave_alone: Option<Vec<String>>,
+    /// Hears the messages of mods. Without it, each is refused.
+    hear_message: Option<HearMessage>,
 }
 
 /// Every one that was found, also if it can't run.
@@ -145,6 +236,10 @@ struct CheckedMod {
     /// The list that its block rules know.
     sites_to_leave_alone: Vec<String>,
     warnings: Vec<String>,
+    /// Its `title`, or its ID.
+    title: String,
+    /// From `commandsOnThisMac`.
+    commands: BTreeMap<String, String>,
 }
 
 impl SiteMods {
@@ -182,7 +277,16 @@ impl SiteMods {
             print: Box::new(print),
             waiting: Vec::new(),
             sites_to_leave_alone: None,
+            hear_message: None,
         }
+    }
+
+    /// Who hears what the background code of a running mod sends the browser.
+    pub fn when_a_site_mod_sends_a_message(
+        &mut self,
+        hear: impl Fn(MessageOfSiteMod, &mut App) + 'static,
+    ) {
+        self.hear_message = Some(Box::new(hear));
     }
 
     /// Call this before the first mod, and again when the file changed. With a mistake in
@@ -448,7 +552,40 @@ impl SiteMods {
                 self.add_problem(&mod_id, format!("{}: {problem}", place.display()), cx);
             }
             SiteModNews::Failed { message } => self.list_failure(&mod_id, &message, cx),
+            SiteModNews::SentMessage { message, reply } => {
+                self.pass_message_on(&mod_id, version, message, reply, cx)
+            }
         }
+    }
+
+    /// Only from the version that runs, which is what the message knows.
+    fn pass_message_on(
+        &mut self,
+        mod_id: &str,
+        version: Uuid,
+        message: String,
+        reply: ReplyToSiteMod,
+        cx: &mut Context<Self>,
+    ) {
+        let running = self.mods.get(mod_id).and_then(|it| it.running.as_ref());
+        let (Some(running), Some(hear)) = (running.filter(|it| it.version == version), &self.hear_message)
+        else {
+            return reply.give(Err("This version of the mod has stopped.".into()));
+        };
+        let checked = &running.checked;
+        let patterns = checked.sites.iter().filter_map(|site| SitePattern::understand(site).ok());
+        let sent = MessageOfSiteMod {
+            mod_id: mod_id.into(),
+            title_of_mod: checked.title.clone(),
+            commands: checked.commands.clone(),
+            sites: SitesOfSiteMod {
+                patterns: patterns.collect(),
+                left_alone: self.sites_to_leave_alone.clone().unwrap_or_default(),
+            },
+            message,
+            reply,
+        };
+        hear(sent, cx);
     }
 
     fn find_running(&mut self, mod_id: &str) -> Option<&mut Running> {
@@ -573,7 +710,11 @@ fn check_mod(
     let manifest_file = source.join(MANIFEST_OF_SITE_MODS);
     let name_file = |problem: String| format!("{}: {problem}", manifest_file.display());
     let manifest = copy.read_manifest().map_err(describe)?;
-    let allowed = decide_what_is_allowed(&manifest, &description.permissions);
+    let allowed = decide_what_is_allowed(
+        &manifest,
+        &description.permissions,
+        &description.commands_on_this_mac,
+    );
     let allowed =
         allowed.map_err(|errors| errors.into_iter().map(name_file).collect::<Vec<_>>())?;
     let missing = allowed
@@ -607,5 +748,18 @@ fn check_mod(
         can_block: allowed.can_block,
         sites_to_leave_alone,
         warnings: allowed.warnings.into_iter().map(name_file).collect(),
+        title: write_title_in_one_line(description.title.as_deref().unwrap_or(mod_id)),
+        commands: allowed.commands,
     })
+}
+
+/// For the dialog, which a long title would fill.
+fn write_title_in_one_line(title: &str) -> String {
+    const MOST_CHARACTERS: usize = 60;
+    let line: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut short: String = line.chars().take(MOST_CHARACTERS).collect();
+    if short.len() < line.len() {
+        short.push('…');
+    }
+    short
 }
