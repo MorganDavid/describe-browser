@@ -136,6 +136,8 @@ pub enum PageEvent {
     },
     /// The page closed itself.
     Closed(TabId),
+    /// You pressed the button of a floating video that puts it back in its page.
+    VideoReturnsFromPictureInPicture(TabId),
     /// You clicked a link, and the page waits for what to do with it.
     LinkPressed {
         tab: TabId,
@@ -931,6 +933,13 @@ impl Browser {
                 // Otherwise a mod has taken its place since.
                 if self.pages.contains_key(&tab) {
                     self.close(tab, Cause::page(), window, cx);
+                }
+            }
+            PageEvent::VideoReturnsFromPictureInPicture(tab) => {
+                // Otherwise the video would go back to a page that you can't see.
+                if self.pages.contains_key(&tab) {
+                    self.show(tab, false, Cause::page(), window, cx);
+                    window.activate_window();
                 }
             }
             PageEvent::LinkPressed { tab, press, link } => {

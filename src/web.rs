@@ -611,6 +611,12 @@ define_class!(
         ) {
             self.open_native_password_manager(web_view);
         }
+
+        /// The button of a floating video that puts it back, not its ×. Not in Apple's headers.
+        #[unsafe(method(_webViewFullscreenMayReturnToInline:))]
+        fn webview_fullscreen_may_return_to_inline(&self, _web_view: &WKWebView) {
+            self.send(PageEvent::VideoReturnsFromPictureInPicture(self.ivars().tab));
+        }
     }
 
     unsafe impl NSObjectProtocol for PageObserver {}
