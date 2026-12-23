@@ -22,7 +22,6 @@ svg{display:block;width:100%;min-width:700px;max-width:980px;height:auto;margin:
 svg text{font:15px Inter,system-ui,sans-serif;fill:#fff}
 .box{cursor:pointer;outline:none}
 .box rect{fill:var(--box);stroke:#fff;stroke-opacity:.35;stroke-width:1.5}
-.box.next rect{stroke-dasharray:6 5;stroke-opacity:.75}
 .box .name{font-weight:700;font-size:18px}
 .box .job{font-size:14px;fill:#c9d8d2}
 .box.js rect{fill:var(--pale)}
@@ -73,9 +72,8 @@ li span{display:block;color:var(--muted);font-size:15px}
       </defs>
       <g id="edges"></g><g id="boxes"></g>
       <g>
-        <rect x="10" y="612" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="627">Rust, exists today</text>
-        <rect x="10" y="642" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-dasharray="5 4"/><text x="54" y="657">Rust, built in stage 4</text>
-        <rect x="10" y="672" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="687">JavaScript, anyone can replace it</text>
+        <rect x="10" y="612" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="627">Rust</text>
+        <rect x="10" y="642" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="657">JavaScript, anyone can replace it</text>
       </g>
     </svg>
   </div>
@@ -98,7 +96,7 @@ li span{display:block;color:var(--muted);font-size:15px}
         <li><b>Only plain data crosses the JavaScript line.</b><span>Text, numbers, lists and objects. Never a page, a window or a Rust value.</span></li>
         <li><b>One box owns each fact.</b><span>The tab store owns tabs. Everyone else gets a copy.</span></li>
         <li><b>Changes and requests take different routes.</b><span>Facts go up through the change notifier. Requests go down through the core API. No box updates the screen by itself.</span></li>
-        <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. Listeners are connected from outside.</span></li>
+        <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. Everything is made and connected in one place, <code>src/connect_boxes.rs</code>.</span></li>
         <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, gpui-shell only in the mod runtime and the core API. GPUI is shared by the boxes that draw.</span></li>
       </ul>
     </div>
@@ -106,7 +104,7 @@ li span{display:block;color:var(--muted);font-size:15px}
       <h2>Known leaks, fine for now</h2>
       <ul class="rules">
         <li><b>The browser also handles focus and page views.</b><span>That is why it needs the window, and why requests from mods run just after the click.</span></li>
-        <li><b>The window contains test features.</b><span>The tab list becomes a mod in stage 4. The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
+        <li><b>The window contains test features.</b><span>The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
       </ul>
     </div>
   </div>
@@ -119,17 +117,17 @@ const escapeHtml = text => text.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;'
 
 // Each in and out is [what, explanation].
 const boxes = {
-  finder: {x:10,y:20,name:'Mod finder',short:'Which folder is it?',next:1,file:'new: src/mod_finder.rs',
+  finder: {x:10,y:20,name:'Mod finder',short:'Which folder is it?',file:'src/mod_finder.rs',
     job:'Turns a mod\'s name into the folders to try, yours first.',
-    hides:'where folders live, how mod.json is read, --config.', swap:'a finder that reads from memory, for tests.',
-    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name'],['Two folders','Your mods and the shipped mods, set once at the start']],
-    outs:[['List of found mods, in order','Each has its ID, folder, entry file and core version'],['Error','Not installed, or mod.json is wrong']]},
-  runtime: {x:340,y:20,name:'Mod runtime',short:'Runs JavaScript',next:1,file:'new: src/mod_runtime.rs, around gpui-shell',
+    hides:'where folders live, how mod.json is read, --config, files for editors.', swap:'a finder that reads from memory, for tests.',
+    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name'],['Two folders','Your mods and the shipped mods, set once at the start'],['write_types_for_editors(declarations)','Text from the mod runtime, at each start']],
+    outs:[['Every copy of the mod, in order','Each is a found mod (ID, folder, entry file and core version) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
+  runtime: {x:340,y:20,name:'Mod runtime',short:'Runs JavaScript',file:'src/mod_runtime.rs, around gpui-shell',
     job:'Runs mods and turns what they describe into something GPUI can draw.',
     hides:'the JavaScript engine, descriptions, stored click functions, time limits.', swap:'another script engine, without changing the tab code.',
-    ins:[['start_mod(found mods)','Tries each in order until one works'],['redraw_every_mod()','Something changed. Many calls cause one redraw per frame.'],['Clicks','From the window, through GPUI']],
-    outs:[['A view','The window places it without knowing what is inside'],['Mod failure','Mod ID, message, and file and line when known']]},
-  mod: {x:670,y:20,name:'Mod',short:'vertical-tabs',js:1,next:1,file:'new: mods/vertical-tabs/main.js',
+    ins:[['Core functions','A version, and a way to make a set for each mod. The runtime doesn\'t know what they do.'],['start_mod(copies)','Tries each in order until one works'],['redraw_every_mod()','Something changed. Many calls cause one redraw per frame.'],['Clicks','From the window, through GPUI']],
+    outs:[['A view','Always, with any failure shown in it. The window places it without knowing what is inside.'],['Mod failure','Mod ID, message, and file and line when known. Announced once; the app prints it.'],['The calling mod','Given to its core functions: its ID, and whether it is drawing'],['type_declarations()','For everything a mod can import']]},
+  mod: {x:670,y:20,name:'Mod',short:'vertical-tabs',js:1,file:'mods/vertical-tabs/main.js',
     job:'Decides what things look like and what a click means.',
     hides:'layout, colours, wording and its own temporary state.', swap:'any other mod with the same folder name.',
     ins:[['render()','Called when it should describe itself again'],['Plain data','From getOpenTabs() and getShownTab()'],['Click functions run','When you click something it drew']],
@@ -137,23 +135,23 @@ const boxes = {
   window: {x:10,y:200,h:276,name:'Window',short:'Places the views',file:'src/browser_window.rs',
     job:'Puts the mod\'s view and the web page side by side, and passes input on.',
     hides:'sizes, positions and keyboard shortcuts.', swap:'the window mod, in stage 5.',
-    ins:[['A mod\'s view','From the mod runtime'],['The shown page\'s view','From the browser; empty when no tab is open'],['Tabs, for reading only','From the browser, for the temporary tab list and shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks and keys','From macOS, through GPUI']],
+    ins:[['A mod\'s view','From the mod runtime'],['The shown page\'s view','From the browser; empty when no tab is open'],['Tabs, for reading only','From the browser, for the temporary shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks and keys','From macOS, through GPUI']],
     outs:[['Pixels','Drawn by GPUI'],['Clicks','To the view under the pointer'],['Shortcuts','New tab, close, back, forward, reload']]},
   notifier: {x:340,y:200,name:'Change notifier',short:'Says what changed',file:'src/reactivity.rs',
     job:'Passes on "this changed" without knowing who cares.',
     hides:'who is listening and, later, who read what.', swap:'a version that redraws only the mods that read the change.',
     ins:[['publish(key)','Such as Tab(12). Only for real changes.'],['read(key)','Notes who read what. Ignored for now.'],['when_something_changes(listener)','Signs up a listener for as long as the app runs']],
     outs:[['Calls each listener with the key','Straight away, in the middle of the change. Listeners only ask for a redraw, and read the new value then.']]},
-  api: {x:670,y:200,name:'Core API',short:'core/tabs',next:1,file:'new: src/core_api_for_mods.rs',
+  api: {x:670,y:200,name:'Core API',short:'core/tabs',file:'src/core_api_for_mods.rs',
     job:'The only door between JavaScript and the browser.',
     hides:'Rust types, ID conversion and delayed requests.', swap:'fake tabs, so a mod can be checked without a browser.',
-    ins:[['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, closeTab, navigateTab','Refused while drawing'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing']],
-    outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt }'],['One request to the browser','Runs just after the click'],['A clear error','Such as "showTab() can\'t be used while drawing"']]},
+    ins:[['The calling mod','From the mod runtime: its ID, and whether it is drawing'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, closeTab, navigateTab','Refused while drawing'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing']],
+    outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt }. The ID is text.'],['One request to the browser','Runs just after the click'],['A clear error','Such as "showTab() can\'t be used while drawing"']]},
   store: {x:340,y:380,name:'Tab store',short:'Remembers tabs',file:'src/tabs.rs',
     job:'The only place that knows which tabs exist.',
     hides:'how tabs are kept. Later, saving to disk.', swap:'a store backed by SQLite, with the same functions.',
     ins:[['add, remove, update, show','From the browser only'],['tabs(), tab(id), shown()','Questions from anyone, through the browser']],
-    outs:[['Tabs','Address, title, loading state and times'],['publish(key)','Only if something really changed']]},
+    outs:[['Tabs','Address, title, loading state and times. Each has a permanent ID, which can be read as a number.'],['publish(key)','Only if something really changed']]},
   browser: {x:670,y:380,name:'Browser',short:'Tabs and pages in step',file:'src/browser.rs',
     job:'Carries out requests, keeping each tab matched to its live page.',
     hides:'which page belongs to which tab, page lifetimes, focus.', swap:'nothing soon. It is the centre, so keep it small.',
@@ -169,6 +167,8 @@ const boxes = {
 // id: [from, to, path, label x, label y, anchor, label]
 const edges = {
   found:['finder','runtime','M230 68H340',285,59,'middle','mod folders'],
+  types:['runtime','finder','M340 98H230',285,115,'middle','types'],
+  caller:['runtime','api','M553 116V178H700V200',615,195,'middle','who is calling'],
   render:['runtime','mod','M560 50H670',615,41,'middle','run render()'],
   describe:['mod','runtime','M670 88H560',615,107,'middle','description'],
   call:['mod','api','M740 116V200',732,163,'end','function calls'],
@@ -212,6 +212,7 @@ const flows = {
   ],
   'The browser starts': [
     ['found','The finder looks for vertical-tabs in your folder, then in the shipped mods.'],
+    ['caller','The mod runtime gets a set of core functions made for this mod, so they know who is calling.'],
     ['render','The mod runtime loads the first one that works and runs it.'],
     ['describe','The mod describes its interface.'],
     ['view','The window places the mod\'s view in the left panel.'],
@@ -224,7 +225,7 @@ $('edges').innerHTML = Object.entries(edges).map(([id,[,,path,x,y,anchor,label]]
   `<g class="edge" data-id="${id}"><path d="${path}"/><text x="${x}" y="${y}" text-anchor="${anchor}">${label}</text></g>`).join('');
 $('boxes').innerHTML = Object.entries(boxes).map(([id,b]) => {
   const height = b.h || 96, middle = b.y + height / 2;
-  return `<g class="box${b.next ? ' next' : ''}${b.js ? ' js' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${b.name}: ${b.short}">
+  return `<g class="box${b.js ? ' js' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${b.name}: ${b.short}">
     <rect x="${b.x}" y="${b.y}" width="220" height="${height}" rx="6"/>
     <text class="name" x="${b.x+110}" y="${middle-4}" text-anchor="middle">${b.name}</text>
     <text class="job" x="${b.x+110}" y="${middle+19}" text-anchor="middle">${b.short}</text></g>`;
