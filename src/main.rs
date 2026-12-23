@@ -6,6 +6,7 @@ mod config_images;
 mod connect_boxes;
 mod core_api_for_mods;
 mod data_mods;
+mod deciding_which_tabs_to_unload;
 mod downloads;
 #[cfg(test)]
 mod fake_web_engine;
