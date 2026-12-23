@@ -1,6 +1,6 @@
 # 31. Ready for release: plan
 
-Written on 18 December 2026. Nothing is built yet, except the licence.
+Written on 18 December 2026. Built so far: the licence, crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` from step 5. HTTP sign-in is left out for now.
 
 **The goal: a stranger can download change-browse from describebrowser.com, open it without a warning from macOS, use it every day, install a newer version over it without losing anything, and send us a useful report when it crashes.**
 
@@ -18,9 +18,9 @@ In this document, **tested** means on this Mac, **read** means in Apple's docume
 
 1. [Signing and notarising](#1-signing-and-notarising) (M)
 2. [Installing a new version, and Check for Updates](#2-installing-a-new-version-and-check-for-updates) (S)
-3. [Crash reports and logs](#3-crash-reports-and-logs) (M)
-4. [A page when a page fails](#4-a-page-when-a-page-fails) (S)
-5. [Sign-in dialogs and `prompt()`](#5-sign-in-dialogs-and-prompt) (M)
+3. [Crash reports and logs](#3-crash-reports-and-logs) (M, built)
+4. [A page when a page fails](#4-a-page-when-a-page-fails) (S, built)
+5. [Sign-in dialogs and `prompt()`](#5-sign-in-dialogs-and-prompt) (M, `prompt()` built)
 6. [Clearing cookies and site data](#6-clearing-cookies-and-site-data) (S)
 7. [VoiceOver](#7-voiceover) (M, or skip)
 8. [Licence](#8-licence) (done)
@@ -121,7 +121,7 @@ Chrome and Firefox need servers to receive reports. We have none, and an open-so
    - `tracing` already has a global subscriber, `MessageKeeper` in `src/mod_runtime/messages_from_mods.rs`, which collects what mods print. There can only be one, so it becomes one layer of a subscriber that also writes the file. This is a new small box, **Logging**, which owns the folder and the file.
 4. **When a page's process crashes.** WebKit runs each page in its own process. Implement `webViewWebContentProcessDidTerminate:` in `src/web.rs` to write it to the log. WebKit reloads the page by itself when this isn't handled (read in WebKit's source, `WebPageProxy::dispatchProcessDidTerminate`), so we only log it and then reload as before.
 5. **Tell you after a crash.** At the next start, if there is a crash file that is newer than the last start, the problem list shows "change-browse quit unexpectedly. The report is in …", once.
-6. **A way to find them.** A core action, `browser.showLogFolder`, opens the folder in Finder. Every template puts **Help → Show Crash Reports and Logs** in the menu. It shows our folder, which says where the `.ips` files are.
+6. **A way to find them.** A core action, `browser.showLogFolder`, opens the folder in Finder. Every template puts **Mods → Show Crash Reports and Logs…** in the menu, until there is a menu Help (step 2).
 
 **Test:** unit tests for the log file (turning over at 5 MB, no addresses), and for the crash notice (a fake crash file). A step in `test-config/` that runs `browser.showLogFolder`. To try the real thing, an argument `--crash-on-purpose` in debug builds only.
 

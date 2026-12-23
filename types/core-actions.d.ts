@@ -14,7 +14,7 @@ declare module "core/actions" {
     showOrHidePanel(): void;
   }
 
-  /** Each is about the tab on screen, and does nothing without one. */
+  /** Each is about the tab on screen, and does nothing without one, except `showLogFolder`. */
   interface ActionsOfTheBrowser {
     closeShownTab(): void;
     goBack(): void;
@@ -29,6 +29,12 @@ declare module "core/actions" {
      * of it. Needs macOS 27.
      */
     openNativePasswordManager(): void;
+    /**
+     * Opens `~/Library/Logs/change-browse/` in Finder: `browser.log`, with what the browser
+     * said lately, and a `crash-<time>.txt` for each crash. They hold no whole addresses, so
+     * the user can attach them to an issue.
+     */
+    showLogFolder(): void;
   }
 
   export type ActionsOfDataMod<DataMod> = DataMod extends { actions: infer Actions } ? Actions : {};
