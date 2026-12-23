@@ -28,6 +28,12 @@ declare module "core/data" {
     "tab.onShow"?(event: { tabId: string, previousTabId: string | null }): void | Promise<void>;
     /** A tab closed. `wasShown` says whether it was on screen. */
     "tab.onClose"?(event: { tab: Tab, closedBy: Asker, wasShown: boolean }): void | Promise<void>;
+    /**
+     * The browser unloaded a tab's page to save memory. Its `live` is `unloaded` now, and
+     * the page loads again when the tab is shown: then `tab.onShow` and `page.onLoad` come.
+     * Mods can't unload a tab, or keep one loaded. `settings.json` says when it happens.
+     */
+    "tab.onUnload"?(event: { tabId: string, because: "notShownForAWhile" | "memoryIsShort" | "tooManyLoaded" }): void | Promise<void>;
     /** A link was clicked. `url` and `where` are what was decided. With `nowhere`, `url` is the link's own. */
     "link.onPress"?(event: {
       tabId: string,

@@ -144,7 +144,13 @@ fn mods_that_set_each_other_off_are_stopped(cx: &mut TestAppContext) {
 export default { events: { "tab.onOpen"() {
   openTab("https://again.example/");
 } } };"#;
-    let (setup, cx) = open_with_data_mods(&[("looper", code)], cx);
+    let folder = TemporaryFolder::new();
+    folder.write(
+        "setup/settings.json",
+        SETTINGS_OF_TESTS_THAT_NEVER_UNLOAD_TABS,
+    );
+    write_mod_of_kind(&folder, "data", "looper", code);
+    let (setup, cx) = open_in(folder, cx);
     let before = setup.web.open_tabs().len();
     press_keys("cmd-n", cx);
     cx.run_until_parked();
@@ -1068,6 +1074,10 @@ const dataMod = {
 };
 export default dataMod;"#;
     let folder = TemporaryFolder::new();
+    folder.write(
+        "setup/settings.json",
+        SETTINGS_OF_TESTS_THAT_NEVER_UNLOAD_TABS,
+    );
     write_mod_of_kind(&folder, "data", "at-most-20", code);
     let (setup, cx) = open_in(folder, cx);
     wait_until_saves_are_noticed(cx);

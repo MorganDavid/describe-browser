@@ -11,6 +11,7 @@ license = "Apache-2.0"
 [dependencies]
 anyhow = "1"
 block2 = "0.6"
+dispatch2 = "0.3"
 futures = "0.3"
 # test-support is for `change-browse shot`: it is the only way to have GPUI draw
 # into a picture. In the app it changes nothing else that matters, but check that

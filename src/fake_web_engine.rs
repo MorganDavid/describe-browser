@@ -3,7 +3,7 @@
 use crate::{
     browser::{
         FoundText, HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState,
-        TextHighlight, TextMatch, TextRange, TextSearch, WebEngine, WebPage,
+        SavedPageState, TextHighlight, TextMatch, TextRange, TextSearch, WebEngine, WebPage,
     },
     downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
@@ -111,8 +111,12 @@ struct FakeState {
     can_go_forward: bool,
     zoom: f64,
     text: String,
-    /// Whether it never answers a search.
+    /// Whether it never answers a search, or whether it plays something.
     is_busy: bool,
+    is_playing_video_or_audio: bool,
+    is_using_camera_or_microphone: bool,
+    /// What it was brought back from, if it was unloaded before.
+    restored_from: Option<SavedPageState>,
     searches: Vec<TextSearch>,
     highlights: Vec<TextHighlight>,
     calls: Vec<String>,
@@ -178,6 +182,9 @@ impl FakeWeb {
             zoom: 1.,
             text: String::new(),
             is_busy: false,
+            is_playing_video_or_audio: false,
+            is_using_camera_or_microphone: false,
+            restored_from: None,
             searches: Vec::new(),
             highlights: Vec::new(),
             calls: Vec::new(),
@@ -253,8 +260,36 @@ impl FakeWeb {
         self.with_page(tab, |page| page.text = text.into());
     }
 
+    /// It never answers a search, or whether it plays something.
     pub fn make_busy(&self, tab: TabId) {
         self.with_page(tab, |page| page.is_busy = true);
+    }
+
+    pub fn set_playing_video_or_audio(&self, tab: TabId, is_playing: bool) {
+        self.with_page(tab, |page| page.is_playing_video_or_audio = is_playing);
+    }
+
+    pub fn set_using_camera_or_microphone(
+        &self,
+        tab: TabId,
+        is_using: bool,
+        cx: &mut VisualTestContext,
+    ) {
+        self.with_page(tab, |page| page.is_using_camera_or_microphone = is_using);
+        self.send(PageEvent::Changed(tab), cx);
+    }
+
+    /// What the page was brought back from, if it was unloaded before.
+    pub fn restored_from(&self, tab: TabId) -> Option<SavedPageState> {
+        self.with_page(tab, |page| page.restored_from.clone())
+    }
+
+    /// What a page at this address saves when it is unloaded.
+    pub fn saved_state_of(url: &str, zoom: f64) -> SavedPageState {
+        SavedPageState {
+            understood_only_by_the_engine: format!("state of {url}").into_bytes(),
+            zoom,
+        }
     }
 
     /// What was searched for since the last time.
@@ -420,9 +455,25 @@ pub fn make_icon_file(color: [u8; 3]) -> Vec<u8> {
 }
 
 impl WebEngine for FakeWeb {
-    fn open_page(&self, tab: TabId, url: &str) -> Result<Box<dyn WebPage>> {
+    fn open_page(
+        &self,
+        tab: TabId,
+        url: &str,
+        saved: Option<&SavedPageState>,
+    ) -> Result<Box<dyn WebPage>> {
         let page = self.page(tab);
-        page.load(url)?;
+        let Some(saved) = saved else {
+            page.load(url)?;
+            return Ok(page);
+        };
+        let state = String::from_utf8_lossy(&saved.understood_only_by_the_engine);
+        let restored_url = state.strip_prefix("state of ").unwrap_or(url).to_string();
+        self.with_page(tab, |page| {
+            page.url = restored_url.clone();
+            page.zoom = saved.zoom;
+            page.restored_from = Some(saved.clone());
+            page.calls.push(format!("restore {restored_url}"));
+        });
         Ok(page)
     }
     fn set_dark_mode(&self, is_dark: bool) {
@@ -491,6 +542,9 @@ impl WebPage for FakePage {
             },
             can_go_back: self.web.with_page(self.tab, |page| page.can_go_back),
             can_go_forward: self.web.with_page(self.tab, |page| page.can_go_forward),
+            is_using_camera_or_microphone: self
+                .web
+                .with_page(self.tab, |page| page.is_using_camera_or_microphone),
         }
     }
     fn load(&self, url: &str) -> Result<()> {
@@ -560,6 +614,20 @@ impl WebPage for FakePage {
     }
     fn scroll_to_text(&self, range: &TextRange) {
         self.call(format!("scroll to {} at {}", range.text, range.start));
+    }
+    fn save_state(&self) -> SavedPageState {
+        let (url, zoom) = self
+            .web
+            .with_page(self.tab, |page| (page.url.clone(), page.zoom));
+        FakeWeb::saved_state_of(&url, zoom)
+    }
+    fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool> {
+        let (sender, receiver) = oneshot::channel();
+        self.web.with_page(self.tab, |page| match page.is_busy {
+            true => std::mem::forget(sender),
+            false => drop(sender.send(page.is_playing_video_or_audio)),
+        });
+        receiver
     }
 }
 

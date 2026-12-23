@@ -38,6 +38,8 @@ const NEW_TAB_ADDRESS = "mod://new-tab";
  * The line that the browser draws below the bar looks like a part of it. So there are 6 pixels above a
  * tab, and 5 and that line below it.
  */
+/** A tab whose page was unloaded to save memory. It comes back when the tab is shown. */
+const OPACITY_OF_UNLOADED_TAB = 0.55;
 const ITEM_HEIGHT = 33;
 const MORE_ROOM_ABOVE_TABS = 1;
 const ITEM_ROUNDING = 8;
@@ -278,6 +280,7 @@ export default class HorizontalTabs extends View {
     return h_flex().id(id).group("tab").w_full().min_w_0().h(ITEM_HEIGHT).items_center().overflow_hidden()
       .rounded(ITEM_ROUNDING).pl(9).gap(8).tooltip(title)
       .hover((box) => box.bg(theme.accent))
+      .when(tab.live === "unloaded", (box) => box.opacity(OPACITY_OF_UNLOADED_TAB))
       .child(this.renderIconOfTab(tab))
       .child(h_flex().relative().flex_1().min_w_0().h_full().items_center().overflow_hidden()
         .child(div().flex_1().min_w_0().pr(8).truncate().child(title))

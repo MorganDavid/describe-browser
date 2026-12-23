@@ -9,8 +9,8 @@ mod text_in_pages;
 
 use crate::{
     browser::{
-        HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState, TextHighlight,
-        TextRange, TextSearch, WebEngine, WebPage,
+        HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState, SavedPageState,
+        TextHighlight, TextRange, TextSearch, WebEngine, WebPage,
     },
     downloads::FileEvent,
     page_questions::PageQuestion,
@@ -21,7 +21,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
 use downloads::{Downloads, decide_about_response};
-use futures::channel::mpsc::UnboundedSender;
+use futures::channel::{mpsc::UnboundedSender, oneshot};
 use gpui::{Modifiers, MouseButton};
 use icon_links::{IconLinksOfPage, let_script_into_pages_of};
 use native_password_manager::NativePasswordManager;
@@ -35,17 +35,17 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
-    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
+    NSArray, NSData, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
+    NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
     NSURLConnection, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
     NSURLRequest, NSURLRequestCachePolicy, ns_string,
 };
 use objc2_web_kit::{
-    WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
-    WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationResponse,
-    WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters, WKPermissionDecision,
-    WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
-    WKWindowFeatures,
+    WKDownload, WKFrameInfo, WKMediaCaptureState, WKMediaCaptureType, WKMediaPlaybackState,
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters,
+    WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebViewConfiguration,
+    WKWebsiteDataStore, WKWindowFeatures,
 };
 use questions_of_page::{
     describe_choice_of_files, describe_message, describe_wish_for_devices, describe_yes_or_no,
@@ -137,7 +137,12 @@ impl WebKit {
 }
 
 impl WebEngine for WebKit {
-    fn open_page(&self, tab: TabId, url: &str) -> Result<Box<dyn WebPage>> {
+    fn open_page(
+        &self,
+        tab: TabId,
+        url: &str,
+        saved: Option<&SavedPageState>,
+    ) -> Result<Box<dyn WebPage>> {
         // SAFETY: We are on the main thread.
         let configuration = unsafe {
             let configuration = WKWebViewConfiguration::new(self.main_thread);
@@ -164,7 +169,10 @@ impl WebEngine for WebKit {
             self.for_every_page.clone(),
             self.main_thread,
         );
-        page.load(url)?;
+        match saved {
+            Some(saved) => page.come_back_to(saved, url)?,
+            None => page.load(url)?,
+        }
         Ok(Box::new(page))
     }
 
@@ -250,6 +258,26 @@ impl WebKitPage {
     }
 }
 
+impl WebKitPage {
+    /// Loads where the page was when it was saved, or else `url`.
+    fn come_back_to(&self, saved: &SavedPageState, url: &str) -> Result<()> {
+        let state = NSData::with_bytes(&saved.understood_only_by_the_engine);
+        // SAFETY: We are on the main thread, and WebKit made these bytes itself.
+        unsafe {
+            self.web_view.setInteractionState(Some(&state));
+            self.web_view.setPageZoom(saved.zoom);
+        }
+        match unsafe { self.web_view.URL() }.and_then(|url| address(&url)) {
+            Some(restored) => {
+                self.observer.icon_links().tell_that_it_loads(restored);
+                Ok(())
+            }
+            // WebKit couldn't use them.
+            None => self.load(url),
+        }
+    }
+}
+
 impl Drop for WebKitPage {
     fn drop(&mut self) {
         for key in observed_keys() {
@@ -261,13 +289,15 @@ impl Drop for WebKitPage {
 }
 
 /// The properties behind [`PageState`].
-fn observed_keys() -> [&'static NSString; 5] {
+fn observed_keys() -> [&'static NSString; 7] {
     [
         ns_string!("URL"),
         ns_string!("title"),
         ns_string!("loading"),
         ns_string!("canGoBack"),
         ns_string!("canGoForward"),
+        ns_string!("cameraCaptureState"),
+        ns_string!("microphoneCaptureState"),
     ]
 }
 
@@ -281,6 +311,11 @@ impl WebPage for WebKitPage {
     fn state(&self) -> PageState {
         let (can_go_back, can_go_forward) =
             unsafe { (self.web_view.canGoBack(), self.web_view.canGoForward()) };
+        // Muted counts too: the call goes on.
+        let is_using_camera_or_microphone = unsafe {
+            self.web_view.cameraCaptureState() != WKMediaCaptureState::None
+                || self.web_view.microphoneCaptureState() != WKMediaCaptureState::None
+        };
         let waits = self.tab_for_site_mods.as_ref();
         if let Some(url) = waits.and_then(TabOfPage::waits_with) {
             return PageState {
@@ -289,6 +324,7 @@ impl WebPage for WebKitPage {
                 live: Live::Loading,
                 can_go_back,
                 can_go_forward,
+                is_using_camera_or_microphone,
             };
         }
         unsafe {
@@ -306,6 +342,7 @@ impl WebPage for WebKitPage {
                 },
                 can_go_back,
                 can_go_forward,
+                is_using_camera_or_microphone,
             }
         }
     }
@@ -374,6 +411,32 @@ impl WebPage for WebKitPage {
 
     fn open_native_password_manager(&self) {
         self.observer.open_native_password_manager(&self.web_view);
+    }
+
+    fn save_state(&self) -> SavedPageState {
+        let state = unsafe { self.web_view.interactionState() };
+        let state = state.and_then(|state| state.downcast::<NSData>().ok());
+        SavedPageState {
+            // Empty if WebKit has none, and then the address is loaded instead.
+            understood_only_by_the_engine: state.map(|state| state.to_vec()).unwrap_or_default(),
+            zoom: self.zoom(),
+        }
+    }
+
+    fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool> {
+        let (sender, receiver) = oneshot::channel();
+        let sender = Cell::new(Some(sender));
+        let answer = RcBlock::new(move |state: WKMediaPlaybackState| {
+            if let Some(sender) = sender.take() {
+                sender.send(state == WKMediaPlaybackState::Playing).ok();
+            }
+        });
+        // The new name came with a later macOS. This one works on all since macOS 12.
+        #[allow(deprecated)]
+        unsafe {
+            self.web_view.requestMediaPlaybackState(&answer)
+        };
+        receiver
     }
 }
 

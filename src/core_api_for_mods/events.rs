@@ -9,6 +9,7 @@ use super::{
 use crate::{
     browser::{BrowserEvent, Happened, LinkDecision},
     causes::Asker,
+    deciding_which_tabs_to_unload::ReasonForUnloadingTab,
     downloads::DownloadEvent,
     tabs::TabId,
 };
@@ -16,11 +17,12 @@ use gpui_shell::{HostObject, HostValue};
 
 /// A data mod that lists any other name is refused. Keep this in step with
 /// [`TYPES_OF_EVENTS`].
-pub(super) const NAMES_OF_EVENTS: [&str; 11] = [
+pub(super) const NAMES_OF_EVENTS: [&str; 12] = [
     BROWSER_STARTED,
     "tab.onOpen",
     "tab.onShow",
     "tab.onClose",
+    "tab.onUnload",
     "link.onPress",
     "page.onNavigate",
     "page.onLoad",
@@ -92,8 +94,22 @@ pub(super) fn describe_event(event: &BrowserEvent) -> (&'static str, HostValue) 
             "page.onLoadFail",
             plain_page(*tab, url).field("problem", problem.as_str()),
         ),
+        Happened::TabUnloaded { tab, because } => (
+            "tab.onUnload",
+            HostObject::new()
+                .field("tabId", tab.to_string())
+                .field("because", plain_reason_for_unloading(*because)),
+        ),
     };
     (name, plain.into())
+}
+
+fn plain_reason_for_unloading(because: ReasonForUnloadingTab) -> &'static str {
+    match because {
+        ReasonForUnloadingTab::NotShownForAWhile => "notShownForAWhile",
+        ReasonForUnloadingTab::MemoryIsShort => "memoryIsShort",
+        ReasonForUnloadingTab::TooManyTabsLoaded => "tooManyLoaded",
+    }
 }
 
 /// The same for what happened to a download.

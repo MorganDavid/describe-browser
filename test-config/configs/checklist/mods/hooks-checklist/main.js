@@ -45,6 +45,18 @@ const STEPS = [
     expected: "A new tab opens, and closes again.",
   },
   {
+    id: "an_unloaded_tab_is_heard",
+    hook: "tab.onUnload",
+    todo: "Press “Open test page”, above, and scroll it down. Then press “New tab”, above the tabs on the left, three times. Click the test page in the list.",
+    expected: "test-config/settings.json lets only 3 tabs keep their page, so the test page is dimmed in the list. After the click it is back where you scrolled, and not dimmed.",
+  },
+  {
+    id: "a_tab_playing_a_video_stays_loaded",
+    title: "Keep a playing video loaded",
+    todo: "Play a video on youtube.com. Then press “New tab”, above the tabs on the left, three times.",
+    expected: "The tab of the video isn't dimmed, and you can still hear it. Pause it, and it is dimmed a minute later at the latest.",
+  },
+  {
     id: "a_pressed_link_is_heard",
     hook: "link.onPress",
     todo: "On the test page, click “Ordinary link”.",
@@ -802,6 +814,14 @@ const dataMod = {
       results.a_closed_tab_is_heard = {
         worked: true,
         happened: `A tab ${wasShown ? "on screen" : "in the background"} was closed by ${closedBy}.`,
+      };
+    }),
+
+    "tab.onUnload": ({ tabId, because }) => changeState(({ results, testPageId }) => {
+      if (tabId !== testPageId) return;
+      results.an_unloaded_tab_is_heard = {
+        worked: true,
+        happened: `The test page was unloaded, because: ${because}.`,
       };
     }),
 

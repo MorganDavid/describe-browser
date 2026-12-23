@@ -6,6 +6,7 @@ mod config_images;
 mod connect_boxes;
 mod core_api_for_mods;
 mod data_mods;
+mod deciding_which_tabs_to_unload;
 mod downloads;
 #[cfg(test)]
 mod fake_web_engine;
@@ -13,6 +14,7 @@ mod first_start_screen;
 mod installed_mods;
 mod layout;
 mod live_reload;
+mod memory_pressure;
 mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
@@ -40,6 +42,7 @@ use commands_for_agents::{
 use connect_boxes::{OutsideWorld, fill_window};
 use downloads::FoldersForDownloads;
 use gpui::{App, QuitMode, WindowOptions};
+use memory_pressure::MemoryPressure;
 use mod_finder::ModFinder;
 use site_icons::DownloadWithoutCookies;
 use std::{process::ExitCode, rc::Rc};
@@ -121,6 +124,9 @@ fn main() -> ExitCode {
                 let (icon_sender, icon_events) = futures::channel::mpsc::unbounded();
                 let (question_sender, page_questions) = futures::channel::mpsc::unbounded();
                 let (file_sender, file_events) = futures::channel::mpsc::unbounded();
+                let (memory_level_sender, memory_levels) = futures::channel::mpsc::unbounded();
+                // For as long as the browser runs.
+                std::mem::forget(MemoryPressure::listen(memory_level_sender));
                 let engine = WebKit::new(
                     sender,
                     icon_sender,
@@ -145,6 +151,7 @@ fn main() -> ExitCode {
                     storage,
                     storage_news,
                     open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
+                    memory_levels,
                 };
                 let report_problem = |problem: &str| eprintln!("{problem}");
                 fill_window(outside_world, report_problem, window, cx)

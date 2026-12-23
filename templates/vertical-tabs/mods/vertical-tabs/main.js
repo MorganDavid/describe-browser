@@ -22,6 +22,8 @@ import { IconButton, ListRow, SiteIcon, TextField, TextFieldState } from "core/u
 import { AddressField } from "./address-field.js";
 import { END, isAmongPins, PIN_ZONE, planDrop } from "./dropping.js";
 
+/** A tab whose page was unloaded to save memory. It comes back when the tab is shown. */
+const OPACITY_OF_UNLOADED_TAB = 0.55;
 const PINNED_TABS_IN_A_ROW = 3;
 /** How far the mouse must go, so that a click with an unsteady hand moves nothing. */
 const PIXELS_BEFORE_DRAGGING = 5;
@@ -364,16 +366,19 @@ export default class VerticalTabs extends View {
       .bg(isShown ? theme.background : theme.accent)
       .when(isShown, (tile) => tile.shadow_sm())
       .hover((tile) => tile.bg(theme.background))
+      .when(tab.live === "unloaded", (tile) => tile.opacity(OPACITY_OF_UNLOADED_TAB))
       .child(SiteIcon.new(tab.url))
       .on_click(() => showTab(id));
   }
 
   renderTab({ id, tab }, isShown) {
-    return ListRow.new(id).start(SiteIcon.new(tab.url)).label(tab.title || tab.url)
+    const row = ListRow.new(id).start(SiteIcon.new(tab.url)).label(tab.title || tab.url)
       .selected(isShown)
       .end_on_hover(IconButton.new(`close-${id}`, "x").small().tooltip("Close")
         .on_click(() => closeTab(id)))
       .on_click(() => showTab(id));
+    // Its page was unloaded to save memory, and comes back when it is shown.
+    return tab.live === "unloaded" ? div().opacity(OPACITY_OF_UNLOADED_TAB).child(row) : row;
   }
 
   renderFolder({ id, name }) {

@@ -1,6 +1,13 @@
 # 32. Unloading idle tabs: plan
 
-Written on 18 December 2026. Nothing is built yet.
+Written on 18 December 2026, and built the same day on the branch `unloading-idle-tabs`. Where the build differs from the plan:
+
+- Whether a page uses the camera or microphone isn't in the tab store. The browser reads it from the page when it collects the facts, because only it uses it.
+- The browser checks the limit right after a tab got a page, not inside `put_in_window`, because the new tab must be in the store to be counted.
+- It first asks the box as if no page played anything. Only if a tab could go are the pages asked, so hidden pages aren't woken every minute.
+- `settings.json` is read by `read_settings_for_unloading_tabs()`, in the box that decides, and live reload gives the result to the browser.
+- The test config keeps at most **3** tabs loaded, not 2, so that the other steps of the checklist are less disturbed. Tests of the checklist that count pages turn unloading off.
+- `requestMediaPlaybackState` is checked with real WebKit in `tests/site_mods_in_webkit.rs`: a hidden tab that plays a nearly silent tone stays loaded, and the tab after it goes instead. A YouTube video is only checked by hand, with the checklist step "Keep a playing video loaded".
 
 **The goal: a tab that you haven't looked at for a while gives back its memory, and when you show it again, it comes back where you were.** The core does it by itself, with two settings. Mods can see which tabs are unloaded.
 
