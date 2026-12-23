@@ -51,7 +51,8 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: the mod of the panel. The browser draws no lines: each mod draws its own, with `getPanelPosition()` from `core/panel`. In `horizontal-tabs` and `windows-98`, it is `renderLinesTowardWhatIsBeside()` in the main file of the mod beside the page. `vertical-tabs` and `arc` have none: a frame is around their page instead
 - To remove a line, remove it there. Dragging the edge still resizes the panel
-- Read first: "Lines between panels" in `SKILL.md`
+- To resize from further inside a panel than the line, such as a frame beside the page: `renderPanelResizeHandle` from `core/component-library`
+- Read first: "Lines between panels" and "A resize handle inside a panel" in `SKILL.md`
 
 ### Rounded corners of the page, and a frame around it
 
@@ -228,7 +229,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 Their code is in the config itself, so edit it there. Each is in `mods/` of a template in `reference/templates/`.
 
 - `vertical-tabs`: the list of tabs, on the left, with the address above it. In the template with its name, and in `arc`
-- `frame-around-page`: a strip of colour on each side of the rounded page, which moves the window when dragged. In `vertical-tabs` and `arc`
+- `frame-around-page`: a strip of colour on each side of the rounded page, which moves the window when dragged. Where it is beside the tabs, it resizes them instead. In `vertical-tabs` and `arc`
 - `search-box`: the box that Cmd+T opens, and also New Tab and the window without tabs. It also finds open tabs and visited pages. In `vertical-tabs` and `arc`
 - `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. In the template with its name, and in `windows-98` with a toolbar of pictures above it
 - `new-tab`: what an empty new tab shows. In `horizontal-tabs` and `windows-98`

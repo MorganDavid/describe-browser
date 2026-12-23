@@ -4105,6 +4105,25 @@ fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// The line beside the tabs seems to be at the edge of the page, so the frame between them drags
+/// it too. The rest of the frame moves the window, which tests can't do.
+#[gpui::test]
+fn the_frame_beside_the_tabs_resizes_them(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let left = bounds_of("panel frame-left", cx);
+    let tabs = bounds_of(TABS, cx);
+    // 4 pixels past the line, further than its own reach.
+    drag_to(left.center(), left.center() + point(px(30.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(30.));
+    // In the corner, where the top strip is on the same line.
+    let corner = bounds_of("panel frame-top", cx).origin + point(px(4.), px(4.));
+    drag_to(corner, corner + point(px(-20.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(10.));
+    double_click(bounds_of("panel frame-left", cx).center(), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// So that nobody adds a hook without a step, or a step without a test.
 #[gpui::test]
 fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {

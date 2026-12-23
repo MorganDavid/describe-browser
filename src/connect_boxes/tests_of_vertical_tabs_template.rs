@@ -363,6 +363,15 @@ fn the_arc_template_is_vertical_tabs_in_a_lavender_frame(cx: &mut TestAppContext
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn the_frame_beside_the_tabs_moves_the_window_with_the_tabs_hidden(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_vertical_tabs(cx);
+    press_keys("cmd-s", cx);
+    let left = bounds_of("panel frame-left", cx);
+    drag_to(left.center(), left.center() + point(px(9.), px(9.)), cx);
+}
+
 /// As in Arc. The checklist's own list has the same rows, in tests_of_test_config.rs.
 #[gpui::test]
 fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
