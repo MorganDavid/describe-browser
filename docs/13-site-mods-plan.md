@@ -1,6 +1,6 @@
 # 13. Site mods: plan
 
-Written on 13 December 2026. **Nothing is built, and nothing has been tested.** This is a proposal. The [decisions](#decisions-to-make-first) at the end are yours.
+Written on 13 December 2026. The prototype is done, and [its answers](#what-the-prototype-found) changed some of the rules below. The [decisions](#decisions-to-make-first) at the end are yours.
 
 **The goal is a full site mod system, where you make your own mods for websites.** That is the point of this browser. Ad blocking is the first big mod that runs on it, not a separate feature.
 
@@ -10,7 +10,7 @@ Written on 13 December 2026. **Nothing is built, and nothing has been tested.** 
 
 | Step | Size | Status |
 |---|---|---|
-| 1. [Prototype](#step-1-prototype-s) | S | Not started |
+| 1. [Prototype](#step-1-prototype-s) | S | Done, except trying uBlock Origin Lite |
 | 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Not started |
 | 3. [Ad blocking](#step-3-ad-blocking-m) | M | Not started |
 | 4. [Site mods and view mods together](#step-4-site-mods-and-view-mods-together-l) | L | Not started |
@@ -261,6 +261,25 @@ A throwaway program, outside `src/`, with a login to a test account only. It mus
 | How much memory and start time does each mod cost? | Set a limit |
 
 **Done when** each has an answer in this document.
+
+#### What the prototype found
+
+Tried on 13 December 2026 with macOS 27.2.1, with two local sites. The program was thrown away.
+
+| Question | Answer |
+|---|---|
+| Are sites that weren't allowed untouched? | **Yes**, also in frames, after a redirect and in windows that a page opened. A refused site wins over "every site". Pages from a file are untouched too |
+| Do block rules follow the allowed sites? | **No. They work on every site, even on a refused one**, whatever the manifest says. Redirect rules do need access to the site, and even that doesn't help for a refused one. So both blocking permissions need `site:access:all`, and "never on these sites" needs a second protection |
+| Can block rules be kept away from a site? | Yes, with a switch for each page load, `_setContentBlockersEnabled:`. **It isn't in Apple's public headers.** If a macOS doesn't have it, mods with rules don't run while the "never" list has sites |
+| Do header rules work? | Those that change a request do. Removing a site's content security policy had no effect. WebKit has no way to turn them off, so we refuse them in the mod's rule files. **A mod that may redirect can still add one while it runs** |
+| When are rules active? | 1.0 to 1.6 seconds after the start for 113,000 rules, also the second time. Pages that load before that have ads. WebKit doesn't say when, so we add a rule of our own to the copy, and try its address in a page that is never shown |
+| Are mistakes in rule files reported? | **No.** WebKit ignores the whole file, or the rule. We check them ourselves |
+| Must WebKit know about our tabs? | **Yes, or a mod's scripts in pages can't talk to its background code** ("Tab not found"). Then a mod may also move a tab to another address, unless our tab refuses it. Addresses of sites without access stay hidden |
+| Does a new version change open pages? | Yes, at once, without a reload. Styles are replaced. **Scripts run again in the same page**, so mods must allow for that |
+| What do errors look like? | The message, and then the file and line: `Error: text from the page (content.js:4:45)`. Errors logged with `console.error()` look the same |
+| What if the background code is broken? | WebKit reports that it failed, and never says that it is ready |
+| What about private pages? | WebKit leaves them out, unless a setting is on that we never touch |
+| Does uBlock Origin Lite work? | **Not tried yet.** We read its manifest, and all of its permissions are allowed |
 
 ### Step 2: the site mod system, and making your own (M)
 
