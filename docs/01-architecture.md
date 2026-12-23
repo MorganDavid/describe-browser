@@ -147,10 +147,13 @@ flowchart LR
     mods -->|"requests"| core
     agent["Agent: runs as you"] -->|"files and command-line tool"| core
     site -.->|"no direct path"| mods
+    sitemods["Site mods: trusted by you, only for their sites"] -->|"read and change"| site
+    sitemods -.->|"no path"| mods
 ```
 
 - **Websites** cannot reach mods or run commands. Their JavaScript runs in WebKit's processes; mods run in our engine.
 - **Mods are trusted code.** All mods share one JavaScript engine, so permissions catch mistakes and inform you, but **they do not stop a malicious mod**. Installing strangers' mods safely would need separate processes, which is not planned for the first version.
+- **[Site mods](13-site-mods-plan.md) can do what you can do on the sites they name**, and send it anywhere. WebKit keeps them away from every other site. They have no connection to other mods or the core.
 - **An agent in a terminal runs as you.** The browser's rules can't fully contain it.
 
 ## Where things live
@@ -188,7 +191,7 @@ Code and data are separate, so editing a mod's folder can't damage its database.
 | ARC-7 | The command-line tool uses a local socket only you can access, never a network port | Must |
 | ARC-8 | Runs from a real `.app` with a fixed bundle ID, even in development | Must |
 | ARC-9 | Targets macOS 14 or later | Must |
-| ARC-10 | Every mod is either a view mod or a data mod, and data only flows from core to data mods to views | Must |
+| ARC-10 | Every mod is a view mod, a data mod or a [site mod](13-site-mods-plan.md). Data only flows from core to data mods to views. Site mods only change websites | Must |
 | ARC-11 | Leaves room for separate processes for untrusted mods | Later |
 | ARC-12 | The core owns the [layout](05-ui.md#the-layout). It knows which mod goes where, but not what any mod does | Must |
 

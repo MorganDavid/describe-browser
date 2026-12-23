@@ -1,7 +1,10 @@
-//! Everything that touches WebKit. No WebKit type leaves this file.
+//! Everything that touches WebKit. No WebKit type leaves this box.
+
+mod site_mods_in_webkit;
 
 use crate::{
     browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    site_mods::{SiteModEngine, SiteModEvent},
     tabs::{Live, TabId},
 };
 use anyhow::{Context as _, Result};
@@ -25,12 +28,15 @@ use objc2_web_kit::{
     WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
     WKWindowFeatures,
 };
+use site_mods_in_webkit::{EngineForSiteMods, SiteModsInWebKit, TabOfPage};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
     ptr::{self, NonNull},
+    rc::Rc,
     time::Instant,
 };
+use uuid::Uuid;
 
 /// Creates pages that share cookies and site data. WebKit saves those itself, in your
 /// Library folder, under the app's bundle ID. We never read them.
@@ -40,10 +46,17 @@ pub struct WebKit {
     main_thread: MainThreadMarker,
     /// The pages it made. They may have closed.
     pages: RefCell<Vec<Weak<WKWebView>>>,
+    /// `None` if macOS is too old.
+    site_mods: Option<Rc<SiteModsInWebKit>>,
 }
 
 impl WebKit {
-    pub fn new(events: UnboundedSender<PageEvent>) -> Self {
+    /// What site mods save is kept apart for each setup.
+    pub fn new(
+        events: UnboundedSender<PageEvent>,
+        site_mod_events: UnboundedSender<SiteModEvent>,
+        id_of_setup: Uuid,
+    ) -> Self {
         let main_thread = MainThreadMarker::new().expect("WebKit must run on the main thread");
         // SAFETY: We are on the main thread.
         let data_store = unsafe { WKWebsiteDataStore::defaultDataStore(main_thread) };
@@ -52,7 +65,13 @@ impl WebKit {
             events,
             main_thread,
             pages: RefCell::default(),
+            site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
         }
+    }
+
+    /// Runs mods in the pages that this makes.
+    pub fn site_mod_engine(&self) -> impl SiteModEngine + use<> {
+        EngineForSiteMods(self.site_mods.clone())
     }
 
     /// A page that loads in the background should be as large as it will be on screen,
@@ -79,11 +98,15 @@ impl WebEngine for WebKit {
                 .setJavaScriptCanOpenWindowsAutomatically(false);
             configuration
         };
+        if let Some(site_mods) = &self.site_mods {
+            site_mods.let_into_pages_of(&configuration);
+        }
         let page = WebKitPage::new(
             tab,
             self.frame_for_new_page(),
             &configuration,
             self.events.clone(),
+            self.site_mods.clone(),
             self.main_thread,
         );
         let made = Weak::from_retained(&page.web_view);
@@ -94,6 +117,8 @@ impl WebEngine for WebKit {
 }
 
 struct WebKitPage {
+    /// Closes before the page does.
+    _tab_for_site_mods: Option<TabOfPage>,
     web_view: Retained<WKWebView>,
     // The web view doesn't keep this alive.
     observer: Retained<PageObserver>,
@@ -105,9 +130,10 @@ impl WebKitPage {
         frame: NSRect,
         configuration: &WKWebViewConfiguration,
         events: UnboundedSender<PageEvent>,
+        site_mods: Option<Rc<SiteModsInWebKit>>,
         main_thread: MainThreadMarker,
     ) -> Self {
-        let observer = PageObserver::new(tab, events, main_thread);
+        let observer = PageObserver::new(tab, events, site_mods.clone(), main_thread);
         // SAFETY: We are on the main thread, and `drop` removes the observer
         // before either object goes away.
         let web_view = unsafe {
@@ -128,7 +154,11 @@ impl WebKitPage {
             }
             web_view
         };
-        Self { web_view, observer }
+        Self {
+            _tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
+            web_view,
+            observer,
+        }
     }
 }
 
@@ -253,6 +283,8 @@ fn understand_mouse_button(number: isize) -> Option<MouseButton> {
 struct ObserverState {
     tab: TabId,
     events: UnboundedSender<PageEvent>,
+    /// For the pages that this page opens.
+    site_mods: Option<Rc<SiteModsInWebKit>>,
     /// When the page began to load.
     loading_since: Cell<Option<Instant>>,
 }
@@ -437,6 +469,7 @@ define_class!(
                 web_view.frame(),
                 configuration,
                 self.ivars().events.clone(),
+                self.ivars().site_mods.clone(),
                 self.mtm(),
             );
             let new_web_view = page.web_view.clone();
@@ -462,11 +495,13 @@ impl PageObserver {
     fn new(
         tab: TabId,
         events: UnboundedSender<PageEvent>,
+        site_mods: Option<Rc<SiteModsInWebKit>>,
         main_thread: MainThreadMarker,
     ) -> Retained<Self> {
         let observer = Self::alloc(main_thread).set_ivars(ObserverState {
             tab,
             events,
+            site_mods,
             loading_since: Cell::default(),
         });
         // SAFETY: This is NSObject's initializer.

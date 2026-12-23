@@ -134,7 +134,7 @@ Apply for the passkey entitlement at the start of this phase, or sooner.
 
 ## Phase 4: wider features
 
-Multiple windows and dragging tabs out, extensions, passkeys, terminal tabs, and letting an agent read a tab you approve.
+Multiple windows and dragging tabs out, passkeys, terminal tabs, and letting an agent read a tab you approve.
 
 **Terminal:** use a separate app for now. The agent needs only the mod files and the `browser` command, so nothing is blocked. Tabs already allow a new content type later.
 

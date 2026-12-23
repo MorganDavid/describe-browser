@@ -148,9 +148,10 @@ The evidence, with file and line references, is in [docs/research](docs/research
 | Word | Meaning |
 |---|---|
 | **Core** | The Rust program. Mods cannot change it. |
-| **Mod** | A folder of JavaScript. It is either a view mod or a data mod. |
+| **Mod** | A folder of JavaScript. It is a view mod, a data mod or a site mod. |
 | **View mod** | Draws something. Can read any data mod. |
 | **Data mod** | Owns data and never draws. Can read only the core and itself. |
+| **Site mod** | Changes websites, only those it names. It is a web extension, and has no connection to other mods. |
 | **Query** | Something you can read from a data mod |
 | **Action** | A change you can ask a data mod to make |
 | **Page** | One live `WKWebView` |

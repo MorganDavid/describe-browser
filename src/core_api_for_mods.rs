@@ -132,6 +132,8 @@ pub fn core_api_for_mods(
                 let caller = make_caller(calling_mod);
                 let mut modules = vec![make_core_tabs(caller.clone())];
                 match caller.calling_mod.kind {
+                    // These can't reach the core at all.
+                    ModKind::Site => modules.clear(),
                     ModKind::View => modules.extend([
                         make_core_data_for_view_mods(&caller),
                         make_core_theme(caller),

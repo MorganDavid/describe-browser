@@ -111,7 +111,7 @@ mod tests {
 
     fn list_data_mods(folder: &TemporaryFolder) {
         let finder = ModFinder::new(folder.path().into(), folder.path().join("shipped"));
-        finder.write_types_of_data_mods().unwrap();
+        finder.describe_installed_mods_for_editors().unwrap();
     }
 
     #[gpui::test]
@@ -172,6 +172,22 @@ export default class Tabs extends View {
             );
         }
         assert_eq!(mistakes.len(), 3, "{mistakes:?}");
+    }
+
+    /// Its code runs in websites, so it uses `document` and not our types.
+    #[gpui::test]
+    fn the_code_of_a_site_mod_is_not_checked(cx: &mut TestAppContext) {
+        let folder = write_setup(cx);
+        folder.write("mods/hide/mod.json", r#"{ "type": "site" }"#);
+        folder.write("mods/hide/manifest.json", "{}");
+        folder.write("mods/hide/a/content.js", "document.title; const top = 5;");
+        folder.write("mods/hide-2/main.js", "document.title;");
+        list_data_mods(&folder);
+        let TypeCheck::Mistakes(mistakes) = check_types(folder.path(), &get_typescript()) else {
+            panic!("it was skipped");
+        };
+        assert_eq!(mistakes.len(), 1, "{mistakes:?}");
+        assert!(mistakes[0].contains("mods/hide-2/main.js"), "{mistakes:?}");
     }
 
     #[gpui::test]

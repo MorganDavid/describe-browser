@@ -13,6 +13,7 @@ mod mod_runtime;
 mod problem_list;
 mod reactivity;
 mod restart;
+mod site_mods;
 mod storage;
 mod styled_components_for_mods;
 mod tab_saver;
@@ -76,6 +77,13 @@ fn main() -> ExitCode {
             return ExitCode::from(COULD_NOT_TELL);
         }
     };
+    let id_of_setup = match mod_finder.id_of_setup() {
+        Ok(id) => id,
+        Err(error) => {
+            eprintln!("{error:#}");
+            return ExitCode::from(COULD_NOT_TELL);
+        }
+    };
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
         eprintln!("commands such as `config-problems` can't reach this browser: {error:#}");
         // One that never has a question.
@@ -98,8 +106,12 @@ fn main() -> ExitCode {
             };
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
+                let (site_mod_sender, site_mod_events) = futures::channel::mpsc::unbounded();
+                let engine = WebKit::new(sender, site_mod_sender, id_of_setup);
                 let outside_world = OutsideWorld {
-                    engine: Box::new(WebKit::new(sender)),
+                    site_mod_engine: Box::new(engine.site_mod_engine()),
+                    site_mod_events,
+                    engine: Box::new(engine),
                     page_events,
                     questions,
                     mod_finder,

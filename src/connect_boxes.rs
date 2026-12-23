@@ -18,6 +18,7 @@ use crate::{
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
+    site_mods::{SiteModEngine, SiteModEvent, SiteMods},
     storage::Storage,
     styled_components_for_mods::make_components_for_mods,
     tab_saver::TabSaver,
@@ -39,6 +40,9 @@ const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 pub struct OutsideWorld {
     pub engine: Box<dyn WebEngine>,
     pub page_events: UnboundedReceiver<PageEvent>,
+    /// The same web engine, for mods that run in pages.
+    pub site_mod_engine: Box<dyn SiteModEngine>,
+    pub site_mod_events: UnboundedReceiver<SiteModEvent>,
     /// From agents.
     pub questions: UnboundedReceiver<Question>,
     pub mod_finder: ModFinder,
@@ -60,12 +64,16 @@ pub fn connect_boxes(
     let OutsideWorld {
         engine,
         page_events,
+        site_mod_engine,
+        site_mod_events,
         questions,
         mod_finder,
         storage,
         storage_news,
     } = outside_world;
-    let problems = cx.new(|_| ProblemList::new(print_problem));
+    let print_problem = Rc::new(print_problem);
+    let print = print_problem.clone();
+    let problems = cx.new(|_| ProblemList::new(move |line| print(line)));
     list_storage_news(storage_news, &problems, cx);
     if mod_finder.ignores_your_files() {
         problems.update(cx, |problems, cx| {
@@ -124,6 +132,16 @@ pub fn connect_boxes(
         })
     });
 
+    let site_mods = cx.new(|cx| {
+        SiteMods::new(
+            site_mod_engine,
+            site_mod_events,
+            storage.clone(),
+            problems.clone(),
+            move |line| print_problem(line),
+            cx,
+        )
+    });
     let_data_mods_decide(&browser, &data_mods, cx);
     let theme = cx.new(|cx| Theme::new(cx));
     let core_api = core_api_for_mods(
@@ -183,6 +201,7 @@ pub fn connect_boxes(
         mod_runtime,
         window_layout.clone(),
         data_mods,
+        site_mods.clone(),
         problems.clone(),
         move |cx| tell_data_mods_that_the_browser_started(&told, cx),
         window,
@@ -190,8 +209,10 @@ pub fn connect_boxes(
     );
     live_reload.set(Rc::downgrade(&started)).ok();
     let window = window.window_handle();
-    cx.spawn(async move |cx| answer_questions(questions, &started, &problems, window, cx).await)
-        .detach();
+    cx.spawn(async move |cx| {
+        answer_questions(questions, &started, &site_mods, &problems, window, cx).await
+    })
+    .detach();
     window_layout
 }
 
@@ -199,12 +220,14 @@ pub fn connect_boxes(
 async fn answer_questions(
     mut questions: UnboundedReceiver<Question>,
     live_reload: &LiveReload,
+    site_mods: &Entity<SiteMods>,
     problems: &Entity<ProblemList>,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<()> {
     while let Some(question) = questions.next().await {
         live_reload.bring_problems_up_to_date(cx)?;
+        SiteMods::wait_until_started(site_mods, cx).await;
         let answer = match question.request {
             Request::ConfigProblems => {
                 let report = problems.read_with(cx, |problems, _| problems.write_report());
@@ -323,6 +346,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
 #[cfg(test)]
 mod tests_of_hooks;
 #[cfg(test)]
+mod tests_of_site_mods;
+#[cfg(test)]
 mod tests_of_test_config;
 
 /// These follow a change all the way round, with only the web engine faked.
@@ -438,12 +463,15 @@ mod tests {
             mod_finder = mod_finder.ignoring_your_files();
         }
         let engine = Box::new(setup.web.clone());
+        let (site_mod_engine, site_mod_events) = setup.web.site_mod_engine();
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
                 page_events,
+                site_mod_engine: Box::new(site_mod_engine),
+                site_mod_events,
                 questions,
                 mod_finder,
                 storage,

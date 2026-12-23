@@ -48,6 +48,8 @@ const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
 /// Looking at a mod's files stops here, so that a link to some huge folder can't
 /// slow the browser down.
 const MOST_WATCHED_FILES: usize = 2000;
+/// Site mods may have many more files, and all of them matter.
+const MOST_WATCHED_FILES_OF_A_SITE_MOD: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
 /// Both folders are arranged the same way: `mods/`, `themes/` and `layout.json`. Only
@@ -110,6 +112,8 @@ pub enum ModKind {
     View,
     /// Owns data and never draws. It has no panel.
     Data,
+    /// Changes websites. A web extension, which the web engine runs. It has no panel.
+    Site,
 }
 
 /// A mod whose `mod.json` makes sense. Its code hasn't been looked at.
@@ -119,11 +123,24 @@ pub struct FoundMod {
     pub id: String,
     pub kind: ModKind,
     pub folder: PathBuf,
-    /// Relative to `folder`.
+    /// What our JavaScript engine runs. `None` for a site mod, which has a
+    /// [`MANIFEST_OF_SITE_MODS`] instead.
+    pub code: Option<ModCode>,
+    /// What a site mod asks for, as it is written. Nobody has looked at whether that
+    /// makes sense. Other mods have none yet.
+    pub permissions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModCode {
+    /// Relative to the mod's folder.
     pub entry_file: String,
     /// The version of the core API it was written for.
     pub core_version: String,
 }
+
+/// Every web extension has this file, and no other mod does.
+pub const MANIFEST_OF_SITE_MODS: &str = "manifest.json";
 
 /// Why a mod, or one copy of it, can't be used.
 #[derive(Clone, Debug, PartialEq)]
@@ -142,8 +159,10 @@ impl fmt::Display for ModFailure {
 #[derive(Deserialize)]
 struct ModDescriptionFile {
     r#type: ModKind,
-    entry: String,
-    core: String,
+    entry: Option<String>,
+    core: Option<String>,
+    #[serde(default)]
+    permissions: serde_json::Value,
 }
 
 impl ModFinder {
@@ -192,6 +211,13 @@ impl ModFinder {
         ))
     }
 
+    /// Different for each setup, and always the same for one, like its data folder.
+    pub fn id_of_setup(&self) -> Result<Uuid> {
+        let home_folder = std::env::var_os("HOME").context("HOME is not set")?;
+        let id = identify_setup(Path::new(&home_folder), &self.setup_folder);
+        Ok(id.unwrap_or_else(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, BUNDLE_ID.as_bytes())))
+    }
+
     /// Where the checker for types is, if the app came with it.
     pub fn typescript_folder(&self) -> PathBuf {
         self.shipped_folder.join("typescript")
@@ -229,6 +255,16 @@ impl ModFinder {
             settings: you_have_one.then(|| read_text_file(settings)),
             themes,
         }
+    }
+
+    /// Whether a folder of this mod looks like a site mod, even if its `mod.json` can't
+    /// be understood.
+    pub fn looks_like_a_site_mod(&self, mod_id: &str) -> bool {
+        is_mod_name(mod_id)
+            && self
+                .folders_with_mods()
+                .iter()
+                .any(|folder| is_site_mod_folder(&folder.join(mod_id)))
     }
 
     /// The ID of every installed mod, yours and the shipped ones, whether or not it
@@ -312,7 +348,11 @@ impl ModFinder {
             let mut stamps = FileStamps::default();
             if is_mod_name(&mod_id) {
                 for folder in self.folders_with_mods() {
-                    stamps.add_folder(&folder.join(&mod_id), 0);
+                    let mod_folder = folder.join(&mod_id);
+                    match is_site_mod_folder(&mod_folder) {
+                        true => stamps.add_every_file_in(&mod_folder),
+                        false => stamps.add_folder(&mod_folder, 0),
+                    }
                 }
             }
             seen.mods.insert(mod_id, stamps);
@@ -338,7 +378,10 @@ impl ModFinder {
         fs::create_dir_all(&types_folder)
             .with_context(|| format!("could not create {}", types_folder.display()))?;
         write_file(&types_folder.join("core.d.ts"), type_declarations)?;
-        write_file(&self.setup_folder.join("jsconfig.json"), EDITOR_SETTINGS)?;
+        write_file_if_different(
+            &self.setup_folder.join("jsconfig.json"),
+            &self.describe_settings_for_editors()?,
+        )?;
         let git_ignore = self.setup_folder.join(".gitignore");
         if fs::symlink_metadata(&git_ignore).is_err() {
             write_file(&git_ignore, GIT_IGNORE)?;
@@ -346,21 +389,32 @@ impl ModFinder {
         Ok(())
     }
 
-    /// Lists the installed data mods for editors and `check`, so that they know what
-    /// each one offers. Call this again when one was added, removed or moved.
-    pub fn write_types_of_data_mods(&self) -> Result<()> {
-        let file = self.setup_folder.join("types/data-mods.d.ts");
+    /// Tells editors and `check` which mods there are: what each data mod offers, and
+    /// which are site mods, whose code runs in websites and not with our types. Call this
+    /// again when a mod was added, removed or moved.
+    pub fn describe_installed_mods_for_editors(&self) -> Result<()> {
         // Also yours while they are ignored, because `check` still looks at those.
         let all = Self {
             ignores_your_files: false,
             ..self.clone()
         };
-        let types = all.describe_data_mods();
-        // Editors look again at whatever is written.
-        if fs::read_to_string(&file).is_ok_and(|written| written == types) {
-            return Ok(());
-        }
-        write_file(&file, &types)
+        write_file_if_different(
+            &self.setup_folder.join("types/data-mods.d.ts"),
+            &all.describe_data_mods(),
+        )?;
+        write_file_if_different(
+            &self.setup_folder.join("jsconfig.json"),
+            &all.describe_settings_for_editors()?,
+        )
+    }
+
+    fn describe_settings_for_editors(&self) -> Result<String> {
+        let mut settings: serde_json::Value = serde_json::from_str(EDITOR_SETTINGS)?;
+        let site_mods = self.list_mods().into_iter();
+        let site_mods = site_mods.filter(|mod_id| self.looks_like_a_site_mod(mod_id));
+        let folders: Vec<_> = site_mods.map(|mod_id| format!("mods/{mod_id}")).collect();
+        settings["exclude"] = folders.into();
+        Ok(format!("{settings:#}\n"))
     }
 
     fn describe_data_mods(&self) -> String {
@@ -374,10 +428,10 @@ impl ModFinder {
             let Some(found_mod) = copies.into_iter().next() else {
                 continue;
             };
-            if found_mod.kind != ModKind::Data {
+            let (ModKind::Data, Some(code)) = (found_mod.kind, &found_mod.code) else {
                 continue;
-            }
-            let entry = found_mod.folder.join(&found_mod.entry_file);
+            };
+            let entry = found_mod.folder.join(&code.entry_file);
             // Yours relative, so that the folder can be moved.
             let entry = match entry.strip_prefix(&self.setup_folder) {
                 Ok(entry) => Path::new("..").join(entry),
@@ -405,7 +459,34 @@ fn is_mod_name(mod_id: &str) -> bool {
     )
 }
 
+fn is_site_mod_folder(mod_folder: &Path) -> bool {
+    mod_folder.join(MANIFEST_OF_SITE_MODS).is_file()
+}
+
 impl FileStamps {
+    /// Doesn't follow links, because a site mod can't have any.
+    fn add_every_file_in(&mut self, mod_folder: &Path) {
+        let mut folders = vec![mod_folder.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+            let mut paths: Vec<_> = entries.map(|entry| entry.path()).collect();
+            paths.sort();
+            for path in paths {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let is_folder = fs::symlink_metadata(&path).is_ok_and(|details| details.is_dir());
+                if name.starts_with('.') {
+                    continue;
+                } else if self.0.len() >= MOST_WATCHED_FILES_OF_A_SITE_MOD {
+                    return;
+                } else if is_folder {
+                    folders.push(path);
+                } else {
+                    self.add_file(path);
+                }
+            }
+        }
+    }
+
     fn add_file(&mut self, path: PathBuf) {
         // A file that isn't there is left out, which is a change too.
         if let Ok(details) = fs::metadata(&path) {
@@ -451,6 +532,14 @@ fn read_text_file(path: PathBuf) -> TextFile {
     }
 }
 
+/// Editors look again at whatever is written.
+fn write_file_if_different(path: &Path, contents: &str) -> Result<()> {
+    match fs::read_to_string(path).is_ok_and(|written| written == contents) {
+        true => Ok(()),
+        false => write_file(path, contents),
+    }
+}
+
 fn write_file(path: &Path, contents: &str) -> Result<()> {
     fs::write(path, contents).with_context(|| format!("could not write {}", path.display()))
 }
@@ -492,28 +581,57 @@ fn identify_setup(home_folder: &Path, setup_folder: &Path) -> Option<Uuid> {
     (!is_usual).then(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, path))
 }
 
-fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
+/// Reads the `mod.json` in this folder, which may also be a copy of a mod.
+pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     let path = folder.join("mod.json");
     let text =
         fs::read_to_string(&path).with_context(|| format!("could not read {}", path.display()))?;
     let description: ModDescriptionFile =
         serde_json::from_str(&text).with_context(|| path.display().to_string())?;
-    let is_inside_folder = Path::new(&description.entry)
-        .components()
-        .all(|part| matches!(part, Component::Normal(_)));
-    if description.entry.is_empty() || !is_inside_folder {
-        bail!(
-            "{}: \"entry\" must be a file in the mod's own folder",
-            path.display()
-        );
-    }
+    let (code, permissions) = match description.r#type {
+        ModKind::Site => (None, read_permissions(&description)),
+        ModKind::View | ModKind::Data => (
+            Some(read_mod_code(description.entry, description.core)),
+            Ok(Vec::new()),
+        ),
+    };
     Ok(FoundMod {
         id: mod_id.into(),
         kind: description.r#type,
         folder: folder.into(),
-        entry_file: description.entry,
-        core_version: description.core,
+        code: code
+            .transpose()
+            .with_context(|| path.display().to_string())?,
+        permissions: permissions.with_context(|| path.display().to_string())?,
     })
+}
+
+fn read_mod_code(entry: Option<String>, core: Option<String>) -> Result<ModCode> {
+    let entry_file = entry.context("missing field `entry`")?;
+    let core_version = core.context("missing field `core`")?;
+    let is_inside_folder = Path::new(&entry_file)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if entry_file.is_empty() || !is_inside_folder {
+        bail!("\"entry\" must be a file in the mod's own folder");
+    }
+    Ok(ModCode {
+        entry_file,
+        core_version,
+    })
+}
+
+fn read_permissions(description: &ModDescriptionFile) -> Result<Vec<String>> {
+    if description.entry.is_some() || description.core.is_some() {
+        bail!(
+            "a site mod has no \"entry\" or \"core\". Its {MANIFEST_OF_SITE_MODS} names its files"
+        );
+    }
+    match &description.permissions {
+        serde_json::Value::Null => Ok(Vec::new()),
+        permissions => Vec::deserialize(permissions)
+            .context("\"permissions\" must be a list, such as [\"site:access:all\"]"),
+    }
 }
 
 #[cfg(test)]
@@ -536,8 +654,11 @@ mod tests {
             id: "tabs".into(),
             kind: ModKind::View,
             folder: folder.path().join("shipped/mods/tabs"),
-            entry_file: "main.js".into(),
-            core_version: "1".into(),
+            code: Some(ModCode {
+                entry_file: "main.js".into(),
+                core_version: "1".into(),
+            }),
+            permissions: Vec::new(),
         };
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(shipped.clone())]);
 
@@ -549,8 +670,11 @@ mod tests {
             id: "tabs".into(),
             kind: ModKind::View,
             folder: folder.path().join("setup/mods/tabs"),
-            entry_file: "src/mine.js".into(),
-            core_version: "2".into(),
+            code: Some(ModCode {
+                entry_file: "src/mine.js".into(),
+                core_version: "2".into(),
+            }),
+            permissions: Vec::new(),
         };
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(yours), Ok(shipped)]);
     }
@@ -565,11 +689,16 @@ mod tests {
             (r#"{ "type": "view", "core": "1" }"#, "`entry`"),
             (
                 r#"{ "type": "theme", "entry": "main.js", "core": "1" }"#,
-                "unknown variant `theme`, expected `view` or `data`",
+                "unknown variant `theme`, expected one of `view`, `data`, `site`",
             ),
             (
                 r#"{ "type": "view", "entry": "../other/main.js", "core": "1" }"#,
                 "own folder",
+            ),
+            (r#"{ "type": "site", "entry": "main.js" }"#, "no \"entry\""),
+            (
+                r#"{ "type": "site", "permissions": "site:access:all" }"#,
+                "must be a list",
             ),
         ] {
             folder.write("setup/mods/tabs/mod.json", description);
@@ -602,6 +731,39 @@ mod tests {
         let kind = |mod_id| finder.find_mod_folders(mod_id)[0].as_ref().unwrap().kind;
         assert_eq!(kind("bookmarks"), ModKind::Data);
         assert_eq!(kind("tabs"), ModKind::View);
+    }
+
+    #[test]
+    fn a_site_mod_has_permissions_and_no_code() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        let find = || finder.find_mod_folders("blocker").remove(0).unwrap();
+        folder.write("setup/mods/blocker/mod.json", r#"{ "type": "site" }"#);
+        assert_eq!((find().kind, find().code), (ModKind::Site, None));
+        assert!(find().permissions.is_empty());
+        let description = r#"{ "type": "site", "permissions": ["site:access:all"] }"#;
+        folder.write("setup/mods/blocker/mod.json", description);
+        assert_eq!(find().permissions, ["site:access:all"]);
+    }
+
+    #[test]
+    fn every_file_of_a_site_mod_is_watched() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        let look = || finder.look_at_files(["blocker".into()]);
+        folder.write("setup/mods/blocker/mod.json", "{");
+        assert!(!finder.looks_like_a_site_mod("blocker"));
+        folder.write("setup/mods/blocker/manifest.json", "{}");
+        assert!(finder.looks_like_a_site_mod("blocker"));
+        let mut before = look();
+        for file in ["style.css", "a/b/icon.png", "node_modules/x.js"] {
+            folder.write(&format!("setup/mods/blocker/{file}"), "");
+            let after = look();
+            assert_ne!(after, before, "{file}");
+            before = after;
+        }
+        folder.write("setup/mods/blocker/.DS_Store", "");
+        assert_eq!(look(), before);
     }
 
     #[test]
@@ -769,7 +931,7 @@ mod tests {
         folder.write("setup/jsconfig.json", "out of date");
         finder.write_types_for_editors("new").unwrap();
         assert_eq!(folder.read("setup/types/core.d.ts"), "new");
-        assert_eq!(folder.read("setup/jsconfig.json"), EDITOR_SETTINGS);
+        assert!(folder.read("setup/jsconfig.json").contains("checkJs"));
         assert_eq!(folder.read("setup/.gitignore"), "mine");
     }
 
@@ -784,7 +946,7 @@ mod tests {
         folder.write("setup/mods/panel/mod.json", &describe("view"));
         folder.write("setup/mods/broken/mod.json", "{");
         folder.write("shipped/mods/broken/mod.json", &describe("data"));
-        finder.write_types_of_data_mods().unwrap();
+        finder.describe_installed_mods_for_editors().unwrap();
         let types = folder.read("setup/types/data-mods.d.ts");
         let shipped = folder.path().join("shipped/mods/broken/main.js");
         let shipped = format!(

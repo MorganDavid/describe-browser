@@ -169,6 +169,15 @@ impl Storage {
         })
     }
 
+    /// A random ID for this mod that stays the same, also after a restart. For when
+    /// something else keeps its data.
+    pub fn id_of_mod(&self, mod_id: &str) -> Later<Uuid> {
+        let mod_id = mod_id.to_string();
+        self.ask(Owner::Browser, move |databases, _| {
+            databases.find_mod_folder(&mod_id)
+        })
+    }
+
     /// Replaces the saved tabs.
     pub fn save_tabs(&self, tabs: SavedTabs) -> Later<()> {
         self.change(Owner::Browser, move |changes| {
@@ -808,6 +817,20 @@ mod tests {
         );
         assert!(save(&storage, "yours", Some(mine.id), json!({})).is_err());
         assert_ne!(file_of(&folder, "mine"), file_of(&folder, "yours"));
+    }
+
+    #[test]
+    fn a_mod_keeps_its_random_id() {
+        let folder = TemporaryFolder::new();
+        let ask = |storage: &Storage, mod_id| {
+            let id = futures::executor::block_on(storage.id_of_mod(mod_id));
+            id.unwrap().unwrap()
+        };
+        let (storage, _) = open(&folder);
+        let id = ask(&storage, "blocker");
+        assert_ne!(ask(&storage, "other"), id);
+        drop(storage);
+        assert_eq!(ask(&open(&folder).0, "blocker"), id);
     }
 
     #[test]
