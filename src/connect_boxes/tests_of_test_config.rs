@@ -485,7 +485,6 @@ fn a_site_mod_blocks_an_ad(cx: &mut TestAppContext) {
     };
     let blocker = find_blocker().unwrap();
     assert_eq!(blocker.permissions, ["declarativeNetRequest"]);
-    assert!(blocker.address_blocked_when_ready.is_some());
     let folder = setup.folder.path().join("setup/mods/pretend-ad-blocker");
     fs::remove_dir_all(folder).unwrap();
     assert_eq!(setup.ask_for_problems(cx).1, 0);

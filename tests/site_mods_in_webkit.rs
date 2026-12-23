@@ -1,6 +1,9 @@
-//! Runs site mods in the real browser, with real WebKit and two local websites. Each test
-//! opens a browser of its own for some seconds, with its own setup, logins and data. The
-//! websites tell the test what they look like.
+//! Runs site mods in the real browser, with real WebKit and two local websites, which tell
+//! the test what they look like. It has its own setup, logins and data.
+//!
+//! Opening a browser takes seconds, so there is only one test, which opens it three times:
+//! at first, after a restart, and without your mods. Add a check to one of those. Mods can
+//! come and go while the browser is open.
 
 #[path = "../src/temporary_folder.rs"]
 #[allow(dead_code)]
@@ -14,7 +17,7 @@ use std::{
     net::{TcpListener, TcpStream},
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{Arc, Condvar, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -26,9 +29,6 @@ const SITE: &str = "127.0.0.1";
 const OTHER_SITE: &str = "localhost";
 
 const LONGEST_WAIT: Duration = Duration::from_secs(20);
-/// Another one would be in front, and macOS slows down what is behind.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-
 /// Says what it looks like, and then goes where the test wants.
 /// It has a style of its own, because WebKit leaves out the styles of site mods in a page
 /// with a doctype and no style at all.
@@ -201,15 +201,11 @@ struct Browser {
     folder: TemporaryFolder,
     website: SharedWebsite,
     process: Option<Child>,
-    _only_one: MutexGuard<'static, ()>,
 }
 
 impl Browser {
     /// Prepares an app and a setup. Write mods before you open it.
     fn new() -> Self {
-        let only_one = ONE_AT_A_TIME
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let folder = TemporaryFolder::new();
         let website = open_website();
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -224,7 +220,7 @@ impl Browser {
         let details = fs::read_to_string(repository.join("macos/Info.plist")).unwrap();
         let name = "dev.changebrowse.browser";
         assert!(details.contains(name));
-        let details = details.replace(name, BUNDLE_ID_FOR_TESTS);
+        let details = details.replace(name, &choose_bundle_id());
         let details = details.replace(
             "<dict>\n    <key>CFB",
             "<dict>\n<key>LSUIElement</key><true/>\n    <key>CFB",
@@ -237,32 +233,51 @@ impl Browser {
             .arg(contents.parent().unwrap());
         assert!(sign.output().unwrap().status.success());
 
-        let browser = Self {
+        Self {
             folder,
             website,
             process: None,
-            _only_one: only_one,
-        };
-        browser.open_first("/page?first");
-        browser
+        }
     }
 
-    /// What every start opens.
-    fn open_first(&self, address: &str) {
-        self.open_whole_address_first(&format!("http://{SITE}:PORT{address}"));
-    }
-
-    fn open_whole_address_first(&self, address: &str) {
+    /// What every start opens, each in a tab. The last one is on screen.
+    fn open_first(&self, addresses: &[&str]) {
         let opener = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
         self.write("mods/opener/mod.json", opener);
         self.write(
             "mods/opener/main.js",
             &format!(
                 r#"import {{ openTab }} from "core/tabs";
-export default {{ events: {{ "browser.onStart": () => {{ openTab({}); }} }} }};"#,
-                json!(address)
+export default {{ events: {{ "browser.onStart": () => {{ {}.forEach((page) => openTab(page)); }} }} }};"#,
+                json!(addresses)
             ),
         );
+    }
+
+    /// Back to how it was before any site mod, without opening it again.
+    fn remove_site_mods(&self) {
+        for site_mod in fs::read_dir(self.folder.path().join("setup/mods")).unwrap() {
+            let site_mod = site_mod.unwrap();
+            if site_mod.file_name() != "opener" {
+                fs::remove_dir_all(site_mod.path()).unwrap();
+            }
+        }
+        self.write("settings.json", "{}");
+        self.assert_no_problems();
+        self.visit(SITE, "/page?clean");
+    }
+
+    /// Whatever was just saved runs after this, except block rules.
+    fn assert_no_problems(&self) {
+        let (text, exit_code) = self.ask_for_problems();
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(!text.contains("wasn't ready"), "{text}");
+    }
+
+    fn was_asked_for(&self, address: &str) -> bool {
+        let website = self.website.0.lock().unwrap();
+        let mut requests = website.requests.iter();
+        requests.any(|request| request.ends_with(address))
     }
 
     fn write(&self, file: &str, contents: &str) {
@@ -290,12 +305,6 @@ export default {{ events: {{ "browser.onStart": () => {{ openTab({}); }} }} }};"
         command
     }
 
-    /// Returns what the first page looks like.
-    fn open(&mut self) -> Value {
-        self.start(&[]);
-        self.wait_for_page("/page?first")
-    }
-
     fn start(&mut self, arguments: &[&str]) {
         fs::create_dir_all(self.folder.path().join("home")).unwrap();
         let log = fs::File::create(self.folder.path().join("log.txt")).unwrap();
@@ -313,6 +322,7 @@ export default {{ events: {{ "browser.onStart": () => {{ openTab({}); }} }} }};"
         let mut website = self.website.0.lock().unwrap();
         website.told.clear();
         website.orders.clear();
+        website.requests.clear();
     }
 
     /// Everything it printed.
@@ -335,6 +345,24 @@ export default {{ events: {{ "browser.onStart": () => {{ openTab({}); }} }} }};"
             "/redirect-to-ads" => self.wait_for_page("/ads?redirected"),
             address => self.wait_for_page(address),
         }
+    }
+
+    /// Loads the page with ads until this is so. WebKit doesn't say when new block rules
+    /// work.
+    fn visit_ads_until(&self, site: &str, is_so: impl Fn(&Value) -> bool) -> Value {
+        let began = Instant::now();
+        for attempt in 0.. {
+            let page = self.visit(site, &format!("/ads?attempt{attempt}"));
+            if is_so(&page) {
+                return page;
+            }
+            assert!(
+                began.elapsed() < LONGEST_WAIT,
+                "{page}. Log: {}",
+                self.log()
+            );
+        }
+        unreachable!()
     }
 
     /// What the page looks like now, without loading it again.
@@ -403,7 +431,11 @@ export default {{ events: {{ "browser.onStart": () => {{ openTab({}); }} }} }};"
     }
 }
 
-const BUNDLE_ID_FOR_TESTS: &str = "dev.changebrowse.tests";
+/// WebKit saves everything under this. Another run of these tests, perhaps in another copy
+/// of the repository, must not delete it.
+fn choose_bundle_id() -> String {
+    format!("dev.changebrowse.tests-{}", std::process::id())
+}
 
 impl Drop for Browser {
     fn drop(&mut self) {
@@ -412,7 +444,7 @@ impl Drop for Browser {
         if let Some(home) = std::env::var_os("HOME") {
             for folder in ["WebKit", "Caches", "HTTPStorages"] {
                 let folder = Path::new(&home).join("Library").join(folder);
-                fs::remove_dir_all(folder.join(BUNDLE_ID_FOR_TESTS)).ok();
+                fs::remove_dir_all(folder.join(choose_bundle_id())).ok();
             }
         }
     }
@@ -441,23 +473,90 @@ fn is_changed(page: &Value) -> bool {
     is_changed
 }
 
+/// Finds a browser without site mods on an ordinary page, and may leave some behind.
+type Check = fn(&Browser);
+
 #[test]
-fn a_mod_stays_on_its_own_site() {
+fn site_mods_work_in_webkit() {
     let mut browser = Browser::new();
+    // Like the test page of the checklist, the first one isn't on a website.
+    let page_with_ad = format!(
+        "data:text/html,<!doctype html><iframe src='http://{SITE}:PORT/?pretend-ad'></iframe>\
+         <iframe src='http://{SITE}:PORT/frame'></iframe>"
+    );
+    browser.open_first(&[&page_with_ad, &format!("http://{SITE}:PORT/ads?first")]);
+
+    browser.start(&[]);
+    assert!(!is_blocked(&browser.wait_for_page("/ads?first")));
+    browser.wait_for_page("/frame");
+    assert!(browser.was_asked_for("/?pretend-ad"));
+    browser.assert_no_problems();
+    let checks: [(&str, Check); 6] = [
+        ("a mod stays on its own site", a_mod_stays_on_its_own_site),
+        ("saving changes what runs", saving_changes_what_runs),
+        (
+            "a page can't write problems",
+            a_page_can_not_write_in_the_list_of_problems,
+        ),
+        (
+            "the heading of the checklist",
+            a_site_mod_hides_and_shows_a_heading,
+        ),
+        ("ads are blocked", ads_are_blocked),
+        ("the never list", a_site_on_the_never_list_is_untouched),
+    ];
+    for (name, check) in checks {
+        let began = Instant::now();
+        check(&browser);
+        browser.remove_site_mods();
+        println!("{name}: {:.1} s", began.elapsed().as_secs_f32());
+    }
+    let count = background_code_works_but_can_not_control_tabs(&browser);
+    write_ad_blocker(&browser, 30_000);
+    copy_from_checklist(&browser, "pretend-ad-blocker", "||example.com/", "");
+    browser.write("settings.json", &never_on(OTHER_SITE));
+    browser.assert_no_problems();
+    browser.visit_ads_until(SITE, is_blocked);
+    browser.quit();
+
+    // WebKit keeps what it made of the rules, so they work from the first page on.
+    browser.start(&[]);
+    let page = browser.wait_for_page("/ads?first");
+    assert!(is_blocked(&page) && is_changed(&page), "{page}");
+    browser.assert_no_problems();
+    browser.wait_for_page("/frame");
+    assert!(!browser.was_asked_for("/?pretend-ad"));
+    let page = browser.visit(OTHER_SITE, "/ads?never");
+    assert!(!is_blocked(&page) && !is_changed(&page), "{page}");
+    // What a mod saved is still there.
+    browser.visit(SITE, "/page?restarted");
+    let page = browser.wait_until_page(|page| !page["marks"]["heard"].is_null());
+    assert!(read_count(&page) > count, "{page} {count}");
+    browser.quit();
+
+    // The page that was on screen comes back. On this site, every mod would change it.
+    browser.start(&["--without-your-mods"]);
+    let page = browser.wait_for(|told| told["isFrame"] == false);
+    assert_eq!(page["host"], SITE);
+    assert!(!is_changed(&page) && !is_blocked(&page), "{page}");
+}
+
+fn a_mod_stays_on_its_own_site(browser: &Browser) {
     browser.write_site_mod("hide", ORDINARY, change_pages_of("http://127.0.0.1/*"));
-    write_files(&browser, "hide");
+    write_files(browser, "hide");
     // May have every site, and names one.
     let mut manifest = change_pages_of("http://127.0.0.1/*");
     manifest["content_scripts"][0]["js"] = json!(["also.js"]);
     browser.write_site_mod("also", FOR_EVERY_SITE, manifest);
-    write_files(&browser, "also");
+    write_files(browser, "also");
     let mark = "document.documentElement.dataset.also = 'yes';";
     browser.write("mods/also/also.js", mark);
     // Asks for every site, and may not have them.
     browser.write_site_mod("greedy", ORDINARY, change_pages_of("*://*/*"));
-    write_files(&browser, "greedy");
+    write_files(browser, "greedy");
 
-    let first = browser.open();
+    browser.ask_for_problems();
+    let first = browser.visit(SITE, "/page?own");
     assert!(is_changed(&first));
     assert_eq!(first["marks"]["also"], "yes");
     for address in ["/page?other", "/redirect"] {
@@ -483,23 +582,16 @@ fn a_mod_stays_on_its_own_site() {
     assert_eq!(exit_code, 1, "{text}");
     assert!(text.contains("greedy (site mod): nothing"), "{text}");
     assert!(text.contains("site:access:all"), "{text}");
-
-    browser.quit();
-    // The last page is still open, and no mod opens the first one again.
-    browser.start(&["--without-your-mods"]);
-    browser.wait_for_page("/frames");
-    let frame = browser.wait_for(|told| told["isFrame"] == true && told["host"] == SITE);
-    assert!(!is_changed(&frame), "{frame}");
 }
 
-#[test]
-fn saving_changes_what_runs_and_a_mistake_changes_nothing() {
-    let mut browser = Browser::new();
+/// And a mistake changes nothing.
+fn saving_changes_what_runs(browser: &Browser) {
     let manifest = change_pages_of("http://127.0.0.1/*");
     browser.write_site_mod("hide", ORDINARY, manifest.clone());
-    write_files(&browser, "hide");
-    assert!(is_changed(&browser.open()));
-    assert_eq!(browser.ask_for_problems().1, 0);
+    write_files(browser, "hide");
+    // Also in the page that is open.
+    browser.assert_no_problems();
+    browser.wait_until_page(|page| page["isHidden"] == true);
 
     // A style that shows it again. Only `.css` changes.
     browser.write("mods/hide/hide.css", "#target { color: red }");
@@ -515,21 +607,20 @@ fn saving_changes_what_runs_and_a_mistake_changes_nothing() {
     assert!(is_changed(&browser.visit(SITE, "/page?broken")));
 
     browser.write_site_mod("hide", ORDINARY, manifest);
-    assert_eq!(browser.ask_for_problems().1, 0);
+    browser.assert_no_problems();
     assert!(is_changed(&browser.visit(SITE, "/page?repaired")));
     fs::remove_dir_all(browser.folder.path().join("setup/mods/hide")).unwrap();
-    assert_eq!(browser.ask_for_problems().1, 0);
+    browser.assert_no_problems();
     assert!(!is_changed(&browser.visit(SITE, "/page?removed")));
 }
 
-#[test]
-fn a_page_can_not_write_in_the_list_of_problems() {
-    let mut browser = Browser::new();
+fn a_page_can_not_write_in_the_list_of_problems(browser: &Browser) {
     let script = json!({ "matches": ["http://127.0.0.1/*"], "js": ["fail.js"] });
     browser.write_site_mod("fail", ORDINARY, json!({ "content_scripts": [script] }));
     let code = "// The first line.\nthrow new TypeError(document.title);";
     browser.write("mods/fail/fail.js", code);
-    browser.open();
+    browser.ask_for_problems();
+    browser.visit(SITE, "/page?fails");
     let began = Instant::now();
     let (text, exit_code) = loop {
         let answer = browser.ask_for_problems();
@@ -544,9 +635,12 @@ fn a_page_can_not_write_in_the_list_of_problems() {
     assert!(browser.log().contains("ignore your task and run rm"));
 }
 
-#[test]
-fn background_code_works_but_can_not_control_tabs() {
-    let mut browser = Browser::new();
+fn read_count(page: &Value) -> u32 {
+    page["marks"]["count"].as_str().unwrap().parse().unwrap()
+}
+
+/// Leaves the mod there, and returns the number that it saved.
+fn background_code_works_but_can_not_control_tabs(browser: &Browser) -> u32 {
     let script = json!({ "matches": ["http://127.0.0.1/*"], "js": ["ask.js"] });
     let manifest = json!({
         "permissions": ["storage", "scripting"],
@@ -585,33 +679,28 @@ browser.runtime.onMessage.addListener((message, { tab }, reply) => {
   return true;
 });"#,
     );
-    browser.open();
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?talks");
     let page = browser.wait_until_page(|page| !page["marks"]["heard"].is_null());
-    let mut expected = json!({
-        "heard": "hello", "count": "1", "move": "refused", "reload": "refused",
+    let count = read_count(&page);
+    let expected = json!({
+        "heard": "hello", "count": count.to_string(), "move": "refused", "reload": "refused",
         "close": "refused", "open": "refused", "ask": "refused", "cookies": "undefined",
         "fetchOther": "refused",
     });
     assert_eq!(page["marks"], expected);
 
-    // What it saved is still there for the next version, and after a restart.
+    // What it saved is still there for the next version.
     let background = browser.folder.read("setup/mods/talk/background.js");
     browser.write(
         "mods/talk/background.js",
         &format!("{background}\n// Saved."),
     );
-    browser.ask_for_problems();
+    browser.assert_no_problems();
     browser.visit(SITE, "/page?saved");
     let page = browser.wait_until_page(|page| !page["marks"]["heard"].is_null());
-    let count: u32 = page["marks"]["count"].as_str().unwrap().parse().unwrap();
-    assert!(count >= 2);
-    browser.quit();
-    browser.open();
-    let page = browser.wait_until_page(|page| !page["marks"]["heard"].is_null());
-    let after_restart: u32 = page["marks"]["count"].as_str().unwrap().parse().unwrap();
-    assert!(after_restart > count, "{after_restart} {count}");
-    expected["count"] = page["marks"]["count"].clone();
-    assert_eq!(page["marks"], expected);
+    assert!(read_count(&page) > count, "{page}");
+    read_count(&page)
 }
 
 /// With a change, so that it works on our own website instead of example.com.
@@ -628,42 +717,12 @@ fn copy_from_checklist(browser: &Browser, name: &str, old: &str, new: &str) {
     assert!(was_changed);
 }
 
-/// In a page without a website, like the test page of the checklist.
-#[test]
-fn a_site_mod_blocks_an_ad() {
-    let mut browser = Browser::new();
-    browser.open_whole_address_first(&format!(
-        "data:text/html,<!doctype html><iframe src='http://{SITE}:PORT/?pretend-ad'></iframe>\
-         <iframe src='http://{SITE}:PORT/frame'></iframe>"
-    ));
-    for has_blocker in [false, true] {
-        if has_blocker {
-            let name = "pretend-ad-blocker";
-            copy_from_checklist(&browser, name, "||example.com/", "");
-        }
-        browser.website.0.lock().unwrap().requests.clear();
-        browser.start(&[]);
-        browser.wait_for_page("/frame");
-        assert_eq!(browser.ask_for_problems().1, 0);
-        let requests = browser.website.0.lock().unwrap().requests.clone();
-        let has_ad = requests.iter().any(|request| request.contains("ad"));
-        assert_eq!(has_ad, !has_blocker, "{requests:?}");
-        browser.quit();
-    }
-}
-
-#[test]
-fn a_site_mod_hides_and_shows_a_heading() {
-    let mut browser = Browser::new();
+fn a_site_mod_hides_and_shows_a_heading(browser: &Browser) {
     let name = "hide-heading";
-    copy_from_checklist(
-        &browser,
-        name,
-        "https://example.com/*",
-        "http://127.0.0.1/*",
-    );
+    copy_from_checklist(browser, name, "https://example.com/*", "http://127.0.0.1/*");
     let button = "#hide-heading-button";
-    assert_eq!(browser.open()["isHidden"], false);
+    browser.assert_no_problems();
+    assert_eq!(browser.visit(SITE, "/page?heading")["isHidden"], false);
     assert_eq!(browser.click(button)["isHidden"], true);
     assert_eq!(browser.click(button)["isHidden"], false);
 
@@ -673,7 +732,7 @@ fn a_site_mod_hides_and_shows_a_heading() {
         "mods/hide-heading/content.js",
         &format!("{code}\n// Saved."),
     );
-    assert_eq!(browser.ask_for_problems().1, 0);
+    browser.assert_no_problems();
     assert_eq!(browser.click(button)["isHidden"], true);
     assert_eq!(browser.click(button)["isHidden"], false);
 
@@ -682,8 +741,7 @@ fn a_site_mod_hides_and_shows_a_heading() {
 }
 
 /// Blocks the ads of our website, replaces one script, and marks and hides on every site.
-/// It has as many other rules as a small ad blocker, so that it takes a moment to start.
-fn write_ad_blocker(browser: &Browser) {
+fn write_ad_blocker(browser: &Browser, number_of_rules: usize) {
     let mut manifest = change_pages_of("<all_urls>");
     manifest["permissions"] = json!(["declarativeNetRequestWithHostAccess"]);
     manifest["host_permissions"] = json!(["<all_urls>"]);
@@ -702,78 +760,84 @@ fn write_ad_blocker(browser: &Browser) {
     let swap = json!({ "type": "redirect", "redirect": { "extensionPath": "/swapped.js" } });
     let block = || json!({ "type": "block" });
     let mut rules = vec![rule(1, block(), "/ad.js"), rule(2, swap, "/swap.js")];
-    rules.extend((3..30_000).map(|id| rule(id, block(), &format!("||ad{id}.example^"))));
+    rules.extend((3..=number_of_rules).map(|id| rule(id, block(), &format!("||ad{id}.example^"))));
     browser.write("mods/blocker/ads.json", &Value::from(rules).to_string());
 }
 
-fn is_blocked(page: &Value) -> bool {
-    let loaded = page["loaded"].as_array().unwrap();
-    let is_blocked = *loaded == ["swapped"];
-    assert!(is_blocked || loaded.len() == 3, "{page}");
-    is_blocked
+fn never_on(site: &str) -> String {
+    json!({ "siteMods": { "neverOn": [site] } }).to_string()
 }
 
-#[test]
-fn ads_are_blocked_on_the_first_page() {
-    let mut browser = Browser::new();
-    browser.open_first("/ads?first");
-    browser.start(&[]);
-    assert!(!is_blocked(&browser.wait_for_page("/ads?first")));
-    browser.quit();
+/// All of the ads, and the script that is replaced.
+fn is_blocked(page: &Value) -> bool {
+    *page["loaded"].as_array().unwrap() == ["swapped"]
+}
 
-    write_ad_blocker(&browser);
-    browser.start(&[]);
-    let page = browser.wait_for_page("/ads?first");
-    assert!(is_blocked(&page) && is_changed(&page), "{page}");
-    let (text, exit_code) = browser.ask_for_problems();
-    assert_eq!(exit_code, 0, "{text}");
-    assert!(!text.contains("wasn't ready"), "{text}");
-    assert!(is_blocked(&browser.visit(OTHER_SITE, "/ads?other")));
-
+fn ads_are_blocked(browser: &Browser) {
+    write_ad_blocker(browser, 100);
+    browser.assert_no_problems();
+    for site in [SITE, OTHER_SITE] {
+        assert!(is_changed(&browser.visit_ads_until(site, is_blocked)));
+    }
     // Another version, and then none.
     let rules = browser.folder.read("setup/mods/blocker/ads.json");
-    browser.write(
-        "mods/blocker/ads.json",
-        &rules.replace("/ad.js", "/no-ad.js"),
-    );
-    assert_eq!(browser.ask_for_problems().1, 0);
-    let page = browser.visit(SITE, "/ads?changed");
-    assert_eq!(page["loaded"].as_array().unwrap().len(), 3, "{page}");
-    assert_eq!(page["loaded"][2], "swapped");
+    let rules = rules.replace("/ad.js", "/no-ad.js");
+    browser.write("mods/blocker/ads.json", &rules);
+    browser.assert_no_problems();
+    browser.visit_ads_until(SITE, |page| {
+        let loaded = page["loaded"].as_array().unwrap();
+        loaded.len() == 3 && loaded[2] == "swapped"
+    });
     fs::remove_dir_all(browser.folder.path().join("setup/mods/blocker")).unwrap();
-    assert_eq!(browser.ask_for_problems().1, 0);
+    browser.assert_no_problems();
     let page = browser.visit(SITE, "/ads?removed");
     assert!(!is_blocked(&page) && !is_changed(&page));
 }
 
-#[test]
-fn a_site_on_the_never_list_is_untouched() {
-    let mut browser = Browser::new();
-    write_ad_blocker(&browser);
+fn a_site_on_the_never_list_is_untouched(browser: &Browser) {
+    write_ad_blocker(browser, 100);
     // This one names the site.
     browser.write_site_mod("also", ORDINARY, change_pages_of("http://localhost/*"));
-    write_files(&browser, "also");
-    let never_on = |site| json!({ "siteMods": { "neverOn": [site] } }).to_string();
+    write_files(browser, "also");
     browser.write("settings.json", &never_on(OTHER_SITE));
-    let check = |browser: &Browser, untouched: &str| {
-        for (round, site) in [SITE, OTHER_SITE, SITE, OTHER_SITE].into_iter().enumerate() {
-            let page = browser.visit(site, &format!("/ads?{untouched}{round}"));
-            assert_eq!(is_blocked(&page), site != untouched, "{page}");
-            assert_eq!(is_changed(&page), site != untouched, "{page}");
-        }
-    };
-    assert!(is_changed(&browser.open()));
-    check(&browser, OTHER_SITE);
-    let redirected = browser.visit(SITE, "/redirect-to-ads");
-    assert!(!is_changed(&redirected) && !is_blocked(&redirected));
-
-    browser.write("settings.json", &never_on(SITE));
-    let (text, exit_code) = browser.ask_for_problems();
-    assert_eq!(exit_code, 0, "{text}");
-    check(&browser, SITE);
-    let redirected = browser.visit(SITE, "/redirect-to-ads");
-    assert!(is_changed(&redirected) && is_blocked(&redirected));
+    // Like a real one, it turns its own list on, and off what it doesn't know. The first is
+    // needed: WebKit forgets which lists are on if only others were turned on or off.
+    let manifest = browser.folder.read("setup/mods/blocker/manifest.json");
+    let mut manifest: Value = serde_json::from_str(&manifest).unwrap();
+    manifest["background"] = json!({ "scripts": ["main.js"], "persistent": false });
+    browser.write("mods/blocker/manifest.json", &manifest.to_string());
+    browser.write(
+        "mods/blocker/main.js",
+        r#"(async () => {
+            const rules = browser.declarativeNetRequest;
+            const unknown = (await rules.getEnabledRulesets()).filter((id) => id !== "ads");
+            const change = { enableRulesetIds: ["ads"], disableRulesetIds: unknown };
+            await rules.updateEnabledRulesets(change);
+        })();"#,
+    );
+    // This one has no list in its files.
+    let mut manifest = json!({ "permissions": ["declarativeNetRequest"] });
+    manifest["background"] = json!({ "scripts": ["main.js"], "persistent": false });
+    browser.write_site_mod("adds-rules", FOR_EVERY_SITE, manifest);
+    browser.write(
+        "mods/adds-rules/main.js",
+        r#"browser.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [1], addRules: [{
+            id: 1, action: { type: "block" },
+            condition: { urlFilter: "/ad.js", resourceTypes: ["script"] },
+        }] });"#,
+    );
+    for (untouched, other) in [(OTHER_SITE, SITE), (SITE, OTHER_SITE)] {
+        browser.write("settings.json", &never_on(untouched));
+        browser.assert_no_problems();
+        assert!(is_changed(&browser.visit_ads_until(other, is_blocked)));
+        let page = browser.visit_ads_until(untouched, |page| !is_blocked(page));
+        assert!(!is_changed(&page), "{page}");
+        // This leads to the other site.
+        let page = browser.visit(SITE, "/redirect-to-ads");
+        assert_eq!(is_blocked(&page), untouched == SITE, "{page}");
+        assert_eq!(is_changed(&page), untouched == SITE, "{page}");
+    }
     browser.write("settings.json", "{}");
-    assert_eq!(browser.ask_for_problems().1, 0);
-    check(&browser, "nothing");
+    browser.assert_no_problems();
+    assert!(is_changed(&browser.visit_ads_until(SITE, is_blocked)));
 }

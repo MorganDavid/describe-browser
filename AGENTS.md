@@ -16,3 +16,5 @@ The code is split into black boxes with clear inputs and outputs, mapped in [doc
 If any interface changed, end your reply with a section called **"Black box interface changes"**: which boxes, what now crosses between them, and why.
 
 When planning or implementing: think, did the user ask me to build this? did the user ask me to add this to the plan? if it seems off-topic the user shuold have a say in defining requirements and you should ask if the feature is really needed and then if it is, ask the user for reuqirements.
+
+**Open the real browser as rarely as possible in tests.** Opening and closing it is the slow part. Put as many checks as you can into one page, and into a browser that is already open. Open it again only to test starting itself, such as after a restart.

@@ -12,7 +12,7 @@ use block2::{DynBlock, RcBlock};
 use futures::channel::mpsc::UnboundedSender;
 use gpui::{Modifiers, MouseButton};
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message as _, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, ProtocolObject},
 };
@@ -25,8 +25,8 @@ use objc2_foundation::{
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebpagePreferences,
-    WKWebsiteDataStore, WKWindowFeatures,
+    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKWindowFeatures,
 };
 use site_mods_in_webkit::{EngineForSiteMods, SiteModsInWebKit, TabOfPage};
 use std::{
@@ -254,9 +254,10 @@ fn settled_address(web_view: &WKWebView) -> Option<String> {
 
 /// Not a failure: something else was loaded instead, or a link opened elsewhere.
 fn was_on_purpose(error: &NSError) -> bool {
-    /// WebKit has no names for these in its public interface. A navigation was refused
-    /// or became a download, and something else shows the file.
+    /// `WebKitErrorFrameLoadInterruptedByPolicyChange` in Apple's headers: a navigation
+    /// was refused, or became a download.
     const REFUSED: isize = 102;
+    /// Not in Apple's headers. Something else shows the file.
     const SHOWN_BY_SOMETHING_ELSE: isize = 204;
     // SAFETY: This is a constant.
     let is_about_connection = *error.domain() == *unsafe { NSURLErrorDomain };
@@ -298,19 +299,18 @@ struct ObserverState {
     loading_since: Cell<Option<Instant>>,
 }
 
-type DecisionHandler = dyn Fn(WKNavigationActionPolicy, NonNull<WKWebpagePreferences>);
+type DecisionHandler = dyn Fn(WKNavigationActionPolicy);
 
 /// WebKit waits with a link until this is answered. It must be answered exactly once,
 /// or WebKit stops the whole browser.
 struct WaitingLink {
     answer: Option<RcBlock<DecisionHandler>>,
-    preferences: Retained<WKWebpagePreferences>,
 }
 
 impl WaitingLink {
     fn answer(&mut self, policy: WKNavigationActionPolicy) {
         if let Some(answer) = self.answer.take() {
-            answer.call((policy, NonNull::from(&*self.preferences)));
+            answer.call((policy,));
         }
     }
 }
@@ -362,26 +362,15 @@ define_class!(
     #[allow(non_snake_case)]
     unsafe impl WKNavigationDelegate for PageObserver {
         /// WebKit asks this before it loads anything, also in frames.
-        #[unsafe(method(webView:decidePolicyForNavigationAction:preferences:decisionHandler:))]
-        fn webView_decidePolicyForNavigationAction_preferences_decisionHandler(
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn webView_decidePolicyForNavigationAction_decisionHandler(
             &self,
             _web_view: &WKWebView,
             action: &WKNavigationAction,
-            preferences: &WKWebpagePreferences,
             decision_handler: &DynBlock<DecisionHandler>,
         ) {
-            let mut link = WaitingLink {
-                answer: Some(decision_handler.copy()),
-                preferences: preferences.retain(),
-            };
+            let mut link = WaitingLink { answer: Some(decision_handler.copy()) };
             let request = unsafe { action.request() };
-            let is_whole_page =
-                unsafe { action.targetFrame().is_some_and(|frame| frame.isMainFrame()) };
-            if let Some(site_mods) = &self.ivars().site_mods
-                && let Some(url) = request.URL().filter(|_| is_whole_page)
-            {
-                site_mods.choose_preferences(&url, preferences);
-            }
             let wants_new_tab = unsafe { action.targetFrame() }.is_none();
             let can_load = wants_new_tab
                 || NSURLConnection::canHandleRequest(&request)
