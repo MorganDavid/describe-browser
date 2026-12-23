@@ -6,7 +6,7 @@
 mod config_of_a_new_user;
 mod reference_folder;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use config_of_a_new_user::{
     CONFIG_OF_A_NEW_USER, give_config_to_new_user, update_config_if_unchanged,
 };
@@ -125,6 +125,17 @@ pub struct ConfigNamedInSettings {
     pub warnings: Vec<String>,
 }
 
+/// A config that the user can choose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedConfig {
+    /// What `settings.json` says to use it.
+    pub name: String,
+    /// What people call it. Two configs may have the same one.
+    pub title: String,
+    /// Whether it is one that ships with the browser.
+    pub is_default: bool,
+}
+
 /// Such as one copy of `layout.json`. Whether it makes sense hasn't been looked at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextFile {
@@ -162,6 +173,8 @@ pub struct FilesSeen {
     pub themes: FileStamps,
     /// `settings.json`, at the top of the setup folder.
     pub settings: FileStamps,
+    /// The folder of each of your configs, and its `config.json`.
+    pub configs: FileStamps,
     /// Every copy of each mod that was asked about, by its ID.
     pub mods: BTreeMap<String, FileStamps>,
 }
@@ -441,6 +454,43 @@ impl ModFinder {
         names
     }
 
+    /// Every config that can be chosen: yours by name, and then the defaults.
+    pub fn list_configs(&self) -> Vec<ListedConfig> {
+        let mut names = self.list_your_configs();
+        names.retain(|name| is_mod_name(name) && !name.starts_with(START_OF_DEFAULTS));
+        names.extend(DEFAULT_CONFIGS.map(String::from));
+        let describe = |name: String| ListedConfig {
+            title: read_title_of_config(&self.find_config_folder(&name), &name),
+            is_default: DEFAULT_CONFIGS.contains(&name.as_str()),
+            name,
+        };
+        names.into_iter().map(describe).collect()
+    }
+
+    /// Names this config in `settings.json`, for the next start. Everything else in there
+    /// stays. Changes nothing if the config can't be used, or if the file has a mistake.
+    pub fn name_config_in_settings(&self, name: &str) -> Result<()> {
+        self.check_config_name(name).map_err(anyhow::Error::msg)?;
+        let path = self.setup_folder.join("settings.json");
+        // Also when your files are ignored, or the rest of it would be lost.
+        let mut settings = match read_file_if_there(path.clone()) {
+            None => serde_json::Map::from_iter([(
+                "$schema".to_string(),
+                "./reference/schemas/settings.schema.json".into(),
+            )]),
+            Some(file) => file
+                .text
+                .and_then(|text| serde_json::from_str(&text).map_err(|error| error.to_string()))
+                .map_err(|error| anyhow!("{}: {error}", path.display()))?,
+        };
+        let before = settings.insert("config".into(), name.into());
+        if before.as_ref().and_then(|before| before.as_str()) == Some(name) {
+            return Ok(());
+        }
+        let settings = serde_json::to_string_pretty(&settings)?;
+        write_file(&path, &format!("{settings}\n"))
+    }
+
     /// For a new copy of a default: `my-config`, or `my-config-2` if that is there.
     fn find_free_config_name(&self) -> String {
         let taken = self.list_your_configs();
@@ -519,7 +569,7 @@ impl ModFinder {
             format!(
                 "To change {default}, copy it with `cp -R reference/configs/{default} \
                  configs/{new_config}`, set \"config\": \"{new_config}\" in settings.json, and \
-                 have the user choose Mods → Restart to Use"
+                 have the user choose Mods → Restart Browser"
             )
         };
         let mut found = Vec::new();
@@ -685,6 +735,11 @@ impl ModFinder {
         if !self.ignores_your_files {
             seen.settings
                 .add_file(self.setup_folder.join("settings.json"));
+        }
+        for name in self.list_your_configs() {
+            let folder = self.find_config_folder(&name);
+            seen.configs.add_file(folder.join("config.json"));
+            seen.configs.add_file(folder);
         }
         for mod_id in mod_ids {
             let mut stamps = FileStamps::default();
@@ -1613,6 +1668,80 @@ mod tests {
             ignoring.choose_config_from_settings().name,
             "default-modern"
         );
+    }
+
+    #[test]
+    fn every_config_that_can_be_chosen_is_listed() {
+        let folder = TemporaryFolder::new();
+        let default = "shipped/configs/default-modern/config.json";
+        folder.write(default, r#"{ "name": "Modern" }"#);
+        folder.write("setup/configs/work/config.json", r#"{ "name": "Work" }"#);
+        // Those can't be chosen.
+        folder.write("setup/configs/default-mine/layout.json", "");
+        folder.write("setup/configs/.hidden/layout.json", "");
+        let finder = finder_in(&folder);
+        let listed = || -> Vec<_> {
+            let configs = finder.list_configs().into_iter();
+            configs
+                .map(|it| (it.name, it.title, it.is_default))
+                .collect()
+        };
+        let describe =
+            |name: &str, title: &str, is_default| (name.to_string(), title.to_string(), is_default);
+        let modern = describe("default-modern", "Modern", true);
+        let test = describe("test", "test", false);
+        let work = describe("work", "Work", false);
+        assert_eq!(listed(), [test.clone(), work, modern.clone()]);
+
+        // Live reload sees another name, and another config.
+        let look = || finder.look_at_files([]);
+        let before = look();
+        folder.write("setup/configs/work/config.json", r#"{ "name": "Job" }"#);
+        let renamed = look();
+        assert_ne!(renamed, before);
+        let job = describe("work", "Job", false);
+        assert_eq!(listed(), [test, job, modern]);
+        folder.write("setup/configs/new/layout.json", "");
+        assert_ne!(look(), renamed);
+    }
+
+    #[test]
+    fn naming_a_config_keeps_the_other_settings() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        let file = "setup/settings.json";
+        let never_on = r#""siteMods": { "neverOn": ["example.com"] }"#;
+        folder.write(file, &format!(r#"{{ "config": "test", {never_on} }}"#));
+        finder.name_config_in_settings("default-modern").unwrap();
+        let settings: serde_json::Value = serde_json::from_str(&folder.read(file)).unwrap();
+        let expected = serde_json::json!({
+            "config": "default-modern",
+            "siteMods": { "neverOn": ["example.com"] },
+        });
+        assert_eq!(settings, expected);
+
+        // Nothing is written without a change, or after a mistake.
+        for (settings, name, error) in [
+            (r#"{"config":"test"}"#, "test", None),
+            (r#"{"config":"test"}"#, "gone", Some("no configs/gone")),
+            (r#"{ "config": "#, "test", Some("settings.json: EOF")),
+        ] {
+            folder.write(file, settings);
+            let result = finder.name_config_in_settings(name);
+            assert_eq!(folder.read(file), settings);
+            match error {
+                None => result.unwrap(),
+                Some(error) => {
+                    let found = result.unwrap_err().to_string();
+                    assert!(found.contains(error), "{found}");
+                }
+            }
+        }
+
+        fs::remove_file(folder.path().join(file)).unwrap();
+        finder.name_config_in_settings("test").unwrap();
+        assert_eq!(finder.read_config_named_in_settings().name, "test");
+        assert!(folder.read(file).contains("$schema"));
     }
 
     #[test]

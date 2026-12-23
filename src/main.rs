@@ -142,6 +142,7 @@ fn main() -> ExitCode {
                     mod_finder,
                     storage,
                     storage_news,
+                    open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
                 };
                 let report_problem = |problem: &str| eprintln!("{problem}");
                 connect_boxes(outside_world, report_problem, window, cx)

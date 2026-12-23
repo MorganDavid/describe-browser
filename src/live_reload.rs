@@ -262,6 +262,7 @@ impl LiveReload {
         let is_waiting = named.name != in_use.name && named.problems.is_empty();
         let waiting = is_waiting.then(|| named.title.clone());
         self.offer_restart(waiting, cx);
+        self.menu_bar.update(cx, MenuBar::show_configs);
         let mut warnings = named.warnings;
         warnings.extend(self.mod_finder.find_files_that_never_run());
         let place = match in_use.runs_from_the_app {
@@ -285,8 +286,8 @@ impl LiveReload {
         });
     }
 
-    /// In the window and the menu bar, while another config waits for the next start. `config`
-    /// is what it is called.
+    /// In the window, while another config waits for the next start. `config` is what it is
+    /// called.
     fn offer_restart(&self, config: Option<String>, cx: &mut App) {
         if *self.offered_restart_into.borrow() == config {
             return;
@@ -295,15 +296,13 @@ impl LiveReload {
         self.problems.update(cx, |problems, cx| match &config {
             Some(config) => problems.set_notice(
                 format!(
-                    "Config switch detected: looks like you switched to {config}. You need to \
-                     restart the browser when switching to a new config."
+                    "Config switch detected: looks like you switched to {config}. To use it, \
+                     choose Mods → Restart Browser."
                 ),
                 cx,
             ),
             None => problems.clear_notice(cx),
         });
-        self.menu_bar
-            .update(cx, |menu_bar, cx| menu_bar.offer_restart_into(config, cx));
     }
 
     /// Always before the mods, because it says where they must never run.

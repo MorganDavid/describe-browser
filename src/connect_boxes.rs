@@ -18,7 +18,7 @@ use crate::{
     installed_mods::InstalledMods,
     layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
-    menu_bar::MenuBar,
+    menu_bar::{MenuBar, OpenAgainAfterQuitting},
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{PageQuestion, ask_questions_of_pages},
@@ -69,6 +69,8 @@ pub struct OutsideWorld {
     pub mod_finder: ModFinder,
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
+    /// For the menus.
+    pub open_again_after_quitting: OpenAgainAfterQuitting,
 }
 
 const YOUR_MODS_ARE_OFF: &str = "Running without your mods: the browser is using its built-in default-modern config. Your own \
@@ -97,6 +99,7 @@ pub fn connect_boxes(
         mod_finder,
         storage,
         storage_news,
+        open_again_after_quitting,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -322,6 +325,7 @@ pub fn connect_boxes(
         problems.clone(),
         &mod_finder,
         count_running_downloads,
+        open_again_after_quitting,
         window.window_handle(),
         cx,
     );
@@ -560,6 +564,8 @@ mod tests {
         problems: Rc<RefCell<Vec<String>>>,
         /// What Finder was asked to show.
         pub(super) shown_files: Rc<RefCell<Vec<PathBuf>>>,
+        /// For each time that the browser wanted to restart, whether without your mods.
+        pub(super) restarts: Rc<RefCell<Vec<bool>>>,
         storage: Storage,
     }
 
@@ -656,6 +662,7 @@ mod tests {
             folder,
             problems: Rc::default(),
             shown_files: Rc::default(),
+            restarts: Rc::default(),
             storage: storage.clone(),
         };
         // Every test has a config of its own, unless it chose another.
@@ -698,6 +705,11 @@ mod tests {
         };
         let shown = setup.shown_files.clone();
         let show_file = move |file: &Path, _: &App| shown.borrow_mut().push(file.into());
+        let restarts = setup.restarts.clone();
+        let open_again = move |_: &Path, without_your_mods: bool| {
+            restarts.borrow_mut().push(without_your_mods);
+            Ok(())
+        };
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
@@ -716,6 +728,7 @@ mod tests {
                 mod_finder,
                 storage,
                 storage_news,
+                open_again_after_quitting: Rc::new(open_again),
             };
             OnlyChild(connect_boxes(outside_world, report, window, cx))
         });

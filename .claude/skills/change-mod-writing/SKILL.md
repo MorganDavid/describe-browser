@@ -72,7 +72,7 @@ A config is a folder in `configs/` that has everything of one way the browser ca
 
 - **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. The built-in mods run in every config, unless a config has its own copy with the same name.
 - **Not shared:** the code of mods, the layout, the shortcuts and the themes.
-- Edits to the config in use load as soon as you save. Only choosing another config needs a restart: the user chooses Mods → Restart to Use <name>. You can't restart it.
+- Edits to the config in use load as soon as you save. Only choosing another config needs a restart: after you set `"config"`, ask the user to choose Mods → Restart Browser. You can't restart it. Users can also switch in Mods → Load Config.
 
 Data that a data mod saves is read by mods with its name in every config. So:
 

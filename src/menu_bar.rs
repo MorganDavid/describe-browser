@@ -1,15 +1,14 @@
 //! The menus of the app. It is the only box that sets them: the fixed items, which no mod
 //! or layout can change, and those that `layout.json` adds. What an item does is up to the
-//! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also restarts the
-//! browser into another config, when `settings.json` names one: see docs/22-configs-plan.md.
+//! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also lists the
+//! configs, and restarts the browser into the one you choose: see docs/22-configs-plan.md.
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},
     causes::Cause,
     layout::{MenuItem, MenuItems},
-    mod_finder::ModFinder,
+    mod_finder::{ListedConfig, ModFinder},
     problem_list::{About, LoadResult, ProblemList},
-    restart::open_again_after_quitting,
 };
 use gpui::{
     Action, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, KeyBinding, Menu,
@@ -17,10 +16,16 @@ use gpui::{
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use serde_json::Value;
-use std::{path::PathBuf, rc::Rc};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 /// How many downloads run now.
 pub type CountRunningDownloads = Box<dyn Fn(&App) -> usize>;
+/// Makes sure that a browser with this setup folder opens once this one has quit. Whether
+/// that one ignores your files comes second.
+pub type OpenAgainAfterQuitting = Rc<dyn Fn(&Path, bool) -> anyhow::Result<()>>;
 
 actions!(
     change_browse,
@@ -44,10 +49,20 @@ struct RunMenuItem {
     item: MenuItem,
 }
 
-/// Restarts the browser, so that it uses the config that `settings.json` names now.
+/// Names a config in `settings.json`, and restarts the browser to use it.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = change_browse, no_json)]
-struct RestartToUseConfig {
+struct LoadConfig {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+    name: String,
+    title: String,
+}
+
+/// Restarts the browser as it is, to use the config that `settings.json` names now.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = change_browse, no_json)]
+struct RestartBrowser {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
 }
@@ -63,11 +78,12 @@ pub struct MenuBar {
     unavailable: Vec<MenuItem>,
     /// Why an item failed the last time.
     failed: Vec<(MenuItem, String)>,
-    /// What the config is called that `settings.json` names now, if it isn't the one in use.
-    config_to_restart_into: Option<String>,
+    /// Those in the menu Load Config. Empty until [`Self::show_configs`] is called.
+    configs: Vec<ListedConfig>,
     count_running_downloads: CountRunningDownloads,
-    setup_folder: PathBuf,
-    /// For the question about downloads.
+    open_again_after_quitting: OpenAgainAfterQuitting,
+    mod_finder: ModFinder,
+    /// For dialogs.
     window: AnyWindowHandle,
 }
 
@@ -78,10 +94,11 @@ impl MenuBar {
         problems: Entity<ProblemList>,
         mod_finder: &ModFinder,
         count_running_downloads: CountRunningDownloads,
+        open_again_after_quitting: OpenAgainAfterQuitting,
         window: AnyWindowHandle,
         cx: &mut App,
     ) -> Entity<Self> {
-        listen_to_fixed_items(mod_finder, cx);
+        listen_to_fixed_items(mod_finder, &open_again_after_quitting, cx);
         let this = cx.new(|_| Self {
             actions,
             problems,
@@ -90,9 +107,10 @@ impl MenuBar {
             file: None,
             unavailable: Vec::new(),
             failed: Vec::new(),
-            config_to_restart_into: None,
+            configs: Vec::new(),
             count_running_downloads,
-            setup_folder: mod_finder.setup_folder().to_path_buf(),
+            open_again_after_quitting,
+            mod_finder: mod_finder.clone(),
             window,
         });
         let menu_bar = this.downgrade();
@@ -104,11 +122,19 @@ impl MenuBar {
             menu_bar.update(cx, run).ok();
         });
         let menu_bar = this.downgrade();
-        cx.on_action(move |chosen: &RestartToUseConfig, cx| {
+        cx.on_action(move |chosen: &LoadConfig, cx| {
             if chosen.owner != menu_bar.entity_id() {
                 return cx.propagate();
             }
-            menu_bar.update(cx, Self::restart_to_use_config).ok();
+            let load = |this: &mut Self, cx: &mut Context<Self>| this.load_config(chosen, cx);
+            menu_bar.update(cx, load).ok();
+        });
+        let menu_bar = this.downgrade();
+        cx.on_action(move |chosen: &RestartBrowser, cx| {
+            if chosen.owner != menu_bar.entity_id() {
+                return cx.propagate();
+            }
+            menu_bar.update(cx, Self::restart_browser).ok();
         });
         this.update(cx, |this, cx| this.show_menus(cx));
         this
@@ -124,33 +150,54 @@ impl MenuBar {
         self.use_what_makes_sense(are_different, true, cx);
     }
 
-    /// Offers to restart into this config, which `settings.json` names now, or offers nothing.
-    /// `config` is what it is called.
-    pub fn offer_restart_into(&mut self, config: Option<String>, cx: &mut Context<Self>) {
-        if self.config_to_restart_into != config {
-            self.config_to_restart_into = config;
+    /// Lists the configs there are now, with a tick at the one in use. Call this once the
+    /// config in use was chosen, and whenever configs may have changed.
+    pub fn show_configs(&mut self, cx: &mut Context<Self>) {
+        let configs = self.mod_finder.list_configs();
+        if self.configs != configs {
+            self.configs = configs;
             self.show_menus(cx);
         }
     }
 
-    /// Asks first if downloads would stop.
-    fn restart_to_use_config(&mut self, cx: &mut Context<Self>) {
-        let Some(config) = self.config_to_restart_into.clone() else {
-            return;
-        };
-        let setup_folder = self.setup_folder.clone();
-        let running = (self.count_running_downloads)(cx);
-        if running == 0 {
-            return restart(&setup_folder, false, cx);
+    fn load_config(&mut self, config: &LoadConfig, cx: &mut Context<Self>) {
+        let is_in_use = self.mod_finder.choose_config_from_settings().name == config.name;
+        let name = config.name.clone();
+        if is_in_use && !self.ignores_your_files {
+            return self.name_config_and_restart(&name, false, cx);
         }
-        let message = match running {
+        let title = format!("Restart to load {}?", config.title);
+        let load = move |this: &mut Self, cx: &mut Context<Self>| {
+            this.name_config_and_restart(&name, true, cx);
+        };
+        self.ask_if_downloads_would_stop(title, load, cx);
+    }
+
+    /// Uses the config that `settings.json` names now. Keeps ignoring your files, if it does.
+    fn restart_browser(&mut self, cx: &mut Context<Self>) {
+        let restart_now = |this: &mut Self, cx: &mut Context<Self>| {
+            let setup_folder = this.mod_finder.setup_folder();
+            let ignores = this.ignores_your_files;
+            restart(&this.open_again_after_quitting, setup_folder, ignores, cx);
+        };
+        self.ask_if_downloads_would_stop("Restart the browser?".into(), restart_now, cx);
+    }
+
+    /// Runs `restart` at once if there are no downloads, and else only if the answer is yes.
+    fn ask_if_downloads_would_stop(
+        &mut self,
+        title: String,
+        restart: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let message = match (self.count_running_downloads)(cx) {
+            0 => return restart(self, cx),
             1 => "1 download will stop.".to_string(),
             running => format!("{running} downloads will stop."),
         };
-        let title = format!("Restart to use {config}?");
         let window = self.window;
         // Later, because a menu item may be chosen while the window is busy.
-        cx.spawn(async move |_, cx| {
+        cx.spawn(async move |this, cx| {
             let buttons = [PromptButton::ok("Restart"), PromptButton::cancel("Cancel")];
             let asked = window.update(cx, |_, window, cx| {
                 window.prompt(PromptLevel::Warning, &title, Some(&message), &buttons, cx)
@@ -159,7 +206,31 @@ impl MenuBar {
                 return; // The window has closed.
             };
             if answer.await == Ok(0) {
-                cx.update(|cx| restart(&setup_folder, false, cx));
+                this.update(cx, restart).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// If it can't be named, nothing restarts, and a dialog says why.
+    fn name_config_and_restart(&mut self, name: &str, needs_restart: bool, cx: &mut Context<Self>) {
+        let error = match self.mod_finder.name_config_in_settings(name) {
+            Ok(()) if needs_restart => {
+                let setup_folder = self.mod_finder.setup_folder();
+                return restart(&self.open_again_after_quitting, setup_folder, false, cx);
+            }
+            Ok(()) => return,
+            Err(error) => format!("{error:#}"),
+        };
+        let window = self.window;
+        cx.spawn(async move |_, cx| {
+            let title = "Could not load this config";
+            let buttons = [PromptButton::ok("OK")];
+            let asked = window.update(cx, |_, window, cx| {
+                window.prompt(PromptLevel::Warning, title, Some(&error), &buttons, cx)
+            });
+            if let Ok(answer) = asked {
+                answer.await.ok();
             }
         })
         .detach();
@@ -218,15 +289,15 @@ impl MenuBar {
         if !mods.is_empty() {
             mods.push(gpui::MenuItem::separator());
         }
-        if let Some(config) = &self.config_to_restart_into {
-            let chosen = RestartToUseConfig {
-                owner: cx.entity_id(),
-            };
-            mods.push(gpui::MenuItem::action(
-                format!("Restart to Use {config}"),
-                chosen,
-            ));
+        if !self.configs.is_empty() {
+            let configs = Menu::new("Load Config").items(self.describe_configs(cx));
+            mods.push(gpui::MenuItem::submenu(configs));
         }
+        let owner = cx.entity_id();
+        mods.push(gpui::MenuItem::action(
+            "Restart Browser",
+            RestartBrowser { owner },
+        ));
         mods.push(restart);
         let tabs = self.describe_items(&self.items.tabs, cx);
         let mut menus = vec![
@@ -244,6 +315,33 @@ impl MenuBar {
         }
         menus.push(Menu::new("Mods").items(mods));
         cx.set_menus(menus);
+    }
+
+    /// Yours, a line, and the defaults.
+    fn describe_configs(&self, cx: &Context<Self>) -> Vec<gpui::MenuItem> {
+        let in_use = &self.mod_finder.choose_config_from_settings().name;
+        let describe = |config: &ListedConfig| {
+            let mut same_title = self.configs.iter().filter(|it| it.title == config.title);
+            let title = match same_title.nth(1) {
+                // Such as a copy that nobody has given a name of its own yet.
+                Some(_) => format!("{} ({})", config.title, config.name),
+                None => config.title.clone(),
+            };
+            let load = LoadConfig {
+                owner: cx.entity_id(),
+                name: config.name.clone(),
+                title: title.clone(),
+            };
+            gpui::MenuItem::action(title, load).checked(config.name == *in_use)
+        };
+        let (defaults, yours): (Vec<_>, Vec<_>) =
+            self.configs.iter().partition(|config| config.is_default);
+        let mut items: Vec<_> = yours.into_iter().map(describe).collect();
+        if !items.is_empty() && !defaults.is_empty() {
+            items.push(gpui::MenuItem::separator());
+        }
+        items.extend(defaults.into_iter().map(describe));
+        items
     }
 
     fn describe_items(&self, items: &[MenuItem], cx: &Context<Self>) -> Vec<gpui::MenuItem> {
@@ -302,7 +400,12 @@ impl MenuBar {
 
 /// Quits, and opens the browser again with the same setup folder. Every start chooses the
 /// config afresh.
-fn restart(setup_folder: &std::path::Path, without_your_mods: bool, cx: &mut App) {
+fn restart(
+    open_again_after_quitting: &OpenAgainAfterQuitting,
+    setup_folder: &Path,
+    without_your_mods: bool,
+    cx: &mut App,
+) {
     match open_again_after_quitting(setup_folder, without_your_mods) {
         Ok(()) => cx.quit(),
         Err(error) => eprintln!("{error:#}"),
@@ -310,12 +413,20 @@ fn restart(setup_folder: &std::path::Path, without_your_mods: bool, cx: &mut App
 }
 
 /// In the menu bar, because no mod can break that.
-fn listen_to_fixed_items(mod_finder: &ModFinder, cx: &mut App) {
-    let setup_folder = mod_finder.setup_folder().to_path_buf();
-    let setup_folder_too = setup_folder.clone();
+fn listen_to_fixed_items(
+    mod_finder: &ModFinder,
+    open_again_after_quitting: &OpenAgainAfterQuitting,
+    cx: &mut App,
+) {
+    let restart_here = |without_your_mods: bool| {
+        let setup_folder = mod_finder.setup_folder().to_path_buf();
+        let open_again = open_again_after_quitting.clone();
+        move |cx: &mut App| restart(&open_again, &setup_folder, without_your_mods, cx)
+    };
+    let (without_your_mods, with_your_mods) = (restart_here(true), restart_here(false));
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.on_action(move |_: &RestartWithoutYourMods, cx| restart(&setup_folder, true, cx));
-    cx.on_action(move |_: &RestartWithYourMods, cx| restart(&setup_folder_too, false, cx));
+    cx.on_action(move |_: &RestartWithoutYourMods, cx| without_your_mods(cx));
+    cx.on_action(move |_: &RestartWithYourMods, cx| with_your_mods(cx));
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-x", Cut, None),
