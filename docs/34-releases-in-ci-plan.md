@@ -122,6 +122,8 @@ jobs:
 
 In the repository's Settings → Environments → **release**, with "Deployment branches" set to `release` only. Then a workflow on any other branch can't read them, even one that someone changes in a pull request later, once the repository is public.
 
+**But environments in a private repository need a paid plan, such as GitHub Pro** (read). On the Free plan, while the repository is private, they are repository secrets instead (Settings → Secrets and variables → Actions), and `release.yml` has no `environment:` line. Any workflow in the repository could read them, which is fine while you are the only one who can push. **Before the repository is public, move them into the environment.**
+
 - `DEVELOPER_ID_CERTIFICATE_P12_BASE64`: the `.p12` from plan 31, as `base64 -i cert.p12`
 - `DEVELOPER_ID_CERTIFICATE_PASSWORD`
 - `NOTARY_API_KEY_P8_BASE64`, `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER_ID`
