@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Horizontal tabs",
+  "description": "Everything above the page, as in Internet Explorer: the title, the menus, the toolbar, the address with suggestions, and the open tabs in a row.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

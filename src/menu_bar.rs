@@ -68,12 +68,16 @@ struct LoadConfig {
     title: String,
 }
 
-/// Asks for a template, copies it to a new config, and restarts the browser to use that.
+/// Says what a new config from this template is, copies the template to it if you agree, and
+/// restarts the browser to use that.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = change_browse, no_json)]
 struct CreateConfigFromTemplate {
     /// The [`MenuBar`] it belongs to.
     owner: EntityId,
+    name: String,
+    title: String,
+    description: String,
 }
 
 /// Restarts the browser as it is, to use the config that `settings.json` names now.
@@ -106,6 +110,8 @@ pub struct MenuBar {
     failed: Vec<(MenuItem, String)>,
     /// Those in the menu Load Config. Empty until [`Self::show_configs`] is called.
     configs: Vec<ListedConfig>,
+    /// Those in the menu New Config from Template. The app's files don't change while it runs.
+    templates: Vec<ListedConfig>,
     count_running_downloads: CountRunningDownloads,
     open_again_after_quitting: OpenAgainAfterQuitting,
     mod_finder: ModFinder,
@@ -138,6 +144,7 @@ impl MenuBar {
             unavailable: Vec::new(),
             failed: Vec::new(),
             configs: Vec::new(),
+            templates: mod_finder.list_templates(),
             count_running_downloads,
             open_again_after_quitting,
             mod_finder: mod_finder.clone(),
@@ -171,9 +178,10 @@ impl MenuBar {
             if chosen.owner != menu_bar.entity_id() {
                 return cx.propagate();
             }
-            menu_bar
-                .update(cx, Self::ask_for_template_of_new_config)
-                .ok();
+            let ask = |this: &mut Self, cx: &mut Context<Self>| {
+                this.ask_before_creating_config_from_template(chosen, cx)
+            };
+            menu_bar.update(cx, ask).ok();
         });
         let menu_bar = this.entity_id();
         cx.on_action(move |chosen: &HowToModifyBrowser, cx| {
@@ -258,44 +266,40 @@ impl MenuBar {
         .detach();
     }
 
-    fn ask_for_template_of_new_config(&mut self, cx: &mut Context<Self>) {
-        let templates = self.mod_finder.list_templates();
-        let described = templates
-            .iter()
-            .map(|it| format!("{}: {}", it.title, it.description));
+    fn ask_before_creating_config_from_template(
+        &mut self,
+        template: &CreateConfigFromTemplate,
+        cx: &mut Context<Self>,
+    ) {
+        let title = format!("Create a new config from {}?", template.title);
         let message = format!(
             "{}\n\nIt will be a new config, yours to change. Your other configs stay as they are. \
              The browser restarts to load it.",
-            described.collect::<Vec<_>>().join("\n\n")
+            template.description
         );
+        let name = template.name.clone();
         let window = self.window;
         // Later, because a menu item may be chosen while the window is busy.
         cx.spawn(async move |this, cx| {
-            let buttons = templates
-                .iter()
-                .map(|it| PromptButton::new(it.title.clone()));
-            let buttons: Vec<_> = buttons.chain([PromptButton::cancel("Cancel")]).collect();
+            let buttons = [PromptButton::ok("Create"), PromptButton::cancel("Cancel")];
             let asked = window.update(cx, |_, window, cx| {
-                let title = "Create a new config from which template?";
-                window.prompt(PromptLevel::Info, title, Some(&message), &buttons, cx)
+                window.prompt(PromptLevel::Info, &title, Some(&message), &buttons, cx)
             });
             let Ok(answer) = asked else {
                 return; // The window has closed.
             };
-            // Cancel comes after the templates.
-            let chosen = answer.await.ok();
-            if let Some(template) = chosen.and_then(|index| templates.get(index)).cloned() {
-                this.update(cx, |this, cx| this.create_config_and_restart(template, cx))
+            if answer.await == Ok(0) {
+                this.update(cx, |this, cx| this.create_config_and_restart(name, cx))
                     .ok();
             }
         })
         .detach();
     }
 
-    fn create_config_and_restart(&mut self, template: ListedConfig, cx: &mut Context<Self>) {
+    fn create_config_and_restart(&mut self, template: String, cx: &mut Context<Self>) {
         let create = move |this: &mut Self, cx: &mut Context<Self>| match this
             .mod_finder
-            .create_config_from_template(&template.name)
+            .create_config_from_template(&template)
         {
             Ok(()) => this.restart_with_your_config(cx),
             Err(error) => this.say_why_not("Could not create a config", &error, cx),
@@ -394,10 +398,8 @@ impl MenuBar {
             let configs = Menu::new("Load Config").items(self.describe_configs(cx));
             mods.push(gpui::MenuItem::submenu(configs));
         }
-        mods.push(gpui::MenuItem::action(
-            "Create New Config from Template…",
-            CreateConfigFromTemplate { owner },
-        ));
+        let templates = Menu::new("New Config from Template").items(self.describe_templates(cx));
+        mods.push(gpui::MenuItem::submenu(templates));
         mods.push(gpui::MenuItem::separator());
         mods.push(gpui::MenuItem::action(
             "Restart Browser",
@@ -440,6 +442,19 @@ impl MenuBar {
             gpui::MenuItem::action(title, load).checked(is_in_use)
         };
         self.configs.iter().map(describe).collect()
+    }
+
+    fn describe_templates(&self, cx: &Context<Self>) -> Vec<gpui::MenuItem> {
+        let describe = |template: &ListedConfig| {
+            let create = CreateConfigFromTemplate {
+                owner: cx.entity_id(),
+                name: template.name.clone(),
+                title: template.title.clone(),
+                description: template.description.clone(),
+            };
+            gpui::MenuItem::action(format!("{}…", template.title), create)
+        };
+        self.templates.iter().map(describe).collect()
     }
 
     fn describe_items(&self, items: &[MenuItem], cx: &Context<Self>) -> Vec<gpui::MenuItem> {

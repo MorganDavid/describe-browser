@@ -1,6 +1,6 @@
 ---
 name: change-mod-writing
-description: How to change the change-browse browser by editing its setup folder. Use when asked to change how the browser looks or behaves, such as its tab list, address bar, colours or font, to add, change or turn off a keyboard shortcut or menu item, to show something in a panel, a box over the page or a whole tab, to move, resize, hide or remove parts of the window, to change the search engine or where downloads go, to change, hide or block something on websites, or to create, edit or debug a mod.
+description: How to change the change-browse browser by editing its setup folder. Use when asked to change how the browser looks or behaves, such as its tab list, address bar, colours or font, to add, change or turn off a keyboard shortcut or menu item, to show something in a panel, a box over the page or a whole tab, to move, resize, hide or remove parts of the window, to show a picture or logo, or buttons made of pictures, to change the search engine or where downloads go, to change, hide or block something on websites, or to create, edit or debug a mod.
 ---
 
 # Changing the change-browse browser
@@ -68,10 +68,10 @@ init(props, cx) {
 
 ## Configs
 
-A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. A new user has `my-config`, a copy of a template. `AGENTS.md` says how to start another one.
+A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/`, `images/` and `mods/`. Only the one that `settings.json` names runs. A new user has `my-config`, a copy of a template. `AGENTS.md` says how to start another one.
 
-- **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. 
-- **Not shared:** the code of mods, the layout, the shortcuts and the themes.
+- **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches.
+- **Not shared:** the code of mods, the layout, the shortcuts, the themes and the images.
 - Edits to the config in use load as soon as you save. Only choosing another config needs a restart: after you set `"config"`, ask the user to choose Mods → Restart Browser. You can't restart it. Users can also switch in Mods → Load Config.
 
 Data that a data mod saves is read by mods with its name in every config. So:
@@ -132,7 +132,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 
 ### Modules for view mods only
 
-- `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
+- `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`.
 - `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. And `renderWindowDragArea`, to move the window.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
@@ -242,6 +242,7 @@ export default class BookmarksList extends View {
 
 - `View`, `div` and `svg` come from `gpui-kit`, `v_flex` and `h_flex` from `gpui-base`. Text is a plain string: `.child("Hello")`. Plain numbers are pixels.
 - Use the components of `core/ui`, because they already have the right look. `.child()` and `.hover()` don't work on them. Only for something they lack, such as `Checkbox`, use `gpui-base`, and give it a size, colour and border yourself.
+- For pictures of the user's own, such as a logo, see [Images](#images).
 - Icons are from Lucide, by name: `IconButton.new("reload", "rotate-cw")`, or `svg("icons/<name>.svg")`.
 - Give everything that can be clicked or scrolls its own `.id()`. Components get theirs from `.new(id)`.
 - Text that should shrink in a row: `.flex_1().min_w_0().truncate()`. To wrap it: `.whitespace_normal()` instead of `.truncate()`.
@@ -249,6 +250,30 @@ export default class BookmarksList extends View {
 - A menu: `ContextMenu` from `core/component-library`, with any labels and icons. The arrow keys, Enter and Escape work in it. `renderWithRightClickMenu` opens it on right-click, and a button can open it too.
 - The top left corner of the window is taken: see "The top of the window".
 - `SiteIcon` needs the full address of the page. Never load icons from a website or a service.
+
+### Images
+
+Put the files in `configs/<config>/images/`, which every mod of the config can use. Create the folder if it isn't there. `Image` from `core/ui` shows one by its name in that folder, such as `Image.new("logo.png")` or `Image.new("buttons/back.png")`. It shows PNG, JPEG, GIF, WebP, BMP, ICO and SVG files, in their own colours. A GIF doesn't move.
+
+- **Set the size in pixels:** `.size(20)`, `.w(20)` or `.h(20)`. A picture is never stretched, and without a size it is as large as its file. Don't use `.size_full()`, which can make it blurry.
+- **Pixel art**, such as old icons, stays sharp when it is larger than its file. It looks best at 1, 2 or 3 times its own size.
+- **A button made of a picture** is a `div` around it, because `IconButton` takes only Lucide icons:
+
+```js
+renderBackButton() {
+  const tab = getShownTab();
+  return div().id("back").flex_none().p(4)
+    .when(!tab?.canGoBack, (button) => button.opacity(0.4))
+    .when(Boolean(tab?.canGoBack), (button) => button
+      .hover((style) => style.bg(getTheme().accent))
+      .active((style) => style.bg(getTheme().border))
+      .on_click(() => goBackInTab(tab.id)))
+    .child(Image.new("buttons/back.png").size(20));
+}
+```
+
+- **If a file is missing or can't be read**, there is a gray box in its place, and `check` names the file. It is right again as soon as the file is there.
+- Only files in that folder work, not an address on the web. If the user has no file yet, ask for one, or draw a simple SVG yourself. Don't claim that a drawing of yours is the original.
 
 ### Rotating an icon
 

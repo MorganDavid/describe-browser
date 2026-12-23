@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Tab opener",
+  "description": "Decides what a new tab shows, and whether typed text is an address or a search.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

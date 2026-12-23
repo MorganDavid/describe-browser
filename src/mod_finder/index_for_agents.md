@@ -26,13 +26,13 @@ A config is one folder that says how the whole browser looks and behaves. The us
 - `settings.json` names the config in use, as `"config"`.
 - A new user has `configs/my-config/`, a copy of the template that they chose the first time. The browser then showed them `mod://how-to-modify-browser`. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
-- The templates are `vertical-tabs` and `horizontal-tabs`. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
+- The templates are `vertical-tabs`, `horizontal-tabs` and `windows-98`, which works like `horizontal-tabs` and looks like Internet Explorer on Windows 98. A new user is offered only the first two. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
 - To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
 - To rename a config, change `name` in its `config.json`. Leave its folder as it is.
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, and can't be edited. Ask which config the user wants, or start one.
 - Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart Browser.
 - The user can also switch without you, in Mods → Load Config. It lists every config by the `name` in its `config.json`. Choosing one sets `"config"` and restarts.
-- The user can make one too, in Mods → Create New Config from Template…, which restarts the browser with it.
+- The user can make one too, in Mods → New Config from Template, which says what the template is like and restarts the browser with it.
 - To undo everything, start another config from the same template. The user's config stays.
 - If the window can't be used any more, the user can choose Mods → Restart in Safe Mode. It runs `horizontal-tabs` from the app until they choose Mods → Restart With Your Config.
 - Mods with the same name share their saved data in every config. See "Configs" in `SKILL.md`.
@@ -60,6 +60,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: `configs/<config>/themes/<name>.json`
 - Read first: `reference/schemas/theme.schema.json` and `reference/defaults/themes/`
+
+### Pictures of the user's own, such as a logo or buttons made of pictures
+
+- Put the files in `configs/<config>/images/`. Show them in a copy of the mod for that part of the window, in `configs/<config>/mods/<name>/`
+- Read first: "Images" in `SKILL.md`
 
 ### Which theme is used, what the config is called
 
@@ -169,8 +174,10 @@ Their code is in the config itself, so edit it there. Each is in `mods/` of a te
 
 - `vertical-tabs`: the list of tabs, on the left, with the address above it. Only in the template with its name
 - `search-box`: the box that Cmd+T opens. It also finds open tabs and visited pages. Only in `vertical-tabs`
-- `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. Only in the template with its name
-- `new-tab`: what an empty new tab shows. Only in `horizontal-tabs`
+- `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. In the template with its name, and in `windows-98` with a toolbar of pictures above it
+- `new-tab`: what an empty new tab shows. In `horizontal-tabs` and `windows-98`
+- `status-bar`: the bar below the page: whether the page has loaded, and where it is from. Only in `windows-98`
+- `find-in-page`: in `windows-98`, a copy of the app mod that looks like Windows 98, in the place of its link
 - `downloads-list`: the list of downloads, on Cmd+Shift+J. The app mod `downloads` opens it, so keep its name
 - `tab-opener`: what a new tab shows, and whether typed text is an address or a search. Parts of `core/component-library` use it, so keep its name and its actions
 - `history-page`: all visited pages, by day, in a tab at `mod://history-page`

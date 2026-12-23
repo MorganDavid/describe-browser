@@ -68,12 +68,15 @@ const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
 /// Looking at a mod's files stops here, so that a link to some huge folder can't
 /// slow the browser down.
 const MOST_WATCHED_FILES: usize = 2000;
-/// Site mods may have many more files, and all of them matter.
-const MOST_WATCHED_FILES_OF_A_SITE_MOD: usize = 10_000;
+/// Site mods may have many more files, and all of them matter. So do all images.
+const MOST_WATCHED_FILES_OF_ANY_TYPE: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
 /// What a new config can be copied from. A copy of each is in `reference/templates/`.
-const TEMPLATES: [&str; 2] = ["vertical-tabs", "horizontal-tabs"];
+const TEMPLATES: [&str; 3] = ["vertical-tabs", "horizontal-tabs", "windows-98"];
+/// The templates that a new user chooses from, on the first start screen. The others are only
+/// in the menu, for people who know the browser already.
+const TEMPLATES_FOR_NEW_USERS: [&str; 2] = ["vertical-tabs", "horizontal-tabs"];
 /// Runs from the app, as it ships, when your files are ignored or name no config.
 const TEMPLATE_THAT_RUNS_WITHOUT_A_CONFIG: &str = "horizontal-tabs";
 
@@ -171,6 +174,8 @@ pub struct FilesSeen {
     pub shortcuts: FileStamps,
     /// The config's `config.json`, and every copy of every theme.
     pub themes: FileStamps,
+    /// Every file in `images/` of the config.
+    pub images: FileStamps,
     /// `settings.json`, at the top of the setup folder.
     pub settings: FileStamps,
     /// The folder of each of your configs, and its `config.json`.
@@ -357,8 +362,18 @@ impl ModFinder {
 
     /// What a new config can be copied from.
     pub fn list_templates(&self) -> Vec<ListedConfig> {
-        let describe = |name: &str| describe_config(&self.find_template_folder(name), name);
-        TEMPLATES.into_iter().map(describe).collect()
+        self.describe_templates(&TEMPLATES)
+    }
+
+    /// What a new user can choose from, on the first start screen. Fewer than
+    /// [`Self::list_templates`].
+    pub fn list_templates_for_new_users(&self) -> Vec<ListedConfig> {
+        self.describe_templates(&TEMPLATES_FOR_NEW_USERS)
+    }
+
+    fn describe_templates(&self, templates: &[&str]) -> Vec<ListedConfig> {
+        let describe = |name: &&str| describe_config(&self.find_template_folder(name), name);
+        templates.iter().map(describe).collect()
     }
 
     /// Copies a template to `configs/my-config/`, or `my-config-2` if that is there, and names
@@ -453,7 +468,7 @@ impl ModFinder {
 
     fn say_which_configs_there_are(&self) -> String {
         match &*self.list_your_configs().join(", ") {
-            "" => "To make one, choose Mods → Create New Config from Template…".into(),
+            "" => "To make one, choose Mods → New Config from Template, and a template".into(),
             names => format!("There are: {names}"),
         }
     }
@@ -564,6 +579,11 @@ impl ModFinder {
             config: read_file_if_there(self.config_folder().join("config.json")),
             themes,
         }
+    }
+
+    /// Where the config in use has pictures of its own. It may not be there.
+    pub fn images_folder(&self) -> PathBuf {
+        self.config_folder().join("images")
     }
 
     /// What is in the setup folder but never runs, in words for people: files at the top,
@@ -750,6 +770,7 @@ impl ModFinder {
         }
         seen.themes
             .add_file(self.config_folder().join("config.json"));
+        seen.images.add_every_file_in(&self.images_folder());
         if !self.ignores_your_files {
             seen.settings
                 .add_file(self.setup_folder.join("settings.json"));
@@ -960,9 +981,9 @@ fn is_site_mod_folder(mod_folder: &Path) -> bool {
 }
 
 impl FileStamps {
-    /// Doesn't follow links, because a site mod can't have any.
-    fn add_every_file_in(&mut self, mod_folder: &Path) {
-        let mut folders = vec![mod_folder.to_path_buf()];
+    /// Of any type. Doesn't follow links to folders, because a site mod can't have any.
+    fn add_every_file_in(&mut self, folder: &Path) {
+        let mut folders = vec![folder.to_path_buf()];
         while let Some(folder) = folders.pop() {
             let entries = fs::read_dir(folder).into_iter().flatten().flatten();
             let mut paths: Vec<_> = entries.map(|entry| entry.path()).collect();
@@ -972,7 +993,7 @@ impl FileStamps {
                 let is_folder = fs::symlink_metadata(&path).is_ok_and(|details| details.is_dir());
                 if name.starts_with('.') {
                     continue;
-                } else if self.0.len() >= MOST_WATCHED_FILES_OF_A_SITE_MOD {
+                } else if self.0.len() >= MOST_WATCHED_FILES_OF_ANY_TYPE {
                     return;
                 } else if is_folder {
                     folders.push(path);
@@ -1509,6 +1530,11 @@ mod tests {
         folder.write("setup/settings.json", r#"{ "config": "test" } "#);
         let with_settings = finder.look_at_files([]);
         assert_ne!(with_settings.settings, with_config.settings);
+
+        folder.write("setup/configs/test/images/buttons/back.png", "");
+        let with_image = finder.look_at_files([]);
+        assert_ne!(with_image.images, with_settings.images);
+        assert_eq!(with_image.themes, with_settings.themes);
 
         let found = finder.read_theme_files();
         let config = file("setup/configs/test/config.json", "{}");

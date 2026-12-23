@@ -1,0 +1,23 @@
+{
+  "$schema": "../../../reference/schemas/theme.schema.json",
+  "colors": {
+    "background": "#ffffff",
+    "foreground": "#000000",
+    "surface": "#c0c0c0",
+    "surface_foreground": "#000000",
+    "primary": "#000080",
+    "primary_foreground": "#ffffff",
+    "secondary": "#c0c0c0",
+    "secondary_foreground": "#000000",
+    "muted": "#dfdfdf",
+    "muted_foreground": "#404040",
+    "accent": "#d4d0c8",
+    "accent_foreground": "#000000",
+    "destructive": "#a00000",
+    "border": "#808080",
+    "input": "#808080",
+    "ring": "#1084d0",
+    "selection": "#a6caf0"
+  },
+  "font": { "family": "Microsoft Sans Serif", "size": 12 }
+}

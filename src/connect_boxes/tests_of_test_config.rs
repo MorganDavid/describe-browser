@@ -36,9 +36,10 @@ fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) 
     let folder = TemporaryFolder::new();
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config");
     let copy = |file: &Path| {
-        let relative = file.strip_prefix(&config).unwrap().to_str().unwrap();
-        let contents = fs::read_to_string(file).unwrap();
-        folder.write(&format!("setup/{relative}"), &contents);
+        let relative = file.strip_prefix(&config).unwrap();
+        let copy = folder.path().join("setup").join(relative);
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        fs::copy(file, copy).unwrap();
     };
     copy(&config.join("settings.json"));
     let mut folders = vec![config.join("configs")];
@@ -509,19 +510,27 @@ fn restart_into_another_config(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
-    const ITEM: &str = "Create New Config from Template…";
+    const MENU: &str = "New Config from Template";
+    const ITEM: &str = "Horizontal tabs…";
     const CONFIG: &str = "setup/configs/my-config/config.json";
     let mut first = cx.new_app();
     let (setup, window) = open_test_config(&mut first);
     let settings = setup.folder.read("setup/settings.json");
     let is_there = |setup: &Setup| setup.folder.path().join(CONFIG).exists();
-    choose_menu_item("Mods", ITEM, window);
+    // Every template is in the menu, also those that a new user isn't offered.
+    let templates = find_menu(MENU, window).unwrap().items.into_iter();
+    let templates: Vec<_> = templates
+        .map(|item| match item {
+            OwnedMenuItem::Action { name, .. } => name,
+            _ => "-".into(),
+        })
+        .collect();
+    assert_eq!(templates, ["Vertical tabs…", "Horizontal tabs…", "Windows 98…"]);
+    choose_menu_item(MENU, ITEM, window);
     let (title, message) = window.pending_prompt().unwrap();
-    assert_eq!(title, "Create a new config from which template?");
-    assert!(
-        message.contains("Horizontal tabs: Traditional"),
-        "{message}"
-    );
+    assert_eq!(title, "Create a new config from Horizontal tabs?");
+    assert!(message.starts_with("Traditional, "), "{message}");
+    assert!(message.contains("The browser restarts"), "{message}");
     press_in_dialog("Cancel", window);
     assert!(!is_there(&setup) && setup.restarts.borrow().is_empty());
 
@@ -529,8 +538,8 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     send_file(&setup, "a.txt", window);
     let file = setup.folder.path().join("home/Downloads/a.txt");
     save_as(Some(&file), &setup, window);
-    choose_menu_item("Mods", ITEM, window);
-    press_in_dialog("Horizontal tabs", window);
+    choose_menu_item(MENU, ITEM, window);
+    press_in_dialog("Create", window);
     let title = "Restart to load the new config?";
     assert_dialog(title, "1 download will stop.", window);
     press_in_dialog("Cancel", window);
@@ -539,8 +548,8 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
 
     // Nor with a mistake in the settings.
     setup.folder.write("setup/settings.json", "{ oops");
-    choose_menu_item("Mods", ITEM, window);
-    press_in_dialog("Horizontal tabs", window);
+    choose_menu_item(MENU, ITEM, window);
+    press_in_dialog("Create", window);
     press_in_dialog("Restart", window);
     assert_eq!(
         window.pending_prompt().unwrap().0,
@@ -550,8 +559,8 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     assert!(!is_there(&setup) && setup.restarts.borrow().is_empty());
 
     setup.folder.write("setup/settings.json", &settings);
-    choose_menu_item("Mods", ITEM, window);
-    press_in_dialog("Horizontal tabs", window);
+    choose_menu_item(MENU, ITEM, window);
+    press_in_dialog("Create", window);
     press_in_dialog("Restart", window);
     assert_eq!(*setup.restarts.borrow(), [false]);
     // What the new process does.
@@ -1594,6 +1603,83 @@ fn a_mod_shows_that_it_is_busy(cx: &mut TestAppContext) {
         }
     }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+const IMAGES_PANEL: &str = "panel config-images-panel";
+
+#[gpui::test]
+fn a_mod_shows_images_of_the_config(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(cx.debug_bounds("image four-squares.svg").is_some());
+    let arrow = bounds_of("image buttons/back.png", cx);
+    assert_eq!(arrow.size, size(px(32.), px(32.)));
+    let tab = setup.web.open_tabs()[0];
+    let press_arrow = |cx: &mut VisualTestContext| {
+        click(arrow.center(), cx);
+        setup.web.calls(tab).last().cloned()
+    };
+    assert_ne!(press_arrow(cx).as_deref(), Some("back"));
+    setup.web.set_ways_to_go(tab, (true, false), cx);
+    assert_eq!(press_arrow(cx).as_deref(), Some("back"));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+/// An agent copies it, and changes only the name.
+#[gpui::test]
+fn the_button_made_of_a_picture_in_the_guide_works(cx: &mut TestAppContext) {
+    let guide = include_str!("../../.claude/skills/change-mod-writing/SKILL.md");
+    let (_, section) = guide.split_once("### Images").unwrap();
+    let (_, example) = section.split_once("```js").unwrap();
+    let (render_back_button, _) = example.split_once("```").unwrap();
+    let code = format!(
+        r#"import {{ View, div }} from "gpui-kit";
+import {{ getShownTab, goBackInTab }} from "core/tabs";
+import {{ getTheme }} from "core/theme";
+import {{ Image }} from "core/ui";
+export default class extends View {{
+  render() {{ return div().size_full().child(this.renderBackButton()); }}
+  {render_back_button}
+}}"#
+    );
+    let (setup, cx) = open_test_config(cx);
+    setup.write_mod("config-images-panel", &code);
+    wait_until_saves_are_noticed(cx);
+    let picture = bounds_of("image buttons/back.png", cx);
+    assert_eq!(picture.size, size(px(20.), px(20.)));
+    let tab = setup.web.open_tabs()[0];
+    setup.web.set_ways_to_go(tab, (true, false), cx);
+    click(picture.center(), cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), "back");
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn an_image_that_is_not_there_is_explained(cx: &mut TestAppContext) {
+    const GRAY_BOX: &str = "gray box of image four-squares.svg";
+    let (setup, cx) = open_test_config(cx);
+    let images = setup.folder.path().join("setup/configs/checklist/images");
+    let (image, elsewhere) = (images.join("four-squares.svg"), images.join("away.svg"));
+    fs::rename(&image, &elsewhere).unwrap();
+    wait_until_saves_are_noticed(cx);
+    // The second one has a size, so its gray box has it too.
+    assert_eq!(bounds_of(GRAY_BOX, cx).size, size(px(36.), px(36.)));
+    assert!(cx.debug_bounds("image four-squares.svg").is_none());
+    let panel = bounds_of(IMAGES_PANEL, cx);
+    assert!(panel.contains(&bounds_of("image buttons/back.png", cx).center()));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    let expected = format!("config-images-panel: there is no image {}", image.display());
+    assert!(text.contains(&expected), "{text}");
+
+    // Its mod wasn't saved, and still it is right again.
+    fs::rename(&elsewhere, &image).unwrap();
+    wait_until_saves_are_noticed(cx);
+    assert!(cx.debug_bounds("image four-squares.svg").is_some());
+    assert!(cx.debug_bounds(GRAY_BOX).is_none());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
 }
 
 #[gpui::test]
@@ -3332,6 +3418,9 @@ fn a_new_user_gets_a_config_of_their_own(cx: &mut TestAppContext) {
         assert!(text.contains("asking how to start"), "{text}");
         let folder = setup.folder.path().join("setup");
         assert!(!folder.join("configs").exists() && !folder.join("settings.json").exists());
+
+        // Only the menu has the template windows-98.
+        assert!(cx.debug_bounds("template windows-98").is_none());
 
         // Two quick clicks are one choice.
         let left = bounds_of("template vertical-tabs", cx);

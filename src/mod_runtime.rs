@@ -96,6 +96,29 @@ pub struct CallingMod {
     stopped: Weak<WaitingForEnd>,
 }
 
+thread_local! {
+    /// Those of the mod that is being drawn. `None` while none is.
+    static PROBLEMS_OF_THE_MOD_THAT_DRAWS: RefCell<Option<Rc<RefCell<Vec<String>>>>> =
+        const { RefCell::new(None) };
+}
+
+/// The same as [`CallingMod::note_problem_while_drawing`], for a component, which doesn't know
+/// whose it is. While no mod is being drawn, it does nothing.
+pub fn note_problem_of_the_mod_that_draws(problem: String) {
+    PROBLEMS_OF_THE_MOD_THAT_DRAWS.with_borrow(|problems| {
+        if let Some(problems) = problems {
+            add_if_new(problems, problem);
+        }
+    });
+}
+
+fn add_if_new(problems: &RefCell<Vec<String>>, problem: String) {
+    let mut problems = problems.borrow_mut();
+    if !problems.contains(&problem) {
+        problems.push(problem);
+    }
+}
+
 /// Those that want to know when a mod stops. Dropping it tells them.
 type WaitingForEnd = RefCell<Vec<oneshot::Sender<Infallible>>>;
 
@@ -142,10 +165,7 @@ impl CallingMod {
     /// For something that is wrong with what the mod draws now, though it draws. It
     /// is told until all of the mod has been drawn again.
     pub fn note_problem_while_drawing(&self, problem: String) {
-        let mut problems = self.problems_while_drawing.borrow_mut();
-        if !problems.contains(&problem) {
-            problems.push(problem);
-        }
+        add_if_new(&self.problems_while_drawing, problem);
     }
 
     /// For when something the mod asked for fails after its call has returned, so
@@ -187,13 +207,23 @@ impl CallingMod {
     /// Runs `draw` with [`Self::is_drawing`] true, and notes what it reads.
     fn while_drawing<Output>(&self, draw: impl FnOnce() -> Output) -> Output {
         /// Puts the old answer back, even after a panic.
-        struct PutBack<'a>(&'a Cell<bool>, bool);
+        struct PutBack<'a> {
+            is_drawing: &'a Cell<bool>,
+            was_drawing: bool,
+            problems_before: Option<Rc<RefCell<Vec<String>>>>,
+        }
         impl Drop for PutBack<'_> {
             fn drop(&mut self) {
-                self.0.set(self.1);
+                self.is_drawing.set(self.was_drawing);
+                PROBLEMS_OF_THE_MOD_THAT_DRAWS.set(self.problems_before.take());
             }
         }
-        let _put_back = PutBack(&self.is_drawing, self.is_drawing.replace(true));
+        let problems = Some(self.problems_while_drawing.clone());
+        let _put_back = PutBack {
+            is_drawing: &self.is_drawing,
+            was_drawing: self.is_drawing.replace(true),
+            problems_before: PROBLEMS_OF_THE_MOD_THAT_DRAWS.replace(problems),
+        };
         note_what_is_read(&self.what_was_read, || {
             messages_from_mods::keep_as_messages_of(&self.capabilities, draw)
         })
