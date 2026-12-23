@@ -252,7 +252,11 @@ mod tests {
 
             tabs.put_in_front(Some(other), cx);
             tabs.show(Some(behind), cx);
-            assert_eq!(tabs.in_front(), Some(other), "showing the shown tab again changes nothing");
+            assert_eq!(
+                tabs.in_front(),
+                Some(other),
+                "showing the shown tab again changes nothing"
+            );
             tabs.show(Some(other), cx);
             assert_eq!(tabs.in_front(), Some(other));
             tabs.put_in_front(Some(behind), cx);

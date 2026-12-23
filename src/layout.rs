@@ -39,14 +39,14 @@ use crate::{
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement,
-    Window, canvas, deferred, div, prelude::*, px, relative, rgb,
+    NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement, Window,
+    canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
-use system_traffic_light_buttons::SystemTrafficLightButtons;
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
+use system_traffic_light_buttons::SystemTrafficLightButtons;
 
 /// How close to a line the pointer must be to drag it, on each side.
 const REACH_OF_LINE: Pixels = px(3.);
@@ -766,7 +766,8 @@ impl WindowLayout {
 
     /// A mod, and above it what is wrong with it.
     fn render_panel(&self, panel: &Panel, cx: &App) -> Div {
-        self.system_traffic_light_buttons.note_panel_drawn(&panel.id);
+        self.system_traffic_light_buttons
+            .note_panel_drawn(&panel.id);
         let problems = self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx);
         // GPUI repeats what it drew last until this view asks to be drawn again. It can only
         // do that for a view with a size that doesn't depend on what is in it.
@@ -789,7 +790,8 @@ impl WindowLayout {
     /// A frameless mod, which is as large as it wants to be. With what is wrong with it, if
     /// anything is.
     fn render_frameless_contents(&self, panel: &Panel, cx: &App) -> Div {
-        self.system_traffic_light_buttons.note_panel_drawn(&panel.id);
+        self.system_traffic_light_buttons
+            .note_panel_drawn(&panel.id);
         div()
             .flex()
             .flex_col()
@@ -911,12 +913,9 @@ impl WindowLayout {
             None if floating.position == FloatingPosition::Pages => self
                 .render_panel(&open.panel, cx)
                 .bg(gpui::transparent_black()),
-            Some(size) => draw_frame(
-                self.render_panel(&open.panel, cx)
-                    .into_any_element(),
-            )
-            .w(size.width)
-            .h(size.height),
+            Some(size) => draw_frame(self.render_panel(&open.panel, cx).into_any_element())
+                .w(size.width)
+                .h(size.height),
             None if is_broken => {
                 let contents = self.render_frameless_contents(&open.panel, cx);
                 draw_frame(contents.into_any_element()).w(WIDTH_OF_BROKEN_FRAMELESS_PANEL)

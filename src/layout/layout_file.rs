@@ -1149,7 +1149,8 @@ mod tests {
     fn the_page_has_square_corners_unless_it_has_a_corner_radius() {
         let (_, square) = choose(r#"{ "row": [{ "mod": "a" }, { "pages": true }] }"#);
         assert_eq!(square.tree.corner_radius_of_pages, px(0.));
-        let (_, round) = choose(r#"{ "row": [{ "mod": "a" }, { "pages": true, "cornerRadius": 10 }] }"#);
+        let (_, round) =
+            choose(r#"{ "row": [{ "mod": "a" }, { "pages": true, "cornerRadius": 10 }] }"#);
         assert_eq!(round.tree.corner_radius_of_pages, px(10.));
         assert!(round.warnings.is_empty(), "{:?}", round.warnings);
         let (_, beside_mod) =

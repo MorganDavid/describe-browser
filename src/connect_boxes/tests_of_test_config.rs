@@ -315,9 +315,17 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
         let name = format!("page of tab {glanced}");
         cx.debug_bounds(Box::leak(name.into_boxed_str()))
     };
-    let reloads = |tab: TabId| setup.web.calls(tab).iter().filter(|call| *call == "reload").count();
+    let reloads = |tab: TabId| {
+        setup
+            .web
+            .calls(tab)
+            .iter()
+            .filter(|call| *call == "reload")
+            .count()
+    };
     let wait = |milliseconds: u64, cx: &mut VisualTestContext| {
-        cx.executor().advance_clock(Duration::from_millis(milliseconds));
+        cx.executor()
+            .advance_clock(Duration::from_millis(milliseconds));
         cx.run_until_parked();
     };
     let pages = bounds_of("pages", cx);
@@ -333,7 +341,10 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
     // 90% as wide as the page area, and as high but for a margin, in the middle.
     let wide = card.size.width / pages.size.width;
     assert!((0.85..0.95).contains(&wide), "{pages:?} {card:?}");
-    assert!(card.size.height > pages.size.height * 0.9, "{pages:?} {card:?}");
+    assert!(
+        card.size.height > pages.size.height * 0.9,
+        "{pages:?} {card:?}"
+    );
     let off_centre = (card.center().x - pages.center().x).abs();
     assert!(off_centre < px(30.), "{pages:?} {card:?}");
     press_keys("cmd-r", cx);
@@ -654,7 +665,12 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(
         templates,
-        ["Vertical tabs…", "Horizontal tabs…", "Windows 98…", "Arc style…"]
+        [
+            "Vertical tabs…",
+            "Horizontal tabs…",
+            "Windows 98…",
+            "Arc style…"
+        ]
     );
     choose_menu_item(MENU, ITEM, window);
     let (title, message) = window.pending_prompt().unwrap();
@@ -3859,8 +3875,16 @@ fn the_log_lists_what_happened(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
-    assert_eq!(setup.web.corner_radius_of_pages.get(), 10.);
-    let (tabs, left, top) = (bounds_of("panel vertical-tabs", cx), bounds_of("panel frame-left", cx), bounds_of("panel frame-top", cx));
+    let pages = setup.web.open_tabs();
+    assert!(!pages.is_empty());
+    for page in pages {
+        assert_eq!(setup.web.corner_radius_of(page), 10.);
+    }
+    let (tabs, left, top) = (
+        bounds_of("panel vertical-tabs", cx),
+        bounds_of("panel frame-left", cx),
+        bounds_of("panel frame-top", cx),
+    );
     assert_eq!(left.left(), tabs.right());
     assert_eq!(left.size.width, px(8.));
     assert_eq!(top.size.height, px(8.));

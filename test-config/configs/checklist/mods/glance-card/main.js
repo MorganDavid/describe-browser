@@ -14,6 +14,7 @@ import { readFromDataMod } from "core/data";
 import { closeFloatingPanel } from "core/panel";
 import { putTabInFront, setTabLabel, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
+import { getCornerRadiusOfPages } from "core/window";
 import { IconButton, TabPage } from "core/ui";
 
 /** How much of the page behind still shows through the dimming, from 0 to 255. */
@@ -41,8 +42,9 @@ const between = (from, to, share) => from + (to - from) * share;
  * What the card looks like at one moment.
  * @param {"opening" | "open" | "closing" | "expanding"} movement
  * @param {number} share How far it has moved, from 0 to 1, eased.
+ * @param {number} cornerOfPages How round the page area is, which the tab will be.
  */
-function lookAt(movement, share) {
+function lookAt(movement, share, cornerOfPages) {
   /** `shown` is 0 when it is gone, and 1 when it is open. */
   const small = (shown) => ({
     shown,
@@ -64,7 +66,7 @@ function lookAt(movement, share) {
         widthPercent: between(90, 100, share),
         heightPercent: 100,
         margin: between(MARGIN, 0, share),
-        corner: between(CORNER_RADIUS, 0, share),
+        corner: between(CORNER_RADIUS, cornerOfPages, share),
         showsPage: true,
       };
     default:
@@ -145,15 +147,16 @@ export default class GlanceCard extends View {
     const glance = readFromDataMod("glance", "currentGlance").data ?? null;
     const tabId = this.tabId ?? glance?.glanceTabId ?? null;
     const theme = getTheme();
-    const look = lookAt(this.movement, easeOut(this.progress));
+    const cornerOfPages = getCornerRadiusOfPages();
+    const look = lookAt(this.movement, easeOut(this.progress), cornerOfPages);
     const dimmingHex = Math.round(DIMMING_AT_MOST * look.shown).toString(16).padStart(2, "0");
     const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${dimmingHex}`);
     const close = () => {
       if (this.isSteady()) runAction("glance.closeGlance");
     };
-    // The page behind shows through the dimming.
+    // The page behind shows through the dimming, which has its corners, so that they stay round.
     return div().id("glance-dimming").flex().size_full().p(look.margin).items_center().justify_center()
-      .bg(dimming)
+      .bg(dimming).rounded(cornerOfPages)
       .on_click(close)
       .on_key_down((event, cx) => {
         if (event.keystroke !== "escape") return;
@@ -166,7 +169,7 @@ export default class GlanceCard extends View {
             .bg(theme.background).opacity(this.movement === "expanding" ? 1 : look.shown)
             .when(look.shown > 0.5, (card) => card.shadow_lg())
             .on_mouse_down("left", keepPress)
-            .when(look.showsPage, (card) => card.child(TabPage.new(tabId).size_full())))
+            .when(look.showsPage, (card) => card.child(TabPage.new(tabId).size_full().rounded(look.corner))))
           // Beside the card, on a solid background, or the page behind shows through the icons.
           .child(v_flex().absolute().top(0).right(-48).gap(4).p(4).rounded(10)
             .bg(theme.background).shadow_md().opacity(look.shown)
