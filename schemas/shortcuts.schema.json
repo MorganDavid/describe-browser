@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "shortcuts.json",
+  "description": "What keys do. Write only the lines that change: the shipped ones in `reference/defaults/shortcuts.json` stay. Look there first, because your key may be used already.\n\nA key is written as `cmd-shift-b`, in lowercase:\n- Modifiers: `cmd`, `ctrl`, `alt` (Option) and `shift`. Have at least `cmd` or `ctrl`, except with `f1` to `f35`.\n- Then one character, or one of: tab, enter, space, escape, backspace, delete, insert, up, down, left, right, home, end, pageup, pagedown, f1 to f35.\n- `shift` only works with letters and those names. Otherwise write the character that Shift gives: `cmd-{`, not `cmd-shift-[`.\n- `mouse-back` and `mouse-forward` are the buttons on the side of a mouse, without modifiers.\n- Two keys in a row don't work. Cmd+Q, X, C, V and A can't be changed.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The path to this schema. Keep it as the first line."
+    },
+    "cmd-q": false,
+    "cmd-x": false,
+    "cmd-c": false,
+    "cmd-v": false,
+    "cmd-a": false
+  },
+  "propertyNames": {
+    "anyOf": [
+      { "const": "$schema" },
+      {
+        "description": "A letter or a named key.",
+        "pattern": "^((cmd|ctrl|alt|shift)-)*(cmd|ctrl)-((cmd|ctrl|alt|shift)-)*([a-z]|tab|enter|space|escape|backspace|delete|insert|up|down|left|right|home|end|pageup|pagedown|f([1-9]|[12][0-9]|3[0-5]))$"
+      },
+      {
+        "description": "Any other character, without `shift`.",
+        "pattern": "^((cmd|ctrl|alt)-)*(cmd|ctrl)-((cmd|ctrl|alt)-)*[^a-zA-Z\\s]$"
+      },
+      {
+        "description": "A function key, also alone.",
+        "pattern": "^((alt|shift)-)*f([1-9]|[12][0-9]|3[0-5])$"
+      },
+      { "enum": ["mouse-back", "mouse-forward"] }
+    ]
+  },
+  "additionalProperties": {
+    "anyOf": [
+      {
+        "description": "`<mod>.<action>`, for any view or data mod that runs. Its actions are in the `actions` of its `main.js`. If no mod has the action, write one. Never use `cx.bind_keys` in a mod. View mods also have `showPanel`, `hidePanel` and `showOrHidePanel` if they are in a `row` or `column`, and `openFloatingPanel` if they are in `floating` in `layout.json`. The browser has `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut` and `browser.resetZoom`.",
+        "type": "string",
+        "pattern": "^.+\\.[^.]+$"
+      },
+      {
+        "description": "For an action that needs arguments.",
+        "type": "object",
+        "properties": {
+          "action": {
+            "description": "`<mod>.<action>`, as above.",
+            "type": "string",
+            "pattern": "^.+\\.[^.]+$"
+          },
+          "arguments": {
+            "description": "The object that the action gets.",
+            "type": ["object", "null"]
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      { "description": "Turns the key off. Then the page gets it.", "type": "null" }
+    ]
+  },
+  "examples": [
+    {
+      "$schema": "./reference/schemas/shortcuts.schema.json",
+      "cmd-shift-b": "address-bar.showOrHidePanel",
+      "cmd-1": { "action": "tab-opener.openTypedText", "arguments": { "text": "github.com" } },
+      "cmd-r": null
+    }
+  ]
+}

@@ -100,6 +100,7 @@ It gets `{ tabId, url, fileName, bytes }`. `bytes` is `null` if the website does
 
 | Event | When | Gets |
 |---|---|---|
+| `download.onStart` | The file has a place, and arrives there now. Not if you canceled the save dialog | `{ download }` |
 | `download.onFinish` | The file is in its place | `{ download }` |
 | `download.onFail` | It stopped because of a problem. Not if you canceled it | `{ download, problem }` |
 
@@ -120,7 +121,7 @@ It gets `{ tabId, url, fileName, bytes }`. `bytes` is `null` if the website does
 ## The list
 
 - **A floating panel at the top right**, like the search box of Cmd+F. Each position has room for one, so opening either closes the other.
-- **It opens by itself when a download starts**: after you press Save, or at once if a mod chose the folder. [The button](#the-button) does that.
+- **It opens by itself when a download starts**: after you press Save, or at once if a mod chose the folder. The data mod `downloads` does that, so it needs no button.
 - **It stays until you close it**, with × or Escape. You can use the page meanwhile, because `closeOnClickOutside` is `false`.
 - **Running downloads come first**, with a progress bar and a cancel button. Without a known size, it says how much has arrived.
 - **Then the ended ones**, the last one first: name, website, size and when. A failed one says why.
@@ -137,15 +138,11 @@ It gets `{ tabId, url, fileName, bytes }`. `bytes` is `null` if the website does
 
 This was planned as a mod of its own, `downloads-button`, in one row with the address bar. But then hiding the address bar left a row with only that button.
 
-**It also opens the list when a download starts**, because it is nearly always on screen. The list itself isn't drawn while it is closed, and a data mod can't open panels. One view mod can already open another:
+**The button is `renderDownloadsButton()` of [the component library](21-component-library.md)**, so any mod can have it.
 
-```js
-runAction("downloads-list.openFloatingPanel");
-```
+**The data mod `downloads` opens the list when a download starts**, with `download.onStart` and `runAction("downloads-list.openFloatingPanel")`. At first the button did, and then it didn't happen while the address bar was hidden.
 
-- `runAction` is refused while drawing. So the button compares the running downloads with those it knew, and opens the list just after drawing, in `cx.spawn`.
 - It opens the list once for each new download. If you close it, it stays closed until the next one starts.
-- While the address bar is hidden, the list doesn't open by itself. Cmd+Shift+J still opens it.
 - **Opening a floating panel also gives it the keyboard.** After the save dialog that hardly matters. But if a mod chose the folder, you may be typing in a page at that moment. Escape closes the list and gives the keyboard back.
 
 If you have your own `layout.json`, it replaces the shipped one, so add the list and the menu item yourself.

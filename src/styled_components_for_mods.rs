@@ -11,6 +11,7 @@ mod inputs;
 mod list_row;
 mod panel_header;
 mod site_icon;
+mod turning_icon;
 
 pub use icons::Icons;
 pub use inputs::is_text_field_focused;

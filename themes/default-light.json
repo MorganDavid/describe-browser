@@ -1,4 +1,5 @@
 {
+  "$schema": "../reference/schemas/theme.schema.json",
   "colors": {
     "background": "#ffffff",
     "foreground": "#1f1d1a",

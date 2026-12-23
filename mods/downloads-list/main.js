@@ -1,6 +1,6 @@
 // The files that are being downloaded, and below them those that ended. The browser knows the
 // first, and the data mod `downloads` remembers the others. It is made for a floating panel,
-// which `address-bar` opens, but works in any.
+// which the same data mod opens when a download starts, but works in any.
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";

@@ -1,11 +1,11 @@
-//! `core/actions`: lets a view mod run any action that there is.
+//! `core/actions`: lets a mod run any action that there is.
 
 use super::{
     Caller,
     core_data::{read_optional_arguments, to_host_value},
     read_types_inside_module, with_app,
 };
-use crate::actions::ActionToRun;
+use crate::{actions::ActionToRun, mod_finder::ModKind};
 use futures::channel::oneshot;
 use gpui::App;
 use gpui_shell::{HostError, HostModule, HostValue};
@@ -22,6 +22,17 @@ pub(super) fn make_core_actions(caller: Caller) -> HostModule {
                 action: arguments.string(0)?.into(),
                 arguments: read_optional_arguments("runAction", arguments, 1)?,
             };
+            let is_data_mod = caller.calling_mod.kind == ModKind::Data;
+            // It does one thing at a time, so it would wait for itself.
+            if is_data_mod
+                && let Some((owner, action)) = runs.action.rsplit_once('.')
+                && *owner == *caller.calling_mod.id
+            {
+                return Err(HostError::new(format!(
+                    "a data mod can't run its own action \"{action}\" with runAction(). Call its \
+                     function"
+                )));
+            }
             let cause = caller.find_cause("runAction")?;
             let (sender, answer) = oneshot::channel::<Result<Value, String>>();
             let (run_action, calling_mod) = (caller.run_action.clone(), caller.calling_mod.clone());
@@ -29,8 +40,11 @@ pub(super) fn make_core_actions(caller: Caller) -> HostModule {
                 let outcome = run_action(runs, cause, cx);
                 cx.spawn(async move |_| {
                     let answer = outcome.await.map_err(|error| error.to_string());
-                    // Nothing else would say so if the view doesn't catch it.
-                    if let Err(error) = &answer {
+                    // Nothing else would say so if a view doesn't catch it. With a data mod, the
+                    // event or action fails that waits for this.
+                    if let Err(error) = &answer
+                        && !is_data_mod
+                    {
                         calling_mod.report_failure(error.clone());
                     }
                     // Fails if the view has gone, and then nobody is waiting.

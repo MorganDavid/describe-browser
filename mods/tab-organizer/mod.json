@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "Tab organizer",
   "description": "Remembers the order, folders and pins of your tabs.",
   "type": "data",

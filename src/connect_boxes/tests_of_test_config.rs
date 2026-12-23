@@ -696,7 +696,8 @@ const NONE_HELD: Modifiers = Modifiers {
 fn read_keys(file: &str) -> BTreeSet<String> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     let shortcuts: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
-    shortcuts.as_object().unwrap().keys().cloned().collect()
+    let keys = shortcuts.as_object().unwrap().keys();
+    keys.filter(|key| *key != "$schema").cloned().collect()
 }
 
 /// Presses a key of the list, and looks whether it does what the list says.
@@ -1097,6 +1098,80 @@ fn the_list_opens_when_a_download_starts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_list_opens_without_the_address_bar(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_keys("cmd-shift-b", cx);
+    assert!(cx.debug_bounds("panel address-bar").is_none());
+    send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_some());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Lets this much time pass, and draws every frame that was asked for meanwhile. Returns
+/// whether something still moves.
+fn watch_for(milliseconds: u64, cx: &mut VisualTestContext) -> bool {
+    let mut still_moves = false;
+    for _ in 0..milliseconds / 16 {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        still_moves = cx.update(|window, cx| window.simulate_next_frame(cx)) > 0;
+        cx.run_until_parked();
+    }
+    still_moves
+}
+
+/// How it moves is tested in turning_icon.rs.
+#[gpui::test]
+fn the_reload_button_turns_while_a_page_loads(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let first = setup.web.open_tabs()[0];
+    setup.web.set_title(first, "Ready", cx);
+    watch_for(2000, cx);
+    assert!(!watch_for(100, cx));
+    setup.web.pages_keep_loading.set(true);
+    open_new_tabs(1, cx);
+    assert!(watch_for(5000, cx));
+    // It can be pressed meanwhile.
+    let tab = newest_tab(&setup);
+    click_in("panel address-bar", 86., 22., cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), "reload");
+    setup.web.set_title(tab, "Ready", cx);
+    assert!(watch_for(100, cx));
+    assert!(!watch_for(1500, cx));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn buttons_work_in_another_mod(cx: &mut TestAppContext) {
+    const PANEL: &str = "panel component-library-panel";
+    let (setup, cx) = open_test_config(cx);
+    press_keys("cmd-shift-b", cx);
+    let tab = setup.web.open_tabs()[0];
+    let before = setup.web.calls(tab).len();
+    for x in [26., 58., 94.] {
+        click_in(PANEL, x, 24., cx);
+    }
+    let right = f32::from(bounds_of(PANEL, cx).size.width);
+    let own_reload = right - 80.;
+    click_in(PANEL, own_reload, 24., cx);
+    let expected = ["back", "forward", "reload", "reload"];
+    assert_eq!(setup.web.calls(tab)[before..], expected);
+    click_in(PANEL, 166., 24., cx);
+    assert!(cx.debug_bounds(DOWNLOADS).is_some());
+    press_keys("escape", cx);
+    setup.web.pages_keep_loading.set(true);
+    click_in(PANEL, 130., 24., cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // The copy does what was changed in it.
+    let tab = newest_tab(&setup);
+    let before = setup.web.calls(tab).len();
+    click_in(PANEL, own_reload, 24., cx);
+    assert_eq!(setup.web.calls(tab).len(), before);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn cancel_a_running_download(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let id = send_file(&setup, "a.txt", cx);
@@ -1108,7 +1183,7 @@ fn cancel_a_running_download(cx: &mut TestAppContext) {
     assert!(setup.web.files.look_at(id).is_stopped);
     assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
     assert_eq!(read_ended_downloads(&setup, cx).len(), 0);
-    assert_ticked(&[], &setup, cx);
+    assert_ticked(&["a_started_download_is_heard"], &setup, cx);
 }
 
 #[gpui::test]
@@ -1182,9 +1257,27 @@ fn a_mod_chooses_the_folder_of_a_file(cx: &mut TestAppContext) {
     let steps = [
         TEST_PAGE,
         "a_mod_chooses_the_folder_of_a_file",
+        "a_started_download_is_heard",
         "a_finished_download_is_heard",
     ];
     assert_ticked(&steps, &setup, cx);
+}
+
+/// Not before you have chosen a place.
+#[gpui::test]
+fn a_started_download_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let chosen = send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    let waiting = send_file(&setup, "b.txt", cx);
+    assert_ne!(chosen, waiting);
+    let lines = read_from("hook-log", "list", &setup, cx);
+    let lines = lines.as_array().unwrap().iter();
+    let started = lines.filter(|line| line["name"] == "download.onStart");
+    let started: Vec<_> = started.map(|line| line["details"].to_string()).collect();
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert!(started[0].contains("a.txt"), "{started:?}");
 }
 
 #[gpui::test]
@@ -1195,7 +1288,14 @@ fn a_finished_download_is_heard(cx: &mut TestAppContext) {
     save_as(Some(&file), &setup, cx);
     setup.web.files.finish(id, "whole", cx);
     wait_a_second(cx);
-    assert_ticked(&["a_finished_download_is_heard"], &setup, cx);
+    assert_ticked(
+        &[
+            "a_started_download_is_heard",
+            "a_finished_download_is_heard",
+        ],
+        &setup,
+        cx,
+    );
 }
 
 #[gpui::test]
@@ -1211,7 +1311,11 @@ fn a_failed_download_is_heard(cx: &mut TestAppContext) {
     let ended = read_ended_downloads(&setup, cx);
     assert_eq!(ended[0]["state"], "failed");
     assert_eq!(ended[0]["problem"], "The connection was lost.");
-    assert_ticked(&["a_failed_download_is_heard"], &setup, cx);
+    assert_ticked(
+        &["a_started_download_is_heard", "a_failed_download_is_heard"],
+        &setup,
+        cx,
+    );
 }
 
 #[gpui::test]
@@ -1933,9 +2037,75 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
             .read("setup/CLAUDE.md")
             .starts_with("@AGENTS.md\n")
     );
-    assert!(setup.folder.read("setup/AGENTS.md").contains("`SKILL.md`"));
+    let index = setup.folder.read("setup/AGENTS.md");
+    assert!(index.contains("`SKILL.md`"));
+    // Everything it points to is there, and everything there is in it.
+    let folder = setup.folder.path().join("setup");
+    let in_code = index.split('`').skip(1).step_by(2);
+    let paths: Vec<_> = in_code.filter(|it| it.starts_with("reference/")).collect();
+    for path in &paths {
+        let path = path
+            .replace("core-<module>", "core-tabs")
+            .replace("<name>", "vertical-tabs");
+        assert!(folder.join(&path).exists(), "{path}");
+    }
+    for entry in fs::read_dir(folder.join("reference")).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path().is_file() {
+            continue; // Notes about the folder itself.
+        }
+        let name = entry.file_name().into_string().unwrap();
+        let start = format!("reference/{name}/");
+        let is_listed = paths.iter().any(|path| path.starts_with(&start));
+        assert!(is_listed, "{name}");
+    }
+    for shipped in fs::read_dir(folder.join("reference/built-in-mods")).unwrap() {
+        let name = shipped.unwrap().file_name().into_string().unwrap();
+        assert!(index.contains(&format!("\n- `{name}`: ")), "{name}");
+    }
     let guide = setup.folder.read("setup/SKILL.md");
     assert!(guide.contains("shortcuts.json"));
+}
+
+#[gpui::test]
+fn a_new_config_has_a_layout_to_edit(cx: &mut TestAppContext) {
+    let (setup, cx) = open_in(TemporaryFolder::new(), cx);
+    let layout = setup.folder.read("setup/layout.json");
+    assert_eq!(layout, include_str!("../../layout.json"));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(text.contains("setup/layout.json"), "{text}");
+    assert!(cx.debug_bounds("panel address-bar").is_some());
+    let without_address_bar = layout
+        .lines()
+        .filter(|line| !line.contains("address-bar"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    setup
+        .folder
+        .write("setup/layout.json", &without_address_bar);
+    wait_a_second(cx);
+    assert!(cx.debug_bounds("panel address-bar").is_none());
+}
+
+/// Every JSON file names its schema by a path that leads there.
+#[gpui::test]
+fn an_editor_explains_the_files(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(cx);
+    let folder = setup.folder.path().join("setup");
+    let mut files = vec![folder.join("layout.json"), folder.join("shortcuts.json")];
+    for mod_folder in fs::read_dir(folder.join("mods")).unwrap() {
+        files.push(mod_folder.unwrap().path().join("mod.json"));
+    }
+    assert!(files.len() > 5);
+    for file in files {
+        let contents: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let schema = contents["$schema"].as_str().expect("it names no schema");
+        let schema = file.parent().unwrap().join(schema);
+        let schema: Value = serde_json::from_str(&fs::read_to_string(schema).unwrap()).unwrap();
+        let name = file.file_name().unwrap().to_str().unwrap();
+        assert_eq!(schema["title"], name);
+    }
 }
 
 #[gpui::test]
@@ -1972,7 +2142,7 @@ fn the_log_lists_what_happened(cx: &mut TestAppContext) {
 #[gpui::test]
 fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    let types = setup.folder.read("setup/types/core.d.ts");
+    let types = setup.folder.read("setup/reference/api/core-data.d.ts");
     let hooks = types.lines().filter_map(|line| {
         let (name, _) = line.trim().strip_prefix('"')?.split_once("\"?(")?;
         name.contains(".on").then_some(name)

@@ -1,4 +1,5 @@
 {
+  "$schema": "../../reference/schemas/mod.schema.json",
   "title": "History",
   "description": "Remembers the pages you visited, and the tabs you closed so that you can reopen them.",
   "type": "data",

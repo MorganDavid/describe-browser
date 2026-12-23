@@ -59,7 +59,7 @@ The examples in this plan show the intended shape. Check exact gpui-shell names 
 
 TSX would be a convenience, not an ability: it would end up making the same calls. It can be added later without breaking existing mods. Do that only if agents clearly struggle.
 
-Types still help. Mods are `.js`. The app writes one set of `.d.ts` files to `types/` in your setup folder at each start, for editors, agents and `check`. gpui-shell would otherwise write a copy into every mod's folder, so we turn that off.
+Types still help. Mods are `.js`. The app writes one set of `.d.ts` files to `reference/api/` in your setup folder at each start, for editors, agents and `check`. Each of our own modules has a small file. The types of GPUI are one huge file, to search and not to read. gpui-shell would otherwise write a copy into every mod's folder, so we turn that off.
 
 ## What we reuse and what we add
 

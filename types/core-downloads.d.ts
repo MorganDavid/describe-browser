@@ -1,6 +1,6 @@
 declare module "core/downloads" {
-  // The functions are for view mods only. A data mod hears of downloads that ended, with
-  // `download.onFinish` and `download.onFail`.
+  // The functions are for view mods only. A data mod hears of downloads with
+  // `download.onStart`, `download.onFinish` and `download.onFail`.
 
   /** One file that is being downloaded, or was. */
   export interface Download {

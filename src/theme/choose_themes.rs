@@ -29,6 +29,9 @@ pub struct ChosenThemes {
 
 #[derive(Default, Deserialize)]
 struct SettingsFile {
+    /// For editors and agents.
+    #[serde(default, rename = "$schema")]
+    _schema: serde::de::IgnoredAny,
     #[serde(default)]
     theme: NamesOfThemes,
     /// For the site mods box, which checks it.

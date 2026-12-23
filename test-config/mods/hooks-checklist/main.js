@@ -279,6 +279,24 @@ const STEPS = [
     expected: "The list opens, and says how much has arrived. In Finder, the file ends in “.download”. Close the list, and it stays closed.",
   },
   {
+    id: "the_list_opens_without_the_address_bar",
+    title: "See a download start without the address bar",
+    todo: "Press Cmd+Shift+B to hide the address bar. Click “Download a file” on the test page, and press Save. Then press Cmd+Shift+B again.",
+    expected: "The list of downloads opens, although its button isn't there.",
+  },
+  {
+    id: "the_reload_button_turns_while_a_page_loads",
+    title: "See the reload button turn",
+    todo: "Open a large website, such as theguardian.com, and press the reload button in the address bar. Press it again while it turns.",
+    expected: "The arrow speeds up gently and turns until the page has loaded. Then it slows down and stops upright, without a jump.",
+  },
+  {
+    id: "buttons_work_in_another_mod",
+    title: "Use the buttons of the address bar somewhere else",
+    todo: "Press Cmd+Shift+B to hide the address bar. Try the small buttons in the panel on the right, and then “Reload” beside them.",
+    expected: "Back, forward, reload, new tab and downloads work as in the address bar. “Reload” is a changed copy: it has words, and is grey while the page loads.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
@@ -301,6 +319,12 @@ const STEPS = [
     hook: "download.onStartDecision",
     todo: "On the test page, click “Download into a folder”, twice.",
     expected: "Nothing asks you. The folder “change-browse test” in your Downloads folder has the file, and a second one with the number 2.",
+  },
+  {
+    id: "a_started_download_is_heard",
+    hook: "download.onStart",
+    todo: "The same click.",
+    expected: "This is ticked as soon as the file has a place.",
   },
   {
     id: "a_finished_download_is_heard",
@@ -453,6 +477,18 @@ const STEPS = [
     expected: "It reads SKILL.md first, without being told to, and answers with shortcuts.json.",
   },
   {
+    id: "a_new_config_has_a_layout_to_edit",
+    title: "Start with a layout to edit",
+    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Delete the line of address-bar in the layout.json that is there now.",
+    expected: "The window looks as usual at first, and the address bar goes within a second.",
+  },
+  {
+    id: "an_editor_explains_the_files",
+    title: "See what a setting does",
+    todo: "Open the folder test-config in VS Code, and layout.json in it. Rest the mouse on “floating”. Then change “position” to “middle”, without saving.",
+    expected: "It says what “floating” is for, and underlines “middle” because only five positions exist.",
+  },
+  {
     id: "your_own_instructions_for_agents_are_kept",
     title: "Give agents your own instructions",
     todo: "Write “Always answer in French.” in test-config/AGENTS.user.md. Quit the browser and open it again. Then start claude in test-config and ask it something. Delete the file afterwards.",
@@ -568,6 +604,10 @@ const dataMod = {
     "page.onLoadFail": ({ url, problem }) => changeState(({ results }) => {
       if (url !== LINKS.broken) return;
       results.a_page_that_fails_is_heard = { worked: true, happened: problem };
+    }),
+
+    "download.onStart": ({ download: { fileName } }) => changeState(({ results }) => {
+      results.a_started_download_is_heard = { worked: true, happened: `“${fileName}” is on its way.` };
     }),
 
     "download.onFinish": ({ download: { fileName, file } }) => changeState(({ results }) => {

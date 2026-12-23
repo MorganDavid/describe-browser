@@ -1,7 +1,9 @@
-// Decides where a file goes, and remembers downloads that ended. `downloads-list` shows them.
+// Decides where a file goes, remembers downloads that ended, and opens `downloads-list`, which
+// shows them, when one starts.
 // To send some files elsewhere, write a data mod with `download.onStartDecision`: it is asked
 // before this one.
 
+import { runAction } from "core/actions";
 import { deleteItem, getAllItems, saveItem } from "core/data";
 
 /** The browser gives a data mod at most 10,000 items at once. */
@@ -27,6 +29,10 @@ const dataMod = {
   },
 
   events: {
+    /** Once for each, so the list stays closed if you close it. */
+    "download.onStart": async () => {
+      await runAction("downloads-list.openFloatingPanel");
+    },
     "download.onFinish": ({ download }) => remember(download, "finished", ""),
     "download.onFail": ({ download, problem }) => remember(download, "failed", problem),
   },

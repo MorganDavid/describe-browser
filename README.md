@@ -15,7 +15,7 @@ It blocks ads with [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-hom
 
 To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, and edit `main.js`. Your copy is used instead of the shipped one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
 
-To move things, or to add a mod, put a `layout.json` in your setup folder. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
+To move things, or to add a mod, edit the `layout.json` in your setup folder. The browser puts the shipped one there, and keeps it up to date until you change it. This one puts the tabs on the right, above a mod of your own in `mods/notes/`:
 
 ```json
 { "row": [
@@ -30,7 +30,7 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 ] }
 ```
 
-A layout without `address-bar` has nowhere to type an address, so keep it if you want one. Yours replaces the shipped [`layout.json`](layout.json) completely. So also copy the line of `downloads-list` from there, if you want to see your downloads.
+The buttons and the address field of `address-bar` are in a [component library](component-library), so an agent can put them in any other mod. Yours replaces the shipped [`layout.json`](layout.json) completely. So also copy the line of `downloads-list` from there, if you want to see your downloads.
 
 Drag the line between two panels to resize them, unless one of them has `"resizable": false`, like the address bar. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 
@@ -61,7 +61,9 @@ $browser shot [file.png]    # a picture of the window, without web pages
 
 Add `--config <folder>` if the browser was started with it. The exit code is 0 if nothing is wrong, 1 if something is, and 2 if part of it couldn't be checked. `check` needs [Node](https://nodejs.org), and `run.sh` downloads TypeScript for it the first time.
 
-Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` and a `CLAUDE.md` that point to it. So to change your browser, start an agent in that folder: `cd ~/.config/change-browse && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
+Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md). The browser writes it to your setup folder as `SKILL.md` at every start, with an `AGENTS.md` that lists everything an agent should or can read, and a `CLAUDE.md` that points to that. So to change your browser, start an agent in that folder: `cd ~/.config/change-browse && claude`. Your own changes to these three files are lost at the next start, so put your own instructions for agents in `AGENTS.user.md`, which is never overwritten.
+
+The browser also writes everything that an agent looks up to `reference/` in that folder: the types of what mods can import, the component library, the shipped mods and files, and a [JSON Schema](schemas) for each JSON file. Those files name their schema on the first line, so an editor such as VS Code explains every setting. `check` doesn't use the schemas, but a test makes sure that the two agree.
 
 To test how well an agent manages, give it a setup of its own:
 

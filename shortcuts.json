@@ -1,4 +1,5 @@
 {
+  "$schema": "./reference/schemas/shortcuts.schema.json",
   "cmd-t": "search-box.openFloatingPanel",
   "cmd-f": "find-in-page.openFloatingPanel",
   "cmd-g": "find-in-page.showNextMatch",

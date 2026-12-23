@@ -16,7 +16,7 @@ use gpui_shell::{HostObject, HostValue};
 
 /// A data mod that lists any other name is refused. Keep this in step with
 /// [`TYPES_OF_EVENTS`].
-pub(super) const NAMES_OF_EVENTS: [&str; 10] = [
+pub(super) const NAMES_OF_EVENTS: [&str; 11] = [
     BROWSER_STARTED,
     "tab.onOpen",
     "tab.onShow",
@@ -25,10 +25,12 @@ pub(super) const NAMES_OF_EVENTS: [&str; 10] = [
     "page.onNavigate",
     "page.onLoad",
     "page.onLoadFail",
+    DOWNLOAD_STARTED,
     DOWNLOAD_FINISHED,
     DOWNLOAD_FAILED,
 ];
 pub(super) const BROWSER_STARTED: &str = "browser.onStart";
+const DOWNLOAD_STARTED: &str = "download.onStart";
 const DOWNLOAD_FINISHED: &str = "download.onFinish";
 const DOWNLOAD_FAILED: &str = "download.onFail";
 
@@ -97,6 +99,12 @@ pub(super) fn describe_event(event: &BrowserEvent) -> (&'static str, HostValue) 
 /// The same for what happened to a download.
 pub(super) fn describe_download_event(event: &DownloadEvent) -> (&'static str, HostValue) {
     match event {
+        DownloadEvent::Started(download) => (
+            DOWNLOAD_STARTED,
+            HostObject::new()
+                .field("download", describe_download(download))
+                .into(),
+        ),
         DownloadEvent::Finished(download) => (
             DOWNLOAD_FINISHED,
             HostObject::new()
