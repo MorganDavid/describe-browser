@@ -218,6 +218,9 @@ impl WebKitPage {
             );
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(&*observer)));
             web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*observer)));
+            // Swipe with two fingers to go back or forward, and pinch to zoom, as in Safari.
+            web_view.setAllowsBackForwardNavigationGestures(true);
+            web_view.setAllowsMagnification(true);
             for key in observed_keys() {
                 web_view.addObserver_forKeyPath_options_context(
                     &observer,
