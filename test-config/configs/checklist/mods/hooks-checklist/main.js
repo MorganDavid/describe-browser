@@ -263,7 +263,7 @@ const STEPS = [
   {
     id: "a_hidden_list_of_tabs_slides_in_over_the_page",
     title: "Reach a hidden list of tabs with the mouse",
-    todo: "Press Cmd+S to hide the list of tabs. Move the mouse to the left side of the window, also fast and past it. Choose a tab, and move away. Do it again, but right-click a tab, press Escape, and move away. Do it again, and press Cmd+S while the list is there.",
+    todo: "With the mouse over the list of tabs, press Cmd+S to hide it. Move the mouse straight to the left side of the window, also fast and past it. Choose a tab, and move away. Do it again, but right-click a tab, press Escape, and move away. Do it again, and press Cmd+S while the list is there.",
     expected: "The list slides in over the page, and out again a moment after you move away. The page doesn't move. With Cmd+S, the list stays, and the page makes room for it.",
   },
   {

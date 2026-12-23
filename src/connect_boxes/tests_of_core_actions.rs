@@ -303,5 +303,27 @@ fn the_list_of_tabs_of_default_modern_has_a_button_that_hides_and_pins_it(cx: &m
     watch_for(1000, cx);
     assert_eq!(bounds_of(TABS, cx), tabs);
     assert_eq!(bounds_of("pages", cx), pages);
+
+    // Straight from the button to the edge, without leaving the place of the list first. Also
+    // while that still slides out, and past the edge.
+    let at_edge = point(px(2.), px(300.));
+    let past_edge = point(px(-30.), px(300.));
+    for (time_after_click, to) in [(1000, at_edge), (64, at_edge), (1000, past_edge)] {
+        hover(pages.center(), cx);
+        click(pages.center(), cx);
+        hover(button, cx);
+        click(button, cx);
+        watch_for(time_after_click, cx);
+        hover(point(px(40.), px(160.)), cx);
+        hover(to, cx);
+        watch_for(224, cx);
+        assert!(
+            cx.debug_bounds(TABS).is_some(),
+            "{time_after_click}, {to:?}"
+        );
+        assert_eq!(bounds_of(TABS, cx), tabs);
+        press_keys("cmd-s", cx);
+        assert_eq!(bounds_of("pages", cx), pages);
+    }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
