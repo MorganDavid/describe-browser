@@ -38,6 +38,8 @@ Either can have `"enabled": false` in its own `mod.json`, which turns it off in 
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, with an error that says so.
 - `reference/templates/`, `reference/app-mods/` and `reference/app-mod-links/` are for reading and copying. They replace `reference/configs/` and `reference/built-in-mods/`.
 
+**The menu Mods** has, below the items of the config: Load Config, with only the user's configs; Create New Config from Template…, which asks for one, copies it to `configs/my-config-2/` or the next free name, and restarts; Restart Browser; and Restart in Safe Mode (`--safe-mode`), which runs `horizontal-tabs` from the app. In Safe Mode, the last one is Restart With Your Config.
+
 **Names are a contract.** The app mod `downloads` opens `downloads-list`, and the component library calls `tab-opener`. Both are the user's code. If one is missing, the caller says so in `check` and carries on.
 
 **The built-in `shortcuts.json`** has only keys of the browser and of app mods. A line is skipped if the config has no folder for its mod.
@@ -149,7 +151,7 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 | A wrong layout, mod or shortcut | As today | As today |
 | `theme` still in `settings.json` | A warning: it is in `config.json` now | |
 
-**Mods → Restart Without Your Mods** (`--without-your-mods`) runs default-modern from the app, with only built-in mods, and ignores `settings.json`, as today. Nothing is moved or written into configs.
+**Mods → Restart in Safe Mode** (`--safe-mode`) runs the template `horizontal-tabs` from the app, and ignores `settings.json` and the user's configs. Nothing is moved or written into configs.
 
 **A new user** (no `settings.json`, and no configs) gets `configs/my-config/`, a copy of default-modern, and a `settings.json` that names it. See [decision 16](#decided). If that can't be written, default-modern runs, with an error.
 

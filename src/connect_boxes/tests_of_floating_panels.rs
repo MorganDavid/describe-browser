@@ -153,8 +153,10 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
                 "Show All Mods…",
                 "-",
                 "Load Config",
+                "Create New Config from Template…",
+                "-",
                 "Restart Browser",
-                "Restart Without Your Mods",
+                "Restart in Safe Mode",
             ]),
         ),
     ];
@@ -177,10 +179,12 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     assert_eq!(names, ["change-browse", "Edit", "Mods"]);
     let fixed = [
         "Load Config",
+        "Create New Config from Template…",
+        "-",
         "Restart Browser",
-        "Restart Without Your Mods",
+        "Restart in Safe Mode",
     ];
-    assert_eq!(menus[2].1, fixed.map(|title| (title.into(), true)));
+    assert_eq!(menus[2].1, fixed.map(|title| (title.into(), title != "-")));
 }
 
 #[gpui::test]
@@ -193,8 +197,10 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
         ("Show All Mods…".into(), true),
         ("-".into(), false),
         ("Load Config".into(), true),
+        ("Create New Config from Template…".into(), true),
+        ("-".into(), false),
         ("Restart Browser".into(), true),
-        ("Restart With Your Mods".into(), true),
+        ("Restart With Your Config".into(), true),
     ];
     assert_eq!(read_menus(cx)[3].1, expected);
 }

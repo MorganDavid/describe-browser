@@ -31,7 +31,9 @@ A config is one folder that says how the whole browser looks and behaves. The us
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, and can't be edited. Ask which config the user wants, or start one.
 - Only choosing another config needs a restart, and you can't do that. After you set `"config"`, ask the user to choose Mods → Restart Browser.
 - The user can also switch without you, in Mods → Load Config. It lists every config by the `name` in its `config.json`. Choosing one sets `"config"` and restarts.
+- The user can make one too, in Mods → Create New Config from Template…, which restarts the browser with it.
 - To undo everything, start another config from the same template. The user's config stays.
+- If the window can't be used any more, the user can choose Mods → Restart in Safe Mode. It runs `horizontal-tabs` from the app until they choose Mods → Restart With Your Config.
 - Mods with the same name share their saved data in every config. See "Configs" in `SKILL.md`.
 
 ## To change something

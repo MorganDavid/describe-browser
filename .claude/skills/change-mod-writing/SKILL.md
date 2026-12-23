@@ -365,7 +365,7 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 - "not installed" means that the config has no folder for that mod. If it is an app mod, `check` says how to add its link.
 - A mod that froze twice stays stopped until you save it.
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
-- If the window can't be used any more, the user can choose **Mods → Restart Without Your Mods**. Their files and data stay.
+- If the window can't be used any more, the user can choose **Mods → Restart in Safe Mode**. Their files and data stay.
 
 ## Not possible yet
 

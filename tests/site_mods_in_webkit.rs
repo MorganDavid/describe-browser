@@ -764,7 +764,7 @@ fn site_mods_work_in_webkit() {
     browser.ship_the_ad_blocker();
 
     // The page that was on screen comes back. On this site, every mod would change it.
-    browser.start(&["--without-your-mods"]);
+    browser.start(&["--safe-mode"]);
     let page = browser.wait_for(|told| told["isFrame"] == false);
     assert_eq!(page["host"], SITE);
     assert!(!is_changed(&page) && !is_blocked(&page), "{page}");
