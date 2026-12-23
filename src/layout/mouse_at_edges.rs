@@ -104,8 +104,12 @@ pub(super) struct WatcherOfMouseAtEdges {
     near_edge_since: Option<Instant>,
     /// Since when there has been no reason for the panel to stay.
     nothing_holds_it_since: Option<Instant>,
-    /// Whether the mouse must first leave the place of the panel, because someone hid it there.
-    must_leave_first: bool,
+    /// Whether the mouse was at the edge when someone hid the panel, and still is. Only after
+    /// leaving that can it bring the panel back.
+    must_leave_edge_first: bool,
+    /// The same for the place of the panel. While that slides out, being there doesn't bring it
+    /// back then, but going to the edge does.
+    must_leave_place_first: bool,
     look_again_at: Option<Instant>,
 }
 
@@ -117,7 +121,8 @@ impl Default for WatcherOfMouseAtEdges {
             was_app_in_front: true,
             near_edge_since: None,
             nothing_holds_it_since: None,
-            must_leave_first: false,
+            must_leave_edge_first: false,
+            must_leave_place_first: false,
             look_again_at: None,
         }
     }
@@ -168,6 +173,10 @@ impl Place {
         }
     }
 
+    fn is_at_edge(&self) -> bool {
+        self.is_near_edge_inside || self.is_beyond_edge
+    }
+
     /// Whether it is over something at the edge that reaches this far into the window, or
     /// beyond that edge.
     fn is_at_panel(&self, length: Pixels) -> bool {
@@ -192,7 +201,8 @@ impl WatcherOfMouseAtEdges {
         let has_come_to_front = mouse.is_app_in_front && !self.was_app_in_front;
         self.was_inside_window = mouse.is_inside_window;
         self.was_app_in_front = mouse.is_app_in_front;
-        self.must_leave_first &= place.is_at_panel(panel.length);
+        self.must_leave_edge_first &= place.is_at_edge();
+        self.must_leave_place_first &= place.is_at_panel(panel.length);
         self.near_edge_since = match place.is_near_edge_inside {
             true => self.near_edge_since.or(Some(mouse.now)),
             false => None,
@@ -201,7 +211,7 @@ impl WatcherOfMouseAtEdges {
         let may_come_in = mouse.is_app_in_front
             && !mouse.is_button_held
             && !panel.must_wait
-            && !self.must_leave_first;
+            && !self.must_leave_edge_first;
         let is_held = |length| panel.is_kept_open || place.is_at_panel(length);
         match panel.state {
             StateOfPanelAtEdge::Hidden => {
@@ -224,7 +234,8 @@ impl WatcherOfMouseAtEdges {
             }
             StateOfPanelAtEdge::SlidingOut { length_now } => {
                 self.nothing_holds_it_since = None;
-                let comes_back = is_held(length_now) || place.is_near_edge_inside;
+                let comes_back =
+                    place.is_at_edge() || (is_held(length_now) && !self.must_leave_place_first);
                 match may_come_in && comes_back {
                     true => SlideIn,
                     false => Nothing,
@@ -258,18 +269,21 @@ impl WatcherOfMouseAtEdges {
         self.look_again_at
     }
 
-    /// Someone hid the panel, and the mouse may be right there. Then it must leave and come
-    /// back before the panel slides in again.
+    /// Someone hid the panel, and the mouse may be right there, such as on a button in it. That
+    /// doesn't bring it back, but going to the edge does. At the edge, the mouse must leave that
+    /// and come back.
     pub fn note_that_someone_hid_the_panel(
         &mut self,
         mouse: &WhatIsKnownAboutTheMouse,
         panel: &PanelAtEdge,
         feel: &FeelOfPanelsAtEdges,
     ) {
+        let place = Place::find(mouse, panel.edge, feel);
         *self = Self {
             was_inside_window: mouse.is_inside_window,
             was_app_in_front: mouse.is_app_in_front,
-            must_leave_first: Place::find(mouse, panel.edge, feel).is_at_panel(panel.length),
+            must_leave_edge_first: place.is_at_edge(),
+            must_leave_place_first: place.is_at_panel(panel.length),
             ..Self::default()
         };
     }
@@ -549,36 +563,54 @@ mod tests {
         assert_eq!(a_try.go_to(-100., 300.), SlideIn);
     }
 
+    fn hide(a_try: &mut Try, state: StateOfPanelAtEdge) {
+        let Try {
+            watcher,
+            mouse,
+            panel,
+            feel,
+        } = a_try;
+        watcher.note_that_someone_hid_the_panel(mouse, panel, feel);
+        panel.state = state;
+    }
+
     #[test]
-    fn r31a_the_mouse_must_leave_after_someone_hid_the_panel() {
-        let hide = |a_try: &mut Try| {
-            let Try {
-                watcher,
-                mouse,
-                panel,
-                feel,
-            } = a_try;
-            watcher.note_that_someone_hid_the_panel(mouse, panel, feel);
-            panel.state = Hidden;
+    fn r31a_hidden_with_the_mouse_on_it_the_panel_comes_back_at_the_edge() {
+        let while_it_goes = SlidingOut {
+            length_now: px(200.),
         };
-        let mut a_try = Try::open();
-        hide(&mut a_try);
-        for x in [100., 4., -100., 4., 200.] {
-            assert_eq!(a_try.go_to(x, 300.), Nothing, "{x}");
+        for state in [Hidden, while_it_goes] {
+            for edge in [4., -100.] {
+                // `open` has the mouse on the panel.
+                let mut a_try = Try::open();
+                hide(&mut a_try, state);
+                for x in [100., 20., 150.] {
+                    assert_eq!(a_try.go_to(x, 300.), Nothing, "{x}");
+                }
+                assert_eq!(a_try.go_to(edge, 300.), SlideIn, "{edge}");
+            }
         }
-        // Coming to the front doesn't count either, while it hasn't left.
-        assert_eq!(a_try.go_to(-100., 300.), Nothing);
-        a_try.mouse.is_app_in_front = false;
-        a_try.look();
-        a_try.mouse.is_app_in_front = true;
-        assert_eq!(a_try.look(), Nothing);
+    }
 
-        assert_eq!(a_try.go_to(241., 300.), Nothing);
-        assert_eq!(a_try.go_to(4., 300.), SlideIn);
-
-        // From the page, it has left already. Also with one fast move.
+    #[test]
+    fn r31a_hidden_with_the_mouse_at_the_edge_that_must_leave_first() {
+        for edge in [4., -100.] {
+            let mut a_try = Try::open();
+            a_try.go_to(edge, 300.);
+            hide(&mut a_try, Hidden);
+            assert_eq!(a_try.after(5000), Nothing);
+            // Coming to the front doesn't count either, while it hasn't left.
+            a_try.mouse.is_app_in_front = false;
+            a_try.look();
+            a_try.mouse.is_app_in_front = true;
+            assert_eq!(a_try.look(), Nothing, "{edge}");
+            assert_eq!(a_try.go_to(20., 300.), Nothing);
+            assert_eq!(a_try.go_to(4., 300.), SlideIn);
+        }
+        // From the page, also with one fast move.
+        let mut a_try = Try::open();
         a_try.go_to(700., 300.);
-        hide(&mut a_try);
+        hide(&mut a_try, Hidden);
         assert_eq!(a_try.go_to(-100., 300.), SlideIn);
     }
 }

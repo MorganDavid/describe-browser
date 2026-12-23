@@ -1975,7 +1975,8 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(point(px(x), px(400.)), None, Modifiers::default());
         cx.run_until_parked();
     };
-    hover(700., cx);
+    // Straight from the list to the edge.
+    hover(100., cx);
     press_keys("cmd-s", cx);
     watch_for(200, cx);
     assert!(cx.debug_bounds(TABS).is_none());

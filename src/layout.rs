@@ -2184,20 +2184,17 @@ mod tests {
         wait(1000, cx);
         assert_eq!(bounds_of("panel panel", cx), panel);
 
-        // Hidden with the mouse over it, it stays away until the mouse has been elsewhere.
+        // Hidden with the mouse over it, it stays away until the mouse goes to the edge.
         hover(IN_PANEL, cx);
         show_or_hide(&view, "panel", cx);
         wait(200, cx);
-        for at in [IN_PANEL, AT_LEFT_EDGE] {
-            hover(at, cx);
-            wait(300, cx);
-            assert!(cx.debug_bounds("panel panel").is_none());
-        }
-        hover(ON_PAGE, cx);
+        hover(IN_PANEL, cx);
+        wait(300, cx);
+        assert!(cx.debug_bounds("panel panel").is_none());
         hover(AT_LEFT_EDGE, cx);
         wait(200, cx);
         assert_eq!(bounds_of(PEEKING, cx), panel);
-        // The same for one that was only peeking.
+        // One that was only peeking, with the mouse at the edge, which must leave that first.
         view.update(cx, |view, cx| assert!(view.hide_docked_panel("panel", cx)));
         wait(200, cx);
         hover(AT_LEFT_EDGE, cx);
