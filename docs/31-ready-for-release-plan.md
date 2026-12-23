@@ -1,6 +1,6 @@
 # 31. Ready for release: plan
 
-Written on 18 December 2026. **Done:** the licence (step 8), crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` (step 5), all on 19 December 2026 except the licence. Signing and notarising (step 1) is built but not yet tested. **HTTP sign-in is not in this plan:** we aren't doing it.
+Written on 18 December 2026. **Done:** the licence (step 8), crash reports and logs (step 3), the page when a page fails (step 4), `prompt()` (step 5), and clearing cookies and site data (step 6), all on 19 December 2026 except the licence. Signing and notarising (step 1) is built but not yet tested. **HTTP sign-in is not in this plan:** we aren't doing it.
 
 **The goal: a stranger can download change-browse from describebrowser.com, open it without a warning from macOS, use it every day, install a newer version over it without losing anything, and send us a useful report when it crashes.**
 
@@ -21,7 +21,7 @@ In this document, **tested** means on this Mac, **read** means in Apple's docume
 3. [Crash reports and logs](#3-crash-reports-and-logs) (M, done)
 4. [A page when a page fails](#4-a-page-when-a-page-fails) (S, done)
 5. [`prompt()`](#5-prompt) (S, done)
-6. [Clearing cookies and site data](#6-clearing-cookies-and-site-data) (S)
+6. [Clearing cookies and site data](#6-clearing-cookies-and-site-data) (done)
 7. [VoiceOver](#7-voiceover) (M, or skip)
 8. [Licence](#8-licence) (done)
 9. [The bundle ID, later](#9-the-bundle-id-later)
@@ -161,6 +161,8 @@ Everything stays inside the Web box, so no interface changes. **Test:** unit tes
 **Test:** with the fake web engine, the question arrives and its answer reaches the page. A step in `test-config/`, "Type an answer for a website".
 
 ## 6. Clearing cookies and site data
+
+**Done on 19 December 2026**, as below. It is in the templates too: “Clear history” in `history-page` became “Clear…”, which asks whether to clear history, cookies or all website data. That what site mods keep stays is checked in `tests/site_mods_in_webkit.rs`.
 
 Two new actions for mods, as you suggested:
 
