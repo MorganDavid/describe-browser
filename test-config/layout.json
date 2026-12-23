@@ -31,7 +31,8 @@
       { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" },
       { "title": "Show the Search Box…", "action": "pretend-search-box.openFloatingPanel" },
       { "title": "Show the Theme Switch…", "action": "theme-toggle-panel.openFloatingPanel" },
-      { "title": "Show the Action Buttons", "action": "run-actions-panel.showPanel" }
+      { "title": "Show the Action Buttons", "action": "run-actions-panel.showPanel" },
+      { "title": "Open the Counter in a Tab", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://counter-page" } }
     ]
   }
 }

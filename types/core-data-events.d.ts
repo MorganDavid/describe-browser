@@ -24,7 +24,10 @@ declare module "core/data" {
       mouseButton: "left" | "middle",
       where: LinkPlace | "nowhere",
     }): void | Promise<void>;
-    /** A tab has another address than before. Also if the website changed it without loading anything. */
+    /**
+     * A tab has another address than before. Also if the website changed it without loading
+     * anything. Not if the tab shows a mod now, because that isn't a page.
+     */
     "page.onNavigate"?(event: { tabId: string, url: string }): void | Promise<void>;
     /** A page has finished loading, which took `milliseconds`. `title` may be empty, and may change later. */
     "page.onLoad"?(event: { tabId: string, url: string, title: string, milliseconds: number }): void | Promise<void>;

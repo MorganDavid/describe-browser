@@ -327,6 +327,42 @@ const STEPS = [
     expected: "Each time, a box opens over the page and you can type at once. example.com opens in a new tab, and the words are searched for in another.",
   },
   {
+    id: "open_a_mod_in_a_tab",
+    title: "Open a mod in a tab",
+    todo: "Choose “Open the Counter in a Tab” in the menu Mods. Press “Open a website” in it. Then choose the menu item again.",
+    expected: "A tab called Counter opens, with the letter C as its icon. The website opens in a tab of its own. The second time, the same tab is shown.",
+  },
+  {
+    id: "a_mod_in_a_tab_keeps_its_state",
+    title: "Come back to a mod in a tab",
+    todo: "In the tab Counter, press “Count” three times. Show another tab, and come back. Then add a space at the end of test-config/layout.json, and save it.",
+    expected: "It still says 3, both times.",
+  },
+  {
+    id: "type_in_a_mod_in_a_tab",
+    title: "Type in a mod in a tab",
+    todo: "Click in a page, and show the tab Counter. Click its text field, type something, and press “Count”. Then press Cmd+W.",
+    expected: "What you type is in the field, and not in the page. Cmd+W closes the tab.",
+  },
+  {
+    id: "a_mod_in_a_tab_comes_back",
+    title: "Bring back a mod in a tab",
+    todo: "Open the tab Counter, press Cmd+W and then Cmd+Shift+T. Press Cmd+Q, and run ./open-test-config.sh again.",
+    expected: "The tab comes back both times, and counts from 0.",
+  },
+  {
+    id: "a_broken_mod_in_a_tab_says_why",
+    title: "Break a mod in a tab",
+    todo: "Write “oops(” at the top of test-config/mods/counter-page/main.js. Close the tab Counter, and open it again. Then take it out again.",
+    expected: "The tab says what is wrong. As soon as the file is right, the counter is there.",
+  },
+  {
+    id: "websites_can_not_open_a_mod",
+    title: "Link to a mod from a website",
+    todo: "On the test page, click “Link to a mod”, and then “and one in a new tab”.",
+    expected: "Nothing happens, and no tab opens.",
+  },
+  {
     id: "find_words_on_a_page",
     title: "Find words on a page",
     todo: "Press “Open test page”, above. Press Cmd+F and type needle.",

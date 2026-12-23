@@ -22,7 +22,7 @@ use crate::{
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
     storage::Storage,
-    tabs::{Live, Tab, TabId, TabStore},
+    tabs::{Live, ShownInTab, Tab, TabId, TabStore},
     theme::Theme,
 };
 use anyhow::Result;
@@ -488,13 +488,14 @@ fn read_switch(
     }
 }
 
+/// Of something that a tab can show: a page, or a mod, such as `mod://bookmarks-page`.
 fn read_address(
     function: &str,
     arguments: &HostArguments,
     index: usize,
 ) -> Result<String, HostError> {
     let text = arguments.string(index)?;
-    if is_address_of_page(text) {
+    if is_address_of_page(text) || matches!(ShownInTab::at_address(text), ShownInTab::Mod(_)) {
         return Ok(text.into());
     }
     Err(HostError::new(format!(
@@ -502,6 +503,7 @@ fn read_address(
     )))
 }
 
+/// A website may lead there too.
 fn is_address_of_page(text: &str) -> bool {
     Url::parse(text).is_ok_and(|url| SCHEMES_OF_PAGES.contains(&url.scheme()))
 }
