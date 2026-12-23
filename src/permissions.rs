@@ -21,7 +21,8 @@ pub const NAME_OF_THE_FILE_OF_PERMISSIONS: &str = "permissions.json";
 /// `true` lets terminals in the layout start your shell.
 const ALLOW_TERMINALS: &str = "allowTerminals";
 /// Said beside each way to allow terminals: what they are for.
-pub const WHAT_ALLOWING_TERMINALS_MEANS: &str = "Run AI agents like Claude Code, and anything else you'd do in Terminal, right inside Describe.";
+pub const WHAT_ALLOWING_TERMINALS_MEANS: &str =
+    "Run AI agents right inside Describe through your terminal.";
 /// In the dialog of Describe → Allow Terminals, after that.
 pub const HOW_TO_TURN_TERMINALS_OFF: &str = "You can turn them off again here at any time.";
 
