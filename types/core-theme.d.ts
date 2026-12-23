@@ -45,6 +45,14 @@ declare module "core/theme" {
     readonly highlight: Color;
     /** The same, for the one that should stand out. */
     readonly highlight_strong: Color;
+    /**
+     * What shows where the page isn't: in its rounded corners, when `layout.json` gives it a
+     * `cornerRadius`, and for a moment beside it while it resizes. Nothing that mods draw can be
+     * there, because the page is a web view of macOS that is over everything behind it. So draw a
+     * frame around a rounded page in this colour, and it seems to go around the corners.
+     * Without one in the theme, it is `surface`.
+     */
+    readonly behind_page_web_view: Color;
   }
 
   /** Call it in `render()`, so that the colours follow the theme. */
