@@ -884,6 +884,7 @@ mod tests {
         styled_components_for_mods,
         tabs::TabId,
         temporary_folder::TemporaryFolder,
+        theme::Appearance,
     };
     use futures::channel::mpsc::{UnboundedSender, unbounded};
     use gpui::{
@@ -1145,6 +1146,20 @@ mod tests {
             let buttons = layout.read(cx).find_system_traffic_light_buttons(window);
             buttons.first().map(|button| button.origin)
         })
+    }
+
+    /// As if macOS turned light or dark, which gpui can't do in tests.
+    pub(super) fn pretend_that_macos_shows(appearance: Appearance, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            let only_child = window.root::<OnlyChild>().flatten().unwrap();
+            let contents = only_child.read(cx).0.read(cx).0.clone();
+            let layout = contents.downcast::<WindowLayout>().unwrap();
+            let theme = layout.read(cx).theme();
+            theme.update(cx, |theme, cx| {
+                theme.pretend_that_macos_shows(appearance, cx)
+            });
+        });
+        cx.run_until_parked();
     }
 
     impl Render for OnlyChild {
@@ -3224,6 +3239,24 @@ export default {
         // Also one without a title.
         setup.web.set_title(tab, "", cx);
         assert_eq!(shown(&setup, cx), ("".into(), "ready".into()));
+    }
+
+    #[gpui::test]
+    fn pages_are_told_the_theme_at_the_start(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, _) = open(None, &mut first);
+        // An engine that thinks pages are dark, while macOS and the theme are light.
+        let (web, page_events) = FakeWeb::new();
+        web.is_dark.set(true);
+        let (setup, _) = open_with_web(
+            setup.folder,
+            web,
+            page_events,
+            setup.storage,
+            unbounded().1,
+            cx,
+        );
+        assert!(!setup.web.is_dark.get());
     }
 
     #[gpui::test]
