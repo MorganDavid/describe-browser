@@ -3,10 +3,12 @@
   { "column": [
     { "row": [
       { "mod": "address-bar" },
-      { "mod": "toolbar", "size": 180, "resizable": false }
+      { "mod": "toolbar", "size": 420, "resizable": false }
     ], "size": 44, "resizable": false },
     { "mod": "page-search", "size": 40, "resizable": false, "hidden": true },
     { "pages": true }
   ] },
+  { "mod": "history-panel", "size": 320, "min": 200, "hidden": true },
+  { "mod": "pull-requests-panel", "size": 320, "min": 200, "hidden": true },
   { "mod": "command-palette", "floating": { "width": 560, "height": 360 }, "hidden": true }
 ] }
