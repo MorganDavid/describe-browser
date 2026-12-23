@@ -854,7 +854,7 @@ impl LiveReload {
         self.tell_about_layout(result, cx);
         let (menu, file) = (layout.menu.clone(), layout.file.clone());
         self.window_layout.update(cx, |window_layout, cx| {
-            window_layout.set_layout(layout, new_views, cx);
+            window_layout.set_layout(layout, new_views, window, cx);
         });
         // After the panels, because only a mod that runs says which actions it has.
         self.menu_bar

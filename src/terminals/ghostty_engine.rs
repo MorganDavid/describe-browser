@@ -60,8 +60,9 @@ impl RunningShell for GhosttyShell {
     }
 
     fn recolor(&self, colors: ColorsOfTerminal, cx: &mut App) -> Result<(), String> {
-        self.terminal
-            .update(cx, |terminal, _| terminal.update_theme(describe_colors(colors)))
+        self.terminal.update(cx, |terminal, _| {
+            terminal.update_theme(describe_colors(colors))
+        })
     }
 
     fn give_keyboard(&self, window: &mut Window, cx: &mut App) {

@@ -22,6 +22,14 @@ jobs:
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      # Builds Ghostty, which draws the terminals. Its build is kept between runs.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/gpui-libghostty
+          key: gpui-libghostty-${{ hashFiles('Cargo.lock') }}
       # Some tests download uBlock Origin Lite and TypeScript, and check types with Node,
       # which the runner has.
       - name: Unit tests

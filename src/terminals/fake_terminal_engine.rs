@@ -47,7 +47,11 @@ impl FakeTerminals {
 
     /// The last that started.
     pub fn newest(&self) -> FakeShell {
-        self.shells.borrow().last().cloned().expect("a shell started")
+        self.shells
+            .borrow()
+            .last()
+            .cloned()
+            .expect("a shell started")
     }
 
     pub fn count(&self) -> usize {
@@ -101,10 +105,7 @@ impl TerminalEngine for FakeTerminals {
             state: state.clone(),
             is_kept: Rc::downgrade(&kept),
         });
-        Ok(Box::new(RunningFakeShell {
-            state,
-            _kept: kept,
-        }))
+        Ok(Box::new(RunningFakeShell { state, _kept: kept }))
     }
 }
 
@@ -177,7 +178,11 @@ impl Render for StateOfFakeShell {
                     (modifiers.alt, "alt-"),
                     (modifiers.shift, "shift-"),
                 ];
-                let held: String = held.iter().filter(|(is, _)| *is).map(|(_, name)| *name).collect();
+                let held: String = held
+                    .iter()
+                    .filter(|(is, _)| *is)
+                    .map(|(_, name)| *name)
+                    .collect();
                 this.keys.push(format!("{held}{}{text}", keystroke.key));
             }))
             .on_mouse_down(

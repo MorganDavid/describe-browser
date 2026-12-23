@@ -12,6 +12,7 @@
     "column": { "$ref": "#/$defs/entry/properties/column" },
     "mod": { "$ref": "#/$defs/entry/properties/mod" },
     "pages": { "$ref": "#/$defs/entry/properties/pages" },
+    "terminalId": { "$ref": "#/$defs/entry/properties/terminalId" },
     "cornerRadius": { "$ref": "#/$defs/entry/properties/cornerRadius" },
     "size": { "$ref": "#/$defs/entry/properties/size" },
     "min": { "$ref": "#/$defs/entry/properties/min" },
@@ -85,12 +86,13 @@
     { "required": ["row"] },
     { "required": ["column"] },
     { "required": ["mod"] },
-    { "required": ["pages"] }
+    { "required": ["pages"] },
+    { "required": ["terminalId"] }
   ],
   "additionalProperties": false,
   "$defs": {
     "entry": {
-      "description": "Exactly one of `row`, `column`, `mod` and `pages`, and settings for its place.",
+      "description": "Exactly one of `row`, `column`, `mod`, `pages` and `terminalId`, and settings for its place.",
       "type": "object",
       "properties": {
         "row": {
@@ -112,6 +114,11 @@
         "pages": {
           "description": "The web page. Have it exactly once, or no page can be seen.",
           "const": true
+        },
+        "terminalId": {
+          "description": "A terminal with your login shell, which starts in your home folder, such as \"main\". Each name can be here only once. Moving it in the file, or hiding it, keeps its shell; a new name starts another, and taking it out ends it. Nothing about the terminal itself can be set here: its colours are those of the theme. It can't float, and nothing is drawn over it, so leave the space over it free. It gets the actions `terminal.giveKeyboard`, `terminal.showPanel`, `terminal.hidePanel` and `terminal.showOrHidePanel`, each with `{ \"terminalId\": \"main\" }` as `arguments`. Keys with Cmd still run their shortcuts while you type in it; other keys go to the shell, unless `shortcutsThatAlsoWorkInsideTerminals` in shortcuts.json lists them.",
+          "type": "string",
+          "minLength": 1
         },
         "cornerRadius": {
           "description": "Only beside `pages`: how round the corners of the page are, in pixels, like 10. Without it they are square. The corners are cut off the page, and the theme's `behind_page_web_view` shows there, because mods can't draw behind a page. So a frame around it in that colour goes around the corners too.",
@@ -145,7 +152,7 @@
           "default": false
         },
         "autoShowOnHoverIfHidden": {
-          "description": "Only beside `mod`. While the panel is hidden, it slides in over the page when the mouse is at its side of the window, and out again when the mouse leaves. The page doesn't move. Its side follows from its place: the first in a `row` is at the left and the last at the right, the first in a `column` is at the top and the last at the bottom. One in the middle has no side, and then this is ignored with a warning. If several hidden panels have the same side, only the first in the file slides in.",
+          "description": "Only beside `mod` or `terminalId`. While the panel is hidden, it slides in over the page when the mouse is at its side of the window, and out again when the mouse leaves. The page doesn't move. Its side follows from its place: the first in a `row` is at the left and the last at the right, the first in a `column` is at the top and the last at the bottom. One in the middle has no side, and then this is ignored with a warning. If several hidden panels have the same side, only the first in the file slides in.",
           "type": "boolean",
           "default": false
         },
@@ -158,9 +165,12 @@
         { "required": ["row"] },
         { "required": ["column"] },
         { "required": ["mod"] },
-        { "required": ["pages"] }
+        { "required": ["pages"] },
+        { "required": ["terminalId"] }
       ],
-      "dependentRequired": { "autoShowOnHoverIfHidden": ["mod"] },
+      "dependentSchemas": {
+        "autoShowOnHoverIfHidden": { "anyOf": [{ "required": ["mod"] }, { "required": ["terminalId"] }] }
+      },
       "additionalProperties": false
     },
     "menuItems": {

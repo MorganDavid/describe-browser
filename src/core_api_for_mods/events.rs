@@ -67,25 +67,28 @@ pub(super) fn describe_event(event: &BrowserEvent) -> (&'static str, HostValue) 
             press,
             decision,
         } => {
-            let (place, url, new_hidden_tab_kind, new_tab_is_left_out_of_tab_lists) =
-                match decision {
-                    LinkDecision::Nowhere => ("nowhere", &press.url, None, false),
-                    LinkDecision::Open {
-                        place,
-                        url,
-                        new_hidden_tab_kind,
-                        new_tab_is_left_out_of_tab_lists,
-                    } => (
-                        plain_place(*place),
-                        url,
-                        new_hidden_tab_kind.as_deref(),
-                        *new_tab_is_left_out_of_tab_lists,
-                    ),
-                };
+            let (place, url, new_hidden_tab_kind, new_tab_is_left_out_of_tab_lists) = match decision
+            {
+                LinkDecision::Nowhere => ("nowhere", &press.url, None, false),
+                LinkDecision::Open {
+                    place,
+                    url,
+                    new_hidden_tab_kind,
+                    new_tab_is_left_out_of_tab_lists,
+                } => (
+                    plain_place(*place),
+                    url,
+                    new_hidden_tab_kind.as_deref(),
+                    *new_tab_is_left_out_of_tab_lists,
+                ),
+            };
             let event = describe_link_press(*tab, press)
                 .field("url", url.as_str())
                 .field("where", place)
-                .field("newTabIsLeftOutOfTabLists", new_tab_is_left_out_of_tab_lists);
+                .field(
+                    "newTabIsLeftOutOfTabLists",
+                    new_tab_is_left_out_of_tab_lists,
+                );
             let event = match new_hidden_tab_kind {
                 Some(new_hidden_tab_kind) => event.field("newHiddenTabKind", new_hidden_tab_kind),
                 None => event,

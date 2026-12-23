@@ -62,9 +62,15 @@ impl Setup {
         problems.read_with(cx, |problems, _| problems.write_report().text)
     }
 
-    fn find_terminal_with_secret(&self, secret: &str, cx: &mut VisualTestContext) -> Option<String> {
+    fn find_terminal_with_secret(
+        &self,
+        secret: &str,
+        cx: &mut VisualTestContext,
+    ) -> Option<String> {
         let terminals = self.terminals(cx);
-        terminals.read_with(cx, |terminals, cx| terminals.find_terminal_with_secret(secret, cx))
+        terminals.read_with(cx, |terminals, cx| {
+            terminals.find_terminal_with_secret(secret, cx)
+        })
     }
 
     fn give_keyboard_to(&self, id: &str, cx: &mut VisualTestContext) -> Result<(), String> {
@@ -122,16 +128,23 @@ fn each_shell_has_a_secret_of_its_own_and_starts_your_shell_at_home(cx: &mut Tes
     let (setup, cx) = open(cx);
     setup.use_layout_with(&["main", "second"], cx);
     let [main, second] = [0, 1].map(|index| setup.fake.shells.borrow()[index].clone());
-    let (main_secret, second_secret) = cx.update(|_, cx| {
-        (main.read(cx).secret.clone(), second.read(cx).secret.clone())
-    });
+    let (main_secret, second_secret) =
+        cx.update(|_, cx| (main.read(cx).secret.clone(), second.read(cx).secret.clone()));
     assert_eq!(main_secret.len(), 64);
     assert_ne!(main_secret, second_secret);
     let command = cx.update(|_, cx| main.read(cx).command.clone());
     assert!(command.starts_with("/bin/bash '"), "{command}");
     assert!(!command.contains(&main_secret));
-    assert_eq!(setup.find_terminal_with_secret(&main_secret, cx).as_deref(), Some("main"));
-    assert_eq!(setup.find_terminal_with_secret(&second_secret, cx).as_deref(), Some("second"));
+    assert_eq!(
+        setup.find_terminal_with_secret(&main_secret, cx).as_deref(),
+        Some("main")
+    );
+    assert_eq!(
+        setup
+            .find_terminal_with_secret(&second_secret, cx)
+            .as_deref(),
+        Some("second")
+    );
     assert_eq!(setup.find_terminal_with_secret(&"0".repeat(64), cx), None);
     assert_eq!(setup.find_terminal_with_secret("", cx), None);
     // Each script deleted itself, as the real one does.
@@ -158,13 +171,14 @@ fn a_shell_that_ended_is_started_again_with_enter_and_a_new_secret(cx: &mut Test
     let second = setup.fake.newest();
     let new_secret = cx.update(|_, cx| second.read(cx).secret.clone());
     assert_ne!(new_secret, old_secret);
-    assert_eq!(setup.find_terminal_with_secret(&new_secret, cx).as_deref(), Some("main"));
-    let has_keyboard = cx.update(|window, cx| {
-        second.state.read(cx).focus_handle(cx).is_focused(window)
-    });
+    assert_eq!(
+        setup.find_terminal_with_secret(&new_secret, cx).as_deref(),
+        Some("main")
+    );
+    let has_keyboard =
+        cx.update(|window, cx| second.state.read(cx).focus_handle(cx).is_focused(window));
     assert!(has_keyboard, "the new shell has the keyboard");
 }
-
 
 #[gpui::test]
 fn a_shell_that_can_not_start_is_a_problem_and_leaves_no_script(cx: &mut TestAppContext) {
@@ -199,7 +213,9 @@ fn a_terminal_that_is_not_drawn_is_hidden_but_keeps_its_shell(cx: &mut TestAppCo
     let note = |ids: &[&str], cx: &mut VisualTestContext| {
         let ids = ids.iter().map(|id| id.to_string()).collect();
         cx.update(|_, cx| {
-            terminals.update(cx, |terminals, cx| terminals.note_terminals_on_screen(&ids, cx))
+            terminals.update(cx, |terminals, cx| {
+                terminals.note_terminals_on_screen(&ids, cx)
+            })
         });
     };
     note(&[], cx);
@@ -241,14 +257,19 @@ fn terminals_follow_the_theme(cx: &mut TestAppContext) {
     let (setup, cx) = open(cx);
     let theme = setup.host.read_with(cx, |host, _| host.theme.clone());
     let pretend = |appearance, cx: &mut VisualTestContext| {
-        theme.update(cx, |theme, cx| theme.pretend_that_macos_shows(appearance, cx));
+        theme.update(cx, |theme, cx| {
+            theme.pretend_that_macos_shows(appearance, cx)
+        });
         cx.run_until_parked();
         theme.read_with(cx, |theme, _| theme.colors().clone())
     };
     let dark = pretend(Appearance::Dark, cx);
     setup.use_layout_with(&["main"], cx);
     let shell = setup.fake.newest();
-    assert_eq!(cx.update(|_, cx| shell.read(cx).colors.background), dark.background);
+    assert_eq!(
+        cx.update(|_, cx| shell.read(cx).colors.background),
+        dark.background
+    );
     let light = pretend(Appearance::Light, cx);
     assert_ne!(light.background, dark.background);
     let colors = cx.update(|_, cx| shell.read(cx).colors);

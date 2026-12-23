@@ -36,6 +36,7 @@ use crate::{
     storage::Storage,
     styled_components_for_mods::make_components_for_mods,
     tab_saver::TabSaver,
+    terminals::{TerminalEngine, Terminals},
     theme::Theme,
     window_picture::take_picture_of_window,
 };
@@ -50,6 +51,7 @@ use gpui::{
 };
 use std::{
     cell::{Cell, OnceCell},
+    path::PathBuf,
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -95,6 +97,12 @@ pub struct OutsideWorld {
     pub links_from_other_apps: UnboundedReceiver<String>,
     /// For the action `browser.makeDefaultBrowser`.
     pub make_default_browser: MakeDefaultBrowser,
+    /// Draws terminals and runs their shells.
+    pub terminal_engine: Box<dyn TerminalEngine>,
+    /// Where each shell's start script is, until the shell has started. Only you can open it.
+    pub folder_of_terminal_start_scripts: PathBuf,
+    /// Where shells start.
+    pub home_folder: PathBuf,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -224,6 +232,9 @@ fn connect_boxes(
         notice_about_last_run,
         links_from_other_apps,
         make_default_browser,
+        terminal_engine,
+        folder_of_terminal_start_scripts,
+        home_folder,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -343,6 +354,32 @@ fn connect_boxes(
         let (browser, problems) = (browser.clone(), problems.clone());
         let (theme, installed_mods) = (theme.clone(), installed_mods.clone());
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
+    });
+    let terminals = Terminals::new(
+        terminal_engine,
+        folder_of_terminal_start_scripts,
+        home_folder,
+        theme.clone(),
+        problems.clone(),
+        cx,
+    );
+    let (started, shown) = (terminals.downgrade(), terminals.downgrade());
+    window_layout.update(cx, |layout, _| {
+        layout.get_views_of_terminals_from(
+            move |ids, window, cx| {
+                let start = |terminals: &mut Terminals, cx: &mut Context<Terminals>| {
+                    terminals.use_terminals_with_ids(ids, window, cx)
+                };
+                started.update(cx, start).unwrap_or_default()
+            },
+            move |ids, cx| {
+                shown
+                    .update(cx, |terminals, cx| {
+                        terminals.note_terminals_on_screen(ids, cx)
+                    })
+                    .ok();
+            },
+        );
     });
     // The actions box needs the mods, so it comes later than what they can call.
     let actions_for_mods: Rc<OnceCell<Weak<Actions>>> = Rc::default();
@@ -518,6 +555,7 @@ fn connect_boxes(
         data_mods.clone(),
         mod_runtime.clone(),
         window_layout.clone(),
+        terminals,
         mod_finder.clone(),
         window.window_handle(),
         make_default_browser,
@@ -876,6 +914,8 @@ mod tests_of_system_traffic_light_buttons;
 #[cfg(test)]
 mod tests_of_tab_pages;
 #[cfg(test)]
+mod tests_of_terminals;
+#[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]
 mod tests_of_unloading_tabs;
@@ -895,6 +935,7 @@ mod tests {
         styled_components_for_mods,
         tabs::{Certificate, CertificateProblem, TabId},
         temporary_folder::TemporaryFolder,
+        terminals::fake_terminal_engine::FakeTerminals,
         theme::Appearance,
     };
     use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -932,6 +973,8 @@ mod tests {
         pub(super) links_from_other_apps: UnboundedSender<String>,
         /// How many times the browser asked macOS to become the default browser.
         pub(super) asked_to_become_default_browser: Rc<Cell<usize>>,
+        /// Stands in for Ghostty and shells.
+        pub(super) terminals: FakeTerminals,
     }
 
     /// Opens a browser with the usual mods and layout of tests and, if there is one, your own
@@ -1042,6 +1085,7 @@ mod tests {
             memory_levels: memory_level_sender,
             links_from_other_apps: link_sender,
             asked_to_become_default_browser: Rc::default(),
+            terminals: FakeTerminals::default(),
             web,
             questions: sender,
             folder,
@@ -1115,6 +1159,9 @@ mod tests {
             asked.set(asked.get() + 1);
             futures::FutureExt::boxed_local(futures::future::ready(Ok::<(), String>(())))
         };
+        let terminals = setup.terminals.clone();
+        let folder_of_start_scripts = setup.folder.path().join("data/terminal-start-scripts");
+        let home_folder = setup.folder.path().join("home");
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
@@ -1137,6 +1184,9 @@ mod tests {
                 notice_about_last_run,
                 links_from_other_apps,
                 make_default_browser: Rc::new(make_default_browser),
+                terminal_engine: terminals.engine(),
+                folder_of_terminal_start_scripts: folder_of_start_scripts,
+                home_folder,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });

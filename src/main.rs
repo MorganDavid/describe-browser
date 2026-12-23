@@ -119,6 +119,7 @@ fn main() -> ExitCode {
             return ExitCode::from(COULD_NOT_TELL);
         }
     };
+    let folder_of_terminal_start_scripts = data_folder.join("terminal-start-scripts");
     let folders_for_downloads = FoldersForDownloads {
         // `data_folder` has checked that there is one.
         home: std::env::home_dir().unwrap_or_default(),
@@ -196,6 +197,9 @@ fn main() -> ExitCode {
                 make_default_browser: Rc::new(
                     default_browser::ask_macos_to_make_this_app_the_default_browser,
                 ),
+                terminal_engine: Box::new(terminals::GhosttyEngine),
+                folder_of_terminal_start_scripts,
+                home_folder: std::env::home_dir().unwrap_or_default(),
             };
             let report_problem = |problem: &str| eprintln!("{problem}");
             fill_window(outside_world, report_problem, window, cx)

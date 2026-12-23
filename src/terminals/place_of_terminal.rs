@@ -243,9 +243,12 @@ impl Render for PlaceOfTerminal {
                     this.give_keyboard(window, cx);
                 }
             }))
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| {
-                window.focus(&this.focus, cx);
-            }))
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    window.focus(&this.focus, cx);
+                }),
+            )
             .child(message)
     }
 }

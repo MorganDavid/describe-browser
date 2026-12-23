@@ -16,6 +16,7 @@
       { "mod": "config-images-panel", "size": 48 },
       { "mod": "redraw-counter-panel", "size": 48 },
       { "mod": "checklist-panel" },
+      { "terminalId": "main", "size": 160 },
       { "mod": "hook-log-panel", "size": 240 }
     ] }
   ],
@@ -43,6 +44,7 @@
       { "title": "Show the Search Box…", "action": "pretend-search-box.openFloatingPanel" },
       { "title": "Show the Theme Switch…", "action": "theme-toggle-panel.openFloatingPanel" },
       { "title": "Show the Action Buttons", "action": "run-actions-panel.showPanel" },
+      { "title": "Show or Hide the Terminal", "action": "terminal.showOrHidePanel", "arguments": { "terminalId": "main" } },
       { "title": "Open the Counter in a Tab", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://counter-page" } }
     ]
   }

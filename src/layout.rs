@@ -11,7 +11,8 @@ mod system_traffic_light_buttons;
 mod where_mouse_is;
 
 pub use layout_file::{
-    ChosenLayout, EdgeOfWindow, MenuItem, MenuItems, Panel, WhatIsBeside, choose_layout,
+    ChosenLayout, DockedEntryToFind, EdgeOfWindow, MenuItem, MenuItems, Panel, WhatIsBeside,
+    choose_layout,
 };
 
 /// Where a panel is. A docked one has what is beside it at each edge: `None` at the edge of the
@@ -62,7 +63,13 @@ use gpui::{
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
-use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    path::PathBuf,
+    rc::Rc,
+};
 use system_traffic_light_buttons::SystemTrafficLightButtons;
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -105,6 +112,14 @@ pub struct WindowLayout {
     file_in_use: Option<PathBuf>,
     /// By the ID of each mod's panel. Hidden panels have one too.
     mod_views: HashMap<String, AnyView>,
+    /// By the ID of each terminal in a row or column, hidden or not.
+    terminal_views: HashMap<String, AnyView>,
+    /// `None` until someone makes them.
+    get_views_of_terminals: Option<GetViewsOfTerminals>,
+    /// `None` until someone wants to know.
+    tell_terminals_on_screen: Option<TellTerminalsOnScreen>,
+    /// Those drawn while the window is drawn now.
+    terminals_drawn: RefCell<BTreeSet<String>>,
     /// How long each entry was when it was last drawn.
     drawn_lengths: Rc<RefCell<HashMap<EntryIndex, Pixels>>>,
     line_drag: Option<LineDrag>,
@@ -181,6 +196,11 @@ pub enum KeysLetGo {
     /// Another app, or nothing, has the keyboard now. Keys let go meanwhile are never heard.
     WindowLostTheKeyboard,
 }
+/// Gets the ID of every terminal in the layout that is used now, and gives a view for each.
+type GetViewsOfTerminals =
+    Box<dyn Fn(&[String], &mut Window, &mut App) -> HashMap<String, AnyView>>;
+/// Told each time the window is drawn, before what is in it is placed, which terminals are in it.
+type TellTerminalsOnScreen = Box<dyn Fn(&BTreeSet<String>, &mut App)>;
 /// Gets the ID of a panel.
 type AskForOpenPopover = Box<dyn Fn(&str, &App) -> bool>;
 type ClosePanel = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -277,6 +297,10 @@ impl WindowLayout {
             tree: LayoutTree::with_only_pages(),
             file_in_use: None,
             mod_views: HashMap::new(),
+            terminal_views: HashMap::new(),
+            get_views_of_terminals: None,
+            tell_terminals_on_screen: None,
+            terminals_drawn: RefCell::default(),
             drawn_lengths: Rc::default(),
             line_drag: None,
             open_floating_panels: Vec::new(),
@@ -313,6 +337,19 @@ impl WindowLayout {
     /// keyboard, because then the rest is never heard.
     pub fn when_keys_are_let_go(&mut self, hear: impl Fn(KeysLetGo, &mut App) + 'static) {
         self.hear_keys_let_go = Some(Rc::new(hear));
+    }
+
+    /// `get` gives a view for each terminal of a layout, by its ID, each time a layout is used.
+    /// The same ID should be the same terminal. `tell` hears each time the window is drawn which
+    /// of them are in it, before they are placed. A terminal draws over everything, so one that
+    /// isn't in the window must be hidden.
+    pub fn get_views_of_terminals_from(
+        &mut self,
+        get: impl Fn(&[String], &mut Window, &mut App) -> HashMap<String, AnyView> + 'static,
+        tell: impl Fn(&BTreeSet<String>, &mut App) + 'static,
+    ) {
+        self.get_views_of_terminals = Some(Box::new(get));
+        self.tell_terminals_on_screen = Some(Box::new(tell));
     }
 
     /// Asks this whether the mod in a panel shows something in front of everything else, also
@@ -430,22 +467,26 @@ impl WindowLayout {
         self.tree.has_docked_panel(mod_id)
     }
 
-    /// Hides the docked panel with this mod, or shows it if it is hidden. Everything else
-    /// takes the space, and the panel slides over that. Its view is kept, and so is its size. This lasts until
-    /// [`Self::set_layout`]. One that only shows at its edge now is docked. Returns whether
-    /// there is one.
-    pub fn show_or_hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
-        let panel = self.tree.find_docked_panel(mod_id);
+    /// Hides the docked panel with this mod or terminal, or shows it if it is hidden. Everything
+    /// else takes the space, and the panel slides over that. Its view is kept, and so is its
+    /// size. This lasts until [`Self::set_layout`]. One that only shows at its edge now is
+    /// docked. Returns whether there is one.
+    pub fn show_or_hide_docked_panel(
+        &mut self,
+        wanted: DockedEntryToFind,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let panel = self.tree.find_docked_entry(wanted);
         if panel.is_some_and(|panel| self.is_docked_or_will_be(panel)) {
-            return self.hide_docked_panel(mod_id, cx);
+            return self.hide_docked_panel(wanted, cx);
         }
-        self.show_docked_panel(mod_id, cx)
+        self.show_docked_panel(wanted, cx)
     }
 
-    /// Shows the docked panel with this mod, if it is hidden. One that only shows at its edge
-    /// now is docked. Returns whether there is one.
-    pub fn show_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
-        let panel = self.tree.find_docked_panel(mod_id);
+    /// Shows the docked panel with this mod or terminal, if it is hidden. One that only shows at
+    /// its edge now is docked. Returns whether there is one.
+    pub fn show_docked_panel(&mut self, wanted: DockedEntryToFind, cx: &mut Context<Self>) -> bool {
+        let panel = self.tree.find_docked_entry(wanted);
         if let Some(panel) = panel {
             self.slide_docked_panel_in(panel, cx);
         }
@@ -453,11 +494,11 @@ impl WindowLayout {
         panel.is_some()
     }
 
-    /// Hides the docked panel with this mod, if it is on screen. Its view is kept, and so is
-    /// its size. It doesn't show at its edge until the mouse has been elsewhere. Returns
-    /// whether there is one.
-    pub fn hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
-        let panel = self.tree.find_docked_panel(mod_id);
+    /// Hides the docked panel with this mod or terminal, if it is on screen. Its view is kept,
+    /// and so is its size. It doesn't show at its edge until the mouse has been elsewhere.
+    /// Returns whether there is one.
+    pub fn hide_docked_panel(&mut self, wanted: DockedEntryToFind, cx: &mut Context<Self>) -> bool {
+        let panel = self.tree.find_docked_entry(wanted);
         if let Some(panel) = panel {
             self.slide_panel_out(panel, cx);
         }
@@ -617,8 +658,13 @@ impl WindowLayout {
         &mut self,
         layout: ChosenLayout,
         new_views: HashMap<String, AnyView>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let terminal_ids = layout.tree.terminal_ids();
+        if let Some(get) = &self.get_views_of_terminals {
+            self.terminal_views = get(&terminal_ids, window, cx);
+        }
         self.tree = layout.tree;
         self.file_in_use = layout.file;
         self.mod_views.extend(new_views);
@@ -877,6 +923,14 @@ impl WindowLayout {
                 .render_panel(panel, cx)
                 .on_any_mouse_down(cx.listener(Self::stop_typing_after_press_on_blank_part))
                 .into_any_element(),
+            Shows::Terminal(id) => {
+                self.terminals_drawn.borrow_mut().insert(id.clone());
+                div()
+                    .size_full()
+                    .debug_selector(|| format!("terminal place {id}"))
+                    .children(self.terminal_views.get(id).cloned())
+                    .into_any_element()
+            }
             Shows::Pages => self.render_pages_below_messages(cx).into_any_element(),
         }
     }
@@ -1559,6 +1613,7 @@ impl Render for WindowLayout {
         self.follow_slides(window, cx);
         self.tell_mods_what_changed_in_the_window(window.is_fullscreen(), cx);
         self.system_traffic_light_buttons.forget_panels_drawn();
+        self.terminals_drawn.borrow_mut().clear();
         let root = self.tree.root;
         let entry = self
             .tree
@@ -1571,6 +1626,10 @@ impl Render for WindowLayout {
         self.area_with_messages.set(None);
         let (floating_panels_over_page_area, floating_panels) =
             self.render_floating_panels(window, cx);
+        // Now, because the terminals are placed after this, in the same frame.
+        if let Some(tell) = &self.tell_terminals_on_screen {
+            tell(&self.terminals_drawn.borrow(), cx);
+        }
         let render_messages = |cx: &App| self.render_messages_about_the_browser(cx);
         let messages_over_panels_over_pages =
             self.render_messages_over_panels_over_pages(render_messages(cx));
@@ -1674,7 +1733,7 @@ mod tests {
             let theme = cx.new(|cx| Theme::new(window, cx));
             let installed = cx.new(|_| InstalledMods::default());
             let mut view = WindowLayout::new(browser, problems, theme, installed, window, cx);
-            show_layout(&mut view, layout, cx);
+            show_layout(&mut view, layout, window, cx);
             open_tab(&mut view, window, cx);
             view
         });
@@ -1712,6 +1771,7 @@ mod tests {
     fn show_layout(
         view: &mut WindowLayout,
         layout: ChosenLayout,
+        window: &mut Window,
         cx: &mut Context<WindowLayout>,
     ) -> usize {
         let panels = view.panels_to_fill(&layout);
@@ -1719,7 +1779,7 @@ mod tests {
             .iter()
             .map(|panel| (panel.id.clone(), cx.new(|_| RedrawCounter(0)).into()))
             .collect();
-        view.set_layout(layout, views, cx);
+        view.set_layout(layout, views, window, cx);
         panels.len()
     }
 
@@ -2243,7 +2303,9 @@ mod tests {
     }
 
     fn show_or_hide(view: &Entity<WindowLayout>, mod_id: &str, cx: &mut VisualTestContext) {
-        assert!(view.update(cx, |view, cx| view.show_or_hide_docked_panel(mod_id, cx)));
+        assert!(view.update(cx, |view, cx| {
+            view.show_or_hide_docked_panel(DockedEntryToFind::WithMod(mod_id), cx)
+        }));
         cx.run_until_parked();
     }
 
@@ -2302,8 +2364,8 @@ mod tests {
                 view.mod_views.get("left").unwrap().entity_id(),
                 view_of_left
             );
-            assert!(!view.show_or_hide_docked_panel("not there", cx));
-            assert!(!view.show_docked_panel("not there", cx));
+            assert!(!view.show_or_hide_docked_panel(DockedEntryToFind::WithMod("not there"), cx));
+            assert!(!view.show_docked_panel(DockedEntryToFind::WithMod("not there"), cx));
         });
     }
 
@@ -2321,17 +2383,21 @@ mod tests {
         assert!(cx.debug_bounds("panel second").is_none());
         assert!(cx.debug_bounds("panel first").is_some());
         // Showing one that is on screen changes nothing.
-        view.update(cx, |view, cx| assert!(view.show_docked_panel("first", cx)));
+        view.update(cx, |view, cx| {
+            assert!(view.show_docked_panel(DockedEntryToFind::WithMod("first"), cx))
+        });
         cx.run_until_parked();
         assert!(cx.debug_bounds("panel first").is_some());
         // And hiding a hidden one.
         for _ in 0..2 {
-            view.update(cx, |view, cx| assert!(view.hide_docked_panel("first", cx)));
+            view.update(cx, |view, cx| {
+                assert!(view.hide_docked_panel(DockedEntryToFind::WithMod("first"), cx))
+            });
             cx.run_until_parked();
             assert!(cx.debug_bounds("panel first").is_none());
         }
         view.update(cx, |view, cx| {
-            assert!(!view.hide_docked_panel("not there", cx));
+            assert!(!view.hide_docked_panel(DockedEntryToFind::WithMod("not there"), cx));
         });
     }
 
@@ -2364,7 +2430,8 @@ mod tests {
         ] }"#;
         let change_to = |layout: &str, cx: &mut VisualTestContext| {
             let layout = understand(layout);
-            let filled = view.update(cx, |view, cx| show_layout(view, layout, cx));
+            let filled =
+                view.update_in(cx, |view, window, cx| show_layout(view, layout, window, cx));
             cx.run_until_parked();
             filled
         };
@@ -2453,8 +2520,8 @@ mod tests {
         assert_eq!(pages_below.bottom(), pages.bottom());
 
         // Without pages, it must still be seen.
-        view.update(cx, |view, cx| {
-            show_layout(view, understand(r#"{ "mod": "panel" }"#), cx);
+        view.update_in(cx, |view, window, cx| {
+            show_layout(view, understand(r#"{ "mod": "panel" }"#), window, cx);
             cx.notify();
         });
         cx.run_until_parked();
@@ -2684,7 +2751,9 @@ mod tests {
         wait(200, cx);
         assert_eq!(bounds_of(PEEKING, cx), panel);
         // One that was only peeking, with the mouse at the edge, which must leave that first.
-        view.update(cx, |view, cx| assert!(view.hide_docked_panel("panel", cx)));
+        view.update(cx, |view, cx| {
+            assert!(view.hide_docked_panel(DockedEntryToFind::WithMod("panel"), cx))
+        });
         wait(200, cx);
         hover(AT_LEFT_EDGE, cx);
         wait(200, cx);
@@ -2823,8 +2892,8 @@ mod tests {
         wait(200, cx);
         assert!(cx.debug_bounds(PEEKING).is_some());
         // So does a new layout.
-        view.update(cx, |view, cx| {
-            show_layout(view, understand(HIDDEN_PANEL_AND_PAGES), cx);
+        view.update_in(cx, |view, window, cx| {
+            show_layout(view, understand(HIDDEN_PANEL_AND_PAGES), window, cx);
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds(PEEKING).is_none());
@@ -2895,7 +2964,9 @@ mod tests {
         // An action still hides it, and the floating panel stays open.
         peek(cx);
         open_floating(&view, "box", cx);
-        view.update(cx, |view, cx| assert!(view.hide_docked_panel("panel", cx)));
+        view.update(cx, |view, cx| {
+            assert!(view.hide_docked_panel(DockedEntryToFind::WithMod("panel"), cx))
+        });
         wait(1000, cx);
         assert!(cx.debug_bounds(PEEKING).is_none());
         assert!(cx.debug_bounds("floating panel").is_some());

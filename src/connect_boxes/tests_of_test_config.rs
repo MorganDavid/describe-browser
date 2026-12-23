@@ -1707,6 +1707,10 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
             let copied = cx.update(|_, cx| cx.read_from_clipboard()?.text());
             assert_eq!(copied.as_deref(), Some(address));
         }
+        "cmd-j" => {
+            let shell = setup.terminals.newest();
+            assert!(super::tests_of_terminals::has_keyboard(&shell, cx));
+        }
         "cmd-s" => assert!(cx.debug_bounds("panel vertical-tabs").is_none()),
         "cmd-shift-b" => assert!(cx.debug_bounds("panel address-bar").is_none()),
         "cmd-=" | "cmd-+" => assert_eq!(asked_of_page(), ["zoom 1.1"]),

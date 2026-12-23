@@ -7,7 +7,9 @@ use std::{
     ffi::CStr,
     fs,
     io::Write as _,
-    os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _},
+    os::unix::fs::{
+        DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+    },
     path::{Path, PathBuf},
 };
 
@@ -34,7 +36,9 @@ impl Secret {
                 std::io::Error::last_os_error()
             ));
         }
-        Ok(Self(bytes.iter().map(|byte| format!("{byte:02x}")).collect()))
+        Ok(Self(
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+        ))
     }
 
     pub fn as_text(&self) -> &str {
@@ -44,7 +48,10 @@ impl Secret {
     /// Takes as long whatever the text is, so that the time doesn't tell how much was right.
     pub fn is_the_same_as(&self, text: &str) -> bool {
         let (ours, theirs) = (self.0.as_bytes(), text.as_bytes());
-        let differences = ours.iter().zip(theirs).fold(0, |all, (one, other)| all | (one ^ other));
+        let differences = ours
+            .iter()
+            .zip(theirs)
+            .fold(0, |all, (one, other)| all | (one ^ other));
         ours.len() == theirs.len() && differences == 0
     }
 }
@@ -117,7 +124,9 @@ impl FolderOfStartScripts {
     pub fn write_start_script(&self, secret: &Secret) -> Result<WrittenStartScript, String> {
         self.make_sure_only_you_can_open_the_folder()?;
         let name = Secret::make_fresh_secret_from_the_randomness_of_the_system()?;
-        let path = self.folder.join(format!("start-{}.sh", &name.as_text()[..16]));
+        let path = self
+            .folder
+            .join(format!("start-{}.sh", &name.as_text()[..16]));
         let shell = find_login_shell_of_the_user();
         let name_of_shell = shell.rsplit('/').next().unwrap_or("zsh");
         let quoted_path = quote_for_bash(&path.to_string_lossy());
@@ -202,13 +211,22 @@ mod tests {
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
         let script = folder.write_start_script(&secret).unwrap();
         let text = fs::read_to_string(&script.path).unwrap();
-        assert!(text.contains(&format!("export DESCRIBE_TERMINAL_SECRET={}\n", secret.as_text())));
+        assert!(text.contains(&format!(
+            "export DESCRIBE_TERMINAL_SECRET={}\n",
+            secret.as_text()
+        )));
         assert!(text.contains("/bin/rm -f -- '"));
         let shell = find_login_shell_of_the_user();
         let name = shell.rsplit('/').next().unwrap();
-        assert!(text.ends_with(&format!("exec -a '-{name}' '{shell}'\n")), "{text}");
+        assert!(
+            text.ends_with(&format!("exec -a '-{name}' '{shell}'\n")),
+            "{text}"
+        );
         assert!(!script.command.contains(secret.as_text()));
-        assert_eq!(script.command, format!("/bin/bash '{}'", script.path.display()));
+        assert_eq!(
+            script.command,
+            format!("/bin/bash '{}'", script.path.display())
+        );
         let mode = |path: &Path| fs::metadata(path).unwrap().mode() & 0o777;
         assert_eq!(mode(&script.path), 0o600);
         assert_eq!(mode(folder.folder()), 0o700);

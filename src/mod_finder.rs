@@ -83,6 +83,8 @@ const TEMPLATE_THAT_RUNS_WITHOUT_A_CONFIG: &str = "horizontal-tabs";
 /// The browser's own actions start with this, such as in `shortcuts.json`. So no mod can
 /// have it as its name.
 pub const NAME_OF_THE_BROWSER: &str = "browser";
+/// What the actions of terminals in the layout start with, such as `terminal.giveKeyboard`.
+pub const NAME_OF_TERMINALS: &str = "terminal";
 
 /// A config has `mods/`, `themes/`, `shortcuts.json`, `layout.json` and `config.json`. The app's
 /// folder has the first three, for every config, and `templates/`, which are configs. Every clone
@@ -706,7 +708,7 @@ impl ModFinder {
         if !is_mod_name(mod_id) {
             bail!("not a mod's name. It should be the name of a folder in \"mods\"");
         }
-        if mod_id == NAME_OF_THE_BROWSER {
+        if mod_id == NAME_OF_THE_BROWSER || mod_id == NAME_OF_TERMINALS {
             bail!(
                 "no mod can be called \"{mod_id}\", because the browser's own actions start with \
                  that. Give its folder another name"

@@ -5,6 +5,12 @@ set -eu
 started_in=$PWD
 cd "$(dirname "$0")"
 
+# Ghostty, which draws the terminals, is built with Zig the first time.
+if ! command -v zig >/dev/null 2>&1 && [ -z "${ZIG-}" ]; then
+    echo "Describe needs Zig 0.17 to build its terminals: brew install zig" >&2
+    exit 1
+fi
+
 profile=debug
 if [ "${1-}" = --release ]; then
     profile=release

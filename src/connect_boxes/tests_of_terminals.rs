@@ -1,0 +1,238 @@
+//! Terminals in `layout.json`, all the way round, with Ghostty and shells faked. See
+//! plans/39-terminals-plan.md.
+
+use super::{tests::*, tests_of_test_config::watch_for};
+use crate::{temporary_folder::TemporaryFolder, terminals::fake_terminal_engine::FakeShell};
+use gpui::{Focusable as _, TestAppContext, VisualTestContext};
+
+/// The usual layout of tests, with a terminal at the right.
+pub(super) const TERMINAL_AT_THE_RIGHT: &str = r#"{ "row": [
+  { "mod": "vertical-tabs", "size": 240 },
+  { "column": [{ "mod": "address-bar", "size": 44, "resizable": false }, { "pages": true }] },
+  { "terminalId": "main", "size": 300 }
+] }"#;
+
+/// Gives the keyboard to the terminal, and shows or hides it.
+pub(super) const SHORTCUTS_OF_TERMINALS: &str = r#"{
+  "cmd-j": { "action": "terminal.giveKeyboard", "arguments": { "terminalId": "main" } },
+  "cmd-k": { "action": "terminal.showOrHidePanel", "arguments": { "terminalId": "main" } },
+  "cmd-n": "tab-opener.openNewTab",
+  "cmd-f": null
+}"#;
+/// Cmd+F needs a box that these layouts don't have.
+pub(super) const NO_SHORTCUTS: &str = r#"{ "cmd-f": null }"#;
+
+pub(super) fn open_with_layout_and_shortcuts<'a>(
+    layout: &str,
+    shortcuts: &str,
+    cx: &'a mut TestAppContext,
+) -> (Setup, &'a mut VisualTestContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", layout);
+    folder.write("setup/configs/test/shortcuts.json", shortcuts);
+    open_in(folder, cx)
+}
+
+fn save_layout(setup: &Setup, layout: &str, cx: &mut VisualTestContext) {
+    setup.folder.write("setup/configs/test/layout.json", layout);
+    wait_until_saves_are_noticed(cx);
+}
+
+pub(super) fn is_shown(shell: &FakeShell, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| shell.read(cx).is_shown)
+}
+
+pub(super) fn has_keyboard(shell: &FakeShell, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| shell.state.read(cx).focus_handle(cx).is_focused(window))
+}
+
+#[gpui::test]
+fn a_terminal_in_a_row_keeps_its_shell_while_the_layout_changes(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_layout_and_shortcuts(TERMINAL_AT_THE_RIGHT, NO_SHORTCUTS, cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert_eq!(setup.terminals.count(), 1);
+    let shell = setup.terminals.newest();
+    assert!(is_shown(&shell, cx));
+    let terminal = bounds_of("terminal main", cx);
+    let pages = bounds_of("pages", cx);
+    assert_eq!(f32::from(terminal.size.width), 300.);
+    assert!(terminal.left() >= pages.right());
+
+    // Moved to the left, and narrower: the same shell.
+    save_layout(
+        &setup,
+        r#"{ "row": [{ "terminalId": "main", "size": 200, "min": 100 }, { "pages": true }] }"#,
+        cx,
+    );
+    assert_eq!(setup.terminals.count(), 1);
+    assert!(shell.is_kept());
+    let terminal = bounds_of("terminal main", cx);
+    assert_eq!(f32::from(terminal.left()), 0.);
+    assert_eq!(f32::from(terminal.size.width), 200.);
+
+    // Another ID is another terminal.
+    save_layout(
+        &setup,
+        r#"{ "row": [{ "terminalId": "other" }, { "pages": true }] }"#,
+        cx,
+    );
+    assert_eq!(setup.terminals.count(), 2);
+    assert!(!shell.is_kept(), "the shell of \"main\" ended");
+    save_layout(&setup, r#"{ "pages": true }"#, cx);
+    assert_eq!(setup.terminals.count_kept(), 0);
+    assert!(cx.debug_bounds("terminal other").is_none());
+}
+
+#[gpui::test]
+fn a_hidden_terminal_keeps_its_shell_and_comes_with_its_actions(cx: &mut TestAppContext) {
+    let hidden = TERMINAL_AT_THE_RIGHT.replace("\"size\": 300", "\"size\": 300, \"hidden\": true");
+    let (setup, cx) = open_with_layout_and_shortcuts(&hidden, SHORTCUTS_OF_TERMINALS, cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    let shell = setup.terminals.newest();
+    assert!(!is_shown(&shell, cx), "it starts hidden, and isn't drawn");
+    assert!(cx.debug_bounds("terminal main").is_none());
+
+    press_keys("cmd-j", cx);
+    stop_motion(cx);
+    assert!(is_shown(&shell, cx));
+    assert!(has_keyboard(&shell, cx));
+    assert!(cx.debug_bounds("terminal main").is_some());
+
+    press_keys("cmd-k", cx);
+    stop_motion(cx);
+    assert!(!is_shown(&shell, cx));
+    assert!(shell.is_kept(), "hidden isn't ended");
+    assert!(cx.debug_bounds("terminal main").is_none());
+    press_keys("cmd-k", cx);
+    stop_motion(cx);
+    assert!(is_shown(&shell, cx));
+    assert_eq!(setup.terminals.count(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_terminal_that_shows_at_its_edge_is_shown_while_it_slides_in(cx: &mut TestAppContext) {
+    let hidden = TERMINAL_AT_THE_RIGHT.replace(
+        "\"size\": 300",
+        "\"size\": 300, \"hidden\": true, \"autoShowOnHoverIfHidden\": true",
+    );
+    let (setup, cx) = open_with_layout_and_shortcuts(&hidden, NO_SHORTCUTS, cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    let shell = setup.terminals.newest();
+    assert!(!is_shown(&shell, cx));
+    cx.update(|window, _| window.activate_window());
+    let width = cx.update(|window, _| f32::from(window.viewport_size().width));
+    let hover = |x: f32, cx: &mut VisualTestContext| {
+        let at = gpui::point(gpui::px(x), gpui::px(400.));
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+        cx.run_until_parked();
+    };
+    hover(400., cx);
+    hover(width - 2., cx);
+    watch_for(224, cx);
+    assert!(is_shown(&shell, cx));
+}
+
+#[gpui::test]
+fn actions_of_terminals_say_what_is_wrong(cx: &mut TestAppContext) {
+    let shortcuts = r#"{
+      "cmd-j": "terminal.giveKeyboard",
+      "cmd-k": { "action": "terminal.giveKeyboard", "arguments": { "terminalId": "mian" } },
+      "cmd-m": { "action": "terminal.typeInto", "arguments": { "terminalId": "main" } },
+      "cmd-f": null
+    }"#;
+    let (setup, cx) = open_with_layout_and_shortcuts(TERMINAL_AT_THE_RIGHT, shortcuts, cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(
+        text.contains("terminal.giveKeyboard must be told something"),
+        "{text}"
+    );
+    assert!(
+        text.contains("a terminal has no action \"typeInto\". It has: giveKeyboard, showOrHidePanel, showPanel, hidePanel"),
+        "{text}"
+    );
+    press_keys("cmd-k", cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(
+        text.contains("there is no terminal \"mian\" in layout.json. It has \"main\""),
+        "{text}"
+    );
+}
+
+#[gpui::test]
+fn mistakes_with_terminals_in_the_layout_are_explained(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_layout_and_shortcuts(TERMINAL_AT_THE_RIGHT, NO_SHORTCUTS, cx);
+    for (layout, expected) in [
+        (
+            r#"{ "row": [{ "pages": true }], "floating": [{ "terminalId": "main" }] }"#,
+            "a terminal can't float",
+        ),
+        (
+            r#"{ "row": [{ "pages": true }, { "terminalId": "main" }, { "terminalId": "main" }] }"#,
+            "two entries have the terminalId \"main\"",
+        ),
+        (
+            r#"{ "row": [{ "pages": true }, { "terminalId": " " }] }"#,
+            "\"terminalId\" needs a name",
+        ),
+        (
+            r#"{ "row": [{ "pages": true }, { "terminalId": "main", "mod": "vertical-tabs" }] }"#,
+            "needs exactly one of \"row\", \"column\", \"mod\", \"pages\" or \"terminalId\"",
+        ),
+    ] {
+        save_layout(&setup, layout, cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains(expected), "{expected}: {text}");
+        // The terminal of the layout before stays.
+        assert!(setup.terminals.newest().is_kept());
+        assert_eq!(setup.terminals.count(), 1);
+    }
+    save_layout(
+        &setup,
+        r#"{ "row": [{ "pages": true }, { "terminalId": "main", "id": "x", "command": "vim" }] }"#,
+        cx,
+    );
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "only warnings: {text}");
+    assert!(
+        text.contains("\"id\" is ignored, because \"terminalId\" names the terminal"),
+        "{text}"
+    );
+    assert!(text.contains("\"command\""), "{text}");
+}
+
+#[gpui::test]
+fn a_shell_that_can_not_start_is_in_the_problems(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    folder.write("setup/configs/test/shortcuts.json", NO_SHORTCUTS);
+    let (setup, cx) = open_in(folder, cx);
+    setup
+        .terminals
+        .next_start_fails_with
+        .replace(Some("no Metal".into()));
+    save_layout(&setup, &TERMINAL_AT_THE_RIGHT.replace("main", "other"), cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(
+        text.contains("The terminal \"other\" couldn't start your shell: no Metal"),
+        "{text}"
+    );
+    let message = bounds_of("terminal other", cx);
+    click(message.center(), cx);
+    press_keys("enter", cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn no_mod_can_be_called_terminal(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_mod_in(&folder, "terminal", &test_mod("", ""));
+    folder.write(
+        "setup/configs/test/layout.json",
+        r#"{ "row": [{ "mod": "terminal" }, { "pages": true }] }"#,
+    );
+    let (setup, cx) = open_in(folder, cx);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(text.contains("no mod can be called \"terminal\""), "{text}");
+}

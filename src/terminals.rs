@@ -13,7 +13,6 @@ mod place_of_terminal;
 mod start_scripts;
 
 pub use ghostty_engine::GhosttyEngine;
-pub use start_scripts::NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT;
 
 use crate::{
     problem_list::{About, LoadResult, ProblemList},
@@ -178,11 +177,6 @@ impl Terminals {
         }
     }
 
-    /// Whether it is drawn in the window now.
-    pub fn is_terminal_on_screen(&self, id: &str, cx: &App) -> bool {
-        self.places.get(id).is_some_and(|place| place.read(cx).is_shown())
-    }
-
     /// Gives the keyboard to the terminal with this ID, or to its message if its shell has
     /// ended. Fails if there is no such terminal in the layout.
     pub fn give_keyboard_to_terminal(
@@ -191,7 +185,10 @@ impl Terminals {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        let place = self.places.get(id).ok_or_else(|| self.say_there_is_no_terminal(id))?;
+        let place = self
+            .places
+            .get(id)
+            .ok_or_else(|| self.say_there_is_no_terminal(id))?;
         place.update(cx, |place, cx| place.give_keyboard(window, cx));
         Ok(())
     }
@@ -234,7 +231,9 @@ impl Terminals {
     fn tell_what_is_wrong(&mut self, cx: &mut Context<Self>) {
         let wrong = self.places.iter().filter_map(|(id, place)| {
             let why = place.read(cx).why_the_shell_could_not_start()?;
-            Some(format!("The terminal \"{id}\" couldn't start your shell: {why}"))
+            Some(format!(
+                "The terminal \"{id}\" couldn't start your shell: {why}"
+            ))
         });
         let wrong: Vec<_> = wrong.collect();
         if wrong == self.problems_told {

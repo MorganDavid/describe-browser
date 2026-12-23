@@ -103,7 +103,7 @@ The browser draws no line between panels, or between a panel and the page. A mod
 
 `getPanelPosition()` from `core/panel` says what is beside the panel at each edge, so that the line is on the right side wherever `layout.json` puts it:
 
-- `{ type: "docked", left, right, top, bottom }`. Each is `"pages"`, the ID of another panel, `"several"` for a row or column, or `null` at the edge of the window. Hidden panels are skipped: it is what is on screen. `getPanelPosition({ includeHidden: true })` counts them, as in `layout.json`, such as to show a button for a hidden panel beside it.
+- `{ type: "docked", left, right, top, bottom }`. Each is `"pages"`, the ID of another panel, `"terminal"`, `"several"` for a row or column, or `null` at the edge of the window. Hidden panels are skipped: it is what is on screen. `getPanelPosition({ includeHidden: true })` counts them, as in `layout.json`, such as to show a button for a hidden panel beside it.
   - `canDrag: { left, right, top, bottom }`: whether that edge is on a line that the user can drag now. The line is the panel's own, or that of the row or column it is at the start or end of. False at the edge of the window, beside a hidden panel, while the panel slides in, and where one side of the line isn't `resizable`.
 - `{ type: "floating" }` or `{ type: "inTab" }`, which have no lines.
 

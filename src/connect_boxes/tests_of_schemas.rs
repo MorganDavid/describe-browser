@@ -121,6 +121,8 @@ fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
                 "position": "topRight", "closeOnClickOutside": false, "id": "a" }),
             ),
             floating(json!({ "mod": "search-box", "frameless": true })),
+            entry(json!({ "terminalId": "main", "size": 300, "hidden": true,
+                "autoShowOnHoverIfHidden": true })),
             menu_item(json!({ "title": "New Tab", "action": "tab-opener.openNewTab" })),
             menu_item(
                 json!({ "title": "Open", "action": "tab-opener.openTypedText",
@@ -139,6 +141,10 @@ fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
             entry(json!({ "mod": "vertical-tabs", "floating": [] })),
             entry(json!({ "mod": "vertical-tabs", "autoShowOnHoverIfHidden": "yes" })),
             entry(json!({ "row": [{ "mod": "vertical-tabs" }], "autoShowOnHoverIfHidden": true })),
+            entry(json!({ "terminalId": "" })),
+            entry(json!({ "terminalId": "main", "mod": "vertical-tabs" })),
+            entry(json!({ "terminalId": "main", "command": "vim" })),
+            floating(json!({ "terminalId": "main", "width": 380, "height": 480 })),
             floating(json!({ "mod": "downloads-list" })),
             floating(json!({ "mod": "downloads-list", "width": 380 })),
             floating(json!({ "mod": "downloads-list", "width": 0, "height": 480 })),
@@ -161,6 +167,7 @@ fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
             // Two with one ID.
             json!({ "row": [{ "mod": "vertical-tabs" }, { "mod": "vertical-tabs" }, { "pages": true }] }),
             json!({ "row": [{ "pages": true }, { "pages": true }] }),
+            json!({ "row": [{ "terminalId": "a" }, { "terminalId": "a" }, { "pages": true }] }),
             entry(json!({ "mod": "vertical-tabs", "min": 300, "max": 100 })),
         ],
         bad_for_schema: vec![],

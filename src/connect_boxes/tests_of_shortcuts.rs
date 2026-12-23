@@ -744,7 +744,11 @@ pub(super) fn hold_ctrl_and_press(
     let shown_before_letting_go = setup.find_shown_tab(cx);
     wait_a_moment();
     hold_modifiers(Modifiers::none(), cx);
-    assert_eq!(setup.find_shown_tab(cx), shown_before_letting_go, "letting go");
+    assert_eq!(
+        setup.find_shown_tab(cx),
+        shown_before_letting_go,
+        "letting go"
+    );
     shown_after_each_press
 }
 

@@ -87,7 +87,9 @@ fn shortcuts_act_on_the_page_that_a_mod_draws_over_the_shown_one(cx: &mut TestAp
     assert_eq!(count_reloads(&setup, glanced), 1);
     assert_eq!(count_reloads(&setup, shown), 0);
     setup.web.set_url(shown, "https://shown.example/", cx);
-    setup.web.set_url(glanced, "https://glanced.example/page", cx);
+    setup
+        .web
+        .set_url(glanced, "https://glanced.example/page", cx);
     press_keys("cmd-shift-c", cx);
     cx.run_until_parked();
     let copied = cx.update(|_, cx| cx.read_from_clipboard()?.text());
