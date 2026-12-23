@@ -1,6 +1,6 @@
 # 31. Ready for release: plan
 
-Written on 18 December 2026. **Done:** the licence (step 8), crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` from step 5, all on 19 December 2026 except the licence. HTTP sign-in is left out for now.
+Written on 18 December 2026. **Done:** the licence (step 8), crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` (step 5), all on 19 December 2026 except the licence. Signing and notarising (step 1) is built but not yet tested. **HTTP sign-in is not in this plan:** we aren't doing it.
 
 **The goal: a stranger can download change-browse from describebrowser.com, open it without a warning from macOS, use it every day, install a newer version over it without losing anything, and send us a useful report when it crashes.**
 
@@ -16,17 +16,19 @@ In this document, **tested** means on this Mac, **read** means in Apple's docume
 
 ## The steps
 
-1. [Signing and notarising](#1-signing-and-notarising) (M)
+1. [Signing and notarising](#1-signing-and-notarising) (M, built, not yet tested)
 2. [Installing a new version, and Check for Updates](#2-installing-a-new-version-and-check-for-updates) (S)
 3. [Crash reports and logs](#3-crash-reports-and-logs) (M, done)
 4. [A page when a page fails](#4-a-page-when-a-page-fails) (S, done)
-5. [Sign-in dialogs and `prompt()`](#5-sign-in-dialogs-and-prompt) (M, `prompt()` done, sign-in not built)
+5. [`prompt()`](#5-prompt) (S, done)
 6. [Clearing cookies and site data](#6-clearing-cookies-and-site-data) (S)
 7. [VoiceOver](#7-voiceover) (M, or skip)
 8. [Licence](#8-licence) (done)
 9. [The bundle ID, later](#9-the-bundle-id-later)
 
 ## 1. Signing and notarising
+
+**Built, but not yet tested** (`release.sh`, `make-app.sh`, `macos/entitlements.plist`). It is done when the check under "Done when" below has passed.
 
 ### How it works
 
@@ -147,31 +149,16 @@ Today a page that can't load shows nothing, or the last page. The browser sends 
 
 Everything stays inside the Web box, so no interface changes. **Test:** unit tests that the HTML escapes the address and message, and which errors get the page. A step in `test-config/`: open `http://change-browse-test.invalid` and see the page.
 
-## 5. Sign-in dialogs and `prompt()`
+## 5. `prompt()`
 
-### What HTTP sign-in is
+**Done on 19 December 2026.** HTTP sign-in (a dialog for a name and password when a server answers `401`) was in this step, but we aren't doing it. WebKit keeps answering "no" to it, so such a website shows its "401 Unauthorized" page.
 
-Most websites have a login form in the page. But some ask in the HTTP protocol itself: the server answers `401` with `WWW-Authenticate: Basic`, and **the browser** must show a dialog for a name and password. Home routers, printers, test servers and company intranets do this. Proxies can ask the same way.
+- Before, `runJavaScriptTextInputPanelWithPrompt:` wasn't in `src/web.rs`, so a website's `prompt()` got `null` at once. `alert()` and `confirm()` already worked.
+- A new question in `src/page_questions.rs`: `TypeText { message, default_text, answer: WaitingAnswer<Option<String>> }`.
+- **The dialog is the system's**, as for `alert()`. GPUI's dialogs have no text fields, so it is AppKit's `NSAlert` with a text field, as a sheet on the window, in `src/page_questions/native_text_dialog.rs`. Tests replace it with fake answers.
+- It shows the true host, like every question of a page. One question at a time, and a closed tab answers "no".
 
-WebKit asks the app with `webView:didReceiveAuthenticationChallenge:completionHandler:`. We don't implement it, so WebKit answers "no" by itself, and you only see the server's "401 Unauthorized" page. You can't log in at all (read).
-
-The same method is also asked about the website's certificate (TLS) and client certificates. Those keep WebKit's default answer.
-
-### What we build
-
-**`prompt()` is done (19 December 2026). Sign-in isn't built**: everything about `SignIn` below is still to do.
-
-- **`prompt()`** isn't built either: `runJavaScriptTextInputPanelWithPrompt:` isn't in `src/web.rs`, so a website's `prompt()` gets `null` at once (read). `alert()` and `confirm()` work.
-- Two new questions in `src/page_questions.rs`:
-  - `TypeText { message, default_text, answer: WaitingAnswer<Option<String>> }`, for `prompt()`.
-  - `SignIn { host, realm, sent_without_encryption, answer: WaitingAnswer<Option<(String, String)>> }`. "Sent without encryption" is for `http:` with Basic, where the dialog warns that the password can be read on the way.
-- **The dialog is the system's**, as for `alert()`. GPUI's dialogs have no text fields, so these two use AppKit's `NSAlert` with a text field (or a name field and a password field) as its accessory view, as a sheet on the window. A small part of the Page questions box, `native_text_dialogs.rs`, does this. Testing goes through the same fake answers as the other questions.
-- It shows the true host, like every question of a page.
-- The password is used for this session only (`NSURLCredentialPersistenceForSession`). Saving it in Apple Passwords comes with [plan 28](28-passwords-with-apples-browser-list-plan.md).
-- After 3 wrong tries for the same request, answer "no", so a broken server can't ask forever.
-- One question at a time, and a closed tab answers "no", like the questions that exist.
-
-**Test:** with the fake web engine, both questions arrive and their answers reach the page. A step in `test-config/` for `prompt()`. For sign-in, a checklist step with `https://httpbin.org/basic-auth/user/pass` (needs the internet; the step says so).
+**Test:** with the fake web engine, the question arrives and its answer reaches the page. A step in `test-config/`, "Type an answer for a website".
 
 ## 6. Clearing cookies and site data
 
@@ -235,7 +222,7 @@ If you'd rather have a licence that forces changes to stay open (MPL-2.0 or GPL-
 - **Layout and Menu bar:** a third menu, Help, from `layout.json`.
 - **Core API for mods:** the version of the browser, if we choose that.
 - **Actions → Browser → Web:** `clear_website_data`.
-- **Web → Page questions:** two new questions, `TypeText` (done) and `SignIn`.
+- **Web → Page questions (done):** a new question, `TypeText`.
 - **New box, Logging (done):** owns the log folder. `main.rs` sets it up first, after commands. It copies stderr, so the Mod runtime is unchanged. The Problem list gets the crash notice from it, through `OutsideWorld`.
 
 Update [the map](architecture.html) with each step.
