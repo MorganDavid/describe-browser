@@ -2,7 +2,7 @@
 // each pin. Any view can show that in its own way, so nothing here may depend on how it looks.
 // `arrangement.js` says what the sections are. See plans/07-core-mods.md.
 
-import { deleteItem, getAllItems, saveItem } from "core/data";
+import { deleteItem, getAllItems as readItemsAsSaved, saveItem } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, navigateTab, openTab, showTab } from "core/tabs";
 import {
   SECTIONS, arrange, changeSection, dissolveFolder, findChanges, listItems, moveItem,
@@ -17,6 +17,21 @@ const MOST_CLOSED_TABS = 500;
 
 /** The IDs of closed pins that are being opened, so that two clicks open one tab. */
 const pinsBeingOpened = new Set();
+/**
+ * A closed pin that is opening again has a new tab, before the save says so: by the ID of the
+ * closed tab, the ID of the new one. Without this, the new tab is a normal tab for a moment.
+ * @type {Map<string, string>}
+ */
+const newTabsOfOpeningPins = new Map();
+
+/** The saved items, with the new tab of each pin that is opening already in it. */
+async function getAllItems() {
+  const saved = await readItemsAsSaved();
+  return saved.map((item) => {
+    const newId = item.type === "tab" ? newTabsOfOpeningPins.get(item.tabId) : undefined;
+    return newId ? { ...item, tabId: newId } : item;
+  });
+}
 
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
@@ -197,9 +212,14 @@ async function openClosedPin(id) {
   pinsBeingOpened.add(id);
   try {
     const newId = openTab(saved.pinnedPage.url);
+    newTabsOfOpeningPins.set(id, newId);
     pinsBeingOpened.add(newId);
-    await saveItem({ ...saved, tabId: newId });
-    pinsBeingOpened.delete(newId);
+    try {
+      await saveItem({ ...saved, tabId: newId });
+    } finally {
+      newTabsOfOpeningPins.delete(id);
+      pinsBeingOpened.delete(newId);
+    }
   } finally {
     pinsBeingOpened.delete(id);
   }

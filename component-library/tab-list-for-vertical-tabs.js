@@ -75,7 +75,9 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
     if (isLeftOut) continue;
     all.push(makeTabRow(item, tab));
   }
-  for (const tab of openTabs.values()) {
+  // Without tab-organizer, every open tab is a normal one. With it, a tab it hasn't placed yet
+  // waits for it: it may be a pin that is opening again, which mustn't look normal for a moment.
+  for (const tab of items ? [] : openTabs.values()) {
     if (leaveOut(tab)) continue;
     all.push(makeTabRow({ id: tab.id, folder: null, section: "normal", pinnedPage: null, name: null }, tab));
   }
