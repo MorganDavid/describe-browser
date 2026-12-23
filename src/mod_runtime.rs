@@ -100,6 +100,44 @@ thread_local! {
     /// Those of the mod that is being drawn. `None` while none is.
     static PROBLEMS_OF_THE_MOD_THAT_DRAWS: RefCell<Option<Rc<RefCell<Vec<String>>>>> =
         const { RefCell::new(None) };
+    /// Of the panel that is being drawn. `None` while none is, or while a version on trial is.
+    static PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS:
+        RefCell<Option<PlaceOfSystemTrafficLightButtons>> = const { RefCell::new(None) };
+}
+
+/// Where `SystemTrafficLightButtons` was in a panel, in the window, when the panel was last
+/// really drawn. GPUI draws a panel again from what it drew before only while the panel is
+/// exactly where it was, so then this is still right. `None` if the mod hasn't one.
+type PlaceOfSystemTrafficLightButtons = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+/// For `SystemTrafficLightButtons`, which doesn't know whose it is, when it knows where it is
+/// in the window. The first in a panel wins. While no panel is being drawn, it does nothing.
+pub fn note_system_traffic_light_buttons_of_the_mod_that_draws(bounds: Bounds<Pixels>) {
+    PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS.with_borrow(|place| {
+        if let Some(place) = place
+            && place.get().is_none()
+        {
+            place.set(Some(bounds));
+        }
+    });
+}
+
+/// Runs `draw` while what it draws tells `place`, or nobody if `None`.
+fn while_noting_system_traffic_light_buttons_in<Output>(
+    place: Option<PlaceOfSystemTrafficLightButtons>,
+    draw: impl FnOnce() -> Output,
+) -> Output {
+    /// Puts the old one back, even after a panic.
+    struct PutBack(Option<PlaceOfSystemTrafficLightButtons>);
+    impl Drop for PutBack {
+        fn drop(&mut self) {
+            PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS.set(self.0.take());
+        }
+    }
+    let _put_back = PutBack(
+        PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS.replace(place),
+    );
+    draw()
 }
 
 /// The same as [`CallingMod::note_problem_while_drawing`], for a component, which doesn't know
@@ -435,6 +473,7 @@ impl ModRuntime {
             told_that_a_popover_is_open: false,
             script_views: self.script_views.clone(),
             tell: self.tell.clone(),
+            place_of_system_traffic_light_buttons: Rc::default(),
         });
         let mut panels = self.panels.borrow_mut();
         panels.retain(|_, panel| panel.upgrade().is_some());
@@ -633,6 +672,21 @@ impl ModRuntime {
         let panel = self.panels.borrow().get(panel_id).cloned();
         let panel = panel.and_then(|panel| panel.upgrade());
         panel.is_some_and(|panel| panel.read(cx).has_open_popover())
+    }
+
+    /// Where `SystemTrafficLightButtons` is in the window, in the mod in this panel, as it was
+    /// when the panel was last drawn. `None` if it has none, or doesn't work.
+    pub fn find_system_traffic_light_buttons(
+        &self,
+        panel_id: &str,
+        cx: &App,
+    ) -> Option<Bounds<Pixels>> {
+        let panel = self.panels.borrow().get(panel_id)?.upgrade()?;
+        let panel = panel.read(cx);
+        let works = panel.shown.is_some() && !panel.shows_only_an_error;
+        works
+            .then(|| panel.place_of_system_traffic_light_buttons.get())
+            .flatten()
     }
 
     /// What the mod in this panel can do when asked. `None` if no mod runs there.
@@ -1051,6 +1105,7 @@ struct ModPanel {
     told_that_a_popover_is_open: bool,
     script_views: ScriptViews,
     tell: TellNews,
+    place_of_system_traffic_light_buttons: PlaceOfSystemTrafficLightButtons,
 }
 
 impl ModPanel {
@@ -1234,6 +1289,9 @@ impl Render for ModPanel {
                     calling_mod: running_mod.calling_mod.clone(),
                     script_view: running_mod.script_view.clone().into_any_element(),
                     panel: cx.weak_entity(),
+                    place_of_system_traffic_light_buttons: self
+                        .place_of_system_traffic_light_buttons
+                        .clone(),
                 })
         });
         let trial = self.trial.as_ref().map(|running_mod| {
@@ -1301,8 +1359,11 @@ impl Element for DrawnOutOfSight {
     ) {
         let space = bounds.size.map(AvailableSpace::Definite);
         let script_view = &mut self.script_view;
-        self.calling_mod
-            .while_drawing(|| script_view.prepaint_as_root(bounds.origin, space, window, cx));
+        // It isn't on screen, so it doesn't decide where the buttons are.
+        while_noting_system_traffic_light_buttons_in(None, || {
+            self.calling_mod
+                .while_drawing(|| script_view.prepaint_as_root(bounds.origin, space, window, cx))
+        });
     }
 
     fn paint(
@@ -1324,6 +1385,7 @@ struct MarkedAsDrawing {
     calling_mod: CallingMod,
     script_view: AnyElement,
     panel: WeakEntity<ModPanel>,
+    place_of_system_traffic_light_buttons: PlaceOfSystemTrafficLightButtons,
 }
 
 impl Element for MarkedAsDrawing {
@@ -1372,8 +1434,13 @@ impl Element for MarkedAsDrawing {
         cx: &mut App,
     ) {
         let script_view = &mut self.script_view;
-        self.calling_mod
-            .while_drawing(|| script_view.prepaint(window, cx));
+        // Found again, because everything in the panel is drawn again now.
+        let place = self.place_of_system_traffic_light_buttons.clone();
+        place.set(None);
+        while_noting_system_traffic_light_buttons_in(Some(place), || {
+            self.calling_mod
+                .while_drawing(|| script_view.prepaint(window, cx))
+        });
     }
 
     fn paint(
