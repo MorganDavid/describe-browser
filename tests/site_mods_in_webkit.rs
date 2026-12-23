@@ -944,7 +944,7 @@ export default {
   events: {
     async "page.onLoadFail"({ tabId, url, problem }) {
       const isWarning = url.startsWith("https:");
-      const text = isWarning ? "Your connection is not private" : "This page isn't working";
+      const text = isWarning ? "This connection is not private" : "This page isn't working";
       for (let tries = 0; tries < 50 && !(await seesText(tabId, text)); tries++) await wait(100);
       if (isWarning) {
         // A site mod presses the button all this time.
@@ -1049,7 +1049,7 @@ fn an_unsafe_or_empty_answer_is_explained(browser: &Browser) {
     browser.write_site_mod("button-presser", ORDINARY, presses);
     browser.write(
         "mods/button-presser/press.js",
-        "setInterval(() => document.getElementById('proceed')?.click(), 50);",
+        "setInterval(() => document.getElementById('visit')?.click(), 50);",
     );
     browser.assert_no_problems();
 

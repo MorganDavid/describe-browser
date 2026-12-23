@@ -1139,17 +1139,13 @@ impl PageObserver {
         // SAFETY: We are on the main thread.
         unsafe {
             match asked.button {
-                WarningButton::Proceed if certificate.can_be_accepted() => {
+                WarningButton::VisitWebsite if certificate.can_be_accepted() => {
                     let accepted = &self.ivars().for_every_page.accepted_certificates;
                     accepted.accept(certificate);
                     web_view.reload();
                 }
-                WarningButton::Proceed => {}
-                WarningButton::BackToSafety if web_view.canGoBack() => {
-                    web_view.goBack();
-                }
-                // The tab has nothing else to show.
-                WarningButton::BackToSafety => self.send(PageEvent::Closed(self.ivars().tab)),
+                WarningButton::VisitWebsite => {}
+                WarningButton::ClosePage => self.send(PageEvent::Closed(self.ivars().tab)),
             }
         }
     }
