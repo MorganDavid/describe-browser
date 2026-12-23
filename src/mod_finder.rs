@@ -662,27 +662,6 @@ impl ModFinder {
                 .is_ok_and(|description| description.enabled == Some(false))
     }
 
-    /// Writes it in the config's own `mod.json`, and leaves everything else there as it was.
-    pub fn set_mod_enabled(&self, mod_id: &str, is_enabled: bool) -> Result<()> {
-        ensure!(is_mod_name(mod_id), "{mod_id:?} is not a mod's name");
-        ensure!(
-            !self.choose_config_from_settings().runs_from_the_app,
-            "mods can't be turned on or off while a template runs from the app"
-        );
-        let path = self.mods_folder().join(mod_id).join("mod.json");
-        let text = fs::read_to_string(&path)
-            .with_context(|| format!("could not read {}", path.display()))?;
-        let mut description: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&text).with_context(|| path.display().to_string())?;
-        // On is usual, so it isn't written.
-        match is_enabled {
-            true => description.shift_remove("enabled"),
-            false => description.insert("enabled".into(), false.into()),
-        };
-        let description = serde_json::Value::Object(description);
-        write_file_if_different(&path, &format!("{description:#}\n"))
-    }
-
     /// Also if it is turned off.
     fn read_mod(&self, mod_id: &str) -> Result<FoundMod> {
         if !is_mod_name(mod_id) {
@@ -1368,23 +1347,15 @@ mod tests {
         folder.write(&format!("{mods}/mine/mod.json"), GOOD);
         let finder = finder_in(&folder);
         for mod_id in ["linked", "mine"] {
-            finder.set_mod_enabled(mod_id, false).unwrap();
+            let file = format!("{mods}/{mod_id}/mod.json");
+            let on = folder.read(&file);
+            folder.write(&file, &on.replacen('{', "{ \"enabled\": false,", 1));
             assert!(finder.is_turned_off(mod_id));
             let failure = finder.find_mod(mod_id).unwrap_err();
             assert!(failure.message.contains("is turned off"), "{failure}");
-            finder.set_mod_enabled(mod_id, true).unwrap();
+            folder.write(&file, &on);
             assert!(finder.find_mod(mod_id).is_ok());
         }
-        // Back to what it was, in the same order.
-        assert_eq!(folder.read(&format!("{mods}/linked/mod.json")), link);
-
-        folder.write(&format!("{mods}/mine/mod.json"), "{");
-        assert!(finder.set_mod_enabled("mine", false).is_err());
-        assert_eq!(folder.read(&format!("{mods}/mine/mod.json")), "{");
-        assert!(finder.set_mod_enabled("gone", false).is_err());
-        let ignoring = finder.ignoring_your_files();
-        let error = ignoring.set_mod_enabled("linked", false).unwrap_err();
-        assert!(error.to_string().contains("a template runs"), "{error}");
     }
 
     #[test]

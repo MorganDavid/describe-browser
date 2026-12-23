@@ -25,7 +25,7 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 - **The user's own code.**
 - **A link to an app mod:** a `mod.json` with only `"use": "core/history"`, and an `AGENTS.md` and `CLAUDE.md` that say how to put the code there instead. The folder has the name of the app mod.
 
-Either can have `"enabled": false` in its own `mod.json`, which turns it off in that config. The switches in Mods → Show All Mods… write that. Nothing of the mod runs, its panels and menu items are gone, and shortcuts for it do nothing. The list itself has no switch, because nobody could turn it on again there.
+Either can have `"enabled": false` in its own `mod.json`, which turns it off in that config. Only files do this: there is no switch in the window, and mods can't turn each other off. Nothing of the mod runs, its panels and menu items are gone, and shortcuts for it do nothing.
 
 **Where each shipped mod is:**
 

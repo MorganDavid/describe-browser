@@ -1346,12 +1346,7 @@ mod tests {
             let browser = cx.new(|cx| Browser::new(engine, events, |_| {}, window, cx));
             let problems = cx.new(|_| ProblemList::new(|_| {}));
             let theme = cx.new(|cx| Theme::new(cx));
-            let installed = cx.new(|_| {
-                InstalledMods::new(crate::mod_finder::ModFinder::new(
-                    "setup".into(),
-                    "app".into(),
-                ))
-            });
+            let installed = cx.new(|_| InstalledMods::default());
             let mut view = WindowLayout::new(browser, problems, theme, installed, window, cx);
             show_layout(&mut view, layout, cx);
             open_tab(&mut view, window, cx);
