@@ -39,10 +39,10 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
-    NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
-    NSSet, NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLRequestCachePolicy,
-    ns_string,
+    NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey,
+    NSKeyValueObservingOptions, NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol,
+    NSRect, NSSet, NSString, NSURL, NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest,
+    NSURLRequestCachePolicy, ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureState, WKMediaCaptureType, WKMediaPlaybackState,
@@ -225,7 +225,9 @@ impl WebEngine for WebKit {
         unsafe {
             let types = match kind {
                 WebsiteData::Cookies => NSSet::from_slice(&[WKWebsiteDataTypeCookies]),
-                WebsiteData::Everything => WKWebsiteDataStore::allWebsiteDataTypes(self.main_thread),
+                WebsiteData::Everything => {
+                    WKWebsiteDataStore::allWebsiteDataTypes(self.main_thread)
+                }
             };
             let when_done = Cell::new(Some(when_done));
             let block = RcBlock::new(move || {
@@ -233,11 +235,12 @@ impl WebEngine for WebKit {
                     when_done();
                 }
             });
-            self.data_store.removeDataOfTypes_modifiedSince_completionHandler(
-                &types,
-                &NSDate::distantPast(),
-                &block,
-            );
+            self.data_store
+                .removeDataOfTypes_modifiedSince_completionHandler(
+                    &types,
+                    &NSDate::distantPast(),
+                    &block,
+                );
         }
     }
 }

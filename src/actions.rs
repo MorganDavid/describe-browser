@@ -409,10 +409,7 @@ impl Actions {
         if mod_id == NAME_OF_THE_BROWSER {
             if let Some(kind) = find_website_data_to_clear(action) {
                 let when_done = Box::new(move || tell_answer(Ok(Value::Null)));
-                return self
-                    .browser
-                    .read(cx)
-                    .clear_website_data(kind, when_done);
+                return self.browser.read(cx).clear_website_data(kind, when_done);
             }
             let acted = self.run_action_of_browser(action, cause, window, cx);
             return tell_answer(acted.map(|()| Value::Null));
@@ -512,8 +509,13 @@ pub fn list_actions_given_to_panels() -> impl Iterator<Item = (&'static str, &'s
 
 fn list_names_of_browser_actions() -> Vec<String> {
     let about_tab = ACTIONS_OF_THE_BROWSER.iter().map(|(name, _)| name);
-    let clearing = ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA.iter().map(|(name, _)| name);
-    about_tab.chain(clearing).map(|name| name.to_string()).collect()
+    let clearing = ACTIONS_OF_THE_BROWSER_THAT_CLEAR_WEBSITE_DATA
+        .iter()
+        .map(|(name, _)| name);
+    about_tab
+        .chain(clearing)
+        .map(|name| name.to_string())
+        .collect()
 }
 
 fn find_website_data_to_clear(action: &str) -> Option<WebsiteData> {

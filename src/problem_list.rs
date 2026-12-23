@@ -4,7 +4,10 @@
 //! mod or a layout is, only which of them a problem is about.
 
 use gpui::Context;
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::PathBuf,
+};
 
 const MOST_MESSAGES: usize = 30;
 /// For each mod. The first ones usually explain the rest.
@@ -79,6 +82,9 @@ pub struct ProblemList {
     /// What mods said lately, oldest first. These aren't problems.
     messages: VecDeque<Message>,
     print: PrintLine,
+    /// Where the user's agent works, for [`Self::write_text_for_agent`]. A copy of what
+    /// the mod finder knows.
+    setup_folder: PathBuf,
 }
 
 #[derive(Default)]
@@ -146,12 +152,13 @@ impl Entry {
 
 impl ProblemList {
     /// `print` hears about every problem once, when it is new.
-    pub fn new(print: impl Fn(&str) + 'static) -> Self {
+    pub fn new(setup_folder: PathBuf, print: impl Fn(&str) + 'static) -> Self {
         Self {
             entries: BTreeMap::new(),
             notice: None,
             messages: VecDeque::new(),
             print: Box::new(print),
+            setup_folder,
         }
     }
 
@@ -348,6 +355,19 @@ impl ProblemList {
         }
     }
 
+    /// What the button beside an error copies, for the user to paste to their agent: the
+    /// error they saw, where the setup folder is, and the whole report.
+    pub fn write_text_for_agent(&self, shown_error: &str) -> String {
+        let setup_folder = self.setup_folder.display();
+        format!(
+            "My browser, Describe, shows this error. Please fix it.\n\n{shown_error}\n\n\
+             My setup folder is {setup_folder}. Read AGENTS.md there first. To see what is wrong \
+             after a change, run `check` as SKILL.md there says.\n\n\
+             Everything the browser says is wrong now:\n\n{}",
+            self.write_report().text
+        )
+    }
+
     /// Drops everything about panels that have gone.
     pub fn keep_only_panels(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
@@ -396,7 +416,10 @@ mod tests {
         let printed = Rc::new(RefCell::new(Vec::new()));
         let heard = printed.clone();
         let print = move |line: &str| heard.borrow_mut().push(line.to_string());
-        (cx.new(|_| ProblemList::new(print)), printed)
+        (
+            cx.new(|_| ProblemList::new("/setup".into(), print)),
+            printed,
+        )
     }
 
     fn tabs() -> About {
@@ -494,6 +517,24 @@ mod tests {
         let printed = printed.take();
         let clicks = printed.iter().filter(|line| line.contains("bad click"));
         assert_eq!(clicks.count(), 1);
+    }
+
+    #[gpui::test]
+    fn the_text_for_an_agent_has_the_error_the_setup_folder_and_the_report(
+        cx: &mut TestAppContext,
+    ) {
+        let (list, _) = new_list(cx);
+        list.update(cx, |list, cx| {
+            list.set_load_result(tabs(), failed("oh no"), cx);
+            let shown = list.text_about(&tabs()).unwrap();
+            let text = list.write_text_for_agent(&shown);
+            assert!(text.contains("tabs: oh no\n\nUsing another."), "{text}");
+            assert!(
+                text.contains("My setup folder is /setup. Read AGENTS.md"),
+                "{text}"
+            );
+            assert!(text.ends_with(&list.write_report().text), "{text}");
+        });
     }
 
     #[gpui::test]
