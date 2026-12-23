@@ -14,7 +14,7 @@ use objc2::{
 use objc2_foundation::{
     NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
-    NSURLRequest, NSUUID, ns_string,
+    NSURLRequest, ns_string,
 };
 use objc2_web_kit::{
     WKNavigationAction, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
@@ -24,7 +24,6 @@ use std::{
     ffi::c_void,
     ptr::{self, NonNull},
 };
-use uuid::Uuid;
 
 /// Creates pages that share cookies and site data. WebKit saves those itself, in your
 /// Library folder, under the app's bundle ID. We never read them.
@@ -35,22 +34,10 @@ pub struct WebKit {
 }
 
 impl WebKit {
-    /// Without a name for the site data, this uses the app's usual one, with your real
-    /// logins.
-    pub fn new(events: UnboundedSender<PageEvent>, site_data: Option<Uuid>) -> Self {
+    pub fn new(events: UnboundedSender<PageEvent>) -> Self {
         let main_thread = MainThreadMarker::new().expect("WebKit must run on the main thread");
-        // SAFETY: We are on the main thread, and the ID isn't empty.
-        let data_store = unsafe {
-            match site_data {
-                None => WKWebsiteDataStore::defaultDataStore(main_thread),
-                Some(id) => {
-                    // As text, because `NSUUID::from_bytes` panics in debug builds.
-                    let id = NSString::from_str(&id.to_string());
-                    let id = NSUUID::from_string(&id).expect("a GUID is always understood");
-                    WKWebsiteDataStore::dataStoreForIdentifier(&id, main_thread)
-                }
-            }
-        };
+        // SAFETY: We are on the main thread.
+        let data_store = unsafe { WKWebsiteDataStore::defaultDataStore(main_thread) };
         Self {
             data_store,
             events,

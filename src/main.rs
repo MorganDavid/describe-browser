@@ -89,7 +89,7 @@ fn main() -> ExitCode {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let outside_world = OutsideWorld {
-                    engine: Box::new(WebKit::new(sender, mod_finder.name_of_site_data())),
+                    engine: Box::new(WebKit::new(sender)),
                     page_events,
                     questions,
                     mod_finder,
