@@ -600,6 +600,9 @@ mod tests {
     /// The `layout.json` of a test that has none: the one that the browser had before
     /// default-modern, with an address bar.
     pub(super) const LAYOUT_OF_TESTS: &str = include_str!("../tests/layout-of-tests.json");
+    /// A browser that opens in a folder with this file gets no config from the tests, as for
+    /// someone who opens it for the first time.
+    pub(super) const NEW_USER: &str = "new-user";
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
 
@@ -653,7 +656,8 @@ mod tests {
             storage: storage.clone(),
         };
         // Every test has a config of its own, unless it chose another.
-        if !setup.folder.path().join("setup/settings.json").exists() {
+        let is_new_user = setup.folder.path().join(NEW_USER).exists();
+        if !is_new_user && !setup.folder.path().join("setup/settings.json").exists() {
             setup.folder.write("setup/settings.json", SETTINGS_OF_TESTS);
         }
         let files = [
@@ -662,7 +666,7 @@ mod tests {
         ];
         for (file, contents) in files
             .into_iter()
-            .filter(|_| uses_the_config_of_tests(&setup.folder))
+            .filter(|_| !is_new_user && uses_the_config_of_tests(&setup.folder))
         {
             let path = format!("setup/configs/test/{file}");
             if !setup.folder.path().join(&path).exists() {

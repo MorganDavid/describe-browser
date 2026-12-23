@@ -74,6 +74,8 @@ pub struct LiveReload {
     use_the_shipped_copy: RefCell<BTreeSet<About>>,
     /// What the config is called that the window offers to restart into, if any.
     offered_restart_into: RefCell<Option<String>>,
+    /// Why a new user has no config of their own, or an old version of it.
+    problem_with_config_of_a_new_user: RefCell<Option<String>>,
 }
 
 impl LiveReload {
@@ -113,7 +115,11 @@ impl LiveReload {
             restarts: RefCell::default(),
             use_the_shipped_copy: RefCell::default(),
             offered_restart_into: RefCell::default(),
+            problem_with_config_of_a_new_user: RefCell::default(),
         });
+        let prepared = this.mod_finder.prepare_config_of_a_new_user();
+        let problem = prepared.err().map(|error| format!("{error:#}"));
+        this.problem_with_config_of_a_new_user.replace(problem);
         // Before anything is read, because everything is in it.
         this.mod_finder.choose_config_from_settings();
         this.write_types(cx);
@@ -262,8 +268,10 @@ impl LiveReload {
             true => format!("{}, from the app", in_use.name),
             false => format!("configs/{}", in_use.name),
         };
+        let mut problems = named.problems;
+        problems.extend(self.problem_with_config_of_a_new_user.borrow().clone());
         let result = LoadResult {
-            problems: named.problems,
+            problems,
             warnings,
             is_new_version: true,
             running_from: Some(format!(

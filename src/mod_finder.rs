@@ -3,9 +3,13 @@
 //! `settings.json`, at the top of the setup folder. Nothing else knows where they live, or how
 //! `mod.json` is read. See docs/22-configs-plan.md.
 
+mod config_of_a_new_user;
 mod reference_folder;
 
 use anyhow::{Context as _, Result, bail};
+use config_of_a_new_user::{
+    CONFIG_OF_A_NEW_USER, give_config_to_new_user, update_config_if_unchanged,
+};
 use reference_folder::{ReferenceFolder, remove_old_types};
 use serde::Deserialize;
 use std::{
@@ -320,6 +324,25 @@ impl ModFinder {
         self.shipped_folder.join("typescript")
     }
 
+    /// Gives a new user a config of their own, `configs/my-config/`, and chooses it. Later,
+    /// copies the default into it again, for as long as nobody changed it. Call this before
+    /// the config is chosen. If it fails, a default can still run.
+    pub fn prepare_config_of_a_new_user(&self) -> Result<()> {
+        if self.ignores_your_files {
+            return Ok(());
+        }
+        let has_settings = fs::symlink_metadata(self.setup_folder.join("settings.json")).is_ok();
+        // `my-config` may be there without settings, if the browser was stopped in between.
+        let mut configs = self.list_your_configs().into_iter();
+        let has_other_configs = configs.any(|name| name != CONFIG_OF_A_NEW_USER);
+        if !has_settings && !has_other_configs {
+            give_config_to_new_user(&self.setup_folder, &self.shipped_folder)
+                .context("could not give you a config of your own")?;
+        }
+        update_config_if_unchanged(&self.setup_folder, &self.shipped_folder)
+            .context("could not bring configs/my-config up to date")
+    }
+
     /// Chooses the config that `settings.json` names, the first time anything asks. After that
     /// it stays the same, also in every clone, until the browser starts again.
     pub fn choose_config_from_settings(&self) -> &ConfigInUse {
@@ -418,6 +441,14 @@ impl ModFinder {
         names
     }
 
+    /// For a new copy of a default: `my-config`, or `my-config-2` if that is there.
+    fn find_free_config_name(&self) -> String {
+        let taken = self.list_your_configs();
+        let later_names = (2..).map(|number| format!("{CONFIG_OF_A_NEW_USER}-{number}"));
+        let mut names = std::iter::once(CONFIG_OF_A_NEW_USER.to_string()).chain(later_names);
+        names.find(|name| !taken.contains(name)).unwrap_or_default()
+    }
+
     fn find_config_folder(&self, name: &str) -> PathBuf {
         match DEFAULT_CONFIGS.contains(&name) {
             true => self.shipped_folder.join("configs").join(name),
@@ -483,11 +514,12 @@ impl ModFinder {
     /// `reference/`.
     pub fn find_files_that_never_run(&self) -> Vec<String> {
         let config = self.choose_config_from_settings();
+        let new_config = self.find_free_config_name();
         let copy_a_default = |default: &str| {
             format!(
                 "To change {default}, copy it with `cp -R reference/configs/{default} \
-                 configs/custom`, set \"config\": \"custom\" in settings.json, and have the \
-                 user choose Mods → Restart to Use"
+                 configs/{new_config}`, set \"config\": \"{new_config}\" in settings.json, and \
+                 have the user choose Mods → Restart to Use"
             )
         };
         let mut found = Vec::new();
@@ -500,7 +532,7 @@ impl ModFinder {
                 false => format!("Move it into configs/{}/{name}", config.name),
                 true => format!(
                     "{} is in use, which runs from the app. {} …. Then move this into \
-                     configs/custom/{name}",
+                     configs/{new_config}/{name}",
                     config.name,
                     copy_a_default(&config.name)
                 ),
@@ -516,11 +548,14 @@ impl ModFinder {
             if let Some(edited) =
                 reference.find_edit_of_default_config(&self.shipped_folder, default)
             {
+                let instead = match config.runs_from_the_app {
+                    false => format!("Edit configs/{} instead, which is in use", config.name),
+                    true => format!("{} …. Then edit there", copy_a_default(default)),
+                };
                 found.push(format!(
                     "{}: an edit in reference/ never runs. The browser writes that folder again at \
-                     every start, and runs {default} from the app. {} …. Then edit there",
+                     every start, and runs {default} from the app. {instead}",
                     edited.display(),
-                    copy_a_default(default)
                 ));
             }
         }
@@ -949,7 +984,7 @@ fn read_config_in_settings(file: &TextFile) -> (Option<String>, Vec<String>, Vec
 fn say_defaults_are_not_here() -> String {
     format!(
         "no config in configs/ can have a name that starts with \"{START_OF_DEFAULTS}\", \
-         because the defaults run from the app. Rename the folder, such as to \"custom\", and \
+         because the defaults run from the app. Rename the folder, such as to \"my-modern\", and \
          set \"config\" in settings.json to that"
     )
 }
@@ -1644,7 +1679,7 @@ mod tests {
             "setup/mods: the browser no longer reads this",
             "Move it into configs/test/mods",
             "default-modern/layout.json: an edit in reference/ never runs",
-            "cp -R reference/configs/default-modern configs/custom",
+            "Edit configs/test instead",
         ] {
             assert!(found.contains(expected), "{found}");
         }

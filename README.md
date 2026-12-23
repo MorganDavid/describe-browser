@@ -13,7 +13,7 @@ A macOS browser where almost everything around the web page is a mod. You ask an
 
 It blocks ads with [uBlock Origin Lite](https://github.com/uBlockOrigin/uBOL-home), which `run.sh` downloads the first time. After each start, pages can have ads for about 5 seconds. uBlock Origin Lite is made by Raymond Hill, under the GPL version 3.
 
-Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. Without one, the browser uses `default-modern`, which is in the app and can't be edited. To change it, copy `reference/configs/default-modern` to `configs/custom`, set `"config": "custom"`, and choose Mods → Restart to Use. Saved data, tabs and logins are the same in every config.
+Everything you change is in a **config**: a folder in `configs/` of your setup folder, which `settings.json` names with `"config"`. The first time you open the browser, it gives you `configs/my-config`, a copy of `default-modern`, so you can change it at once. Until you do, it follows the default of each new version. `default-modern` itself is in the app and can't be edited. To use another config, set `"config"` and choose Mods → Restart to Use. Saved data, tabs and logins are the same in every config.
 
 To change the tab list, copy `mods/vertical-tabs` into your config's `mods` folder, and edit `main.js`. Your copy is used instead of the built-in one. Save, and the window updates without reloading any page. If what you saved is broken, the last version that worked stays, with the error above it.
 

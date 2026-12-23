@@ -51,7 +51,7 @@ By the owner, before this plan:
 2. **Any kind of mod can be in a config.** One that isn't built in is copied into each config that wants it.
 3. **Saved data stays in one place, one database per mod name,** outside the configs. Tabs, history and logins stay when you switch.
 4. **Only the config in use runs:** its mods, layout, shortcuts, theme and site mods.
-5. **default-modern and default-traditional can't be edited, and aren't in `configs/`.** They run from the app. A copy of each is in `reference/configs/`, which the browser writes again at every start. To change one, the agent copies it to `configs/custom/`, chooses `custom` in `settings.json`, and edits there. Going back to the default is the reset, and `custom` stays. The owner decided this on 15 December 2026, so that an edit can never seem to work and then vanish at the next start. default-modern is made from the trial setup `test-after-changes`, with its edited `tab-opener`. Its layout is a placeholder until the real one is designed. Its History page needs `mod://` tabs, which are built on the branch `mods-in-tabs` and not merged yet. Nothing in this plan waits for that.
+5. **default-modern and default-traditional can't be edited, and aren't in `configs/`.** They run from the app. A copy of each is in `reference/configs/`, which the browser writes again at every start. Going back to the default is the reset, and the user's config stays. The owner decided this on 15 December 2026, so that an edit can never seem to work and then vanish at the next start. default-modern is made from the trial setup `test-after-changes`, with its edited `tab-opener`. Its layout is a placeholder until the real one is designed. Its History page needs `mod://` tabs, which are built on the branch `mods-in-tabs` and not merged yet. Nothing in this plan waits for that.
 6. **`settings.json` keeps what is personal.** The theme moves to `config.json`.
 7. **Nothing moves old setups.** There are no users yet. Files at the top of a setup folder, such as `layout.json` and `mods/`, are no longer read, and step 3 makes `check` say so.
 8. **Downloads, and how mods talk to each other, don't change.**
@@ -62,6 +62,7 @@ By the owner, before this plan:
 13. **The general changes to default-modern's `tab-opener` go into the built-in one**: showing a `mod://` tab that is open already, and the query `kindOfTypedText`. The rest stays in default-modern.
 14. **`check` checks only the config in use.** Decided on 15 December 2026.
 15. **Switching restarts the browser.** Nothing switches while it is open, because whatever the old config left running would be hard to find and to test. Decided on 15 December 2026.
+16. **A new user gets a config of their own, `configs/my-config/`, the first time the browser opens.** It is a copy of default-modern, and `settings.json` names it, so the first change needs no restart. Until someone changes it, the browser copies the default again when a new version has another one. `configs/.my-config-as-written` is how it knows. In future, a selector before the browser opens lets them pick default-modern or default-traditional. Decided on 15 December 2026, after the steps below were built.
 
 ## Where each thing is found
 
@@ -103,7 +104,7 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 - **A menu item, Mods → Restart to Use Custom,** only while a change is waiting. It uses the restart code that "Restart Without Your Mods" uses (`src/restart.rs`).
 - **Running downloads:** before restarting, a macOS dialog says how many will stop, and asks.
 - **Tabs come back after the restart,** as after any restart.
-- **The agent can't restart the browser.** After it copies a default and sets `config`, it asks the user to choose Mods → Restart to Use Custom. This happens once per new config. Edits after that load as they do today. There is no command for agents to restart, because it could close the browser while the user is typing.
+- **The agent can't restart the browser.** After it sets `config`, it asks the user to choose Mods → Restart to Use Custom. A new user's first change needs none, because they [have a config of their own](#decided) from the start. Edits to the config in use load as they do today. There is no command for agents to restart, because it could close the browser while the user is typing.
 
 ## When something is wrong
 
@@ -119,7 +120,7 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 
 **Mods → Restart Without Your Mods** (`--without-your-mods`) runs default-modern from the app, with only built-in mods, and ignores `settings.json`, as today. Nothing is moved or written into configs.
 
-**A new, empty setup folder** gets default-modern, and no `settings.json`, until the [first-launch choice](#later) exists.
+**A new user** (no `settings.json`, and no configs) gets `configs/my-config/`, a copy of default-modern, and a `settings.json` that names it. See [decision 16](#decided). If that can't be written, default-modern runs, with an error.
 
 ## The shipped defaults
 
