@@ -1393,7 +1393,9 @@ mod tests {
 
     impl Setup {
         fn new(cx: &mut TestAppContext) -> Self {
-            cx.update(Self::new_in_app)
+            let setup = cx.update(Self::new_in_app);
+            setup.folder.quit_before_deleting(cx);
+            setup
         }
 
         fn new_in_app(cx: &mut App) -> Self {
