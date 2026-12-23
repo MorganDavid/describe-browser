@@ -17,7 +17,7 @@ const FONT_OF_COMMANDS = "Menlo";
 const MILLISECONDS_THAT_IT_SAYS_COPIED = 1500;
 /** Enough for “Copied”, so that the button stays as wide as it is. */
 const WIDTH_OF_COPY_BUTTON = 108;
-/** The numbers of the steps and the lock have this width, so that the titles beside them are level. */
+/** Of the circle with the number of a step. */
 const WIDTH_OF_MARK = 24;
 /** From the edge of a box to its icon. */
 const PADDING_OF_BOX = 16;
@@ -46,19 +46,28 @@ export default class HowToModifyBrowser extends View {
 
   renderIntroduction() {
     const theme = getTheme();
-    const renderText = (text) => div().whitespace_normal().text_size(15).line_height("24px")
-      .text_color(theme.muted_foreground).child(text);
     return v_flex().flex_none().gap(10)
       .child(div().whitespace_normal().text_size(26).line_height(1.25).font_semibold()
         .child("This browser has no settings menu"))
-      .child(renderText("Change-browse has no settings menus, because nearly everything you see is a mod (short for modification) that your AI agent can replace. Tabs, address bar, history, downloads. It's all modifiable, just how you want it."))
-      .child(h_flex().items_start().gap(GAP_AFTER_ICON).pt(14)
-        // As high as the first line of the text, so that the lock is at its middle.
-        .child(h_flex().flex_none().w(WIDTH_OF_MARK).h(24).items_center().justify_center()
-          .child(svg("icons/lock.svg").flex_none().size(18).text_color(theme.foreground)))
-        .child(v_flex().flex_1().min_w_0()
-          .child(div().text_size(15).line_height("24px").font_semibold().child("Core browser code is off limits"))
-          .child(renderText("AI-made modifications (mods) can change UI or websites, but never the browser's core."))));
+      .child(div().whitespace_normal().text_size(15).line_height("24px")
+        .text_color(theme.muted_foreground)
+        .child("Change-browse has no settings menus, because nearly everything you see is a mod (short for modification) that your AI agent can replace. Tabs, address bar, history, downloads. It's all modifiable, just how you want it."))
+      .child(this.renderWhatIsOffLimits());
+  }
+
+  /** Filled, unlike the boxes that can be clicked or copied. */
+  renderWhatIsOffLimits() {
+    const theme = getTheme();
+    return h_flex().flex_none().items_start().gap(GAP_AFTER_ICON).mt(14).p(PADDING_OF_BOX).rounded(14)
+      .border_1().border_color(theme.secondary)
+      .bg(theme.secondary).text_color(theme.secondary_foreground)
+      // As high as the first line of the text, so that the lock is at its middle.
+      .child(h_flex().flex_none().h(22).items_center()
+        .child(svg("icons/lock.svg").flex_none().size(ICON_SIZE).text_color(theme.secondary_foreground)))
+      .child(v_flex().flex_1().min_w_0().gap(2).text_size(14).line_height("22px")
+        .child(div().whitespace_normal().font_semibold().child("Core browser code is off limits"))
+        .child(div().whitespace_normal()
+          .child("AI-made modifications (mods) can change UI or websites, but never the browser's core.")));
   }
 
   renderHowToOpenAgent() {
