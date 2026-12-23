@@ -115,6 +115,12 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `tab-organizer` in `configs/<config>/mods/tab-organizer/`, which is a link at first. Its `AGENTS.md` says how to replace it with the code
 - Read first: `reference/app-mods/tab-organizer/main.js`
 
+### Another tab's page over the page, such as a glance at a link, or two pages side by side
+
+- Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "pages"`
+- Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`
+- Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`
+
 ### Where links open, which tab is next after closing one, where downloads go
 
 - Edit: a `data` mod with a decision, in `configs/<config>/mods/<name>/`

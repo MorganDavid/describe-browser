@@ -38,8 +38,8 @@
             "exclusiveMinimum": 0
           },
           "position": {
-            "description": "Where it is over the page. A corner is beside the docked panels, also while one slides in over the page.",
-            "enum": ["center", "topLeft", "topRight", "bottomLeft", "bottomRight"],
+            "description": "Where it is over the page. A corner is beside the docked panels, also while one slides in over the page. `pages` is exactly the page area, without a frame, and needs no `width`, `height` or `frameless`: the mod draws everything there, such as a dimmed page with another tab's page on a card (`TabPage` in `core/ui`). Where it draws nothing, clicks still stop there. Use it with `\"closeOnClickOutside\": false`, so that the tabs can still be clicked.",
+            "enum": ["center", "topLeft", "topRight", "bottomLeft", "bottomRight", "pages"],
             "default": "center"
           },
           "closeOnClickOutside": {
