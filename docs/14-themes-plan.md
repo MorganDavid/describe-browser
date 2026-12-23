@@ -406,7 +406,7 @@ It follows the "Vertical tabs" board of the [design](https://claude.ai/artifact/
 | New tab | A row with a plus, above the tabs. New here: today this mod has no button for it, only ⌘T works |
 | Tabs | `ListRow`, 2 apart. Pin is in the menu, no longer a button. The shown one is lifted, with its close button always there. Others show it under the mouse |
 | Folders | A row like a tab, with a small arrow. Its tabs are moved in |
-| Loading | A turning circle at the end of the row, instead of "…" |
+| Loading | Not shown |
 | Bottom bar | `IconButton`s for a new folder and for reopening a closed tab |
 
 **Left out, because it isn't this mod's job or doesn't exist:** back, forward, reload and the address, which `address-bar` has, spaces, "Ask your agent", and the sign for sound.

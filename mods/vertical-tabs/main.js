@@ -206,7 +206,7 @@ export default class VerticalTabs extends View {
 
   renderTab({ id, tab }, isShown) {
     return ListRow.new(id).start(renderWebsite(tab.url, 16)).label(tab.title || tab.url)
-      .selected(isShown).loading(tab.live === "loading")
+      .selected(isShown)
       .end_on_hover(IconButton.new(`close-${id}`, "x").small().tooltip("Close")
         .on_click(() => closeTab(id)))
       .on_click(() => showTab(id));

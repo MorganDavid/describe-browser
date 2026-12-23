@@ -2,14 +2,13 @@
 
 use super::{
     describe_to_mods::{
-        component, disabled_method, finish_without_children, method_with_element,
-        method_with_switch, method_with_text, on_click_method, read_changes, read_made,
-        read_on_click, selected_method,
+        component, disabled_method, finish_without_children, method_with_element, method_with_text,
+        on_click_method, read_changes, read_made, read_on_click, selected_method,
     },
     icons::find_icon,
 };
 use gpui::{AnyElement, BoxShadow, MouseButton, SharedString, div, hsla, point, prelude::*, px};
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size, spinner::Spinner};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
 use gpui_shell::{ComponentArgument, ComponentDescriptor, MaterializeRequest, anyhow};
 
 const HEIGHT: f32 = 36.;
@@ -19,7 +18,6 @@ const PADDING_AT_START: f32 = 10.;
 const PADDING_AT_END: f32 = 4.;
 const GAP: f32 = 10.;
 const ICON: f32 = 16.;
-const LOADING_CIRCLE: f32 = 14.;
 
 #[derive(Clone)]
 struct MadeListRow {
@@ -32,7 +30,6 @@ enum ListRowChange {
     Icon(SharedString),
     Start(ComponentArgument),
     EndOnHover(ComponentArgument),
-    Loading(bool),
 }
 
 pub(super) fn describe_list_row() -> ComponentDescriptor {
@@ -70,11 +67,6 @@ pub(super) fn describe_list_row() -> ComponentDescriptor {
                  click on the row.",
                 ListRowChange::EndOnHover,
             ),
-            method_with_switch(
-                "loading",
-                "Shows a turning circle after the label. Default: `false`.",
-                ListRowChange::Loading,
-            ),
             selected_method("Lifts the row, such as the tab on screen. Default: `false`."),
             disabled_method(),
             on_click_method("Called when the row is clicked."),
@@ -102,17 +94,6 @@ fn draw_list_row(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEleme
                 before.push(icon.with_size(Size::Size(px(ICON))).into_any_element());
             }
             ListRowChange::Start(element) => before.push(request.resolve_element(&element)?),
-            ListRowChange::Loading(true) => {
-                let circle = Spinner::new().color(muted);
-                let circle = circle.with_size(Size::Size(px(LOADING_CIRCLE)));
-                let circle = div().px(px(7.)).child(circle);
-                after.push(
-                    circle
-                        .debug_selector(|| "loading".into())
-                        .into_any_element(),
-                );
-            }
-            ListRowChange::Loading(false) => {}
             ListRowChange::EndOnHover(element) => {
                 let element = request.resolve_element(&element)?;
                 // It keeps its room, so that the label doesn't move.

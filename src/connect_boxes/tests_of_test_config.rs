@@ -464,17 +464,6 @@ fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_loading_tab_has_a_turning_circle(cx: &mut TestAppContext) {
-    let (setup, cx) = open_test_config(cx);
-    assert!(cx.debug_bounds("loading").is_none());
-    setup.web.pages_keep_loading.set(true);
-    cx.simulate_keystrokes("cmd-t");
-    let circle = cx.debug_bounds("loading").unwrap();
-    let row = middle_of_row(1);
-    assert!(circle.top() < px(row) && circle.bottom() > px(row));
-}
-
-#[gpui::test]
 fn reopen_a_closed_tab(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     cx.simulate_keystrokes("cmd-t cmd-w");
