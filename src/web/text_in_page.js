@@ -276,7 +276,7 @@
     const places = findAllPlaces(ranges).flat();
     if (places.length > 0) {
       lastNumber += 1;
-      const cssName = `change-browse-${lastNumber}`;
+      const cssName = `describe-browser-${lastNumber}`;
       highlights.set(key, { owner, cssName, color });
       const colored = new Highlight();
       const roots = new Set([document]);

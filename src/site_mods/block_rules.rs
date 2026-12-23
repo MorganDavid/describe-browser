@@ -19,8 +19,8 @@ const MOST_MISTAKES: usize = 5;
 /// Above every rule of the mod.
 const HIGHEST_PRIORITY: i32 = i32::MAX;
 /// A list of rules in every mod that can block.
-const OUR_RULESET: &str = "change-browse";
-const FILE_WITH_OUR_RULES: &str = "change-browse-rules.json";
+const OUR_RULESET: &str = "describe-browser";
+const FILE_WITH_OUR_RULES: &str = "describe-browser-rules.json";
 
 /// A file that a manifest names in `declarative_net_request`.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,7 +83,7 @@ pub(super) fn check_rules_and_add_ours(
         return Err(mistakes);
     }
     // WebKit doesn't accept a list without any rule.
-    let nobody = ["change-browse.invalid".to_string()];
+    let nobody = ["describe-browser.invalid".to_string()];
     let sites = match sites_to_leave_alone {
         [] => &nobody,
         sites => sites,

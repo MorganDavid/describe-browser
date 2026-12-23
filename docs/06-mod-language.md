@@ -251,7 +251,7 @@ This comes [just after the MVP](10-mvp.md#after-the-mvp). Sharing uses Git; ther
 
 | To share | Do this | Others use it with |
 |---|---|---|
-| Your whole setup, with its layout | Push `~/.config/change-browse/` | `change-browse --config <folder>`, which leaves their own setup alone |
+| Your whole setup, with its layout | Push `~/.config/describe-browser/` | `describe-browser --config <folder>`, which leaves their own setup alone |
 | One mod, in its own repository | Push the mod's folder | `browser add alice/fancy-tabs` |
 | One mod from a setup | Nothing more | `browser add alice/my-setup/mods/vertical-tabs` |
 
@@ -279,7 +279,7 @@ Mods are trusted code, so only add them from people you trust.
 | `browser config-problems` | What is wrong now in the layout and each mod, with file and line |
 | `browser undo <mod>` | Return to the previous version |
 
-`config-problems`, a first `check` and `shot` came with [stage 6 of the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m). That `check` covers types and the errors in the running browser; the rest follows later. Until there is an installed `browser` command, they are run as `change-browse config-problems` and so on.
+`config-problems`, a first `check` and `shot` came with [stage 6 of the MVP](10-mvp.md#stage-6-live-reload-and-tools-for-the-agent-m). That `check` covers types and the errors in the running browser; the rest follows later. Until there is an installed `browser` command, they are run as `describe-browser config-problems` and so on.
 
 The [mod-writing skill](../.claude/skills/change-mod-writing/SKILL.md), the `AGENTS.md` and `CLAUDE.md` that point to it, and the type files are rewritten at every start to match the installed version. So an agent started in the setup folder needs nothing installed. Because the style is less familiar to agents, **the guide and example mods are part of the product**, not an extra.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes target/<profile>/change-browse.app from a program that cargo has built, and prints
+# Makes target/<profile>/Describe.app from a program that cargo has built, and prints
 # where it is. run.sh and release.sh both use it, so a release is the app you try.
 # It doesn't sign the app: run.sh signs it ad hoc, release.sh with your Developer ID.
 #
@@ -33,7 +33,7 @@ say_what_is_missing() {
     echo "$1" >&2
 }
 
-app="$project/target/$profile/change-browse.app"
+app="$project/target/$profile/Describe.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
@@ -41,8 +41,8 @@ cp macos/Info.plist "$app/Contents/Info.plist"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" \
     -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
-cp macos/change-browse.icns "$app/Contents/Resources/change-browse.icns"
-cp "target/$profile/change-browse" "$app/Contents/MacOS/change-browse"
+cp macos/describe-browser.icns "$app/Contents/Resources/describe-browser.icns"
+cp "target/$profile/describe-browser" "$app/Contents/MacOS/describe-browser"
 cp -R mods "$app/Contents/Resources/mods"
 if ad_blocker=$(./get-ublock-origin-lite.sh); then
     cp -R "$ad_blocker" "$app/Contents/Resources/mods/ublock-origin-lite"
@@ -54,11 +54,11 @@ cp shortcuts.json "$app/Contents/Resources/shortcuts.json"
 cp -R themes "$app/Contents/Resources/themes"
 # Of the icons and the font, which are inside the program, and of the ad blocker.
 cp -R licenses "$app/Contents/Resources/licenses"
-# For `change-browse check`. Everything else works without it.
+# For `describe-browser check`. Everything else works without it.
 if typescript=$(./get-typescript.sh); then
     cp -R "$typescript" "$app/Contents/Resources/typescript"
 else
-    say_what_is_missing "could not get TypeScript, so \`change-browse check\` can't check types"
+    say_what_is_missing "could not get TypeScript, so \`describe-browser check\` can't check types"
 fi
 
 echo "$app"

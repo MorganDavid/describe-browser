@@ -168,7 +168,7 @@ cx.spawn(async (cx) => {
 
 The first three are for a mod that stays stopped. The last three are true for any freeze.
 
-- **You see a short message**, above the view that froze or above each view that uses the data mod: "Mod frozen: bookmarks stopped responding and was shut down. For details, ask your agent to run `change-browse config-problems`."
+- **You see a short message**, above the view that froze or above each view that uses the data mod: "Mod frozen: bookmarks stopped responding and was shut down. For details, ask your agent to run `describe-browser config-problems`."
 - **The problem list has the details:** which mod, what it was doing (such as "the query `list`"), and the file and line if known. An `await` that never ends has no line.
 - **Queries get the status `error`**, and keep their last result. None needs a rule of its own about when to run again, because a stopped mod runs nothing.
 - **Actions that were asked for fail at once**, with the same error.
@@ -423,7 +423,7 @@ SQLite runs on a thread of its own.
 #### Where it is, and what can go wrong
 
 ```text
-~/Library/Application Support/dev.changebrowse.browser/
+~/Library/Application Support/com.describebrowser.browser/
     core.db                        tabs, and which folder belongs to which mod
     mods/<GUID>/data.db            the items of one data mod
     mods/<GUID>/name.txt           that mod's name
@@ -509,7 +509,7 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 | Cookies and site data | WebKit | Its own files, in your macOS Library folder |
 | Passwords | Nobody yet | Filling them in would be a separate feature |
 
-- **The bundle ID is now fixed:** `dev.changebrowse.browser`. WebKit names its storage after it, and so do we. Changing it later logs you out everywhere and loses your tabs and bookmarks, unless we move the files.
+- **The bundle ID is now fixed:** `com.describebrowser.browser`. WebKit names its storage after it, and so do we. Changing it later logs you out everywhere and loses your tabs and bookmarks, unless we move the files.
 - **Cookies stay inside the web engine box.** We never copy them to SQLite, and mods can't read them.
 - **Some sites will still log you out when you quit.** Their cookies last only until the browser closes, and WebKit doesn't save those. We accept this, because keeping them would mean storing them ourselves.
 
@@ -520,5 +520,5 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 | Question | Suggestion |
 |---|---|
 | ~~Is `readFromDataMod` a good name?~~ | Yes, and step 1 uses it. `runDataModAction` became [`runAction`](15-shortcuts-plan.md#actions-from-view-mods), which runs any action |
-| ~~Is `dev.changebrowse.browser` the final bundle ID?~~ | It stays. It doesn't matter for an MVP |
+| ~~Is `com.describebrowser.browser` the final bundle ID?~~ | It stays. It doesn't matter for an MVP |
 | ~~Is a 5 second freeze acceptable for an endless loop?~~ | Yes. We keep gpui-shell's limits, because changing them needs a patch |

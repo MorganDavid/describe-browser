@@ -323,7 +323,7 @@ mod tests {
         for asked in asked.lock().unwrap().iter() {
             let asked = asked.to_lowercase();
             assert!(!asked.contains("cookie"), "{asked}");
-            assert!(!asked.contains("change-browse"), "{asked}");
+            assert!(!asked.contains("describe"), "{asked}");
         }
         for (address, problem) in [
             ("/says-large", TOO_LARGE),

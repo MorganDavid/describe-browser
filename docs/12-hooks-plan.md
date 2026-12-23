@@ -249,7 +249,7 @@ What you can return, and what you can't:
 | `link.onPressDecision` | `{ where, url }`, with `"here"`, `"newTab"` or `"backgroundTab"`, and the full address to open: the link's own or another. Or `{ where: "nowhere" }` | Leaving out `where` or `url`. An address of a kind that mods can't open |
 | `tab.onCloseDecision` | The ID of any other open tab | The tab that is closing, or a new tab. You can't stop it closing |
 
-**Types say the same,** in `core/data`, so an editor suggests the answers and `change-browse check` refuses others:
+**Types say the same,** in `core/data`, so an editor suggests the answers and `describe-browser check` refuses others:
 
 ```ts
 /** Returning nothing means "no opinion". */
@@ -311,7 +311,7 @@ Events get types in the same way, and return `void`. Types can't see everything,
 | **Loops** | Rust knows which event or action each request came from. After 16 steps in one chain, it stops, and lists the mods in it |
 | **Reloading** | Waiting events go to the new version. One that was being handled isn't repeated, because half of it may be saved |
 | **A stopped mod** | Its events wait, up to 1,000. Then the oldest are dropped, and a problem says so. It is skipped for decisions |
-| **Misspelled names** | An error with the valid names, and `change-browse check` finds it too. |
+| **Misspelled names** | An error with the valid names, and `describe-browser check` finds it too. |
 | **Starting** | Tabs are restored, then data mods load, then `browser.onStart`, then views |
 
 ## Would a patch be simpler?
@@ -399,7 +399,7 @@ Events are the most useful part, and they need no default. They still test time 
 - Events that arrive while a mod reloads reach the new version.
 - The browser starts with ten saved tabs, and no mod gets `tab.onOpen` for them.
 - A mod that opens a tab for every opened tab is stopped, with a clear problem.
-- `change-browse check` refuses a misspelled event, with file and line.
+- `describe-browser check` refuses a misspelled event, with file and line.
 - The time from an event to the mod is measured, also with 100 tabs closed at once.
 
 ### Step 2: new tabs and the start page (M)
@@ -457,7 +457,7 @@ This must come **before** Rust loses its menu and, later, its shortcuts. The shi
 - A mod that fails, gives a wrong answer or waits for a second leads to the default within 0.2 s, and to a clear problem for each.
 - A mod can open another address instead of the link's own, here or in a new tab, and an address that isn't allowed is listed as a problem.
 - A frozen mod delays a link, but never loses it.
-- `change-browse check` refuses a wrong answer, with file and line.
+- `describe-browser check` refuses a wrong answer, with file and line.
 - `history` misses no address while it reloads.
 
 Then move data mods [to their own thread](11-data-mods-plan.md#later-off-the-ui-thread), so that a stuck hook no longer freezes the window.

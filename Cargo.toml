@@ -1,5 +1,5 @@
 [package]
-name = "change-browse"
+name = "describe-browser"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -13,7 +13,7 @@ anyhow = "1"
 block2 = "0.6"
 dispatch2 = "0.3"
 futures = "0.3"
-# test-support is for `change-browse shot`: it is the only way to have GPUI draw
+# test-support is for `describe-browser shot`: it is the only way to have GPUI draw
 # into a picture. In the app it changes nothing else that matters, but check that
 # again when upgrading. See stage 6 in docs/10-mvp.md.
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
