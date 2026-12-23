@@ -131,6 +131,11 @@
           "type": "boolean",
           "default": false
         },
+        "autoShowOnHoverIfHidden": {
+          "description": "Only beside `mod`. While the panel is hidden, it slides in over the page when the mouse is at its side of the window, and out again when the mouse leaves. The page doesn't move. Its side follows from its place: the first in a `row` is at the left and the last at the right, the first in a `column` is at the top and the last at the bottom. One in the middle has no side, and then this is ignored with a warning. If several hidden panels have the same side, only the first in the file slides in.",
+          "type": "boolean",
+          "default": false
+        },
         "id": {
           "description": "Any text. Only needed if the same mod is in rows and columns twice: no two may have the same one. Without it, it is the mod's name.",
           "type": "string"
@@ -142,6 +147,7 @@
         { "required": ["mod"] },
         { "required": ["pages"] }
       ],
+      "dependentRequired": { "autoShowOnHoverIfHidden": ["mod"] },
       "additionalProperties": false
     },
     "menuItems": {

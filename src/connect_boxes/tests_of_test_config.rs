@@ -1963,6 +1963,56 @@ fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.update(|window, _| window.activate_window());
+    let first = setup.find_shown_tab(cx).unwrap();
+    setup.web.set_url(first, "https://example.com/first", cx);
+    open_new_tabs(1, cx);
+    let (pages, list) = (bounds_of("pages", cx), bounds_of(TABS, cx));
+    let hover = |x: f32, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(point(px(x), px(400.)), None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    hover(700., cx);
+    press_keys("cmd-s", cx);
+    watch_for(200, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    let alone = bounds_of("pages", cx);
+    assert_eq!((alone.left(), alone.right()), (px(0.), pages.right()));
+
+    hover(3., cx);
+    for _ in 0..8 {
+        watch_for(32, cx);
+        assert_eq!(bounds_of("pages", cx), alone);
+    }
+    assert_eq!(bounds_of(TABS, cx), list);
+    // Its rows work.
+    let row = bounds_of("letter of https://example.com/first", cx).center();
+    click(row, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+
+    hover(700., cx);
+    watch_for(256, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    watch_for(256, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+
+    // Cmd+S while it is there keeps it, and only now does the page make room.
+    hover(3., cx);
+    watch_for(224, cx);
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(bounds_of("pages", cx), pages);
+    hover(700., cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
     const ADDRESS_BAR: &str = "panel address-bar";
     let (setup, cx) = open_test_config(cx);

@@ -97,6 +97,17 @@ Give a new data mod a name of its own, so that it can't read another one's data 
 
 `layout.json` has the whole window, so what you leave out of it is gone. `shortcuts.json` is different: it has only the keys that you change.
 
+### Show a hidden panel when the mouse is at its edge
+
+Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its `mod`. While it is hidden, such as by `showOrHidePanel`, it slides in over the page when the mouse is at its side of the window, or goes past it.
+
+- The panel must be first or last in its `row` or `column`. That decides the side.
+- The page doesn't move, and the mod draws what it always does. It isn't told, and needs no code for this.
+- To start with it hidden, add `"hidden": true` too.
+- How near and how fast can't be changed.
+
+### Actions
+
 Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLastClosedTab`. The browser gives view mods some, such as `showOrHidePanel` and `openFloatingPanel`. Never write one with such a name yourself.
 
 ## Themes

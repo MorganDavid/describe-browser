@@ -1,7 +1,7 @@
 {
   "$schema": "../../reference/schemas/layout.schema.json",
   "row": [
-    { "mod": "vertical-tabs", "size": 240 },
+    { "mod": "vertical-tabs", "size": 240, "autoShowOnHoverIfHidden": true },
     { "column": [
       { "mod": "address-bar", "size": 44, "resizable": false },
       { "pages": true }
