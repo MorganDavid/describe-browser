@@ -1,10 +1,9 @@
-//! The page that explains how to modify the browser, in every config that ships, and whether
+//! The page that explains how to modify the browser, in every template, and whether
 //! what it copies works.
 
 use super::{
-    tests::*, tests_of_default_modern::open_default_modern,
-    tests_of_default_traditional::open_default_traditional, tests_of_floating_panels::*,
-    tests_of_test_config::newest_tab,
+    tests::*, tests_of_floating_panels::*, tests_of_horizontal_tabs_template::open_horizontal_tabs,
+    tests_of_test_config::newest_tab, tests_of_vertical_tabs_template::open_vertical_tabs,
 };
 use gpui::{ClipboardItem, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
 use std::{collections::BTreeSet, fs, process::Command};
@@ -81,13 +80,9 @@ fn copy_everything(setup: &Setup, cx: &mut VisualTestContext) -> BTreeSet<String
     let is_for_agent = |text: &String| *text == message || commands.contains(text);
     let found = first.iter().find(|(text, _)| is_for_agent(text));
     let copies_command = found.expect("one of the agents is chosen").1;
-    // It moves by a line or two, because the text above and in it isn't as long for everyone. Further up are the agents.
-    let read_command = |cx: &mut VisualTestContext| {
-        (-3..=3).find_map(|row| {
-            let at = copies_command + point(px(0.), px(row as f32 * 12.));
-            click_and_read_copied(at, cx).filter(is_for_agent)
-        })
-    };
+    // It is above the text, so it stays there for every agent.
+    let read_command =
+        |cx: &mut VisualTestContext| click_and_read_copied(copies_command, cx).filter(is_for_agent);
 
     let pages = bounds_of("pages", cx);
     let first_agent = (1..)
@@ -188,14 +183,14 @@ fn open_the_page_twice(setup: &Setup, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn the_page_works_in_default_modern(cx: &mut TestAppContext) {
-    let (setup, cx) = open_default_modern(cx);
+fn the_page_works_in_vertical_tabs(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
     open_the_page_twice(&setup, cx);
 }
 
 #[gpui::test]
-fn the_page_works_in_default_traditional(cx: &mut TestAppContext) {
-    let (setup, cx) = open_default_traditional(cx);
+fn the_page_works_in_horizontal_tabs(cx: &mut TestAppContext) {
+    let (setup, cx) = open_horizontal_tabs(cx);
     open_the_page_twice(&setup, cx);
 }
 

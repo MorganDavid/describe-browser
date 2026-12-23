@@ -151,7 +151,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 - `find-in-page`: the box that Cmd+F opens
 - `installed-mods-list`: the list of mods that are on, in the menu Mods
-- `how-to-modify-browser`: the page for the user about changing the browser with an agent, in a tab at `mod://how-to-modify-browser`. Mods → How to Modify Your Browser… always opens it, whatever is in `layout.json`
+- `how-to-modify-browser`: the page for the user about changing the browser with an agent, in a tab at `mod://how-to-modify-browser`. Mods → How to Modify Your Browser… opens it. That item is always there, so keep the folder
 
 ### Data mods
 
