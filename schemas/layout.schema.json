@@ -38,9 +38,13 @@
             "exclusiveMinimum": 0
           },
           "position": {
-            "description": "Where it is over the page. A corner is beside the docked panels, also while one slides in over the page. `pages` is exactly the page area, without a frame, and needs no `width`, `height` or `frameless`: the mod draws everything there, such as a dimmed page with another tab's page on a card (`TabPage` in `core/ui`). Where it draws nothing, clicks still stop there. Use it with `\"closeOnClickOutside\": false`, so that the tabs can still be clicked.",
-            "enum": ["center", "topLeft", "topRight", "bottomLeft", "bottomRight", "pages"],
+            "description": "Where it is over the page. A corner is beside the docked panels. `center` is the middle of the window. `fullPage` covers the web page exactly, with no frame, and needs no `width`, `height` or `frameless`: the mod draws everything there, such as a dimmed page with another tab's page on a card (`TabPage` in `core/ui`). Where it draws nothing, clicks still stop there. Use it with `\"closeOnClickOutside\": false`, so that the tabs can still be clicked.",
+            "enum": ["center", "topLeft", "topRight", "bottomLeft", "bottomRight", "fullPage"],
             "default": "center"
+          },
+          "whenAnotherPanelSlidesOver": {
+            "description": "What this panel does while a hidden panel slides in over the page (`autoShowOnHoverIfHidden`). `goesUnderPanel`: it stays where it is, and the sliding panel is drawn over it. `movesWithPanel`: it moves aside to stay beside the sliding panel; only a corner can, and on `center` or `fullPage` it is ignored with a warning. Default: `goesUnderPanel` for `fullPage`, `movesWithPanel` for a corner. `center` stays above everything, and doesn't move, unless it is `goesUnderPanel`.",
+            "enum": ["goesUnderPanel", "movesWithPanel"]
           },
           "closeOnClickOutside": {
             "description": "`false` keeps it open while the user works in the page. Use that with a corner. Otherwise, a panel that slid in because the mouse was at its edge stays while this is open.",
@@ -60,7 +64,7 @@
         "required": ["mod"],
         "if": { "anyOf": [
           { "properties": { "frameless": { "const": true } }, "required": ["frameless"] },
-          { "properties": { "position": { "const": "pages" } }, "required": ["position"] }
+          { "properties": { "position": { "const": "fullPage" } }, "required": ["position"] }
         ] },
         "then": { "properties": { "width": false, "height": false } },
         "else": { "required": ["width", "height"] },

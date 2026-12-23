@@ -27,7 +27,7 @@
     { "mod": "pretend-search-box", "frameless": true },
     { "mod": "theme-toggle-panel", "width": 280, "height": 100 },
     { "mod": "edge-panel", "position": "bottomLeft", "width": 280, "height": 110 },
-    { "mod": "glance-card", "position": "pages", "closeOnClickOutside": false }
+    { "mod": "glance-card", "position": "fullPage", "closeOnClickOutside": false }
   ],
   "menu": {
     "tabs": [

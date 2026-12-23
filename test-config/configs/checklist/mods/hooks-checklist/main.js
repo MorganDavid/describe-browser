@@ -107,8 +107,8 @@ const STEPS = [
   {
     id: "a_link_is_glanced_at",
     title: "Glance at a link",
-    todo: "On the test page, hold Shift and click “Ordinary link”. Press Cmd+R, then Escape. Do it again, and press the lower button beside the card.",
-    expected: "The test page is dimmed, and example.com is in a card over it, a little narrower than the page. Cmd+R reloads the card, not the test page. Escape closes it, and the test page is back. The lower button makes it an ordinary tab, on screen.",
+    todo: "On the test page, hold Shift and click “Ordinary link”. Press Cmd+R, then Escape. Do it again, press Cmd+S to hide the tabs, and move the mouse to the left edge and away. Then press the lower button beside the card.",
+    expected: "The test page is dimmed, and example.com is in a card over it, a little narrower than the page. Cmd+R reloads the card, not the test page. Escape closes it, and the test page is back. The tabs slide in over the card, which doesn't move or change size. The lower button makes it an ordinary tab, on screen.",
   },
   {
     id: "a_mod_chooses_the_next_tab",

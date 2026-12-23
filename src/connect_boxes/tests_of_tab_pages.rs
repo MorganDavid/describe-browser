@@ -37,7 +37,7 @@ export default class Glancer extends View {
 
 const LAYOUT: &str = r#"{
   "row": [{ "mod": "vertical-tabs", "size": 240 }, { "pages": true, "cornerRadius": 10 }],
-  "floating": [{ "mod": "glancer", "position": "pages", "closeOnClickOutside": false }],
+  "floating": [{ "mod": "glancer", "position": "fullPage", "closeOnClickOutside": false }],
   "menu": { "mods": [
     { "title": "Open", "action": "glancer.openFloatingPanel" },
     { "title": "Glance", "action": "glancer.glance" },

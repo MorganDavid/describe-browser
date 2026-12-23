@@ -1,4 +1,4 @@
-// The card of a glance, over the page area: `"position": "pages"` in `layout.json`. The page
+// The card of a glance, over the page area: `"position": "fullPage"` in `layout.json`. The page
 // behind is dimmed, the glanced page is in a card 90% as wide, and beside it are buttons to
 // close it or open it as a tab. A click on the dimmed part, or Escape, closes it. The data mod
 // `glance` says which tab it shows, and opens and closes this panel through its actions.

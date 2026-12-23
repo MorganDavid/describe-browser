@@ -53,6 +53,18 @@ pub(super) struct FloatingPanel {
     pub position: FloatingPosition,
     /// Otherwise it stays, and what is behind it can be used.
     pub closes_on_click_outside: bool,
+    /// `whenAnotherPanelSlidesOver`: a panel that slides in over the page, such as with
+    /// `autoShowOnHoverIfHidden`, goes over this one. Otherwise this one is above everything,
+    /// and one in a corner moves aside.
+    pub goes_under_panel_that_slides_in: bool,
+}
+
+/// `whenAnotherPanelSlidesOver` in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum WhenAnotherPanelSlidesOver {
+    GoesUnderPanel,
+    MovesWithPanel,
 }
 
 /// The middle is that of the window, and the corners are those of the page.
@@ -67,11 +79,11 @@ pub(super) enum FloatingPosition {
     BottomRight,
     /// Exactly over the page area, without a frame. The mod draws what is over the page,
     /// such as a box with another tab's page in it.
-    Pages,
+    FullPage,
 }
 
 const NAMES_OF_POSITIONS: &str = "\"center\", \"topLeft\", \"topRight\", \"bottomLeft\", \
-     \"bottomRight\" or \"pages\"";
+     \"bottomRight\" or \"fullPage\"";
 
 /// If the file makes no sense, the page gets the whole window, so there is always something to
 /// show.
@@ -579,6 +591,8 @@ struct FloatingPanelInFile {
     frameless: Option<bool>,
     #[serde(rename = "closeOnClickOutside")]
     close_on_click_outside: Option<bool>,
+    #[serde(rename = "whenAnotherPanelSlidesOver")]
+    when_another_panel_slides_over: Option<Value>,
     #[serde(flatten)]
     unknown: Map<String, Value>,
 }
@@ -770,7 +784,7 @@ impl LayoutReader {
             Some(position) => serde_json::from_value(position)
                 .map_err(|_| format!("{location}: \"position\" must be {NAMES_OF_POSITIONS}"))?,
         };
-        let fills_pages = position == FloatingPosition::Pages;
+        let fills_pages = position == FloatingPosition::FullPage;
         if fills_pages {
             for (name, given) in [
                 ("width", panel.width.is_some()),
@@ -779,13 +793,13 @@ impl LayoutReader {
             ] {
                 if given {
                     self.warnings.push(format!(
-                        "{location}: \"{name}\" is ignored, because a panel at \"pages\" is as \
+                        "{location}: \"{name}\" is ignored, because a panel at \"fullPage\" is as \
                          large as the page area, and has no frame"
                     ));
                 }
             }
         }
-        // One at `pages` has no frame either, but the layout gives it its size, the page area.
+        // One at `fullPage` has no frame either, but the layout gives it its size, the page area.
         let is_frameless = !fills_pages && panel.frameless.unwrap_or(false);
         let size = match is_frameless {
             false if fills_pages => None,
@@ -805,6 +819,11 @@ impl LayoutReader {
                 None
             }
         };
+        let goes_under_panel_that_slides_in = self.read_when_another_panel_slides_over(
+            panel.when_another_panel_slides_over,
+            position,
+            location,
+        )?;
         // Different from the usual one, so that a mod can be in a row and float too.
         let id = panel.id.unwrap_or_else(|| format!("floating {mod_id}"));
         self.add_id(&id)?;
@@ -817,7 +836,38 @@ impl LayoutReader {
             size,
             position,
             closes_on_click_outside: panel.close_on_click_outside.unwrap_or(true),
+            goes_under_panel_that_slides_in,
         })
+    }
+
+    /// A panel at `fullPage` goes under, because it is like the page. One in the middle is above,
+    /// and one in a corner moves with the panel, unless the file says that they go under.
+    fn read_when_another_panel_slides_over(
+        &mut self,
+        given: Option<Value>,
+        position: FloatingPosition,
+        location: &str,
+    ) -> Result<bool, String> {
+        let Some(given) = given else {
+            return Ok(position == FloatingPosition::FullPage);
+        };
+        let given: WhenAnotherPanelSlidesOver = serde_json::from_value(given).map_err(|_| {
+            format!(
+                "{location}: \"whenAnotherPanelSlidesOver\" must be \"goesUnderPanel\" or \
+                     \"movesWithPanel\""
+            )
+        })?;
+        let can_move = !matches!(
+            position,
+            FloatingPosition::Center | FloatingPosition::FullPage
+        );
+        if given == WhenAnotherPanelSlidesOver::MovesWithPanel && !can_move {
+            self.warnings.push(format!(
+                "{location}: \"movesWithPanel\" is ignored, because only a panel in a corner \
+                 moves aside. This one goes under the panel"
+            ));
+        }
+        Ok(given == WhenAnotherPanelSlidesOver::GoesUnderPanel || !can_move)
     }
 
     fn read_menus(&mut self, menus: MenusInFile) -> Result<MenuItems, String> {
@@ -1062,11 +1112,11 @@ mod tests {
     }
 
     #[test]
-    fn a_panel_at_pages_needs_no_size_and_has_no_frame() {
+    fn a_panel_at_full_page_needs_no_size_and_has_no_frame() {
         let (_, layout) = choose(
             r#"{ "pages": true, "floating": [
-                { "mod": "a", "position": "pages", "closeOnClickOutside": false },
-                { "mod": "b", "position": "pages", "width": 9, "frameless": false }
+                { "mod": "a", "position": "fullPage", "closeOnClickOutside": false },
+                { "mod": "b", "position": "fullPage", "width": 9, "frameless": false }
             ] }"#,
         );
         assert!(layout.error.is_none());
@@ -1074,7 +1124,8 @@ mod tests {
             panic!("there are two");
         };
         for panel in [a, b] {
-            assert_eq!(panel.position, FloatingPosition::Pages);
+            assert_eq!(panel.position, FloatingPosition::FullPage);
+            assert!(panel.goes_under_panel_that_slides_in);
             // The layout gives it the page area, so the mod doesn't decide its size.
             assert!(!panel.panel.is_frameless && panel.size.is_none());
         }
@@ -1082,6 +1133,34 @@ mod tests {
         assert_eq!(layout.warnings.len(), 2, "{:?}", layout.warnings);
         assert!(layout.warnings[0].contains("\"width\" is ignored"));
         assert!(layout.warnings[1].contains("\"frameless\" is ignored"));
+    }
+
+    #[test]
+    fn a_panel_says_what_happens_when_another_slides_over_it() {
+        let (_, layout) = choose(
+            r#"{ "pages": true, "floating": [
+                { "mod": "a", "position": "topLeft", "width": 9, "height": 9 },
+                { "mod": "b", "position": "topLeft", "width": 9, "height": 9,
+                  "whenAnotherPanelSlidesOver": "goesUnderPanel" },
+                { "mod": "c", "width": 9, "height": 9 },
+                { "mod": "d", "width": 9, "height": 9, "whenAnotherPanelSlidesOver": "goesUnderPanel" },
+                { "mod": "e", "position": "fullPage", "whenAnotherPanelSlidesOver": "movesWithPanel" }
+            ] }"#,
+        );
+        assert!(layout.error.is_none(), "{:?}", layout.error);
+        let goes_under = |index: usize| layout.tree.floating[index].goes_under_panel_that_slides_in;
+        assert_eq!(
+            (0..5).map(goes_under).collect::<Vec<_>>(),
+            [false, true, false, true, true]
+        );
+        assert_eq!(layout.warnings.len(), 1, "{:?}", layout.warnings);
+        assert!(layout.warnings[0].contains("\"movesWithPanel\" is ignored"));
+        let (_, layout) = choose(
+            r#"{ "pages": true, "floating": [
+                { "mod": "a", "width": 9, "height": 9, "whenAnotherPanelSlidesOver": "under" }
+            ] }"#,
+        );
+        assert!(layout.error.unwrap().contains("must be \"goesUnderPanel\""));
     }
 
     #[test]
