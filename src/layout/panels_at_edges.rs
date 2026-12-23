@@ -13,7 +13,6 @@ use super::{
         WhatIsKnownAboutTheMouse, WhatToDoWithPanelAtEdge,
     },
     place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge},
-    room_for_window_buttons::{Room, make_room, make_room_while_peeking},
     where_mouse_is::ask_where_mouse_is,
 };
 use crate::styled_components_for_mods::is_text_field_focused;
@@ -77,8 +76,6 @@ struct DockedPlace {
     /// The row or column that it is in, and its area.
     row_or_column: EntryIndex,
     area: AreaInWindow,
-    /// For the buttons of the window.
-    room: Option<Room>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -186,10 +183,8 @@ impl WindowLayout {
             over_pages.is_docked_when_in = true;
             over_pages.gives_keyboard_back = false;
         } else {
-            let room = self.tree.ask_with_panel_shown(panel, make_room);
-            let room = room.get(&panel).copied();
             let slide = Slide::start(0., true, &self.at_edges.feel, cx);
-            match self.prepare_docked_slide(panel, room, slide, cx) {
+            match self.prepare_docked_slide(panel, slide, cx) {
                 Some(over_pages) => self.at_edges.over_pages.push(PanelOverPages {
                     is_docked_when_in: true,
                     ..over_pages
@@ -203,10 +198,9 @@ impl WindowLayout {
     /// Hides a panel, docked or peeking. Until the mouse has been elsewhere, it doesn't peek.
     pub(super) fn slide_panel_out(&mut self, panel: EntryIndex, cx: &mut Context<Self>) {
         if self.tree.is_docked_on_screen(panel) {
-            let room = self.rooms.get(&panel).copied();
             self.tree.hide_panel(panel);
             let slide = Slide::start(1., false, &self.at_edges.feel, cx);
-            if let Some(over_pages) = self.prepare_docked_slide(panel, room, slide, cx) {
+            if let Some(over_pages) = self.prepare_docked_slide(panel, slide, cx) {
                 self.at_edges.over_pages.push(over_pages);
             }
         } else {
@@ -222,7 +216,6 @@ impl WindowLayout {
     fn prepare_docked_slide(
         &self,
         panel: EntryIndex,
-        room: Option<Room>,
         slide: Slide,
         cx: &mut Context<Self>,
     ) -> Option<PanelOverPages> {
@@ -238,7 +231,6 @@ impl WindowLayout {
             docked_place: Some(DockedPlace {
                 row_or_column,
                 area: AreaInWindow::default(),
-                room,
             }),
             is_docked_when_in: false,
             focus: cx.focus_handle(),
@@ -750,18 +742,5 @@ impl WindowLayout {
             },
         });
         strips.collect()
-    }
-
-    /// Those in the corner with the buttons of the window.
-    pub(super) fn find_rooms_of_panels_over_pages(&self) -> Vec<(EntryIndex, Room)> {
-        let mut rooms = Vec::new();
-        for panel in &self.at_edges.over_pages {
-            let room = match &panel.docked_place {
-                Some(place) => place.room,
-                None => panel.edge.is_at_start().then(make_room_while_peeking),
-            };
-            rooms.extend(room.map(|room| (panel.entry, room)));
-        }
-        rooms
     }
 }

@@ -407,25 +407,6 @@ impl LayoutTree {
         self.takes_space(pair[0]).then_some((pair[0], pair[1]))
     }
 
-    /// What `ask` says of the layout as if this panel was on screen.
-    pub fn ask_with_panel_shown<T>(
-        &mut self,
-        panel: EntryIndex,
-        ask: impl FnOnce(&Self) -> T,
-    ) -> T {
-        let path = self.find_path_to(panel).unwrap_or_default();
-        let hidden: Vec<_> = path
-            .iter()
-            .map(|&entry| self.entries[entry].hidden)
-            .collect();
-        self.show_panel(panel);
-        let answer = ask(self);
-        for (entry, hidden) in path.into_iter().zip(hidden) {
-            self.entries[entry].hidden = hidden;
-        }
-        answer
-    }
-
     /// What is beside an entry at one of its edges. `None` where it is at the edge of the
     /// window. Hidden entries are skipped, unless `include_hidden`. The entry itself may be
     /// hidden, such as a panel that slides in.
