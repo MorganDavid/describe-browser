@@ -188,7 +188,9 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `Image`, `TextField`, `Switch`, and `SystemTrafficLightButtons`, where the window buttons go.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free.
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. `renderWindowDragArea`, to move the window, and `renderEmptySpaceForWindowButtonsIfInCorner`, to keep the buttons of macOS free. How a list of tabs reads and changes `tab-organizer`:
+  - `tab-list-for-vertical-tabs.js`: favorites, pinned and normal, pinned pages, closed pins, the menu of a tab, and what a drop means. `renderTabRowForVerticalTabs` draws a row with "icon / title" and its button to close it
+  - `tab-list-for-horizontal-tabs.js`: for a row of tabs. Favorites and pinned tabs are both `pinned`, and closed pins are left out
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
