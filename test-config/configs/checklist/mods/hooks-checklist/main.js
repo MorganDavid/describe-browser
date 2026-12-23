@@ -263,7 +263,7 @@ const STEPS = [
   {
     id: "a_hidden_list_of_tabs_slides_in_over_the_page",
     title: "Reach a hidden list of tabs with the mouse",
-    todo: "Press Cmd+S to hide the list of tabs. Move the mouse to the left side of the window, also fast and past it. Choose a tab, and move away. Do it again, and press Cmd+S while the list is there.",
+    todo: "Press Cmd+S to hide the list of tabs. Move the mouse to the left side of the window, also fast and past it. Choose a tab, and move away. Do it again, but right-click a tab, press Escape, and move away. Do it again, and press Cmd+S while the list is there.",
     expected: "The list slides in over the page, and out again a moment after you move away. The page doesn't move. With Cmd+S, the list stays, and the page makes room for it.",
   },
   {
@@ -275,8 +275,8 @@ const STEPS = [
   {
     id: "a_hidden_address_bar_comes_back_when_you_need_it",
     title: "Use a hidden address bar",
-    todo: "Press Cmd+Shift+B, so that the address bar goes away. Press Cmd+L and type an address.",
-    expected: "The page grows to the top. Then the address bar is back, and you can type in it at once.",
+    todo: "Press Cmd+Shift+B, so that the address bar goes away. Press Cmd+L and type an address. Then click below the tabs in the list.",
+    expected: "The page grows to the top. Then the address bar is back, and you can type in it at once. After the click, you can't any more.",
   },
   {
     id: "drag_the_window_by_its_blank_parts",
