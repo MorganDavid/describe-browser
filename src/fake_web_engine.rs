@@ -9,7 +9,7 @@ use crate::{
     downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
     site_icons::{IconDownloader, IconLink, PageIconEvent},
-    site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
+    site_mods::{ReplyToSiteMod, SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
     tabs::{Certificate, Live, TabId},
 };
 use anyhow::{Result, ensure};
@@ -569,6 +569,28 @@ impl FakeSiteMods {
         let events = self.events.borrow();
         let event = SiteModEvent { version, what };
         events.as_ref().unwrap().unbounded_send(event).unwrap();
+    }
+
+    /// As the background code of a mod that runs would, with `runtime.sendNativeMessage`. The
+    /// answer is there once the browser has given it.
+    pub fn send_message(&self, mod_id: &str, message: &str) -> AnswerToSiteMod {
+        let version = self.running.borrow()[mod_id].version;
+        let answer = AnswerToSiteMod::default();
+        let heard = answer.clone();
+        let reply = ReplyToSiteMod::new(move |answer| *heard.0.borrow_mut() = Some(answer));
+        let message = message.into();
+        self.tell(version, SiteModNews::SentMessage { message, reply });
+        answer
+    }
+}
+
+/// What a site mod heard back: JSON, or an error. `None` until then.
+#[derive(Clone, Default)]
+pub struct AnswerToSiteMod(Rc<RefCell<Option<Result<String, String>>>>);
+
+impl AnswerToSiteMod {
+    pub fn take(&self) -> Option<Result<String, String>> {
+        self.0.borrow_mut().take()
     }
 }
 
