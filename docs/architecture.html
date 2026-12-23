@@ -7,7 +7,7 @@
 <meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Nine black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change or a tab click. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
---field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59;--hot-text:light-dark(#b5301b,#ff8c79)}
+--field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
 .band{padding:clamp(24px,4vw,52px) max(16px,calc((100vw - 1180px)/2))}
@@ -51,7 +51,6 @@ li:first-child{border-top:0;padding-top:0}
 li span{display:block;color:var(--muted);font-size:15px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,56px)}
 .rules li{padding:11px 0}
-.leak b{color:var(--hot-text)}
 @media(max-width:760px){.contract,.two{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
@@ -99,20 +98,15 @@ li span{display:block;color:var(--muted);font-size:15px}
         <li><b>Only plain data crosses the JavaScript line.</b><span>Text, numbers, lists and objects. Never a page, a window or a Rust value.</span></li>
         <li><b>One box owns each fact.</b><span>The tab store owns tabs. Everyone else gets a copy.</span></li>
         <li><b>Changes and requests take different routes.</b><span>Facts go up through the change notifier. Requests go down through the core API. No box updates the screen by itself.</span></li>
-        <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. <code>main.rs</code> connects them to their listeners.</span></li>
+        <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. Listeners are connected from outside.</span></li>
         <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, gpui-shell only in the mod runtime and the core API. GPUI is shared by the boxes that draw.</span></li>
       </ul>
     </div>
-    <div class="leak">
-      <h2>Leaks to fix in stage 4</h2>
-      <ul class="rules">
-        <li><b>The tab store can be changed from outside.</b><span><code>Browser.tabs</code> is public, so the window could change a tab without its page knowing. Make it private and offer a read-only view.</span></li>
-        <li><b>The change notifier redraws windows itself.</b><span><code>publish()</code> calls <code>refresh_windows()</code>, which doesn't rerun mods. Let listeners register, and connect the mod runtime in <code>main.rs</code>.</span></li>
-      </ul>
-      <h2 style="margin-top:28px">Fine for now</h2>
+    <div>
+      <h2>Known leaks, fine for now</h2>
       <ul class="rules">
         <li><b>The browser also handles focus and page views.</b><span>That is why it needs the window, and why requests from mods run just after the click.</span></li>
-        <li><b>The window contains test features.</b><span>The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
+        <li><b>The window contains test features.</b><span>The tab list becomes a mod in stage 4. The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
       </ul>
     </div>
   </div>
@@ -143,13 +137,13 @@ const boxes = {
   window: {x:10,y:200,h:276,name:'Window',short:'Places the views',file:'src/browser_window.rs',
     job:'Puts the mod\'s view and the web page side by side, and passes input on.',
     hides:'sizes, positions and keyboard shortcuts.', swap:'the window mod, in stage 5.',
-    ins:[['A mod\'s view','From the mod runtime'],['The shown page\'s view','From the browser; empty when no tab is open'],['Your clicks and keys','From macOS, through GPUI']],
+    ins:[['A mod\'s view','From the mod runtime'],['The shown page\'s view','From the browser; empty when no tab is open'],['Tabs, for reading only','From the browser, for the temporary tab list and shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks and keys','From macOS, through GPUI']],
     outs:[['Pixels','Drawn by GPUI'],['Clicks','To the view under the pointer'],['Shortcuts','New tab, close, back, forward, reload']]},
   notifier: {x:340,y:200,name:'Change notifier',short:'Says what changed',file:'src/reactivity.rs',
     job:'Passes on "this changed" without knowing who cares.',
     hides:'who is listening and, later, who read what.', swap:'a version that redraws only the mods that read the change.',
-    ins:[['publish(key)','Such as Tab(12). Only for real changes.'],['read(key)','Notes who read what. Ignored for now.'],['when_something_changes(listener)','New in stage 4']],
-    outs:[['Calls each listener with the key','Today it redraws the windows instead']]},
+    ins:[['publish(key)','Such as Tab(12). Only for real changes.'],['read(key)','Notes who read what. Ignored for now.'],['when_something_changes(listener)','Signs up a listener for as long as the app runs']],
+    outs:[['Calls each listener with the key','Straight away, in the middle of the change. Listeners only ask for a redraw, and read the new value then.']]},
   api: {x:670,y:200,name:'Core API',short:'core/tabs',next:1,file:'new: src/core_api_for_mods.rs',
     job:'The only door between JavaScript and the browser.',
     hides:'Rust types, ID conversion and delayed requests.', swap:'fake tabs, so a mod can be checked without a browser.',
@@ -158,13 +152,13 @@ const boxes = {
   store: {x:340,y:380,name:'Tab store',short:'Remembers tabs',file:'src/tabs.rs',
     job:'The only place that knows which tabs exist.',
     hides:'how tabs are kept. Later, saving to disk.', swap:'a store backed by SQLite, with the same functions.',
-    ins:[['add, remove, update, show','From the browser only'],['tabs(), tab(id), shown()','Questions from anyone']],
+    ins:[['add, remove, update, show','From the browser only'],['tabs(), tab(id), shown()','Questions from anyone, through the browser']],
     outs:[['Tabs','Address, title, loading state and times'],['publish(key)','Only if something really changed']]},
   browser: {x:670,y:380,name:'Browser',short:'Tabs and pages in step',file:'src/browser.rs',
     job:'Carries out requests, keeping each tab matched to its live page.',
     hides:'which page belongs to which tab, page lifetimes, focus.', swap:'nothing soon. It is the centre, so keep it small.',
     ins:[['open, close, show','From the core API and shortcuts'],['navigate, back, forward, reload','From the core API and shortcuts'],['Page events','Changed, Opened, Closed']],
-    outs:[['Updates to the tab store','After every request or event'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the window to place']]},
+    outs:[['Updates to the tab store','After every request or event'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the window to place'],['read_tab_store()','Tabs, for reading only']]},
   engine: {x:670,y:600,name:'Web engine',short:'Runs web pages',file:'src/web.rs',
     job:'Creates live web pages and reports what they do.',
     hides:'everything about WebKit, including cookies.', swap:'the fake engine our tests already use. One day, Chromium.',
@@ -184,6 +178,7 @@ const edges = {
   update:['browser','store','M670 428H560',615,419,'middle','updates'],
   changed:['store','notifier','M420 380V296',429,343,'start','changed'],
   redraw:['notifier','runtime','M450 200V116',459,163,'start','redraw mods'],
+  repaint:['notifier','window','M340 248H230',285,239,'middle','redraw'],
   view:['runtime','window','M380 116V152H90V200',230,145,'middle',"mod's view"],
   click:['window','runtime','M150 200V176H410V116',280,194,'middle','clicks'],
   page:['browser','window','M730 476V514H150V476',445,506,'middle',"page's view"],

@@ -45,7 +45,7 @@ pub enum PageEvent {
 }
 
 pub struct Browser {
-    pub tabs: TabStore,
+    tabs: TabStore,
     pages: HashMap<TabId, LivePage>,
     engine: Box<dyn WebEngine>,
     prepare_view: fn(&NativeView),
@@ -86,6 +86,12 @@ impl Browser {
             prepare_view,
             empty_focus: cx.focus_handle(),
         }
+    }
+
+    /// For reading only. Every change to a tab goes through this type, so that
+    /// tabs and pages stay in step.
+    pub fn read_tab_store(&self) -> &TabStore {
+        &self.tabs
     }
 
     /// The view of the tab that is showing.
