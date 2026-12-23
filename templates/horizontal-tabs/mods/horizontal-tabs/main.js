@@ -65,9 +65,10 @@ const MENU_WIDTH = 250;
 const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
- * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab, title: string }} TabItem
- *   `title` is the name that the tab was given in a vertical list, or else the title of its page.
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" }} TabItem
+ *   An open tab, all from `tab-organizer`. `title` is the name that the tab was given in a
+ *   vertical list, or else the title of its page.
+ * @typedef {{ id: string, url: string }} TabOrItem A `Tab` of `core/tabs`, or a `TabItem`.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  */
@@ -170,8 +171,9 @@ export default class HorizontalTabs extends View {
     const items = this.items.filter((item) => this.isVisible(item));
     return h_flex().min_w_0().items_center().pt(MORE_ROOM_ABOVE_TABS)
       .children(items.map((item, index) => this.renderPlace(item, items[index + 1])))
-      // So that there is a place for the address without any tab.
-      .when(this.shownId === null, (row) => row.child(this.renderAddressWithoutTab()));
+      // So that there is a place for the address without any tab, and for that of a new tab that
+      // `tab-organizer` hasn't listed yet, where you may already be typing.
+      .when(!items.some(({ id }) => id === this.shownId), (row) => row.child(this.renderAddressWithoutTab()));
   }
 
   /** The tab on screen stays in the row when its folder is closed. */
@@ -248,8 +250,9 @@ export default class HorizontalTabs extends View {
     return item.id === this.shownId ? this.renderShownTab(item) : this.renderOtherTab(item);
   }
 
-  /** @param {TabItem} item */
-  renderShownTab({ id, tab, title }) {
+  /** @param {TabItem} tab */
+  renderShownTab(tab) {
+    const { id, title } = tab;
     return this.renderBoxAroundAddress(id, getAddress(tab))
       .when(!isNewTab(tab), (box) => box.tooltip(title))
       .pr(2).child(this.renderCloseButton(id))
@@ -261,8 +264,9 @@ export default class HorizontalTabs extends View {
   }
 
   renderAddressWithoutTab() {
+    const address = getAddress(getShownTab());
     return div().w(WIDEST_SHOWN_TAB).min_w(NARROWEST_SHOWN_TAB).flex_shrink(1).on_mouse_down("left", keepPress)
-      .child(this.renderBoxAroundAddress("no-tab", "").on_click(() => this.addressField.startTyping("")));
+      .child(this.renderBoxAroundAddress("no-tab", address).on_click(() => this.addressField.startTyping(address)));
   }
 
   /** @param {string} id @param {string} url Nothing for a blank tab. */
@@ -281,9 +285,10 @@ export default class HorizontalTabs extends View {
   /**
    * The × is over the end of the title, and inside the part that is cut off. So a tab that is only as
    * wide as its icon has none, and can't be closed by accident.
-   * @param {TabItem} item
+   * @param {TabItem} tab
    */
-  renderOtherTab({ id, tab, title }) {
+  renderOtherTab(tab) {
+    const { id, title } = tab;
     const theme = getTheme();
     return h_flex().id(id).group("tab").w_full().min_w_0().h(ITEM_HEIGHT).items_center().overflow_hidden()
       .rounded(ITEM_ROUNDING).pl(9).gap(8).tooltip(title)
@@ -367,13 +372,14 @@ export default class HorizontalTabs extends View {
       .px(9).gap(8)
       .child(held.type === "folder"
         ? svg("icons/folder.svg").flex_none().size(15).text_color(theme.muted_foreground)
-        : this.renderIconOfTab(held.tab))
+        : this.renderIconOfTab(held))
       .child(div().flex_1().min_w_0().truncate()
         .child(held.type === "folder" ? held.name : held.title));
   }
 
-  /** @param {TabItem} item */
-  listTabChoices({ id, tab }) {
+  /** @param {TabItem} tab */
+  listTabChoices(tab) {
+    const { id } = tab;
     const others = this.items.filter((item) => item.type === "tab" && item.id !== id);
     const choices = [
       { label: "Reload", icon: "rotate-cw", onChoose: () => reloadTab(id) },
@@ -426,12 +432,12 @@ export default class HorizontalTabs extends View {
     this.addressField.startTyping("");
   }
 
-  /** A drag that ends where it began is a click too. @param {Tab} tab */
+  /** A drag that ends where it began is a click too. @param {TabOrItem} tab */
   showClickedTab(tab) {
     if (!this.dragging.isDragging) this.showTab(tab);
   }
 
-  /** In a blank tab, there is nothing to do but type. @param {Tab} tab */
+  /** In a blank tab, there is nothing to do but type. @param {TabOrItem} tab */
   showTab(tab) {
     showTab(tab.id, { focusPage: !isNewTab(tab) });
     if (isNewTab(tab)) this.addressField.startTyping("");
@@ -442,7 +448,7 @@ export default class HorizontalTabs extends View {
     const tabs = /** @type {TabItem[]} */ (
       this.items.filter((item) => item.type === "tab" && this.isVisible(item)));
     const item = choose(tabs);
-    if (item) this.showTab(item.tab);
+    if (item) this.showTab(item);
   }
 
   /** With a tab, the folder takes the place of that tab, which goes in it. */
@@ -515,12 +521,12 @@ function renderDropLine() {
   return div().absolute().w(2).top(4).bottom(4).rounded(1).bg(getTheme().ring);
 }
 
-/** @param {Tab | null} tab */
+/** @param {TabOrItem | null} tab */
 function isNewTab(tab) {
   return tab?.url === NEW_TAB_ADDRESS;
 }
 
-/** What the address field shows for a tab. Nothing for a blank one. @param {Tab | null} tab */
+/** What the address field shows for a tab. Nothing for a blank one. @param {TabOrItem | null} tab */
 function getAddress(tab) {
   return tab === null || isNewTab(tab) ? "" : tab.url;
 }

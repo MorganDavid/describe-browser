@@ -37,7 +37,7 @@ export class BarsOfInternetExplorer {
    * @param {import("./context-menu.js").ContextMenu} parts.menu
    * @param {import("./address-field.js").AddressField} parts.addressField
    * @param {() => void} parts.openNewTab
-   * @param {() => import("core/tabs").Tab[]} parts.findPinnedTabs
+   * @param {() => { id: string, title: string, url: string }[]} parts.findPinnedTabs
    * @param {(cx: any, act: () => Promise<unknown>) => void} parts.run Runs an action, and remembers why it failed.
    */
   constructor({ menu, addressField, openNewTab, findPinnedTabs, run }) {

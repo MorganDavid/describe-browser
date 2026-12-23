@@ -34,10 +34,24 @@
  */
 
 /**
- * One tab or folder, as views get it. `pinnedPage` is `null` in the normal section. `name` is
- * `null` unless the tab was given one.
+ * One tab or folder, as `listItems` arranges it. `pinnedPage` is `null` in the normal section.
+ * `name` is `null` unless the tab was given one.
  * @typedef {{ type: "tab", id: string, folder: string | null, section: Section, pinnedPage: PinnedPage | null, name: string | null, isOpen: boolean }} TabItem
  * @typedef {{ type: "folder", id: string, name: string, section: "pinned" | "normal" }} FolderItem
+ */
+
+/**
+ * One tab as views get it: arranged, and with what a list draws of it, from the open tabs at the
+ * same moment, so that a view never has to read them itself.
+ * - `url`: of its page, or of its pinned page if it is closed.
+ * - `title`: its name, or else the title of its page, or its address. Closed: of its pinned page.
+ * - `live`: as `Tab.live`, or `null` if it is closed.
+ * - `label`: as `Tab.label`, or `null`.
+ * - `hasLeftPinnedPage`: it is open and a pin, on another page than its pinned page. Another `#`
+ *   part or a `/` at the end is the same page.
+ * @typedef {TabItem & { url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" | null, label: string | null, hasLeftPinnedPage: boolean }} TabItemForViews
+ * @typedef {{ id: string, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", label?: string }} OpenTab
+ *   What this needs of a `Tab` of `core/tabs`.
  */
 
 /** In the order they are listed. */
@@ -118,6 +132,36 @@ export function listItems(arrangement, pinnedPages = new Map(), names = new Map(
           /** @type {FolderItem} */ ({ type: "folder", id: item.id, name: item.name, section }),
           ...item.tabs.map((tab) => listTab(tab, item.id, section)),
         ]));
+}
+
+/**
+ * Adds to each tab what views draw of it, from `openTabs`, which must be those that `items` was
+ * arranged with.
+ * @param {(TabItem | FolderItem)[]} items
+ * @param {readonly OpenTab[]} openTabs
+ * @returns {(TabItemForViews | FolderItem)[]}
+ */
+export function describeItemsForViews(items, openTabs) {
+  const openTabsById = new Map(openTabs.map((tab) => [tab.id, tab]));
+  return items.map((item) => {
+    if (item.type === "folder") return item;
+    const tab = (item.isOpen && openTabsById.get(item.id)) || null;
+    const page = item.pinnedPage;
+    return {
+      ...item,
+      url: tab?.url ?? page?.url ?? "",
+      title: item.name || (tab ? tab.title || tab.url : page?.title || page?.url || ""),
+      live: tab?.live ?? null,
+      label: tab?.label ?? null,
+      hasLeftPinnedPage: tab !== null && page !== null && !isSamePage(tab.url, page.url),
+    };
+  });
+}
+
+/** The same page, also with another #part or a / at the end. */
+export function isSamePage(one, other) {
+  const plain = (url) => url.replace(/#.*$/, "").replace(/\/$/, "");
+  return plain(one) === plain(other);
 }
 
 /**

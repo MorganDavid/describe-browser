@@ -5,8 +5,8 @@
 import { deleteItem, getAllItems as readItemsAsSaved, saveItem } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, navigateTab, openTab, showTab } from "core/tabs";
 import {
-  SECTIONS, arrange, changeSection, dissolveFolder, findChanges, listItems, moveItem,
-  placeBelowOpener,
+  SECTIONS, arrange, changeSection, describeItemsForViews, dissolveFolder, findChanges, listItems,
+  moveItem, placeBelowOpener,
 } from "./arrangement.js";
 
 /**
@@ -39,11 +39,17 @@ const dataMod = {
     /**
      * Every tab and folder, in order: favorites, then pinned, then normal. The tabs of a folder
      * come straight after it. A closed pin has `isOpen: false`, and its `id` is that of the tab it
-     * had last. A tab's `name` is the one it was given, or `null`.
+     * had last. A tab's `name` is the one it was given, or `null`. Each tab also has what a list
+     * draws of it: see `TabItemForViews` in `arrangement.js`. All of it is from the open tabs at
+     * one moment, so a view draws only this, and never joins it with `getOpenTabs()`.
+     * @returns {Promise<(import("./arrangement.js").TabItemForViews | import("./arrangement.js").FolderItem)[]>}
      */
     async items() {
       const saved = await getAllItems();
-      return listItems(arrange(saved, getIdsOfOpenTabs()), readPinnedPages(saved), readNamesOfTabs(saved));
+      const openTabs = getOpenTabs();
+      const arranged = listItems(
+        arrange(saved, openTabs.map((tab) => tab.id)), readPinnedPages(saved), readNamesOfTabs(saved));
+      return describeItemsForViews(arranged, openTabs);
     },
   },
 
