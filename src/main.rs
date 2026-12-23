@@ -1,9 +1,9 @@
 mod browser;
-mod browser_window;
 mod connect_boxes;
 mod core_api_for_mods;
 #[cfg(test)]
 mod fake_web_engine;
+mod layout;
 mod mod_finder;
 mod mod_runtime;
 mod reactivity;
@@ -35,7 +35,7 @@ fn main() {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
             gpui_shell::init(cx);
-            browser_window::init(cx);
+            layout::init(cx);
             set_up_menus(cx);
 
             let options = WindowOptions {
@@ -48,8 +48,8 @@ fn main() {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, events) = futures::channel::mpsc::unbounded();
                 let engine = Box::new(WebKit::new(sender));
-                let report_failure = |failure: &_| eprintln!("{failure}");
-                connect_boxes(engine, events, &mod_finder, report_failure, window, cx)
+                let report_problem = |problem: &str| eprintln!("{problem}");
+                connect_boxes(engine, events, &mod_finder, report_problem, window, cx)
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {

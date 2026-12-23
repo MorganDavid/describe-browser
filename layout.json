@@ -1,0 +1,4 @@
+{ "row": [
+  { "mod": "vertical-tabs", "size": 240 },
+  { "pages": true }
+] }

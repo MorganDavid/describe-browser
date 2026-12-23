@@ -104,7 +104,7 @@ li span{display:block;color:var(--muted);font-size:15px}
       <h2>Known leaks, fine for now</h2>
       <ul class="rules">
         <li><b>The browser also handles focus and page views.</b><span>That is why it needs the window, and why requests from mods run just after the click.</span></li>
-        <li><b>The window contains test features.</b><span>The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
+        <li><b>The layout contains test features.</b><span>The menu, address fixing and tab shortcuts move into mods in stage 7.</span></li>
       </ul>
     </div>
   </div>
@@ -117,26 +117,26 @@ const escapeHtml = text => text.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;'
 
 // Each in and out is [what, explanation].
 const boxes = {
-  finder: {x:10,y:20,name:'Mod finder',short:'Which folder is it?',file:'src/mod_finder.rs',
-    job:'Turns a mod\'s name into the folders to try, yours first.',
+  finder: {x:10,y:20,name:'Mod finder',short:'Finds your files',file:'src/mod_finder.rs',
+    job:'Finds mods and layout.json, yours first, then the shipped ones.',
     hides:'where folders live, how mod.json is read, --config, files for editors.', swap:'a finder that reads from memory, for tests.',
-    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name'],['Two folders','Your mods and the shipped mods, set once at the start'],['write_types_for_editors(declarations)','Text from the mod runtime, at each start']],
-    outs:[['Every copy of the mod, in order','Each is a found mod (ID, folder, entry file and core version) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
+    ins:[['find_mod_folders("vertical-tabs")','A mod ID, which is also its folder name. Any other path is refused.'],['read_layout_files()','At the start'],['Two folders','Your setup folder and the shipped one, set once at the start. Both hold mods/ and layout.json.'],['write_types_for_editors(declarations)','Text from the mod runtime, at each start']],
+    outs:[['Every copy of the mod, in order','Each is a found mod (ID, folder, entry file and core version) or a mod failure, such as a wrong mod.json. Never empty: a mod that is nowhere is a failure too.'],['Every copy of layout.json, in order','Each has a path, and its text or why it can\'t be read. It doesn\'t know whether the text makes sense.'],['Files in your setup folder','types/, jsconfig.json, and a .gitignore if there is none']]},
   runtime: {x:340,y:20,name:'Mod runtime',short:'Runs JavaScript',file:'src/mod_runtime.rs, around gpui-shell',
     job:'Runs mods and turns what they describe into something GPUI can draw.',
     hides:'the JavaScript engine, descriptions, stored click functions, time limits.', swap:'another script engine, without changing the tab code.',
-    ins:[['Core functions','A version, and a way to make a set for each mod. The runtime doesn\'t know what they do.'],['start_mod(copies)','Tries each in order until one works'],['redraw_every_mod()','Something changed. Many calls cause one redraw per frame.'],['Clicks','From the window, through GPUI']],
-    outs:[['A view','Always, with any failure shown in it. The window places it without knowing what is inside.'],['Mod failure','Mod ID, message, and file and line when known. Announced once; the app prints it.'],['The calling mod','Given to its core functions: its ID, and whether it is drawing'],['type_declarations()','For everything a mod can import']]},
-  mod: {x:670,y:20,name:'Mod',short:'vertical-tabs',js:1,file:'mods/vertical-tabs/main.js',
+    ins:[['Core functions','A version, and a way to make a set for each mod. The runtime doesn\'t know what they do.'],['start_mod(copies)','Called once for each place. Tries each copy in order until one works. Starting a mod twice gives two, each with its own state.'],['redraw_every_mod()','Something changed. Many calls cause one redraw per frame.'],['Clicks','From the window, through GPUI']],
+    outs:[['A view','Always, with any failure shown in it. The layout places it without knowing what is inside.'],['Mod failure','Mod ID, message, and file and line when known. Announced once; the app prints it.'],['The calling mod','Given to its core functions: its ID, and whether it is drawing'],['type_declarations()','For everything a mod can import']]},
+  mod: {x:670,y:20,name:'Mod',short:'such as vertical-tabs',js:1,file:'mods/vertical-tabs/main.js',
     job:'Decides what things look like and what a click means.',
     hides:'how it arranges its own contents, colours, wording and its own temporary state.', swap:'any other mod with the same folder name.',
     ins:[['render()','Called when it should describe itself again'],['Plain data','From getOpenTabs() and getShownTab()'],['Click functions run','When you click something it drew']],
     outs:[['A description','div, text, spacing, click functions'],['Function calls','showTab(id), closeTab(id), openTab(url)']]},
-  window: {x:10,y:200,h:276,name:'Window',short:'Places the views',file:'src/browser_window.rs',
-    job:'Puts the mod\'s view and the web page side by side, and passes input on.',
-    hides:'sizes, positions and keyboard shortcuts.', swap:'the Layout box it grows into in stage 5, which reads where everything goes from a file.',
-    ins:[['A mod\'s view','From the mod runtime'],['The shown page\'s view','From the browser; empty when no tab is open'],['Tabs, for reading only','From the browser, for the temporary shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks and keys','From macOS, through GPUI']],
-    outs:[['Pixels','Drawn by GPUI'],['Clicks','To the view under the pointer'],['Shortcuts','New tab, close, back, forward, reload']]},
+  layout: {x:10,y:200,h:276,name:'Layout',short:'Where everything sits',file:'src/layout.rs and src/layout/layout_file.rs',
+    job:'Decides where every mod and the page sit, and draws them there.',
+    hides:'how layout.json is understood, sizes, dragging lines, and the temporary menu and shortcuts.', swap:'another layout library, with the same file format.',
+    ins:[['choose_layout(copies of layout.json)','From the mod finder. Uses the first that makes sense.'],['A view for each place','From the mod runtime, matched by the place\'s ID'],['The shown page\'s view','From the browser; empty when no tab is open'],['Tabs, for reading only','From the browser, for the temporary shortcuts'],['Something changed','From the change notifier. Redraws the window.'],['Your clicks, drags and keys','From macOS, through GPUI']],
+    outs:[['Places','The ID and mod of each, including hidden ones. Each needs a view.'],['Errors and warnings','Why a layout was refused, and settings that were ignored. The app prints both. Errors also show in the window.'],['Pixels','Drawn by GPUI. If no layout makes sense, the page fills the window.'],['Clicks','To the view under the pointer. Dragging a line runs no mod code.'],['A new size for the page','Once, when you let go of a line. Kept until you quit.'],['Shortcuts','New tab, close, back, forward, reload']]},
   notifier: {x:340,y:200,name:'Change notifier',short:'Says what changed',file:'src/reactivity.rs',
     job:'Passes on "this changed" without knowing who cares.',
     hides:'who is listening and, later, who read what.', swap:'a version that redraws only the mods that read the change.',
@@ -156,17 +156,19 @@ const boxes = {
     job:'Carries out requests, keeping each tab matched to its live page.',
     hides:'which page belongs to which tab, page lifetimes, focus.', swap:'nothing soon. It is the centre, so keep it small.',
     ins:[['open, close, show','From the core API and shortcuts'],['navigate, back, forward, reload','From the core API and shortcuts'],['Page events','Changed, Opened, Closed']],
-    outs:[['Updates to the tab store','After every request or event'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the window to place'],['read_tab_store()','Tabs, for reading only']]},
+    outs:[['Updates to the tab store','After every request or event'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the layout to place'],['read_tab_store()','Tabs, for reading only']]},
   engine: {x:670,y:600,name:'Web engine',short:'Runs web pages',file:'src/web.rs',
     job:'Creates live web pages and reports what they do.',
     hides:'everything about WebKit, including cookies.', swap:'the fake engine our tests already use. One day, Chromium.',
     ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page']],
-    outs:[['Page events','Changed, Opened, Closed'],['Page state','Address, title, loading or ready'],['A native view','The window shows it but never looks inside']]},
+    outs:[['Page events','Changed, Opened, Closed'],['Page state','Address, title, loading or ready'],['A native view','The layout shows it but never looks inside']]},
 };
 
 // id: [from, to, path, label x, label y, anchor, label]
 const edges = {
   found:['finder','runtime','M230 68H340',285,59,'middle','mod folders'],
+  text:['finder','layout','M30 116V200',38,135,'start','layout.json'],
+  places:['layout','finder','M130 200V116',138,135,'start','places'],
   types:['runtime','finder','M340 98H230',285,115,'middle','types'],
   caller:['runtime','api','M553 116V178H700V200',615,195,'middle','who is calling'],
   render:['runtime','mod','M560 50H670',615,41,'middle','run render()'],
@@ -178,11 +180,11 @@ const edges = {
   update:['browser','store','M670 428H560',615,419,'middle','updates'],
   changed:['store','notifier','M420 380V296',429,343,'start','changed'],
   redraw:['notifier','runtime','M450 200V116',459,163,'start','redraw mods'],
-  repaint:['notifier','window','M340 248H230',285,239,'middle','redraw'],
-  view:['runtime','window','M380 116V152H90V200',230,145,'middle',"mod's view"],
-  click:['window','runtime','M150 200V176H410V116',280,194,'middle','clicks'],
-  page:['browser','window','M730 476V514H150V476',445,506,'middle',"page's view"],
-  keys:['window','browser','M90 476V544H790V476',445,563,'middle','shortcuts'],
+  repaint:['notifier','layout','M340 248H230',285,239,'middle','redraw'],
+  view:['runtime','layout','M380 116V152H90V200',230,145,'middle',"mod's view"],
+  click:['layout','runtime','M150 200V176H410V116',280,194,'middle','clicks'],
+  page:['browser','layout','M730 476V514H150V476',445,506,'middle',"page's view"],
+  keys:['layout','browser','M90 476V544H790V476',445,563,'middle','shortcuts'],
   command:['browser','engine','M830 476V600',821,583,'end','commands'],
   event:['engine','browser','M862 600V476',871,583,'start','page events'],
 };
@@ -198,26 +200,27 @@ const flows = {
     ['tabs','The core API reads the tabs from the store.'],
     ['data','The mod gets a plain copy, including the new title.'],
     ['describe','The mod returns a full new description. The old one is replaced, not compared.'],
-    ['view','GPUI draws the mod\'s view in the window.'],
+    ['view','GPUI draws the mod\'s view in its place.'],
   ],
   'You click a tab': [
-    ['click','You click a row. The window passes the click to the mod\'s view.'],
+    ['click','You click a row. The layout passes the click to the mod\'s view.'],
     ['render','Here the mod runtime runs the row\'s stored click function, not render().'],
     ['call','The mod calls showTab("7").'],
     ['request','The core API checks the call, then passes on the request just after the click finishes.'],
     ['update','The browser marks tab 7 as shown and gives its page the keyboard.'],
     ['changed','The store announces that the shown tab changed.'],
     ['redraw','From here, mods redraw exactly as they do for a title change.'],
-    ['page','The window also places tab 7\'s page. It was already loaded, so it doesn\'t reload.'],
+    ['page','The layout also places tab 7\'s page. It was already loaded, so it doesn\'t reload.'],
   ],
   'The browser starts': [
-    ['found','The finder looks for vertical-tabs in your folder, then in the shipped mods.'],
-    ['caller','The mod runtime gets a set of core functions made for this mod, so they know who is calling.'],
-    ['render','The mod runtime loads the first one that works and runs it.'],
+    ['text','The finder reads your layout.json, if you have one, then the shipped one.'],
+    ['places','The layout uses the first that makes sense, and says which places it has. For each place, the finder looks for the mod in your folder, then in the shipped mods.'],
+    ['caller','The mod runtime gets a set of core functions made for each mod, so they know who is calling.'],
+    ['render','It loads the first copy that works and runs it.'],
     ['describe','The mod describes its interface.'],
-    ['view','The window places the mod\'s view in the left panel.'],
+    ['view','The layout puts each view in its place. If a mod failed, its view says why, and the others still work.'],
     ['command','Separately, the browser asks the web engine to open the first page.'],
-    ['page','The window places the page beside the mod. If every copy of the mod failed, this would still work.'],
+    ['page','The layout puts the page in the pages area.'],
   ],
 };
 
