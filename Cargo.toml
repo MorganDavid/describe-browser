@@ -9,6 +9,7 @@ publish = false
 # NativeView no longer blocks clicks on the page (zed#67686).
 [dependencies]
 anyhow = "1"
+futures = "0.3"
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 # runtime_shaders compiles Metal shaders at launch, so Xcode isn't needed.
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "runtime_shaders"] }
