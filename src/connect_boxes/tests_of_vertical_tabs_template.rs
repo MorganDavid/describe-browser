@@ -331,3 +331,26 @@ fn a_mod_in_a_tab_stops_when_it_is_turned_off(cx: &mut TestAppContext) {
     setup.folder.write(page, &before);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
+
+#[gpui::test]
+fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    assert_eq!(setup.web.corner_radius_of_pages.get(), 10.);
+    let (tabs, left, top) = (bounds_of(TABS, cx), bounds_of("panel frame-left", cx), bounds_of("panel frame-top", cx));
+    assert_eq!(left.left(), tabs.right());
+    assert_eq!(left.size.width, px(8.));
+    assert_eq!(top.size.height, px(8.));
+    // With the tabs hidden, the frame is at the edge of the window.
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of("panel frame-left", cx).left(), px(0.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn the_frame_moves_the_window_with_the_tabs_hidden(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_vertical_tabs(cx);
+    press_keys("cmd-s", cx);
+    let top = bounds_of("panel frame-top", cx);
+    drag_to(top.center(), top.center() + point(px(9.), px(9.)), cx);
+}

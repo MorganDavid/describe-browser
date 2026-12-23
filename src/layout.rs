@@ -549,6 +549,11 @@ impl WindowLayout {
             .collect()
     }
 
+    /// How round `layout.json` makes the corners of the page. 0 for square.
+    pub fn corner_radius_of_pages(&self) -> Pixels {
+        self.tree.corner_radius_of_pages
+    }
+
     /// Moves everything to where `layout` says. `new_views` has a view for each of
     /// [`Self::panels_to_fill`], by the panel's ID. Views that stay are only
     /// moved. Sizes changed by dragging go back to what the file says.

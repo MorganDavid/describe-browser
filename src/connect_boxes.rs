@@ -442,6 +442,22 @@ fn connect_boxes(
         }
     };
     when_something_changes(let_pages_follow_theme, cx);
+    let (rounded, layout_of) = (browser.downgrade(), window_layout.downgrade());
+    let let_pages_follow_layout = move |key, cx: &mut App| {
+        if key == Key::Layout {
+            let (browser, window_layout) = (rounded.clone(), layout_of.clone());
+            // The layout may still be being changed now.
+            cx.defer(move |cx| {
+                if let (Some(browser), Some(window_layout)) =
+                    (browser.upgrade(), window_layout.upgrade())
+                {
+                    let radius = window_layout.read(cx).corner_radius_of_pages();
+                    browser.read(cx).set_corner_radius_of_pages(f64::from(radius));
+                }
+            });
+        }
+    };
+    when_something_changes(let_pages_follow_layout, cx);
     let (told, titles_of) = (browser.downgrade(), installed_mods.downgrade());
     let tell_titles_of_mods = move |key, cx: &mut App| {
         if key == Key::InstalledMods {

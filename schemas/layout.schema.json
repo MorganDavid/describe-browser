@@ -12,6 +12,7 @@
     "column": { "$ref": "#/$defs/entry/properties/column" },
     "mod": { "$ref": "#/$defs/entry/properties/mod" },
     "pages": { "$ref": "#/$defs/entry/properties/pages" },
+    "cornerRadius": { "$ref": "#/$defs/entry/properties/cornerRadius" },
     "size": { "$ref": "#/$defs/entry/properties/size" },
     "min": { "$ref": "#/$defs/entry/properties/min" },
     "max": { "$ref": "#/$defs/entry/properties/max" },
@@ -104,6 +105,11 @@
         "pages": {
           "description": "The web page. Have it exactly once, or no page can be seen.",
           "const": true
+        },
+        "cornerRadius": {
+          "description": "Only beside `pages`: how round the corners of the page are, in pixels, like 10. Without it they are square. The corners are cut off the page, and the theme's `behind_page_web_view` shows there, because mods can't draw behind a page. So a frame around it in that colour goes around the corners too.",
+          "type": "number",
+          "minimum": 0
         },
         "size": {
           "description": "Pixels: the width in a `row`, the height in a `column`. Entries without one share the space that is left. Usually only the one with `pages` has none.",
