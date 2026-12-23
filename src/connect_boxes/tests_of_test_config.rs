@@ -2042,6 +2042,80 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_right_click_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.web.open_tabs()[0];
+    let row = point(px(60.), px(middle_of_row(0)));
+    let choice = |number: f32| point(row.x, row.y + px(41. + 36. * number));
+    let reloads = |setup: &Setup| {
+        let calls = setup.web.calls(tab);
+        calls.iter().filter(|call| *call == "reload").count()
+    };
+    let choose_with = |keys: &str, cx: &mut VisualTestContext| {
+        right_click(row, cx);
+        press_keys(keys, cx);
+        wait_until_saves_are_noticed(cx);
+    };
+    // Nothing is lit up at first, so Enter does nothing, and the menu stays.
+    choose_with("enter", cx);
+    assert_eq!(reloads(&setup), 0);
+    press_keys("down enter", cx);
+    assert_eq!(reloads(&setup), 1);
+    // It has closed, so it hears no more keys.
+    press_keys("down enter", cx);
+    assert_eq!(reloads(&setup), 1);
+    // The choices are Reload, Duplicate, Pin and Close. From the last, it goes on at the first.
+    for keys in ["down down up enter", "up down enter", "down up down enter"] {
+        let before = reloads(&setup);
+        choose_with(keys, cx);
+        assert_eq!(reloads(&setup), before + 1, "{keys}");
+    }
+    assert_eq!(setup.web.open_tabs().len(), 1);
+
+    // The keys go on from where the mouse is.
+    right_click(row, cx);
+    cx.simulate_mouse_move(choice(0.), None, Modifiers::default());
+    press_keys("down enter", cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // Escape chooses nothing.
+    choose_with("down escape", cx);
+    press_keys("enter", cx);
+    assert_eq!(reloads(&setup), 4);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Its menu has the same width below a row and below a tile.
+#[gpui::test]
+fn the_tabs_of_default_modern_have_the_same_menu(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    let (setup, cx) = open_in(folder, cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    setup.web.set_url(tab, "https://example.com/first", cx);
+    let icon = "letter of https://example.com/first";
+    let choose_with = |keys: &str, cx: &mut VisualTestContext| {
+        let on_tab = bounds_of(icon, cx).center();
+        right_click(on_tab, cx);
+        press_keys(keys, cx);
+        wait_until_saves_are_noticed(cx);
+    };
+    choose_with("down enter", cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), "reload");
+    let in_row = bounds_of(icon, cx);
+    // Pin, and then Reload in the menu of the tile.
+    choose_with("down down down enter", cx);
+    assert_ne!(bounds_of(icon, cx), in_row);
+    let before = setup.web.calls(tab).len();
+    let on_tile = bounds_of(icon, cx).center();
+    right_click(on_tile, cx);
+    let panel = bounds_of(TABS, cx);
+    click(point(panel.center().x, on_tile.y + px(24. + 23.)), cx);
+    assert_eq!(setup.web.calls(tab)[before..], ["reload"]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn a_panel_at_the_edge_stays_while_it_has_something_open(cx: &mut TestAppContext) {
     const EDGE_PANEL: &str = "panel edge-panel";
     let (setup, cx) = open_test_config(cx);

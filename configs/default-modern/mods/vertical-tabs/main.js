@@ -5,13 +5,14 @@
 // that hides this panel. The downloads are at the bottom.
 
 import { View, div, svg } from "gpui-kit";
-import { h_flex, Popover, v_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import {
   renderBackAndForwardButtons,
   renderDownloadsButton,
   renderReloadButton,
   renderWindowDragArea,
+  RightClickMenu,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
@@ -69,8 +70,7 @@ export default class VerticalTabs extends View {
     this.middlePressed = null;
     /** Where it would go. @type {import("./dropping.js").Target | null} */
     this.target = null;
-    /** The ID of the item whose menu is open, or `null`. */
-    this.menuIsFor = null;
+    this.rightClickMenu = new RightClickMenu();
     this.renamed = null; // The ID of a folder.
     this.nameField = TextFieldState.new("Name of the folder");
     this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
@@ -271,16 +271,10 @@ export default class VerticalTabs extends View {
           this.middlePressed = null;
           if (isSameTab) closeTab(item.id);
         }))
-      .when(this.renamed !== item.id, (place) => place
-        .on_mouse_down("right", (event, cx) => {
-          this.letGo(cx);
-          this.menuIsFor = item.id;
-          cx.notify();
-        }))
-      .child(this.renderContent(item, part, content))
-      .when(this.menuIsFor === item.id, (place) => place
-        .child(this.renderMenuMark(item))
-        .child(this.renderMenuPlace(item, canArrange)))
+      .on_mouse_down("right", (event, cx) => this.letGo(cx))
+      .child(this.renderWithMenu(item, canArrange, this.renderContent(item, part, content)))
+      .when(this.rightClickMenu.isOpenFor(item.id), (place) =>
+        place.child(this.renderMenuMark(item)))
       .when(part === "before", (place) => place.child(renderBefore()))
       .when(part === "after", (place) => place.child(renderAfter()));
   }
@@ -289,7 +283,7 @@ export default class VerticalTabs extends View {
     const theme = getTheme();
     if (part === "inside") return content.bg(theme.accent);
     // A soft tint of the focus colour, while the item's menu is open. Its ring is drawn over it.
-    if (this.menuIsFor === item.id) return content.bg(mix(theme.ring, theme.background, 0.1));
+    if (this.rightClickMenu.isOpenFor(item.id)) return content.bg(mix(theme.ring, theme.background, 0.1));
     return content;
   }
 
@@ -302,87 +296,63 @@ export default class VerticalTabs extends View {
       .border(1.5).border_color(mix(theme.ring, theme.background, 0.75));
   }
 
-  /**
-   * The open menu, below an item. It hangs on something invisible that is as wide as the menu,
-   * and not on the item, which may be a small tile at the right. Never move the menu itself with
-   * `left()`: it is drawn elsewhere then, but clicks on it count as outside, and close it.
-   */
-  renderMenuPlace(item, canArrange) {
+  /** The menu is in the middle of the panel, also for a small tile at the right. */
+  renderWithMenu(item, canArrange, content) {
+    if (this.renamed === item.id) return content;
     const width = this.measureMenu();
     const left = (this.width - width) / 2 - this.findDistanceFromLeft(item);
-    return div().absolute().top(0).left(left)
-      .child(Popover.new(`menu-${item.id}`).mouse_button("right").anchor("top_left")
-        .trigger(div().w(width).h(item.pinned ? 48 : 37))
-        .open(true)
-        .on_open_change((isOpen, cx) => {
-          if (isOpen || this.menuIsFor !== item.id) return;
-          this.menuIsFor = null;
-          cx.notify();
-        })
-        .content(this.renderMenu(item, canArrange)));
+    return this.rightClickMenu.renderAround(item.id, content, () =>
+      item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange),
+    { width, left });
   }
 
   measureMenu() {
     return Math.min(this.width - 2 * MARGIN, WIDEST_MENU);
   }
 
-  renderMenu(item, canArrange) {
-    const theme = getTheme();
-    const choices = item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange);
-    return v_flex().id("menu").on_mouse_down("left", keepPress).w(this.measureMenu()).p(4).rounded(12).bg(theme.background)
-      .border_1().border_color(theme.border).shadow_lg()
-      .children(choices.map(({ label, icon, act }) =>
-        ListRow.new(label).icon(icon).label(label)
-          .on_click((event, cx) => {
-            this.menuIsFor = null;
-            act(cx);
-            cx.notify();
-          })));
-  }
-
-  /** How far the place of an item is from the left of the panel. */
+  /** How far an item is from the left of the panel. */
   findDistanceFromLeft(item) {
     if (item.pinned) {
       const pins = this.items.filter(({ pinned }) => pinned);
       const column = pins.findIndex(({ id }) => id === item.id) % PINNED_TABS_IN_A_ROW;
       return MARGIN + column * (this.measurePin() + GAP_BETWEEN_PINS);
     }
-    return MARGIN;
+    return MARGIN + (item.folder !== null && item.type === "tab" ? FOLDER_INDENT : 0);
   }
 
-  /** @returns {{ label: string, icon: string, act: (cx: any) => void }[]} */
+  /** @returns {{ label: string, icon: string, onChoose: (cx: any) => void }[]} */
   listTabChoices({ id, tab, pinned }, canArrange) {
     const others = this.items.filter((item) => item.type === "tab" && item.id !== id && !item.pinned);
     const choices = [
-      { label: "Reload", icon: "rotate-cw", act: () => reloadTab(id) },
-      { label: "Duplicate", icon: "copy", act: () => openTab(tab.url, { openerId: id }) },
+      { label: "Reload", icon: "rotate-cw", onChoose: () => reloadTab(id) },
+      { label: "Duplicate", icon: "copy", onChoose: () => openTab(tab.url, { openerId: id }) },
     ];
     if (canArrange) {
       choices.push({
         label: pinned ? "Unpin" : "Pin",
         icon: pinned ? "pin-off" : "pin",
-        act: (cx) => this.change(cx, () => runAction("tab-organizer.setPinned", { tabId: id, on: !pinned })),
+        onChoose: (cx) => this.change(cx, () => runAction("tab-organizer.setPinned", { tabId: id, on: !pinned })),
       });
     }
-    choices.push({ label: "Close", icon: "x", act: () => closeTab(id) });
+    choices.push({ label: "Close", icon: "x", onChoose: () => closeTab(id) });
     if (others.length > 0) {
       choices.push({
         label: "Close others, keep pins",
         icon: "copy-x",
-        act: () => others.forEach((other) => closeTab(other.id)),
+        onChoose: () => others.forEach((other) => closeTab(other.id)),
       });
     }
     return choices;
   }
 
-  /** @returns {{ label: string, icon: string, act: (cx: any) => void }[]} */
+  /** @returns {{ label: string, icon: string, onChoose: (cx: any) => void }[]} */
   listFolderChoices({ id, name }) {
     return [
-      { label: "Rename", icon: "pencil", act: () => this.startRenaming(id, name) },
+      { label: "Rename", icon: "pencil", onChoose: () => this.startRenaming(id, name) },
       {
         label: "Remove, but keep its tabs",
         icon: "x",
-        act: (cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })),
+        onChoose: (cx) => this.change(cx, () => runAction("tab-organizer.removeFolder", { id })),
       },
     ];
   }
