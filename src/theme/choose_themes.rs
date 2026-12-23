@@ -37,6 +37,9 @@ struct ConfigFile {
     _name: serde::de::IgnoredAny,
     #[serde(default, rename = "description")]
     _description: serde::de::IgnoredAny,
+    /// Only of the app's templates. The mod finder reads it.
+    #[serde(default, rename = "inNewConfigFromTemplateMenu")]
+    _in_new_config_from_template_menu: serde::de::IgnoredAny,
     #[serde(default)]
     theme: NamesOfThemes,
     /// From a newer browser, or misspelled.
@@ -224,7 +227,7 @@ mod tests {
 
     #[test]
     fn unknown_settings_are_only_a_warning() {
-        let settings = r#"{ "theme": { "light": "red" }, "shortcuts": {} }"#;
+        let settings = r#"{ "theme": { "light": "red" }, "shortcuts": {}, "inNewConfigFromTemplateMenu": false }"#;
         let chosen = choose_themes(&files(settings, &[("red", &[RED])]));
         assert_eq!(chosen.errors, [""; 0]);
         let expected = "config.json: there is no setting \"shortcuts\"";

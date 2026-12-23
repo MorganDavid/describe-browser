@@ -35,6 +35,18 @@ The code is split into black boxes with clear inputs and outputs, mapped in [doc
 - Each fact has one owner.
 - Update the map in the same change.
 
+## A view draws from one snapshot
+
+A data mod's answer and the browser's facts change at different moments, so a view that joins them shows a mix for a frame.
+
+- Data mod + browser facts about the same things (same IDs): the data mod does the join, and the view only reads its result. `tab-organizer`'s `items` carries what lists draw of each tab.
+- Two data mods about the same things: a sign that one fact has two owners. Merge them into one data mod; they can't join each other, and the view shouldn't.
+- Unrelated things, such as tabs and downloads: join them in the view.
+
+Never `stop_propagation()` in an `on_click` inside something draggable: it hides the release from everything around it. Stop both the press and the click on a wrapper, as `ListRow`'s end slot does (`src/styled_components_for_mods/list_row.rs`).
+
+Tests usually check end states, so they miss a one-frame flash. To catch one, check after each step, as `a_pin_stays_in_its_place_at_every_step_while_it_closes_and_opens_again` does.
+
 **Every feature needs a checklist step in `test-config/` and a test that does it**, besides unit tests. Try it with `./open-test-config.sh`.
 
 If any interface changed, end your reply with a section called **"Black box interface changes"**: which boxes, what now crosses between them, and why.

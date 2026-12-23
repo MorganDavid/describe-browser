@@ -16,7 +16,7 @@ use crate::{
     temporary_folder::TemporaryFolder,
 };
 use gpui::{
-    Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
+    Bounds, Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
     TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::ActiveTheme as _;
@@ -688,7 +688,8 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     let (setup, window) = open_test_config(&mut first);
     let settings = setup.folder.read("setup/settings.json");
     let is_there = |setup: &Setup| setup.folder.path().join(CONFIG).exists();
-    // Every template is in the menu, also those that a new user isn't offered.
+    // Also the templates that a new user isn't offered, but not Arc style, which says
+    // `"inNewConfigFromTemplateMenu": false`.
     let templates = find_menu(MENU, window).unwrap().items.into_iter();
     let templates: Vec<_> = templates
         .map(|item| match item {
@@ -698,12 +699,7 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
         .collect();
     assert_eq!(
         templates,
-        [
-            "Vertical tabs…",
-            "Horizontal tabs…",
-            "Windows 98…",
-            "Arc style…"
-        ]
+        ["Vertical tabs…", "Horizontal tabs…", "Windows 98…"]
     );
     choose_menu_item(MENU, ITEM, window);
     let (title, message) = window.pending_prompt().unwrap();
@@ -1121,14 +1117,14 @@ const TABS: &str = "panel vertical-tabs";
 const LAST_BUTTON: f32 = 212.;
 
 /// The tabs and folders in the list, from the top. A tab is named by its place in
-/// `tabs`, with `*` if it is pinned and `/` if it is in a folder.
+/// `tabs`, with `*` if it is a favorite and `/` if it is in a folder.
 fn read_list(tabs: &[TabId], setup: &Setup, cx: &mut VisualTestContext) -> Vec<String> {
     let items = read_from("tab-organizer", "items", setup, cx);
     let describe = |item: &Value| {
         let place = tabs.iter().position(|tab| item["id"] == tab.to_string());
         match place {
             None => item["name"].as_str().unwrap().to_string(),
-            Some(place) if item["pinned"] == true => format!("*{place}"),
+            Some(place) if item["section"] == "favorites" => format!("*{place}"),
             Some(place) if item["folder"].is_null() => place.to_string(),
             Some(place) => format!("/{place}"),
         }
@@ -1178,6 +1174,79 @@ fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
     assert_eq!(read_list(&tabs, &setup, cx), ["*1", "*0", "2"]);
 }
 
+/// What `tab-organizer` lists. Reading it takes the place of the list of tabs, so that is put back.
+fn read_tabs_and_put_back_list(setup: &Setup, cx: &mut VisualTestContext) -> Value {
+    let items = read_from("tab-organizer", "items", setup, cx);
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let list = repository.join("test-config/configs/checklist/mods/vertical-tabs/main.js");
+    setup.write_mod("vertical-tabs", &fs::read_to_string(list).unwrap());
+    wait_until_saves_are_noticed(cx);
+    items
+}
+
+/// Where a site icon of `url` is drawn, whether its picture is known yet or not.
+pub(super) fn find_site_icon(url: &str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    ["icon of", "gray box of", "letter of"]
+        .into_iter()
+        .find_map(|kind| {
+            let name: &'static str = Box::leak(format!("{kind} {url}").into_boxed_str());
+            cx.debug_bounds(name)
+        })
+}
+
+#[gpui::test]
+fn keep_a_pinned_tab_and_its_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (pinned_page, other_page) = ("https://example.com/", "https://example.com/more");
+    let tab = open_page(&setup, pinned_page, cx);
+    // After Reload, Duplicate, Pin or Unpin, Close, and Close the others.
+    let last_choice = 5;
+    choose_in_menu(last_choice, 60., middle_of_row(1) + 18., cx);
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["section"], "pinned", "{items}");
+    assert_eq!(items[0]["pinnedPage"]["url"], pinned_page, "{items}");
+
+    // It left its page: "icon / title", with the icon of the page it is on, where the icon of
+    // every row is. A click on it goes back.
+    let first_icon = find_site_icon(pinned_page, cx).unwrap();
+    setup.web.set_url(tab, other_page, cx);
+    let before_slash = find_site_icon(other_page, cx).expect("the icon of the page it is on");
+    assert_eq!(before_slash.origin.x, first_icon.origin.x);
+    click(before_slash.center(), cx);
+    wait_until_saves_are_noticed(cx);
+    let load = format!("load {pinned_page}");
+    assert_eq!(setup.web.calls(tab).last(), Some(&load));
+    setup.web.set_url(tab, pinned_page, cx);
+    assert!(find_site_icon(other_page, cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+
+    // The page it is on becomes its pinned page.
+    setup.web.set_url(tab, other_page, cx);
+    choose_in_menu(last_choice, 60., middle_of_row(0) + 18., cx);
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["pinnedPage"]["url"], other_page, "{items}");
+    assert_eq!(
+        find_site_icon(other_page, cx).unwrap().origin.x,
+        first_icon.origin.x
+    );
+
+    // − closes the tab, and the row stays. Clicking it opens its pinned page again.
+    click_in(TABS, LAST_BUTTON, middle_of_row(0), cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!setup.web.open_tabs().contains(&tab));
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["isOpen"], false, "{items}");
+    click_in(TABS, 60., middle_of_row(0), cx);
+    wait_until_saves_are_noticed(cx);
+    let reopened = newest_tab(&setup);
+    assert_ne!(reopened, tab);
+    assert_eq!(setup.web.calls(reopened)[0], format!("load {other_page}"));
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(items[0]["id"], reopened.to_string(), "{items}");
+    assert_eq!(items[0]["isOpen"], true, "{items}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 #[gpui::test]
 fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
@@ -1201,6 +1270,65 @@ fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
     click_in(TABS, 60., middle_of_row(1), cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
     assert_eq!(read_list(&tabs, &setup, cx), ["Work", "/0", "1"]);
+}
+
+#[gpui::test]
+fn rename_tabs_and_folders(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (page, other_page) = ("https://example.com/", "https://example.com/more");
+    let tab = open_page(&setup, page, cx);
+    let is_typing =
+        |cx: &mut VisualTestContext| cx.update(|window, _| is_text_field_focused(window));
+    let name_of = |id: String, items: &Value| {
+        let items = items.as_array().unwrap();
+        items.iter().find(|item| item["id"] == id).unwrap()["name"].clone()
+    };
+    let row = point(px(100.), px(middle_of_row(1)));
+    double_click(row, cx);
+    assert!(is_typing(cx));
+    assert_nothing_is_dragged_after_click(page, row, cx);
+    press_keys("cmd-a", cx);
+    cx.simulate_input("Mine");
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_typing(cx));
+    assert_nothing_is_dragged_after_click(page, row, cx);
+
+    // The name stays after a link. Escape keeps it.
+    let move_to_pinned = 5;
+    choose_in_menu(move_to_pinned, 60., middle_of_row(1) + 18., cx);
+    setup.web.set_url(tab, other_page, cx);
+    // After Reload, Duplicate, Pin, Close, Close the others and Replace Pinned URL with Current.
+    let rename = 6;
+    choose_in_menu(rename, 60., middle_of_row(0) + 18., cx);
+    assert!(is_typing(cx));
+    cx.simulate_input("Not this");
+    press_keys("escape", cx);
+    assert!(!is_typing(cx));
+
+    // A folder, which goes first among the normal ones.
+    click_in(TABS, 28., middle_of_bottom_bar(cx), cx);
+    wait_until_saves_are_noticed(cx);
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    double_click(point(px(100.), px(middle_of_row(1))), cx);
+    assert!(is_typing(cx));
+    press_keys("cmd-a", cx);
+    cx.simulate_input("Work");
+    click(bounds_of("pages", cx).center(), cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_typing(cx));
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert_eq!(name_of(tab.to_string(), &items), "Mine", "{items}");
+    assert_eq!(items[1]["name"], "Work", "{items}");
+
+    // Without a name, it has the title of its page again.
+    double_click(point(px(100.), px(middle_of_row(0))), cx);
+    press_keys("cmd-a backspace enter", cx);
+    wait_until_saves_are_noticed(cx);
+    let items = read_tabs_and_put_back_list(&setup, cx);
+    assert!(name_of(tab.to_string(), &items).is_null(), "{items}");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]
@@ -2669,11 +2797,12 @@ fn the_tabs_of_vertical_tabs_have_the_same_menu(cx: &mut TestAppContext) {
         press_keys(keys, cx);
         wait_until_saves_are_noticed(cx);
     };
-    choose_with("down enter", cx);
+    // After Rename.
+    choose_with("down down enter", cx);
     assert_eq!(setup.web.calls(tab).last().unwrap(), "reload");
     let in_row = bounds_of(icon, cx);
-    // Pin, and then Reload in the menu of the tile.
-    choose_with("down down down enter", cx);
+    // Pin, and then Reload in the menu of the tile, which has no Rename.
+    choose_with("down down down down enter", cx);
     assert_ne!(bounds_of(icon, cx), in_row);
     let before = setup.web.calls(tab).len();
     let on_tile = bounds_of(icon, cx).center();

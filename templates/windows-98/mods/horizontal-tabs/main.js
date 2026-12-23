@@ -5,8 +5,8 @@
 // The data mod `tab-organizer` remembers the order and folders. Without it, this is a plain row of tabs.
 //
 // Pinned tabs are the favorites: the toolbar and the menu Favorites list them, and pin or unpin the tab
-// on screen. In the row they come first, and look like any other tab. `dropping.js` says what that means
-// for dragging.
+// on screen. In the row they come first, and look like any other tab. `tab-list-for-horizontal-tabs.js`
+// of the component library says what that means for dragging, and leaves out pins whose tab closed.
 //
 // To stay fast with many tabs:
 // - Hovering is only a style (`hover` and `group_hover`), so it runs no code here.
@@ -19,6 +19,10 @@ import { runAction } from "core/actions";
 import {
   renderDownloadsButton,
   renderWindowDragArea,
+  PLACE_AFTER_EVERY_HORIZONTAL_TAB,
+  arrangeTabsForHorizontalTabs,
+  moveInHorizontalTabs,
+  planDropInHorizontalTabs,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { getPanelPosition } from "core/panel";
@@ -29,7 +33,6 @@ import { AddressField } from "./address-field.js";
 import { BarsOfInternetExplorer } from "./bars-of-internet-explorer.js";
 import { ContextMenu, renderWithRightClickMenu } from "./context-menu.js";
 import { Dragging } from "./dragging.js";
-import { END, planDrop } from "./dropping.js";
 import { raised, raisedTab, renderRaisedButton, renderSmallCloseButton, sunken } from "./windows-98.js";
 
 /** The mod `new-tab`. `tab-opener` opens it too, when the browser starts without tabs. */
@@ -53,9 +56,11 @@ const MENU_WIDTH = 250;
 const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
- * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab }} TabItem
- * @typedef {{ type: "folder", id: string, name: string }} FolderItem
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" }} TabItem
+ *   An open tab, all from `tab-organizer`. `title` is the name that the tab was given in a
+ *   vertical list, or else the title of its page.
+ * @typedef {{ id: string, url: string }} TabOrItem A `Tab` of `core/tabs`, or a `TabItem`.
+ * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  */
 
@@ -81,7 +86,7 @@ export default class HorizontalTabs extends View {
       menu: this.contextMenu,
       addressField: this.addressField,
       openNewTab: () => this.openNewTab(),
-      findPinnedTabs: () => this.items.flatMap((item) => item.type === "tab" && item.pinned ? [item.tab] : []),
+      findPinnedTabs: () => this.items.flatMap((item) => item.type === "tab" && item.pinned ? [item] : []),
       run: (cx, act) => this.change(cx, act),
     });
     /** Why the last change failed. */
@@ -103,7 +108,7 @@ export default class HorizontalTabs extends View {
     const shownTab = getShownTab();
     this.canArrange = status === "ready";
     this.shownId = shownTab?.id ?? null;
-    this.items = joinWithOpenTabs(data ?? [], getOpenTabs());
+    this.items = arrangeTabsForHorizontalTabs(data);
     const held = this.dragging.isDragging
       ? this.items.find(({ id }) => id === this.dragging.heldId)
       : undefined;
@@ -226,9 +231,9 @@ export default class HorizontalTabs extends View {
     return item.id === this.shownId ? this.renderShownTab(item) : this.renderOtherTab(item);
   }
 
-  /** @param {TabItem} item */
-  renderShownTab({ id, tab }) {
-    const title = tab.title || tab.url;
+  /** @param {TabItem} tab */
+  renderShownTab(tab) {
+    const { id, title } = tab;
     return h_flex().id(id).w_full().min_w_0().h(HEIGHT_OF_SHOWN_TAB).items_center().px(9).gap(6)
       .rounded_t(ITEM_ROUNDING).bg(getTheme().surface).shadow(raisedTab()).tooltip(title)
       .child(this.renderIconOfTab(tab))
@@ -240,11 +245,11 @@ export default class HorizontalTabs extends View {
   /**
    * The × is over the end of the title, and inside the part that is cut off. So a tab that is only as
    * wide as its icon has none, and can't be closed by accident.
-   * @param {TabItem} item
+   * @param {TabItem} tab
    */
-  renderOtherTab({ id, tab }) {
+  renderOtherTab(tab) {
+    const { id, title } = tab;
     const theme = getTheme();
-    const title = tab.title || tab.url;
     return h_flex().id(id).group("tab").w_full().min_w_0().h(ITEM_HEIGHT).items_center().overflow_hidden()
       .rounded_t(ITEM_ROUNDING).pl(9).gap(6).bg(theme.surface).shadow(raisedTab()).tooltip(title)
       .hover((box) => box.bg(theme.accent))
@@ -274,7 +279,7 @@ export default class HorizontalTabs extends View {
    * It can only be closed if that hides something. The tab on screen always stays, so a folder with only
    * that one, or with none, has no arrow and does nothing when you click it.
    * @param {FolderItem} folder
-   * @param {import("./dropping.js").Target["part"] | null} part
+   * @param {"before" | "after" | "inside" | null} part
    */
   renderFolder({ id, name }, part) {
     const theme = getTheme();
@@ -328,13 +333,14 @@ export default class HorizontalTabs extends View {
       .px(9).gap(8)
       .child(held.type === "folder"
         ? Image.new("windows-98/icons/folder-16.png").size(16)
-        : this.renderIconOfTab(held.tab))
+        : this.renderIconOfTab(held))
       .child(div().flex_1().min_w_0().truncate()
-        .child(held.type === "folder" ? held.name : held.tab.title || held.tab.url));
+        .child(held.type === "folder" ? held.name : held.title));
   }
 
-  /** @param {TabItem} item */
-  listTabChoices({ id, tab }) {
+  /** @param {TabItem} tab */
+  listTabChoices(tab) {
+    const { id } = tab;
     const others = this.items.filter((item) => item.type === "tab" && item.id !== id && !item.pinned);
     const choices = [
       { label: "Reload", image: "toolbar-colour/refresh.png", onChoose: () => reloadTab(id) },
@@ -387,12 +393,12 @@ export default class HorizontalTabs extends View {
     this.addressField.startTyping("");
   }
 
-  /** A drag that ends where it began is a click too. @param {Tab} tab */
+  /** A drag that ends where it began is a click too. @param {TabOrItem} tab */
   showClickedTab(tab) {
     if (!this.dragging.isDragging) this.showTab(tab);
   }
 
-  /** In a blank tab, there is nothing to do but type. @param {Tab} tab */
+  /** In a blank tab, there is nothing to do but type. @param {TabOrItem} tab */
   showTab(tab) {
     showTab(tab.id, { focusPage: !isNewTab(tab) });
     if (isNewTab(tab)) this.addressField.startTyping("");
@@ -403,7 +409,7 @@ export default class HorizontalTabs extends View {
     const tabs = /** @type {TabItem[]} */ (
       this.items.filter((item) => item.type === "tab" && this.isVisible(item)));
     const item = choose(tabs);
-    if (item) this.showTab(item.tab);
+    if (item) this.showTab(item);
   }
 
   /** With a tab, the folder takes the place of that tab, which goes in it. */
@@ -443,7 +449,7 @@ export default class HorizontalTabs extends View {
   }
 
   aimBehindEverything(cx) {
-    if (this.dragging.aim(this.items, { id: END, part: "before" })) cx.notify();
+    if (this.dragging.aim(this.items, { id: PLACE_AFTER_EVERY_HORIZONTAL_TAB, part: "before" })) cx.notify();
   }
 
   drop(cx) {
@@ -451,13 +457,9 @@ export default class HorizontalTabs extends View {
     this.dragging.letGo();
     if (!isDragging) return;
     cx.notify();
-    const plan = planDrop(this.items, heldId, target);
+    const plan = planDropInHorizontalTabs(this.items, heldId, target);
     if (!plan) return;
-    const { unpin, after, folder } = plan;
-    this.change(cx, async () => {
-      if (unpin) await runAction("tab-organizer.setPinned", { tabId: heldId, on: false });
-      await runAction("tab-organizer.move", { id: heldId, after, folder });
-    });
+    this.change(cx, () => moveInHorizontalTabs(plan));
   }
 
   /** Runs actions, and shows why if one fails. @param {(cx: any) => Promise<unknown>} act */
@@ -480,40 +482,14 @@ function renderDropLine() {
   return div().absolute().w(2).top(4).bottom(4).bg(getTheme().primary);
 }
 
-/** @param {Tab | null} tab */
+/** @param {TabOrItem | null} tab */
 function isNewTab(tab) {
   return tab?.url === NEW_TAB_ADDRESS;
 }
 
-/** What the address field shows for a tab. Nothing for a blank one. @param {Tab | null} tab */
+/** What the address field shows for a tab. Nothing for a blank one. @param {TabOrItem | null} tab */
 function getAddress(tab) {
   return tab === null || isNewTab(tab) ? "" : tab.url;
-}
-
-/**
- * Titles come from the browser, and the arrangement from `tab-organizer`. A tab that just opened or
- * closed may not be in both yet.
- * @param {readonly (Omit<TabItem, "tab"> | FolderItem)[]} arranged
- * @param {readonly Tab[]} openTabs
- * @returns {Item[]}
- */
-function joinWithOpenTabs(arranged, openTabs) {
-  const waiting = new Map(openTabs.map((tab) => [tab.id, tab]));
-  /** @type {Item[]} */
-  const items = [];
-  for (const item of arranged) {
-    if (item.type === "folder") {
-      items.push(item);
-      continue;
-    }
-    const tab = waiting.get(item.id);
-    if (tab) items.push({ ...item, tab });
-    waiting.delete(item.id);
-  }
-  for (const tab of waiting.values()) {
-    items.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab });
-  }
-  return items;
 }
 
 /**

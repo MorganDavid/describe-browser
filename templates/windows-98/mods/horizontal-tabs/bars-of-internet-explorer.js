@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { renderWindowDragArea } from "core/component-library";
+import { renderWindowDragArea, setFavoriteInHorizontalTabs } from "core/component-library";
 import {
   closeTab, getShownTab, goBackInTab, goForwardInTab, navigateTab, openTab, reloadTab, showTab,
 } from "core/tabs";
@@ -37,7 +37,7 @@ export class BarsOfInternetExplorer {
    * @param {import("./context-menu.js").ContextMenu} parts.menu
    * @param {import("./address-field.js").AddressField} parts.addressField
    * @param {() => void} parts.openNewTab
-   * @param {() => import("core/tabs").Tab[]} parts.findPinnedTabs
+   * @param {() => { id: string, title: string, url: string }[]} parts.findPinnedTabs
    * @param {(cx: any, act: () => Promise<unknown>) => void} parts.run Runs an action, and remembers why it failed.
    */
   constructor({ menu, addressField, openNewTab, findPinnedTabs, run }) {
@@ -139,7 +139,7 @@ export class BarsOfInternetExplorer {
       label: isPinned ? "Remove from Favorites" : "Add to Favorites",
       image: `toolbar-colour/${isPinned ? "delete" : "add-to-favorites"}.png`,
       isDisabled: !tab,
-      onChoose: (cx) => this.run(cx, () => runAction("tab-organizer.setPinned", { tabId: tab.id, on: !isPinned })),
+      onChoose: (cx) => this.run(cx, () => setFavoriteInHorizontalTabs(tab.id, !isPinned)),
     }, ...pinnedTabs.slice(0, MOST_FAVORITES_IN_MENU).map(({ id, title, url }, place) => ({
       label: title || url, image: "icons/favorites-16.png", startsGroup: place === 0, onChoose: () => showTab(id),
     }))];
