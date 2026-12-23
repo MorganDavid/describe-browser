@@ -8,7 +8,7 @@ import { h_flex, Popover, v_flex } from "gpui-base";
 import { readFromDataMod, runDataModAction } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
-import { IconButton, ListRow, TextField, TextFieldState } from "core/ui";
+import { IconButton, ListRow, SiteIcon, TextField, TextFieldState } from "core/ui";
 
 const PINNED_TABS_IN_A_ROW = 4;
 
@@ -200,12 +200,12 @@ export default class VerticalTabs extends View {
       .bg(isShown ? theme.background : theme.accent)
       .when(isShown, (tile) => tile.shadow_sm())
       .hover((tile) => tile.bg(theme.background))
-      .child(renderWebsite(tab.url, 20))
+      .child(SiteIcon.new(tab.url))
       .on_click(() => showTab(id));
   }
 
   renderTab({ id, tab }, isShown) {
-    return ListRow.new(id).start(renderWebsite(tab.url, 16)).label(tab.title || tab.url)
+    return ListRow.new(id).start(SiteIcon.new(tab.url)).label(tab.title || tab.url)
       .selected(isShown)
       .end_on_hover(IconButton.new(`close-${id}`, "x").small().tooltip("Close")
         .on_click(() => closeTab(id)))
@@ -320,14 +320,4 @@ export default class VerticalTabs extends View {
       cx.notify();
     });
   }
-}
-
-/** The first letter of a website, until the browser has its real icon. */
-function renderWebsite(url, size) {
-  const theme = getTheme();
-  const name = url.replace(/^[a-z]+:(\/\/)?(www\.)?/i, "");
-  return h_flex().flex_none().size(size).justify_center().rounded(size * 0.3)
-    .bg(theme.primary).text_color(theme.primary_foreground)
-    .text_size(size * 0.6).font_semibold()
-    .child((name[0] ?? "?").toUpperCase());
 }

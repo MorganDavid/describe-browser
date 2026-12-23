@@ -55,6 +55,23 @@ pub struct SavedTab {
     pub last_viewed_at: Option<i64>,
 }
 
+/// Which icon a page has. Both are codes for an address.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedPageWithIcon {
+    pub page: Uuid,
+    pub icon: Uuid,
+    /// In milliseconds since 1970.
+    pub last_used_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedIcon {
+    pub id: Uuid,
+    pub png: Vec<u8>,
+    /// In milliseconds since 1970.
+    pub downloaded_at: i64,
+}
+
 /// Why nothing can be saved: another browser has these files open.
 #[derive(Debug, PartialEq)]
 pub struct IsInUse;
@@ -227,6 +244,64 @@ impl Storage {
         saved.unwrap_or_else(|_| Err("the storage thread has stopped".into()))
     }
 
+    /// Replaces the saved pages, adds or replaces these icons, and deletes those that no page
+    /// uses.
+    pub fn save_site_icons(
+        &self,
+        pages: Vec<SavedPageWithIcon>,
+        new_icons: Vec<SavedIcon>,
+    ) -> Later<()> {
+        self.change(Owner::Browser, move |changes| {
+            changes.execute("DELETE FROM page_with_icon", [])?;
+            let mut insert = changes.prepare_cached(
+                "INSERT INTO page_with_icon (page, icon, last_used_at) VALUES (?1, ?2, ?3)",
+            )?;
+            for page in pages {
+                let (id, icon) = (page.page.as_bytes(), page.icon.as_bytes());
+                insert.execute(params![id, icon, page.last_used_at])?;
+            }
+            let mut insert = changes.prepare_cached(
+                "INSERT OR REPLACE INTO site_icon (id, png, downloaded_at) VALUES (?1, ?2, ?3)",
+            )?;
+            for icon in new_icons {
+                insert.execute(params![icon.id.as_bytes(), icon.png, icon.downloaded_at])?;
+            }
+            changes.execute(
+                "DELETE FROM site_icon WHERE id NOT IN (SELECT icon FROM page_with_icon)",
+                [],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Waits for them, because tabs are drawn with them right after this.
+    pub fn load_site_icons(&self) -> Result<(Vec<SavedPageWithIcon>, Vec<SavedIcon>), String> {
+        let saved = self.read(Owner::Browser, |connection| {
+            let mut pages =
+                connection.prepare("SELECT page, icon, last_used_at FROM page_with_icon")?;
+            let pages = pages.query_map([], |row| {
+                Ok(SavedPageWithIcon {
+                    page: Uuid::from_bytes(row.get(0)?),
+                    icon: Uuid::from_bytes(row.get(1)?),
+                    last_used_at: row.get(2)?,
+                })
+            })?;
+            let pages = pages.collect::<rusqlite::Result<_>>()?;
+            let mut icons = connection.prepare("SELECT id, png, downloaded_at FROM site_icon")?;
+            let icons = icons.query_map([], |row| {
+                Ok(SavedIcon {
+                    id: Uuid::from_bytes(row.get(0)?),
+                    png: row.get(1)?,
+                    downloaded_at: row.get(2)?,
+                })
+            })?;
+            let icons = icons.collect::<rusqlite::Result<_>>()?;
+            Ok((pages, icons))
+        });
+        let saved = futures::executor::block_on(saved);
+        saved.unwrap_or_else(|_| Err("the storage thread has stopped".into()))
+    }
+
     /// Waits until everything asked for so far is on disk, but not forever. Call this
     /// before the program ends. Returns whether it is.
     pub fn finish(&self, longest_wait: Duration) -> bool {
@@ -310,11 +385,11 @@ impl Owner {
         }
     }
 
-    /// The first version of each. To change one, add a step in [`set_up`], and never
-    /// change these.
-    fn tables(&self) -> &'static str {
+    /// How each version is made from the one before it, starting with an empty file. Only add
+    /// steps at the end, because there are databases and backups of every version.
+    fn steps(&self) -> &'static [&'static str] {
         match self {
-            Owner::Browser => {
+            Owner::Browser => &[
                 "CREATE TABLE mod_folder (
                    mod_id TEXT PRIMARY KEY,
                    folder BLOB NOT NULL UNIQUE CHECK (length(folder) = 16)
@@ -327,21 +402,26 @@ impl Owner {
                    opened_at      INTEGER NOT NULL,
                    last_viewed_at INTEGER,
                    is_shown       INTEGER NOT NULL CHECK (is_shown IN (0, 1))
-                 ) STRICT;"
-            }
-            Owner::Mod(_) => {
-                "CREATE TABLE item (
+                 ) STRICT;",
+                "CREATE TABLE page_with_icon (
+                   page         BLOB PRIMARY KEY NOT NULL CHECK (length(page) = 16),
+                   icon         BLOB NOT NULL CHECK (length(icon) = 16),
+                   last_used_at INTEGER NOT NULL
+                 ) STRICT;
+                 CREATE TABLE site_icon (
+                   id            BLOB PRIMARY KEY NOT NULL CHECK (length(id) = 16),
+                   png           BLOB NOT NULL,
+                   downloaded_at INTEGER NOT NULL
+                 ) STRICT;",
+            ],
+            Owner::Mod(_) => &["CREATE TABLE item (
                    row   INTEGER PRIMARY KEY,
                    id    BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
                    value TEXT NOT NULL CHECK (json_valid(value))
-                 ) STRICT;"
-            }
+                 ) STRICT;"],
         }
     }
 }
-
-/// Of both kinds of database.
-const NEWEST_VERSION: i64 = 1;
 
 /// Where one database and its backups are.
 #[derive(Clone)]
@@ -574,17 +654,21 @@ fn open_file(file: &Path, owner: &Owner) -> Result<Connection> {
 
 fn set_up(connection: &mut Connection, owner: &Owner) -> Result<()> {
     let version = "PRAGMA user_version";
-    let version: i64 = connection.query_row(version, [], |row| row.get(0))?;
-    if version > NEWEST_VERSION {
+    let version: u32 = connection.query_row(version, [], |row| row.get(0))?;
+    let version = usize::try_from(version)?;
+    let steps = owner.steps();
+    if version > steps.len() {
         bail!(
             "{} was saved by a newer version of change-browse, and this one can't read it",
             owner.describe()
         );
     }
-    if version == 0 {
+    if version < steps.len() {
         let transaction = connection.transaction()?;
-        transaction.execute_batch(owner.tables())?;
-        transaction.execute_batch(&format!("PRAGMA user_version = {NEWEST_VERSION}"))?;
+        for step in &steps[version..] {
+            transaction.execute_batch(step)?;
+        }
+        transaction.execute_batch(&format!("PRAGMA user_version = {}", steps.len()))?;
         transaction.commit()?;
     }
     Ok(())
@@ -896,6 +980,92 @@ mod tests {
         block_on(storage.save_tabs(saved.clone())).unwrap().unwrap();
         drop(storage);
         assert_eq!(open(&folder).0.load_tabs(), Ok(saved));
+    }
+
+    #[test]
+    fn icons_that_no_page_uses_are_deleted() {
+        let folder = TemporaryFolder::new();
+        let (storage, _) = open(&folder);
+        assert_eq!(storage.load_site_icons(), Ok(Default::default()));
+        let [first, second] = [1, 2].map(|number| SavedIcon {
+            id: Uuid::now_v7(),
+            png: vec![number; 3000],
+            downloaded_at: 1_765_000_000_000,
+        });
+        let page = |icon: &SavedIcon| SavedPageWithIcon {
+            page: Uuid::now_v7(),
+            icon: icon.id,
+            last_used_at: 1_765_000_000_001,
+        };
+        let pages = vec![page(&first), page(&second)];
+        let icons = vec![first, second.clone()];
+        let saved = storage.save_site_icons(pages.clone(), icons);
+        block_on(saved).unwrap().unwrap();
+        let saved = storage.save_site_icons(pages[1..].to_vec(), Vec::new());
+        block_on(saved).unwrap().unwrap();
+        drop(storage);
+        let saved = open(&folder).0.load_site_icons();
+        assert_eq!(saved, Ok((pages[1..].to_vec(), vec![second])));
+    }
+
+    /// As it was before there were icons. Never change this.
+    const OLD_CORE_DATABASE: &str = "
+        CREATE TABLE mod_folder (
+          mod_id TEXT PRIMARY KEY,
+          folder BLOB NOT NULL UNIQUE CHECK (length(folder) = 16)
+        ) STRICT;
+        CREATE TABLE tab (
+          row            INTEGER PRIMARY KEY,
+          id             BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
+          url            TEXT NOT NULL,
+          title          TEXT NOT NULL,
+          opened_at      INTEGER NOT NULL,
+          last_viewed_at INTEGER,
+          is_shown       INTEGER NOT NULL CHECK (is_shown IN (0, 1))
+        ) STRICT;
+        INSERT INTO tab (id, url, title, opened_at, is_shown)
+          VALUES (randomblob(16), 'https://old.example/', 'Old', 1, 1);
+        PRAGMA user_version = 1;";
+
+    #[test]
+    fn a_database_and_a_backup_from_before_icons_still_work() {
+        let folder = TemporaryFolder::new();
+        for file in ["data/core.db", "data/backups/core/2026-12-01.db"] {
+            let file = folder.path().join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let old = Connection::open(&file).unwrap();
+            old.execute_batch(OLD_CORE_DATABASE).unwrap();
+        }
+        let icon = SavedIcon {
+            id: Uuid::now_v7(),
+            png: vec![1],
+            downloaded_at: 1,
+        };
+        let page = SavedPageWithIcon {
+            page: Uuid::now_v7(),
+            icon: icon.id,
+            last_used_at: 1,
+        };
+        let (pages, icons) = (vec![page], vec![icon]);
+        for is_damaged in [false, true] {
+            if is_damaged {
+                // Today's backup is from after the change, so only the old one is left.
+                let backups = folder.path().join("data/backups/core");
+                fs::remove_file(list_backups(&backups).pop().unwrap()).unwrap();
+                assert_eq!(list_backups(&backups).len(), 1);
+                folder.write("data/core.db", "nonsense that isn't a database at all");
+            }
+            let (storage, mut heard) = open(&folder);
+            let tabs = storage.load_tabs().unwrap();
+            assert_eq!(tabs.tabs[0].url, "https://old.example/");
+            assert_eq!(tabs.shown, Some(tabs.tabs[0].id));
+            assert_eq!(news(&mut heard).len(), usize::from(is_damaged));
+            assert_eq!(storage.load_site_icons(), Ok(Default::default()));
+            let saved = storage.save_site_icons(pages.clone(), icons.clone());
+            block_on(saved).unwrap().unwrap();
+            let saved = storage.load_site_icons();
+            assert_eq!(saved, Ok((pages.clone(), icons.clone())));
+        }
     }
 
     #[test]

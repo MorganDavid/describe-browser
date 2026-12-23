@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Hide the heading",
+  "name": "Hide the text",
   "version": "1",
   "content_scripts": [
     { "matches": ["https://example.com/*"], "js": ["content.js"], "css": ["style.css"] }

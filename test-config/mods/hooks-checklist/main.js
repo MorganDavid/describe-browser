@@ -111,6 +111,24 @@ const STEPS = [
     expected: "The window has the dark theme now. With a misspelled name, the window says so and stays as it was.",
   },
   {
+    id: "tabs_show_the_icon_of_their_website",
+    title: "See the icon of a website",
+    todo: "Open github.com. Then press “Open test page”, above.",
+    expected: "github.com has a gray box in the list on the left, and then its icon. The test page has no icon, so it keeps a letter.",
+  },
+  {
+    id: "two_pages_of_one_website_keep_their_own_icons",
+    title: "See two icons of one website",
+    todo: "Open www.google.com and www.google.com/maps, each in a tab. If Google asks about cookies first, answer that.",
+    expected: "Each tab has its own icon: a G, and the pin of Maps.",
+  },
+  {
+    id: "icons_are_still_there_after_a_restart",
+    title: "Keep icons after a restart",
+    todo: "Wait some seconds, press Cmd+Q, and run ./open-test-config.sh again.",
+    expected: "Every tab has its icon at once, also those that haven't loaded.",
+  },
+  {
     id: "open_a_tab_from_the_list",
     title: "Open a tab from the list",
     todo: "Press “New tab”, above the tabs on the left.",
@@ -141,16 +159,16 @@ const STEPS = [
     expected: "The tab comes back.",
   },
   {
-    id: "a_site_mod_hides_and_shows_a_heading",
+    id: "a_site_mod_hides_and_shows_text",
     title: "Hide something on a website",
-    todo: "On the test page, click “Ordinary link”. Press “Hide the heading” at the bottom right of example.com, twice.",
-    expected: "The heading “Example Domain” goes away, and comes back. Other websites don't have the button.",
+    todo: "On the test page, click “Ordinary link”. Press “Hide the text” at the bottom right of example.com, twice.",
+    expected: "The text of the page goes away, and comes back. Other websites don't have the button.",
   },
   {
     id: "a_site_mod_blocks_an_ad",
     title: "Block an ad",
     todo: "Open the test page, and look at the frame below “Pretend ad”. Then move test-config/mods/pretend-ad-blocker/ somewhere else, and open the test page again.",
-    expected: "The frame is empty at first. Without the mod, it shows “Example Domain”. Move the folder back, and the next test page has an empty frame again.",
+    expected: "The frame is empty at first. Without the mod, it shows the text of example.com. Move the folder back, and the next test page has an empty frame again.",
   },
   {
     id: "the_browser_comes_with_an_ad_blocker",
@@ -162,7 +180,7 @@ const STEPS = [
     id: "site_mods_stay_away_from_a_site",
     title: "Keep site mods away from a website",
     todo: "Save { \"siteMods\": { \"neverOn\": [\"example.com\"] } } as test-config/settings.json. On the test page, click “Ordinary link”.",
-    expected: "example.com has no “Hide the heading” button. Delete the file and load example.com again, and the button is back.",
+    expected: "example.com has no “Hide the text” button. Delete the file and load example.com again, and the button is back.",
   },
   {
     id: "the_listed_shortcuts_work",
@@ -239,7 +257,7 @@ const STEPS = [
   {
     id: "the_list_of_mods_follows_your_files",
     title: "See the list of your mods",
-    todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/mods/hide-heading/mod.json. Then move that folder somewhere else, and back.",
+    todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/mods/hide-text/mod.json. Then move that folder somewhere else, and back.",
     expected: "The open list has every mod, in groups by type, and changes within a second each time.",
   },
 ];

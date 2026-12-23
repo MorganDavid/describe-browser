@@ -1,6 +1,6 @@
-.hides-the-heading h1 { display: none !important; }
+.hides-the-text body > :not(#hide-text-button) { display: none !important; }
 
-#hide-heading-button {
+#hide-text-button {
   position: fixed;
   right: 24px;
   bottom: 24px;

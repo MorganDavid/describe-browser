@@ -32,8 +32,10 @@ const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// Says what it looks like, and then goes where the test wants.
 /// It has a style of its own, because WebKit leaves out the styles of site mods in a page
 /// with a doctype and no style at all.
-const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><style>h1 { color: black }</style><h1 id="target">Hello</h1>CONTENT
+const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" type="image/svg+xml" href="icon.svg"><style>h1 { color: black }</style><h1 id="target">Hello</h1>CONTENT
+<button id="move" onclick="history.pushState(null, '', '/elsewhere/page')"></button>
 <script>
+document.cookie = "who=you; path=/";
 window.loaded = window.loaded ?? [];
 const id = String(Math.random());
 const look = () => ({
@@ -71,6 +73,8 @@ struct Website {
     newest_page: String,
     /// Every address that was asked for, with its host.
     requests: Vec<String>,
+    /// The address of each request that came with a cookie.
+    requests_with_cookie: Vec<String>,
 }
 
 type SharedWebsite = Arc<(Mutex<Website>, Condvar)>;
@@ -99,7 +103,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
     let mut first_line = String::new();
     reader.read_line(&mut first_line).ok()?;
     let address = first_line.split(' ').nth(1)?.to_string();
-    let (mut host, mut length) = (String::new(), 0);
+    let (mut host, mut length, mut has_cookie) = (String::new(), 0, false);
     loop {
         let mut line = String::new();
         reader.read_line(&mut line).ok()?;
@@ -107,6 +111,7 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
             break;
         };
         match &*name.to_lowercase() {
+            "cookie" => has_cookie = true,
             "host" => host = value.trim().into(),
             "content-length" => length = value.trim().parse().ok()?,
             _ => {}
@@ -117,6 +122,10 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
 
     let (state, news) = &**website;
     let port = state.lock().ok()?.port;
+    if has_cookie {
+        let mut state = state.lock().ok()?;
+        state.requests_with_cookie.push(address.clone());
+    }
     let page = address.split('?').next()?;
     let mut kind = "text/html";
     let mut redirect = String::new();
@@ -143,6 +152,10 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
             String::new()
         }
         "/favicon.ico" => String::new(),
+        _ if page.ends_with(".svg") => {
+            kind = "image/svg+xml";
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h9v9z"/></svg>"#.into()
+        }
         _ if page.ends_with(".js") => {
             kind = "text/javascript";
             format!("window.loaded.push({});", json!(format!("{host}{page}")))
@@ -523,17 +536,15 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 6] = [
+    let checks: [(&str, Check); 7] = [
+        ("icons are found", icons_are_found_without_cookies),
         ("a mod stays on its own site", a_mod_stays_on_its_own_site),
         ("saving changes what runs", saving_changes_what_runs),
         (
             "a page can't write problems",
             a_page_can_not_write_in_the_list_of_problems,
         ),
-        (
-            "the heading of the checklist",
-            a_site_mod_hides_and_shows_a_heading,
-        ),
+        ("the text of the checklist", a_site_mod_hides_and_shows_text),
         ("ads are blocked", ads_are_blocked),
         ("the never list", a_site_on_the_never_list_is_untouched),
     ];
@@ -579,6 +590,20 @@ fn site_mods_work_in_webkit() {
     assert!(!was_blocked(&known_ad));
     browser.visit_until(SITE, "/known-ad", was_blocked);
     browser.assert_no_problems();
+}
+
+/// It isn't a site mod that does this. It is here because the browser is open anyway.
+fn icons_are_found_without_cookies(browser: &Browser) {
+    browser.visit(SITE, "/page?icon");
+    browser.wait_until_page(|_| browser.was_asked_for("/icon.svg"));
+    // The address changes without loading, and then the same link leads elsewhere.
+    browser.click("#move");
+    browser.wait_until_page(|_| browser.was_asked_for("/elsewhere/icon.svg"));
+    let website = browser.website.0.lock().unwrap();
+    let with_cookie = &website.requests_with_cookie;
+    assert!(with_cookie.iter().any(|address| address == "/told"));
+    let is_icon = |address: &String| address.ends_with("icon.svg");
+    assert!(!with_cookie.iter().any(is_icon), "{with_cookie:?}");
 }
 
 fn a_mod_stays_on_its_own_site(browser: &Browser) {
@@ -743,7 +768,7 @@ browser.runtime.onMessage.addListener((message, { tab }, reply) => {
     read_count(&page)
 }
 
-/// With a change, so that it works on our own website instead of example.com.
+/// Changed to run on our own test page. These tests never open example.com.
 fn copy_from_checklist(browser: &Browser, name: &str, old: &str, new: &str) {
     let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config/mods");
     let mut was_changed = false;
@@ -757,21 +782,18 @@ fn copy_from_checklist(browser: &Browser, name: &str, old: &str, new: &str) {
     assert!(was_changed);
 }
 
-fn a_site_mod_hides_and_shows_a_heading(browser: &Browser) {
-    let name = "hide-heading";
+fn a_site_mod_hides_and_shows_text(browser: &Browser) {
+    let name = "hide-text";
     copy_from_checklist(browser, name, "https://example.com/*", "http://127.0.0.1/*");
-    let button = "#hide-heading-button";
+    let button = "#hide-text-button";
     browser.assert_no_problems();
     assert_eq!(browser.visit(SITE, "/page?heading")["isHidden"], false);
     assert_eq!(browser.click(button)["isHidden"], true);
     assert_eq!(browser.click(button)["isHidden"], false);
 
     // Saving it runs it again in this page, and there is still one button that works.
-    let code = browser.folder.read("setup/mods/hide-heading/content.js");
-    browser.write(
-        "mods/hide-heading/content.js",
-        &format!("{code}\n// Saved."),
-    );
+    let code = browser.folder.read("setup/mods/hide-text/content.js");
+    browser.write("mods/hide-text/content.js", &format!("{code}\n// Saved."));
     browser.assert_no_problems();
     assert_eq!(browser.click(button)["isHidden"], true);
     assert_eq!(browser.click(button)["isHidden"], false);
