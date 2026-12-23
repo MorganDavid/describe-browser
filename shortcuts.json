@@ -16,5 +16,6 @@
   "cmd--": "browser.zoomOut",
   "cmd-0": "browser.resetZoom",
   "cmd-shift-t": "history.reopenLastClosedTab",
-  "cmd-l": "address-bar.focusAddressField"
+  "cmd-l": "address-bar.focusAddressField",
+  "cmd-s": "vertical-tabs.showOrHidePanel"
 }

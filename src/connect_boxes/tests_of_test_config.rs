@@ -756,6 +756,8 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
                 "load https://typed.example"
             );
         }
+        "cmd-s" => assert!(cx.debug_bounds("panel vertical-tabs").is_none()),
+        "cmd-shift-b" => assert!(cx.debug_bounds("panel address-bar").is_none()),
         "cmd-=" | "cmd-+" => assert_eq!(asked_of_page(), ["zoom 1.1"]),
         "cmd--" => assert_eq!(asked_of_page(), ["zoom 0.9"]),
         "cmd-0" => assert_eq!(asked_of_page(), ["zoom 1"]),
@@ -1052,6 +1054,57 @@ fn zoom_only_the_page(cx: &mut TestAppContext) {
     // The other tab never changed.
     let calls = setup.web.calls(tabs[0]);
     assert!(!calls.iter().any(|call| call.starts_with("zoom")));
+}
+
+#[gpui::test]
+fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    let calls = setup.web.calls(tab).len();
+    let (pages, list) = (bounds_of("pages", cx), bounds_of(TABS, cx));
+    for _ in 0..3 {
+        press_keys("cmd-s", cx);
+        assert!(cx.debug_bounds(TABS).is_none());
+        let wider = bounds_of("pages", cx);
+        assert_eq!((wider.left(), wider.right()), (px(0.), pages.right()));
+        press_keys("cmd-s", cx);
+        assert_eq!(bounds_of("pages", cx), pages);
+        assert_eq!(bounds_of(TABS, cx), list);
+    }
+    assert_eq!(setup.web.calls(tab).len(), calls);
+
+    // Saving a mod doesn't bring it back, but saving the layout does what the file says.
+    press_keys("cmd-s", cx);
+    let file = "setup/mods/page-text-panel/main.js";
+    let code = setup.folder.read(file);
+    setup.folder.write(file, &format!("{code}\n"));
+    wait_a_second(cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    change_layout(&setup, "\"size\": 420", "\"size\": 400");
+    wait_a_second(cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
+    const ADDRESS_BAR: &str = "panel address-bar";
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    let pages = bounds_of("pages", cx);
+    // The second time, the field has the keyboard when the bar goes away.
+    for address in ["first.example", "second.example"] {
+        press_keys("cmd-l cmd-shift-b", cx);
+        assert!(cx.debug_bounds(ADDRESS_BAR).is_none());
+        assert_eq!(bounds_of("pages", cx).top(), bounds_of(TABS, cx).top());
+        press_keys("cmd-l", cx);
+        assert_eq!(bounds_of("pages", cx), pages);
+        cx.simulate_input(address);
+        press_keys("enter", cx);
+        let calls = setup.web.calls(tab);
+        assert_eq!(calls.last().unwrap(), &format!("load https://{address}"));
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 /// Returns what was in the file before.

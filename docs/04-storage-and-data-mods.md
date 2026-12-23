@@ -261,7 +261,7 @@ Every ID is a GUID of version 7: text in JavaScript, 16 bytes in SQLite. Mods ge
 | **Event** | "This happened" | Everyone interested | Others carry on |
 | **Decision** | "What should happen?" | In order; the first answer wins | Skipped; the core default is used |
 
-**Commands** are named `<mod>.<name>`. The core has a few of its own, such as `layout.toggle`, so no mod can be called `layout`. A data mod's actions are commands automatically. A view mod can add commands about what is on screen, such as `address-bar.focus`; these go to the focused copy, or the most recently used one.
+**Commands** are named `<mod>.<name>`. The browser has a few of its own, such as `browser.goBack`, so no mod can be called `browser`. A data mod's actions are commands automatically. A view mod can add commands about what is on screen, such as `address-bar.focus`; these go to the focused copy, or the most recently used one.
 
 **Events** come only from the core: navigation, title and icon changes, tab opened, shown, hidden, closed, reopened and forgotten, downloads, blocked popups, window focus, the person going idle or returning, the Mac sleeping and waking, and "clear browsing data". These are enough for history to be a mod. The core briefly stores navigation events so a reloading history mod doesn't miss visits.
 

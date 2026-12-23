@@ -365,12 +365,12 @@ fn only_the_version_on_screen_is_asked(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_view_that_is_not_on_screen_is_explained(cx: &mut TestAppContext) {
-    let hidden = r#"{ "row": [{ "mod": "address-bar", "hidden": true }, { "pages": true }] }"#;
+    let closed = r#"{ "pages": true, "floating": [{ "mod": "address-bar", "frameless": true }] }"#;
     let nowhere = r#"{ "pages": true }"#;
     for (layout, exit_code, expected) in [
         // It may come on screen later, so this isn't a mistake.
         (
-            hidden,
+            closed,
             0,
             "cmd-l was pressed, but \"address-bar\" isn't on screen, so nothing happened",
         ),
@@ -389,6 +389,41 @@ fn a_view_that_is_not_on_screen_is_explained(cx: &mut TestAppContext) {
         assert_has(&text, expected);
         assert_eq!(found_exit_code, exit_code, "{text}");
     }
+}
+
+#[gpui::test]
+fn a_hidden_view_keeps_its_state_and_its_actions_show_it(cx: &mut TestAppContext) {
+    let view = view_with("add: () => { this.count += 1; console.log(`${this.count}`); }");
+    let layout = r#"{
+        "row": [{ "mod": "mine", "size": 200, "hidden": true }, { "pages": true }],
+        "floating": [{ "mod": "floats", "frameless": true }]
+    }"#;
+    let folder = TemporaryFolder::new();
+    write_mod_in(&folder, "mine", &view);
+    write_mod_in(&folder, "floats", &view);
+    folder.write("setup/layout.json", layout);
+    let shortcuts = r#"{ "cmd-t": null, "cmd-f": null, "cmd-1": "mine.add",
+        "cmd-2": "mine.showOrHidePanel" }"#;
+    folder.write("setup/shortcuts.json", shortcuts);
+    let (setup, cx) = open_in(folder, cx);
+    let is_on_screen = |cx: &mut VisualTestContext| cx.debug_bounds("panel mine").is_some();
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(!is_on_screen(cx));
+    press_keys("cmd-1", cx);
+    assert!(is_on_screen(cx));
+    press_keys("cmd-2", cx);
+    assert!(!is_on_screen(cx));
+    press_keys("cmd-2", cx);
+    assert!(is_on_screen(cx));
+    press_keys("cmd-1", cx);
+    assert_eq!(take_said(&setup), ["1", "2"]);
+
+    // Not for a mod that only floats, and the mod can't have one of its own.
+    setup.write_mod("mine", &view_with("showOrHidePanel: () => {}"));
+    let wrong = r#"{ "cmd-t": null, "cmd-f": null, "cmd-2": "floats.showOrHidePanel" }"#;
+    let text = save_shortcuts(&setup, wrong, cx);
+    assert_has(&text, "\"cmd-2\": \"floats\" only floats");
+    assert_has(&text, "its action \"showOrHidePanel\" never runs");
 }
 
 #[gpui::test]

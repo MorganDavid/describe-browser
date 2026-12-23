@@ -11,6 +11,7 @@ export const SHORTCUTS = [
     shortcuts: [
       { key: "cmd-1", name: "Cmd+1", does: "Opens example.com in a new tab" },
       { key: "cmd-2", name: "Cmd+2", does: "Opens the test page, like the button above" },
+      { key: "cmd-shift-b", name: "Cmd+Shift+B", does: "Hides the address bar, or shows it again" },
       { key: "cmd-]", name: "Cmd+]", does: "Doesn't go forward, because it is turned off here" },
       { key: "mouse-back", name: "Mouse: back", does: "Goes back. It is a button on the side of some mice" },
       { key: "mouse-forward", name: "Mouse: forward", does: "Goes forward" },
@@ -28,6 +29,7 @@ export const SHORTCUTS = [
       { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },
       { key: "ctrl-shift-tab", name: "Ctrl+Shift+Tab", does: "Shows the previous tab in the list" },
       { key: "cmd-l", name: "Cmd+L", does: "Selects the address, so that you can type another" },
+      { key: "cmd-s", name: "Cmd+S", does: "Hides the list of tabs, or shows it again" },
       { key: "cmd-r", name: "Cmd+R", does: "Reloads the page" },
       { key: "cmd-=", name: "Cmd+=", does: "Makes the page larger" },
       { key: "cmd-+", name: "Cmd++", does: "Makes the page larger" },

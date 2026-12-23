@@ -42,6 +42,7 @@ The example needs no new code in a mod: `history` already remembers the last 100
 | The back and forward buttons on the side of a mouse, `mouse-back` and `mouse-forward` | `browser.goBack`, `browser.goForward` | Browser |
 | Cmd+R | `browser.reloadPage` | Browser |
 | Cmd+=, Cmd++, Cmd+-, Cmd+0 | `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom` | Browser. They change only the page, and only in that tab |
+| Cmd+S | `vertical-tabs.showOrHidePanel` | Browser, for every mod in a row or column. Pages don't get Cmd+S, unless you turn it off |
 | Cmd+Shift+T | `history.reopenLastClosedTab` | Mod. [To decide](#decisions): ship it, or leave it out |
 
 Ctrl+Tab also visits tabs in a closed folder, because `tab-organizer` doesn't know which folders a view shows as closed.
@@ -149,7 +150,7 @@ export default class AddressBar extends View {
 
 - `focus()` for `TextFieldState`, a few lines in `src/styled_components_for_mods/inputs.rs`.
 - The mod runtime tells which actions a view offers, and hands them over. Rust can't call JavaScript, so the view waits for its next request, as data mods do. **Try this first**, also across a reload.
-- Not on screen: an error says so. In two panels: the first in `layout.json` gets it.
+- Not on screen: an error says so. (Since then, a hidden panel is shown first, and a closed floating one is only a line in the terminal.) In two panels: the first in `layout.json` gets it.
 - Cmd+L in the shipped file, and the checklist step `jump_to_the_address_bar`.
 
 **Done when** Cmd+L selects the address while a page has the keyboard, and your own view mod can have a shortcut too.
