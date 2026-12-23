@@ -743,8 +743,8 @@ const STEPS = [
   {
     id: "the_window_buttons_follow_the_tabs",
     title: "Hide the tabs with the window buttons in them",
-    todo: "Press Cmd+S to hide the tabs. Then press Ctrl+Cmd+F for full screen, and again to leave it. Press Cmd+S to show the tabs again. Then click another app, so that this window is in the background, and press Cmd+S twice in this window without clicking it: use Mods → Show or Hide Tabs, or move this window to the side and watch it.",
-    expected: "The red, yellow and green buttons are at the left of the top row of the tabs. With the tabs hidden, they are at the left of the address bar, before its back button, and clicking them still works. In full screen there are none in the window, and the back button is at the left edge. Leaving full screen, they are back in the address bar. With the tabs shown, they are in the tabs again, and the address bar has no gap at its left. In the background they are grey, but always there.",
+    todo: "Press Cmd+S to hide the tabs. Then press Ctrl+Cmd+F for full screen, and again to leave it. Press Cmd+S to show the tabs again, and once more to hide them. Then click another app, so that this window is in the background, and press Cmd+S in this window again afterwards.",
+    expected: "The red, yellow and green buttons are at the left of the top row of the tabs. With the tabs hidden, they are at the left of the address bar, before its back button, and clicking them still works. In full screen there are none in the window, and the back button is at the left edge. Leaving full screen, they are back in the address bar. With the tabs shown, they are in the tabs again, and the address bar has no gap at its left. In the background they are grey, but still there.",
   },
   {
     id: "restart_in_safe_mode",
