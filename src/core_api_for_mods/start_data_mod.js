@@ -6,6 +6,7 @@ import * as dataModFile from "ENTRY_OF_THE_DATA_MOD";
 import {
   answerWithError,
   answerWithResult,
+  getNamesOfEvents,
   offerFunctions,
   setIsInQuery,
   waitForRequest,
@@ -15,7 +16,8 @@ import {
 export default class DataModStarter {
   init() {
     const functions = readDefaultExport();
-    offerFunctions(Object.keys(functions.queries), Object.keys(functions.actions));
+    const { queries, actions, events } = functions;
+    offerFunctions(Object.keys(queries), Object.keys(actions), Object.keys(events));
     serveRequests(functions);
   }
 }
@@ -25,18 +27,24 @@ function readDefaultExport() {
   if (!isPlainObject(dataMod)) {
     throw new Error("a data mod must `export default` an object, such as { queries: {}, actions: {} }");
   }
-  const { queries = {}, actions = {}, ...others } = dataMod;
+  const { queries = {}, actions = {}, events = {}, ...others } = dataMod;
   const unknown = Object.keys(others);
   if (unknown.length > 0) {
-    throw new Error(`a data mod has only "queries" and "actions", not "${unknown.join('", "')}"`);
+    throw new Error(`a data mod has only "queries", "actions" and "events", not "${unknown.join('", "')}"`);
   }
-  for (const [group, functions] of Object.entries({ queries, actions })) {
+  for (const [group, functions] of Object.entries({ queries, actions, events })) {
     if (!isPlainObject(functions)) throw new Error(`"${group}" must be an object`);
     for (const [name, value] of Object.entries(functions)) {
       if (typeof value !== "function") throw new Error(`"${name}" in "${group}" must be a function`);
     }
   }
-  return { queries, actions };
+  const knownEvents = getNamesOfEvents();
+  for (const name of Object.keys(events)) {
+    if (!knownEvents.includes(name)) {
+      throw new Error(`there is no event "${name}". The events are: ${knownEvents.join(", ")}`);
+    }
+  }
+  return { queries, actions, events };
 }
 
 function isPlainObject(value) {
@@ -49,19 +57,22 @@ async function serveRequests(functions) {
   // here can notice, and the next must still be served.
   serveRequests(functions);
   try {
-    answerWithResult(request.id, await run(functions, request));
+    const result = await runRequest(functions, request);
+    // Nobody uses what an event returns, so it may be anything.
+    answerWithResult(request.id, request.group === "events" ? null : result);
   } catch (error) {
     answerWithError(request.id, describeError(error));
   }
 }
 
-function run(functions, request) {
+function runRequest(functions, request) {
   // Without arguments, so that `(options = {}) => …` works.
   const given = request.arguments === null ? [] : [request.arguments];
-  if (!request.isQuery) return functions.actions[request.name](...given);
+  const run = () => functions[request.group][request.name](...given);
+  if (request.group !== "queries") return run();
   setIsInQuery(true);
   try {
-    return functions.queries[request.name](...given);
+    return run();
   } finally {
     setIsInQuery(false);
   }

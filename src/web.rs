@@ -233,6 +233,7 @@ define_class!(
             let url = unsafe { action.request() }.URL();
             self.send(PageEvent::Opened {
                 tab,
+                opener: self.ivars().tab,
                 url: url.and_then(|url| address(&url)).unwrap_or_default(),
                 page: Box::new(page),
             });

@@ -6,7 +6,10 @@
 //! later. Only plain data goes through, so where they run can change without
 //! changing this. See docs/11-data-mods-plan.md.
 
-use crate::reactivity::{Key, publish, read};
+use crate::{
+    causes::Chain,
+    reactivity::{Key, publish, read},
+};
 use gpui::{App, Context, Task};
 use serde_json::Value;
 use std::{
@@ -22,6 +25,8 @@ use uuid::Uuid;
 pub struct OfferedFunctions {
     pub queries: Vec<String>,
     pub actions: Vec<String>,
+    /// What it wants to hear about.
+    pub events: Vec<String>,
 }
 
 /// Something for a data mod to do. It must answer with the same ID.
@@ -29,7 +34,7 @@ pub struct OfferedFunctions {
 pub struct Request {
     pub id: Uuid,
     pub kind: RequestKind,
-    /// Of the query or action.
+    /// Of the query, action or event.
     pub name: String,
     /// `Null` if there were none.
     pub arguments: Value,
@@ -39,6 +44,18 @@ pub struct Request {
 pub enum RequestKind {
     Query,
     Action,
+    /// Something happened. The answer has no result.
+    Event,
+}
+
+impl RequestKind {
+    /// A data mod does only one of these at a time.
+    fn may_change_things(self) -> bool {
+        match self {
+            Self::Action | Self::Event => true,
+            Self::Query => false,
+        }
+    }
 }
 
 /// What a view gets when it reads a query. It never waits.
@@ -68,6 +85,8 @@ pub type ActionResult = Result<Value, String>;
 /// How long a data mod may take to answer. gpui-shell stops code that never ends,
 /// but doesn't notice an `await` that never does.
 const LONGEST_ANSWER: Duration = Duration::from_secs(10);
+/// How many events may wait for one data mod that is busy or stopped.
+const MOST_WAITING_EVENTS: usize = 1000;
 
 /// Called once, with the data mod's next request.
 type GiveRequest = Box<dyn FnOnce(Request)>;
@@ -78,6 +97,8 @@ type TellNews = Box<dyn Fn(&str, DataModNews, &mut App)>;
 pub enum DataModNews {
     /// Why each of its queries that fails now does. Told each time that changes.
     FailingQueries(Vec<String>),
+    /// Something went wrong with an event. Nobody asked for it, so nobody else says so.
+    EventProblem(String),
     /// This version never answered a request. It still runs: call
     /// [`DataMods::stop_frozen`].
     NeverAnswered { version: Rc<str>, problem: String },
@@ -94,11 +115,14 @@ struct DataMod {
     /// It said what it offers, but hasn't taken over yet.
     next_version: Option<Version>,
     /// Not given to it yet, oldest first.
-    waiting: VecDeque<(Request, Work)>,
+    waiting: VecDeque<(Request, Work, Chain)>,
     /// Given to it, but not answered.
     given: HashMap<Uuid, GivenRequest>,
     /// What was last told.
     failing_queries: Vec<String>,
+    /// The events that the latest version wants to hear about. They wait if it doesn't
+    /// run now.
+    listens_to: Vec<String>,
 }
 
 enum State {
@@ -127,6 +151,8 @@ struct GivenRequest {
     kind: RequestKind,
     name: String,
     work: Work,
+    /// What led to this, and this itself.
+    chain: Chain,
     /// Dropping this stops the clock.
     _time_limit: Task<()>,
 }
@@ -135,6 +161,7 @@ struct GivenRequest {
 enum Work {
     Query(QueryName),
     Action(Box<dyn FnOnce(ActionResult)>),
+    Event,
 }
 
 /// One query with its arguments. Views that ask the same thing share a result.
@@ -206,6 +233,7 @@ impl DataMod {
             waiting: VecDeque::new(),
             given: HashMap::new(),
             failing_queries: Vec::new(),
+            listens_to: Vec::new(),
         }
     }
 
@@ -216,11 +244,18 @@ impl DataMod {
         }
     }
 
-    /// Forgets every request, and tells whoever asked for an action why.
+    /// Forgets every request, and tells whoever asked for an action why. Events that it
+    /// never saw stay, for the next version.
     fn fail_all_requests(&mut self, error: &str) {
         let given = self.given.drain().map(|(_, given)| given.work);
-        let waiting = self.waiting.drain(..).map(|(_, work)| work);
-        for work in given.chain(waiting) {
+        let mut failed: Vec<_> = given.collect();
+        for (request, work, chain) in std::mem::take(&mut self.waiting) {
+            match work {
+                Work::Event => self.waiting.push_back((request, work, chain)),
+                Work::Query(_) | Work::Action(_) => failed.push(work),
+            }
+        }
+        for work in failed {
             if let Work::Action(when_done) = work {
                 when_done(Err(error.into()));
             }
@@ -259,6 +294,7 @@ impl DataMods {
         };
         next._keep_running = Some(keep_running);
         let offered = next.offered.clone();
+        entry.listens_to.clone_from(&offered.events);
         entry.state = State::Running(next);
         for (_, given) in entry.given.drain() {
             if let Work::Action(when_done) = given.work {
@@ -270,15 +306,18 @@ impl DataMods {
             }
         }
         // Actions that the old version never saw are for the new one.
-        for (request, work) in std::mem::take(&mut entry.waiting) {
+        for (request, work, chain) in std::mem::take(&mut entry.waiting) {
             match work {
                 Work::Query(_) => {}
+                Work::Event if !offered.events.contains(&request.name) => {}
                 Work::Action(when_done) if !offered.actions.contains(&request.name) => {
                     let actions = &offered.actions;
                     let error = say_what_is_offered(data_mod, "action", &request.name, actions);
                     when_done(Err(error));
                 }
-                Work::Action(_) => entry.waiting.push_back((request, work)),
+                Work::Action(_) | Work::Event => {
+                    entry.waiting.push_back((request, work, chain));
+                }
             }
         }
         self.kept_results.retain(|name, kept| {
@@ -414,21 +453,30 @@ impl DataMods {
                 // The next action was waiting for this one.
                 self.give_request_if_possible(data_mod, cx);
             }
+            Work::Event => {
+                self.run_queries_again(data_mod, cx);
+                if let Err(error) = answer {
+                    let problem = format!("it failed to handle {}: {error}", given.name);
+                    (self.tell)(data_mod, DataModNews::EventProblem(problem), cx);
+                }
+                self.give_request_if_possible(data_mod, cx);
+            }
         }
         self.tell_failing_queries_if_changed(data_mod, cx);
     }
 
-    /// Whether this version has an action that it hasn't answered. Only then may it
-    /// change its data. A query that did would run again because of it, forever.
-    pub fn is_running_action(&self, data_mod: &str, version: &str) -> bool {
-        self.data_mods.get(data_mod).is_some_and(|data_mod| {
-            let is_this_one = match &data_mod.state {
-                State::Running(running) => *running.id == *version,
-                State::New | State::Broken | State::Stopped => false,
-            };
-            let mut given = data_mod.given.values();
-            is_this_one && given.any(|given| given.kind == RequestKind::Action)
-        })
+    /// The action or event that this version hasn't answered, and what led to it. Only
+    /// while there is one may it change anything. A query that did would run again
+    /// because of it, forever.
+    pub fn what_may_change_things(&self, data_mod: &str, version: &str) -> Option<&Chain> {
+        let data_mod = self.data_mods.get(data_mod)?;
+        let is_this_one = match &data_mod.state {
+            State::Running(running) => *running.id == *version,
+            State::New | State::Broken | State::Stopped => false,
+        };
+        let mut given = data_mod.given.values().filter(|_| is_this_one);
+        let given = given.find(|given| given.kind.may_change_things())?;
+        Some(&given.chain)
     }
 
     /// Notes that a data mod read something that it doesn't own, such as tabs.
@@ -460,6 +508,55 @@ impl DataMods {
         for data_mod in readers {
             self.run_queries_again(&data_mod, cx);
             self.tell_failing_queries_if_changed(&data_mod, cx);
+        }
+    }
+
+    /// Tells every data mod that wants to know that something happened. Each hears of
+    /// events one at a time, in this order, and between its actions. `chain` led to it.
+    ///
+    /// One that was stopped or is being replaced hears of it later.
+    pub fn tell_event(
+        &mut self,
+        event: &str,
+        arguments: &Value,
+        chain: &Chain,
+        cx: &mut Context<Self>,
+    ) {
+        let data_mods = self.data_mods.iter_mut();
+        let listeners = data_mods.filter(|(_, data_mod)| {
+            let mut listens_to = data_mod.listens_to.iter();
+            listens_to.any(|listens_to| listens_to == event)
+        });
+        let mut told = Vec::new();
+        let mut missed_some = Vec::new();
+        for (id, data_mod) in listeners {
+            let is_event = |(_, work, _): &(Request, Work, Chain)| matches!(work, Work::Event);
+            let waiting = data_mod.waiting.iter().filter(|waiting| is_event(waiting));
+            if waiting.count() >= MOST_WAITING_EVENTS
+                && let Some(oldest) = data_mod.waiting.iter().position(is_event)
+            {
+                data_mod.waiting.remove(oldest);
+                missed_some.push(id.clone());
+            }
+            let request = Request {
+                id: Uuid::now_v7(),
+                kind: RequestKind::Event,
+                name: event.into(),
+                arguments: arguments.clone(),
+            };
+            let waiting = (request, Work::Event, chain.clone());
+            data_mod.waiting.push_back(waiting);
+            told.push(id.clone());
+        }
+        for data_mod in told {
+            self.give_request_if_possible(&data_mod, cx);
+        }
+        for data_mod in missed_some {
+            let problem = format!(
+                "it missed events, because more than {MOST_WAITING_EVENTS} were waiting \
+                 for it. The oldest were dropped"
+            );
+            (self.tell)(&data_mod, DataModNews::EventProblem(problem), cx);
         }
     }
 
@@ -576,7 +673,8 @@ impl DataMods {
             arguments,
         };
         let work = Work::Action(Box::new(when_done));
-        asked.waiting.push_back((request, work));
+        // Only a click leads to an action, so nothing came before.
+        asked.waiting.push_back((request, work, Chain::default()));
         self.give_request_if_possible(data_mod, cx);
     }
 
@@ -599,7 +697,9 @@ impl DataMods {
             arguments: kept.arguments.clone(),
         };
         let work = Work::Query(name.clone());
-        data_mod.waiting.push_back((request, work));
+        data_mod
+            .waiting
+            .push_back((request, work, Chain::default()));
         self.give_request_if_possible(&name.data_mod, cx);
     }
 
@@ -638,18 +738,19 @@ impl DataMods {
         };
         while version.give_request.is_some() {
             let mut given = asked.given.values();
-            let is_acting = given.any(|given| given.kind == RequestKind::Action);
-            // While an action runs, only a query that has no result yet may pass. The
+            let is_acting = given.any(|given| given.kind.may_change_things());
+            // While an action or event runs, only a query that has no result yet may pass. The
             // others would run for nothing, and again once the action is done.
             let mut waiting = asked.waiting.iter();
-            let next = waiting.position(|(_, work)| match work {
-                Work::Action(_) => !is_acting,
+            let next = waiting.position(|(_, work, _)| match work {
+                Work::Action(_) | Work::Event => !is_acting,
                 Work::Query(name) => {
                     let kept = self.kept_results.get(name);
                     !is_acting || kept.is_none_or(KeptResult::has_nothing_yet)
                 }
             });
-            let Some((request, work)) = next.and_then(|next| asked.waiting.remove(next)) else {
+            let Some((request, work, chain)) = next.and_then(|next| asked.waiting.remove(next))
+            else {
                 return;
             };
             if let Work::Query(name) = &work {
@@ -666,6 +767,7 @@ impl DataMods {
                 kind: request.kind,
                 name: request.name.clone(),
                 work,
+                chain: chain.with_step(data_mod, &request.name),
                 _time_limit: limit_time(data_mod, &version.id, request.id, cx),
             };
             asked.given.insert(request.id, given);
@@ -777,6 +879,7 @@ fn describe_request(given: &GivenRequest) -> String {
     let kind = match given.kind {
         RequestKind::Query => "query",
         RequestKind::Action => "action",
+        RequestKind::Event => "event",
     };
     format!("the {kind} \"{}\"", given.name)
 }
@@ -843,6 +946,7 @@ mod tests {
         changes: Rc<Cell<usize>>,
         failing: Rc<RefCell<Vec<String>>>,
         frozen: Rc<RefCell<Vec<VersionAndProblem>>>,
+        event_problems: Rc<RefCell<Vec<String>>>,
     }
 
     impl Setup {
@@ -852,10 +956,15 @@ mod tests {
             let heard = failing.clone();
             let frozen = Rc::new(RefCell::new(Vec::new()));
             let heard_frozen = frozen.clone();
+            let event_problems = Rc::new(RefCell::new(Vec::new()));
+            let heard_problems = event_problems.clone();
             let tell = move |data_mod: &str, news: DataModNews, _: &mut App| {
                 assert_eq!(data_mod, "notes");
                 match news {
                     DataModNews::FailingQueries(failing) => *heard.borrow_mut() = failing,
+                    DataModNews::EventProblem(problem) => {
+                        heard_problems.borrow_mut().push(problem);
+                    }
                     DataModNews::NeverAnswered { version, problem } => {
                         heard_frozen.borrow_mut().push((version, problem));
                     }
@@ -872,6 +981,7 @@ mod tests {
                 changes,
                 failing,
                 frozen,
+                event_problems,
             };
             setup.start_version("1", &["list", "count"], &["add"], cx);
             setup.changes.set(0);
@@ -889,6 +999,7 @@ mod tests {
             let offered = OfferedFunctions {
                 queries: names(queries),
                 actions: names(actions),
+                ..Default::default()
             };
             self.data_mods.update(cx, |data_mods, cx| {
                 data_mods.set_offered_functions("notes", version, offered);
@@ -1169,6 +1280,7 @@ mod tests {
             let offered = OfferedFunctions {
                 queries: vec!["list".into()],
                 actions: vec!["add".into()],
+                ..Default::default()
             };
             data_mods.set_offered_functions("notes", "2", offered);
         });
@@ -1266,6 +1378,89 @@ mod tests {
         });
         let reading = setup.read("list", Value::Null, &drawing, cx);
         assert_eq!(reading.status, ReadingStatus::Missing);
+    }
+
+    /// Starts a version that only hears of tabs.
+    fn start_listener(setup: &Setup, version: &str, events: &[&str], cx: &mut TestAppContext) {
+        let offered = OfferedFunctions {
+            events: events.iter().map(|event| event.to_string()).collect(),
+            ..Default::default()
+        };
+        setup.data_mods.update(cx, |data_mods, cx| {
+            data_mods.set_offered_functions("notes", version, offered);
+            data_mods.set_running("notes", version, Box::new(()), cx);
+        });
+    }
+
+    fn tell_tab(setup: &Setup, number: usize, cx: &mut TestAppContext) {
+        setup.data_mods.update(cx, |data_mods, cx| {
+            data_mods.tell_event("tab.onOpen", &json!(number), &Chain::default(), cx);
+        });
+    }
+
+    #[gpui::test]
+    fn events_come_one_at_a_time_in_order_and_a_failure_is_told(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        tell_tab(&setup, 0, cx); // Nobody listens yet.
+        start_listener(&setup, "2", &["tab.onOpen"], cx);
+        for number in 1..=3 {
+            tell_tab(&setup, number, cx);
+        }
+        let may_change = |version: &str, cx: &mut TestAppContext| {
+            setup.data_mods.read_with(cx, |data_mods, _| {
+                data_mods.what_may_change_things("notes", version).is_some()
+            })
+        };
+        assert!(!may_change("2", cx));
+        let first = setup.next_request_of("2", cx).unwrap();
+        assert_eq!(first.kind, RequestKind::Event);
+        assert_eq!(
+            (first.name.as_str(), &first.arguments),
+            ("tab.onOpen", &json!(1))
+        );
+        assert_eq!(setup.next_request_of("2", cx), None);
+        assert!(may_change("2", cx) && !may_change("1", cx));
+        setup.answer(&first, Err("oh no".into()), cx);
+        let problems = setup.event_problems.take();
+        assert_eq!(problems, ["it failed to handle tab.onOpen: oh no"]);
+        for number in 2..=3 {
+            let next = setup.given.borrow_mut().pop_front();
+            let next = next.unwrap_or_else(|| setup.next_request_of("2", cx).unwrap());
+            assert_eq!(next.arguments, json!(number));
+            setup.answer(&next, Ok(Value::Null), cx);
+        }
+        assert!(!may_change("2", cx));
+    }
+
+    #[gpui::test]
+    fn events_wait_for_the_next_version_but_not_without_end(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        start_listener(&setup, "2", &["tab.onOpen"], cx);
+        tell_tab(&setup, 1, cx);
+        tell_tab(&setup, 2, cx);
+        assert_eq!(setup.next_request_of("2", cx).unwrap().arguments, json!(1));
+        // Half of the first one may be done, so it isn't repeated.
+        start_listener(&setup, "3", &["tab.onOpen"], cx);
+        assert_eq!(setup.next_request_of("3", cx).unwrap().arguments, json!(2));
+
+        setup.data_mods.update(cx, |data_mods, cx| {
+            data_mods.stop_frozen("notes", "3", cx).unwrap();
+        });
+        for number in 0..MOST_WAITING_EVENTS + 2 {
+            tell_tab(&setup, number, cx);
+        }
+        let problems = setup.event_problems.take();
+        assert_eq!(problems.len(), 2);
+        assert!(
+            problems[0].contains("The oldest were dropped"),
+            "{problems:?}"
+        );
+        start_listener(&setup, "4", &["tab.onOpen"], cx);
+        let next = setup.next_request_of("4", cx).unwrap();
+        assert_eq!(next.arguments, json!(2));
+        // This version doesn't want them.
+        start_listener(&setup, "5", &[], cx);
+        assert_eq!(setup.next_request_of("5", cx), None);
     }
 
     #[gpui::test]

@@ -1,12 +1,12 @@
 # 12. Hooks: moving behaviour from Rust into mods
 
-Written on 13 December 2026. **Nothing here is built.** It comes from reading `src/`, `mods/` and the source of gpui-shell 0.13.0 and gpui-pre 0.3.16. What nobody has run yet is marked as [not tested](#not-tested).
+Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui-shell 0.13.0 and gpui-pre 0.3.16. The table says what is built. Where the result differs from the plan, [What we built](#what-we-built-and-what-differs) is right, and the plan is kept as it was written.
 
 ## Progress
 
 | Step | Status |
 |---|---|
-| 1. [Mods hear about tabs](#step-1-mods-hear-about-tabs-m) | Not started |
+| 1. [Mods hear about tabs](#step-1-mods-hear-about-tabs-m) | **Built** on 13 December 2026. [What differs](#step-1) |
 | 2. [New tabs and the start page](#step-2-new-tabs-and-the-start-page-m) | Not started |
 | 3. [A way out when your mods are broken](#step-3-a-way-out-when-your-mods-are-broken-s) | Not started |
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | Not started |
@@ -538,6 +538,22 @@ What building it needs:
 **Not planned.** Mods could also send each other events. For example, `bookmarks` sends `bookmarks.onAdd`, and a mod that syncs hears it. Nothing in this plan needs that, and it can be added later without changing any mod. A view already sees new bookmarks by reading them.
 
 Add it when a mod has to react to what another mod did. It would reverse a rule in [Storage and data mods](04-storage-and-data-mods.md#commands-events-and-decisions).
+
+## What we built, and what differs
+
+Written while building. Each entry is something that isn't in the plan, or isn't as it says.
+
+### Step 1
+
+| Plan | Built | Why |
+|---|---|---|
+| A chain of 16 steps "stops" | The **request** of the 16th step is refused, with an error that has the file and line and names the mods | Dropping the event instead would hide it from mods that did nothing wrong, such as `history` |
+| Only a limit on steps | Also at most 250 changes in total, after the first step | A mod that opens **two** tabs for each one would otherwise open 65,536 before step 16 |
+| Not mentioned | A data mod can change tabs only while one of its actions or events runs. Before, code that nobody waited for could too | Rust couldn't tell what that code came from, so it would escape the limit. Saving already had this rule |
+| `openerId` | Also in `getOpenTabs()`, for views | It is a fact about the tab |
+| Events for a stopped mod wait | Also for a busy one, with the same limit of 1,000 | Otherwise the queue of a slow mod could grow without end |
+
+**Measured** in a release build, in a test window, with the shipped mods and all drawing: the first event reaches a mod 24 ms after the request. With 100 tabs closed at once, the first takes 0.3 s and the last 0.6 s. Most of that is closing the tabs and drawing, so this is an upper limit. A query alone took 1 to 2 ms.
 
 ## Decisions
 

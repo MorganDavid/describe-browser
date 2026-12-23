@@ -11,6 +11,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 
 - The browser loads every mod named in `layout.json`. The shipped layout has one, `vertical-tabs`, the list of tabs on the left.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
+- The shipped data mod `history` remembers the tabs you closed. Its action `reopenLastClosedTab` opens the last one again.
 - Saving a mod or `layout.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.
@@ -235,11 +236,12 @@ export default class AddressField extends View {
 | `navigateTab(id, url)`, `reloadTab(id)` | In clicks and other events |
 | `goBackInTab(id)`, `goForwardInTab(id)` | In clicks and other events |
 
-A tab is `{ id, title, url, live, openedAt, lastViewedAt }`.
+A tab is `{ id, title, url, live, openedAt, lastViewedAt, openerId }`.
 
 - `id` is a GUID, and says nothing about the order. `title` can be empty, so fall back to `url`.
 - `live` is `"none"`, `"loading"` or `"ready"`. `none` is a tab from before the browser was closed. Its page loads when it is shown.
 - Times are milliseconds, like `Date.now()`. `lastViewedAt` is missing if the tab was never shown.
+- `openerId` is the tab it was opened from. It is missing if there is none, and after a restart.
 - Tabs come in the order they were opened.
 - Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
 - An `id` that has gone does nothing. Text that was never an ID, such as a position in the list, is an error.
@@ -297,7 +299,7 @@ async function readBookmarks() {
 | `await getAllItems()` | Returns everything this data mod saved, oldest first. At most 10,000. To find something, filter this. |
 | `await deleteItem(id)` | Deletes it. One that has gone is fine. |
 
-- **Only actions can save or delete.** Always `await` it, or you won't hear that it failed.
+- **Only actions and events can save or delete.** Always `await` it, or you won't hear that it failed.
 - To change several items, pass them in one call: `saveItem([a, b])`. Then all are saved or none. `deleteItem` takes a list too.
 - Only use an `id` that `saveItem()` returned, or a tab's `id` in a field such as `tabId`. Never sort by `id`; save a time or a position.
 - Don't keep your own copy in a variable. Read it again in each query and action. That is fast, and the copy would be lost on a reload.
@@ -311,6 +313,37 @@ async function readBookmarks() {
 - **Views must look right when a field is empty.** Show a default or nothing, never "undefined".
 - **Only add fields.** Never rename one, or change what it means. Add a new one instead, and fill it in from the old one.
 - **Keep fields you don't know** when you save an item: `saveItem({ ...item, colour })`.
+
+### React to what happens
+
+Add `events` beside `queries` and `actions`. Each runs when something happened, whether or not a view is open:
+
+```js
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  events: {
+    async "tab.onClose"({ tab, wasShown }) {
+      await saveItem({ url: tab.url, title: tab.title });
+    },
+  },
+};
+```
+
+| Event | When | Gets |
+|---|---|---|
+| `tab.onOpen` | A tab opened | `{ tab, openedBy }` |
+| `tab.onShow` | Another tab came on screen | `{ tabId, previousTabId }` |
+| `tab.onClose` | A tab closed | `{ tab, closedBy, wasShown }` |
+
+- `openedBy` and `closedBy` are the name of a mod, `"page"` or `"browser"`.
+- `tab` is a copy from that moment, so it still has the title of a tab that has closed.
+- An event may save, and change tabs, like an action. They take turns. What it returns is ignored.
+- `await` everything. Once the event has finished, nothing can be saved or changed.
+- Every data mod that lists an event gets it. Don't depend on the order.
+- Tabs that come back when the browser starts send no `tab.onOpen`. Read `getOpenTabs()` for those.
+- Other things may have happened by the time it runs. Check `getShownTab()` or `getOpenTabs()` before you change something.
+- If mods set each other off again and again, the browser refuses the 16th step. An event that opens a tab for every opened tab is a mistake.
+- There are no events for titles and loading. A query that reads tabs runs again when they change.
 
 ### Use one in a view
 

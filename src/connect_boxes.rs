@@ -3,11 +3,11 @@
 //! docs/architecture.html.
 
 use crate::{
-    browser::{Browser, PageEvent, WebEngine},
+    browser::{Browser, BrowserEvent, PageEvent, WebEngine},
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
-    core_api_for_mods::core_api_for_mods,
+    core_api_for_mods::{core_api_for_mods, tell_data_mods},
     data_mods::{DataModNews, DataMods},
     layout::{WindowLayout, reserve_shortcuts},
     live_reload::{FrozenMod, LiveReload},
@@ -95,6 +95,9 @@ pub fn connect_boxes(
                 DataModNews::FailingQueries(failing) => listed.update(cx, |problems, cx| {
                     problems.set_current_problems(about, failing, cx);
                 }),
+                DataModNews::EventProblem(problem) => listed.update(cx, |problems, cx| {
+                    problems.add_problem(about, problem, cx);
+                }),
                 DataModNews::NeverAnswered { version, problem } => {
                     let frozen_mod = FrozenMod {
                         about,
@@ -132,7 +135,7 @@ pub fn connect_boxes(
     let redrawn = mod_runtime.clone();
     when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
     let told = data_mods.downgrade();
-    let tell_data_mods = move |key, cx: &mut App| match key {
+    let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
         Key::DataMod(_) | Key::DataModResult { .. } => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
@@ -140,7 +143,14 @@ pub fn connect_boxes(
                 .ok();
         }
     };
-    when_something_changes(tell_data_mods, cx);
+    when_something_changes(tell_that_facts_changed, cx);
+    let told = data_mods.downgrade();
+    let pass_on_event = move |_: Entity<Browser>, event: &BrowserEvent, cx: &mut App| {
+        if let Some(data_mods) = told.upgrade() {
+            tell_data_mods(event, &data_mods, cx);
+        }
+    };
+    cx.subscribe(&browser, pass_on_event).detach();
 
     let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
     let started = LiveReload::start(
@@ -284,6 +294,9 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
     setup.folder.read("setup/types/core.d.ts")
 }
 
+#[cfg(test)]
+mod tests_of_hooks;
+
 /// These follow a change all the way round, with only the web engine faked.
 #[cfg(test)]
 mod tests {
@@ -301,7 +314,7 @@ mod tests {
     use std::{cell::RefCell, path::Path};
 
     pub(super) struct Setup {
-        web: FakeWeb,
+        pub(super) web: FakeWeb,
         /// Has `setup`, the setup folder, in it.
         pub(super) folder: TemporaryFolder,
         questions: UnboundedSender<Question>,
@@ -323,7 +336,7 @@ mod tests {
     }
 
     /// Opens a browser with your own layout and mods, over the shipped ones.
-    fn open_with<'a>(
+    pub(super) fn open_with<'a>(
         your_layout: Option<&str>,
         your_mods: &[(&str, &str)],
         cx: &'a mut TestAppContext,
@@ -339,7 +352,7 @@ mod tests {
     }
 
     /// Opens a browser with whatever is in `setup` in this folder.
-    fn open_in(
+    pub(super) fn open_in(
         folder: TemporaryFolder,
         cx: &mut TestAppContext,
     ) -> (Setup, &mut VisualTestContext) {
@@ -349,7 +362,10 @@ mod tests {
 
     /// Opens another browser with the same files, as after a forced quit: the first
     /// one isn't told.
-    fn open_again(setup: Setup, cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    pub(super) fn open_again(
+        setup: Setup,
+        cx: &mut TestAppContext,
+    ) -> (Setup, &mut VisualTestContext) {
         // Otherwise the storage box would see a second browser.
         open_with_storage(setup.folder, setup.storage, unbounded().1, cx)
     }
@@ -416,7 +432,7 @@ mod tests {
 
     /// A mod that fills the panel, so that it can be clicked anywhere. `report`
     /// shows a value to the test, as the address given to the first tab.
-    fn test_mod(render: &str, on_click: &str) -> String {
+    pub(super) fn test_mod(render: &str, on_click: &str) -> String {
         format!(
             r#"import {{ View, div }} from "gpui-kit";
 import * as core from "core/tabs";
@@ -431,23 +447,23 @@ export default class TestMod extends View {{
         )
     }
 
-    fn write_mod_in(folder: &TemporaryFolder, name: &str, code: &str) {
+    pub(super) fn write_mod_in(folder: &TemporaryFolder, name: &str, code: &str) {
         write_mod_of_kind(folder, "view", name, code);
     }
 
-    fn write_mod_of_kind(folder: &TemporaryFolder, kind: &str, name: &str, code: &str) {
+    pub(super) fn write_mod_of_kind(folder: &TemporaryFolder, kind: &str, name: &str, code: &str) {
         let description = format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1" }}"#);
         folder.write(&format!("setup/mods/{name}/mod.json"), &description);
         folder.write(&format!("setup/mods/{name}/main.js"), code);
     }
 
     impl Setup {
-        fn write_mod(&self, name: &str, code: &str) {
+        pub(super) fn write_mod(&self, name: &str, code: &str) {
             write_mod_in(&self.folder, name, code);
         }
 
         /// What `change-browse config-problems` would print, and its exit code.
-        fn ask_for_problems(&self, cx: &mut VisualTestContext) -> (String, u8) {
+        pub(super) fn ask_for_problems(&self, cx: &mut VisualTestContext) -> (String, u8) {
             let (question, answer) = Question::new(Request::ConfigProblems);
             self.questions.unbounded_send(question).unwrap();
             // No time passes, so live reload can't have noticed anything by itself.
@@ -457,12 +473,12 @@ export default class TestMod extends View {{
         }
 
         /// Returns what was printed since the last time.
-        fn take_problems(&self) -> Vec<String> {
+        pub(super) fn take_problems(&self) -> Vec<String> {
             self.problems.take()
         }
 
         /// Reloads the tab on screen, to see which one it is.
-        fn find_shown_tab(&self, cx: &mut VisualTestContext) -> Option<TabId> {
+        pub(super) fn find_shown_tab(&self, cx: &mut VisualTestContext) -> Option<TabId> {
             let tabs = self.web.open_tabs();
             let reloads = |tab: &TabId| {
                 let calls = self.web.calls(*tab);
@@ -477,11 +493,15 @@ export default class TestMod extends View {{
         }
 
         /// Clicks a [`test_mod`], and returns what it reported.
-        fn click_and_get_report(&self, cx: &mut VisualTestContext) -> serde_json::Value {
+        pub(super) fn click_and_get_report(&self, cx: &mut VisualTestContext) -> serde_json::Value {
             self.click_at_and_get_report(100., cx)
         }
 
-        fn click_at_and_get_report(&self, y: f32, cx: &mut VisualTestContext) -> serde_json::Value {
+        pub(super) fn click_at_and_get_report(
+            &self,
+            y: f32,
+            cx: &mut VisualTestContext,
+        ) -> serde_json::Value {
             click_panel(y, cx);
             let calls = self.web.calls(self.web.open_tabs()[0]);
             let report = calls.last().unwrap().strip_prefix("load data:,").unwrap();
@@ -497,7 +517,7 @@ export default class TestMod extends View {{
         }
     }
 
-    fn click_panel(y: f32, cx: &mut VisualTestContext) {
+    pub(super) fn click_panel(y: f32, cx: &mut VisualTestContext) {
         cx.simulate_click(point(px(60.), px(y)), Modifiers::default());
         cx.run_until_parked();
     }
@@ -801,7 +821,7 @@ export default class TestMod extends View {{
     }
 
     /// Waits as long as a save may take to be noticed.
-    fn wait_a_second(cx: &mut VisualTestContext) {
+    pub(super) fn wait_a_second(cx: &mut VisualTestContext) {
         for _ in 0..10 {
             cx.executor().advance_clock(Duration::from_millis(100));
             cx.run_until_parked();
@@ -972,12 +992,12 @@ export default class Field extends View {
         assert_eq!(setup.web.open_tabs().len(), 2);
     }
 
-    fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    pub(super) fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
         cx.debug_bounds(name)
             .unwrap_or_else(|| panic!("{name} is not on screen"))
     }
 
-    fn click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    pub(super) fn click(at: Point<Pixels>, cx: &mut VisualTestContext) {
         cx.simulate_click(at, Modifiers::default());
         cx.run_until_parked();
     }
@@ -987,7 +1007,7 @@ export default class Field extends View {
         test_mod("", &format!("core.openTab('{address}');"))
     }
 
-    fn address_of_newest_tab(setup: &Setup) -> String {
+    pub(super) fn address_of_newest_tab(setup: &Setup) -> String {
         let tab = *setup.web.open_tabs().last().unwrap();
         setup.web.calls(tab)[0].clone()
     }
@@ -1156,7 +1176,7 @@ export default class Field extends View {
     const LEFT: &str = "place bookmarks-left";
     const RIGHT: &str = "place bookmarks-right";
 
-    fn click_in(place: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) {
+    pub(super) fn click_in(place: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) {
         let place = bounds_of(place, cx);
         click(place.origin + point(px(x), px(y)), cx);
     }
@@ -1263,7 +1283,7 @@ export default class Field extends View {
 
     /// A browser with a data mod, `numbers`, and a [`test_mod`] that uses it in the
     /// places `first` and `second`.
-    fn open_with_data_mod<'a>(
+    pub(super) fn open_with_data_mod<'a>(
         data_mod: &str,
         render: &str,
         on_click: &str,
@@ -1342,7 +1362,7 @@ export default { queries: { open }, actions: { open } };"#;
         let on_click = r#"runDataModAction("numbers", "open");"#;
         let (setup, cx) = open_with_data_mod(data_mod, render, on_click, cx);
         let (text, _) = setup.ask_for_problems(cx);
-        let expected = "openTab() can't be used in a query. Call it from an action.";
+        let expected = "openTab() can't be used in a query. Call it from an action or event.";
         assert!(text.contains("numbers: numbers.open() failed: "), "{text}");
         assert!(text.contains(expected), "{text}");
         assert!(text.contains("setup/mods/numbers/main.js:3:"), "{text}");
@@ -1441,7 +1461,11 @@ export default { queries: { open }, actions: { open } };"#;
                 "export const queries = {};",
                 "must `export default` an object",
             ),
-            ("export default { events: {} };", "not \"events\""),
+            (
+                "export default { events: { \"tab.onOpne\"() {} } };",
+                "no event \"tab.onOpne\". The events are: tab.onOpen, tab.onShow, tab.onClose",
+            ),
+            ("export default { querys: {} };", "not \"querys\""),
             (
                 "export default { queries: { list: [] } };",
                 "\"list\" in \"queries\" must be a function",
@@ -1888,7 +1912,7 @@ export default {
                 .unwrap()
                 .as_str()
                 .unwrap()
-                .contains("until an action has finished")
+                .contains("until an action or event has finished")
         );
     }
 

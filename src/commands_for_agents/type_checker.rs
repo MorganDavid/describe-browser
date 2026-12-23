@@ -127,6 +127,7 @@ mod tests {
         for name in [
             "vertical-tabs",
             "tab-organizer",
+            "history",
             "bookmarks",
             "bookmarks-panel",
         ] {
@@ -193,6 +194,18 @@ export default dataMod;"#,
 const dataMod = { querys: {} };
 export default dataMod;"#,
             ),
+            (
+                "listener",
+                r#"/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  events: {
+    "tab.onClose"({ tab, wasShown }) { return tab.title.length > 0 && wasShown ? undefined : undefined; },
+    "tab.onShow"({ tab }) {},
+    "tab.onOpne"() {},
+  },
+};
+export default dataMod;"#,
+            ),
         ] {
             folder.write(&format!("mods/{name}/mod.json"), describe);
             folder.write(&format!("mods/{name}/main.js"), code);
@@ -221,6 +234,8 @@ export function wrong() {
             .map(|line| format!("panel/main.js({line},"))
             .collect();
         expected.push("misspelled/main.js(2,".into());
+        expected.push("listener/main.js(5,".into());
+        expected.push("listener/main.js(6,".into());
         for expected in &expected {
             let found = mistakes.iter().any(|mistake| mistake.contains(expected));
             assert!(found, "{expected} {mistakes:?}");

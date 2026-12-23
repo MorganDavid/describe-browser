@@ -1,6 +1,6 @@
 // The list of open tabs. Click one to show it, or drag it to move it. The data mod
 // `tab-organizer` remembers the order, folders and pins. Without it, this is a plain
-// list.
+// list. `history` remembers the tabs you closed.
 
 import { View, div } from "gpui-kit";
 import { Button, h_flex, Input, InputState, v_flex } from "gpui-base";
@@ -27,6 +27,7 @@ export default class VerticalTabs extends View {
   render(cx) {
     const { status, data } = readFromDataMod("tab-organizer", "items");
     const canArrange = status === "ready";
+    const closedTabs = readFromDataMod("history", "closedTabs");
     this.items = this.joinWithOpenTabs(data ?? []);
     const shownId = getShownTab()?.id;
     const rows = this.items.filter((item) => this.isVisible(item, shownId));
@@ -41,11 +42,25 @@ export default class VerticalTabs extends View {
             ? this.renderFolder(item)
             : this.renderTab(item, item.id === shownId, canArrange, cx)))))
       .when(this.problem !== "", (panel) => panel.child(div().flex_none().p(8).child(this.problem)))
-      .when(canArrange, (panel) => panel.child(
-        Button.new("new-folder").flex_none().m(8).px(8).py(4).rounded(6)
-          .hover((button) => button.bg(HOVER_COLOR))
-          .child("New folder")
-          .on_click((event, cx) => this.createFolder(cx))));
+      .child(h_flex().flex_none().m(8).gap(4)
+        .when(canArrange, (bar) => bar.child(
+          Button.new("new-folder").flex_none().px(8).py(4).rounded(6)
+            .hover((button) => button.bg(HOVER_COLOR))
+            .child("New folder")
+            .on_click((event, cx) => this.createFolder(cx))))
+        .child(div().flex_1())
+        .when(closedTabs.status === "ready", (bar) => bar.child(
+          this.renderReopenButton(closedTabs.data.length > 0))));
+  }
+
+  renderReopenButton(isAnyClosed) {
+    return Button.new("reopen").flex_none().size(28).rounded(6).tooltip("Reopen closed tab")
+      .disabled(!isAnyClosed)
+      .when(!isAnyClosed, (button) => button.opacity(0.3))
+      .when(isAnyClosed, (button) => button.hover((button) => button.bg(HOVER_COLOR)))
+      .child("↶")
+      .on_click((event, cx) =>
+        this.change(cx, () => runDataModAction("history", "reopenLastClosedTab")));
   }
 
   /**
@@ -102,7 +117,7 @@ export default class VerticalTabs extends View {
           .child("📌")
           .on_click((event, cx) => {
             this.ignoreRow(cx);
-            this.change(cx, "setPinned", { tabId: id, on: !pinned });
+            this.arrange(cx, "setPinned", { tabId: id, on: !pinned });
           })))
       .on_click(() => showTab(id));
   }
@@ -124,7 +139,7 @@ export default class VerticalTabs extends View {
       .child(div().flex_1().min_w_0().truncate().child(name))
       .child(this.renderFolderButton(id, "rename", "✎", "Rename", () => this.startRenaming(id, name)))
       .child(this.renderFolderButton(id, "remove", "×", "Remove the folder, but keep its tabs", (cx) =>
-        this.change(cx, "removeFolder", { id })))
+        this.arrange(cx, "removeFolder", { id })))
       .on_click((event, cx) => {
         if (!this.closedFolders.delete(id)) this.closedFolders.add(id);
         cx.notify();
@@ -149,7 +164,7 @@ export default class VerticalTabs extends View {
   }
 
   createFolder(cx) {
-    this.change(cx, "createFolder", { name: "New folder" }, (id) => this.startRenaming(id, "New folder"));
+    this.arrange(cx, "createFolder", { name: "New folder" }, (id) => this.startRenaming(id, "New folder"));
   }
 
   startRenaming(id, name) {
@@ -161,7 +176,7 @@ export default class VerticalTabs extends View {
     const id = this.renamed;
     if (id === null) return;
     this.renamed = null;
-    this.change(cx, "renameFolder", { id, name: this.nameField.value() });
+    this.arrange(cx, "renameFolder", { id, name: this.nameField.value() });
     cx.notify();
   }
 
@@ -194,14 +209,14 @@ export default class VerticalTabs extends View {
     if (held === null || !row) return;
     if (target.part === "inside") {
       this.closedFolders.delete(row.id);
-      return this.change(cx, "move", { id: held, folder: row.id });
+      return this.arrange(cx, "move", { id: held, folder: row.id });
     }
     // A folder can't go in another, so it goes beside that one.
     const isFolder = this.items.some(({ id, type }) => id === held && type === "folder");
     const folder = isFolder ? null : row.folder ?? null;
     const anchor = isFolder && row.folder ? row.folder : row.id;
     const after = target.part === "after" ? anchor : this.findItemBefore(anchor, folder, held);
-    this.change(cx, "move", { id: held, after, folder });
+    this.arrange(cx, "move", { id: held, after, folder });
   }
 
   /** The item that this one comes straight after, in the same folder, or `null`. */
@@ -210,11 +225,16 @@ export default class VerticalTabs extends View {
     return siblings[siblings.findIndex((item) => item.id === id) - 1]?.id ?? null;
   }
 
-  /** Asks `tab-organizer` for a change, and shows why if that fails. */
-  change(cx, action, options, whenDone = (_result) => {}) {
+  /** Asks `tab-organizer` for a change. */
+  arrange(cx, action, options, whenDone) {
+    this.change(cx, () => runDataModAction("tab-organizer", action, options), whenDone);
+  }
+
+  /** Runs an action, and shows why if that fails. */
+  change(cx, act, whenDone = (_result) => {}) {
     cx.spawn(async (cx) => {
       try {
-        whenDone(await runDataModAction("tab-organizer", action, options));
+        whenDone(await act());
         this.problem = "";
       } catch (error) {
         this.problem = `Could not change your tabs: ${error.message}`;
