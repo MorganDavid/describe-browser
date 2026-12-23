@@ -1,6 +1,6 @@
 //! Keeps data on disk: one database for each data mod, and `core.db` for the
 //! browser's own. Nothing else opens these files or knows SQL, and this knows
-//! nothing about what is in a mod's items. See docs/11-data-mods-plan.md.
+//! nothing about what is in a mod's items. See plans/11-data-mods-plan.md.
 //!
 //! Everything runs in the order it was asked for, on a thread of its own. So what
 //! reads after a save always sees it, and a slow disk doesn't stop the window.

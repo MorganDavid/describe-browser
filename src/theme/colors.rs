@@ -1,5 +1,5 @@
 //! The 20 colours that every theme has, and how the ones a theme leaves out follow
-//! from the others. See docs/14-themes-plan.md#how-the-rest-is-worked-out.
+//! from the others. See plans/14-themes-plan.md#how-the-rest-is-worked-out.
 
 use gpui::{Fill, Hsla};
 use serde::{Deserialize, Deserializer, de};

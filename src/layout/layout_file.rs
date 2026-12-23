@@ -1,4 +1,4 @@
-//! Understands the text of `layout.json`. The format is in docs/05-ui.md.
+//! Understands the text of `layout.json`. The format is in plans/05-ui.md.
 
 use crate::{actions::ActionToRun, mod_finder::TextFile};
 use gpui::{Axis, Pixels, Size, px, size};

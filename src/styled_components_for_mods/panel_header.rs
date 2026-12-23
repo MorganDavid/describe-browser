@@ -1,6 +1,6 @@
 //! The box and the header of panels that the browser draws around a mod, so that you can
 //! close one whose mod is broken. A pane in a split will have a header of the same parts.
-//! See docs/16-installed-mods-list-plan.md#one-header-for-floating-and-docked-panels.
+//! See plans/16-installed-mods-list-plan.md#one-header-for-floating-and-docked-panels.
 
 use super::{
     buttons::{ICON_BUTTON, make_icon_button},

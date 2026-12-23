@@ -1,4 +1,4 @@
-//! Reads `themes/<name>.json`. See docs/14-themes-plan.md#a-theme-file.
+//! Reads `themes/<name>.json`. See plans/14-themes-plan.md#a-theme-file.
 
 use super::colors::{Colors, GivenColors};
 use serde::{Deserialize, de::IgnoredAny};
