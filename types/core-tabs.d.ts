@@ -38,6 +38,14 @@ declare module "core/tabs" {
   export function getOpenTabs(): readonly Tab[];
   /** The tab on screen, or `null` if none is open. */
   export function getShownTab(): Tab | null;
+  /**
+   * The tab that shortcuts such as Cmd+W, Cmd+R and Cmd+F are about: its page has the keyboard,
+   * or had it last. Usually the shown tab. Another one while a mod draws its page with `TabPage`,
+   * such as over the shown tab or beside it, and it was clicked or put in front. Showing a tab,
+   * or closing the one in front, makes the shown tab the one in front again. An address bar
+   * should show this one. `null` if no tab is open.
+   */
+  export function getTabInFront(): Tab | null;
 
   // These work in clicks, and in the actions and events of a data mod, but not while
   // drawing. The change happens just after the event, so reading tabs before then shows the old
@@ -65,6 +73,12 @@ declare module "core/tabs" {
     /** `false` leaves the keyboard where it is. Default: `true`, so the page gets it. */
     focusPage?: boolean,
   }): void;
+  /**
+   * Makes a tab the one in front, and gives its page the keyboard, without showing it. Loads
+   * its page if it has none. Use it for a tab whose page your mod draws with `TabPage`, such as
+   * a preview over the shown tab: a click in that page does the same.
+   */
+  export function putTabInFront(id: string): void;
   /** Loads the page of a tab that is `none`, without showing it. */
   export function loadTab(id: string): void;
   /** If the tab is on screen, the most recently viewed one is shown next. */

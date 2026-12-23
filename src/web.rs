@@ -36,7 +36,7 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-    NSEventModifierFlags, NSWorkspace,
+    NSEventModifierFlags, NSView, NSWorkspace,
 };
 use objc2_foundation::{
     NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
@@ -492,6 +492,12 @@ impl WebPage for WebKitPage {
             understood_only_by_the_engine: state.map(|state| state.to_vec()).unwrap_or_default(),
             zoom: self.zoom(),
         }
+    }
+
+    fn is_on_screen(&self) -> bool {
+        // GPUI hides the view, or what it is in, while nothing draws it.
+        let view: &NSView = &self.web_view;
+        view.window().is_some() && !view.isHiddenOrHasHiddenAncestor()
     }
 
     fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool> {

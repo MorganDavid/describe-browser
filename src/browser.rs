@@ -23,7 +23,8 @@ use futures::{
     select_biased,
 };
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, Focusable, Modifiers, MouseButton, NativeView, Window,
+    App, Context, EventEmitter, FocusHandle, Focusable, Global, Modifiers, MouseButton,
+    NativeView, Subscription, WeakEntity, Window,
 };
 use std::{
     collections::HashMap,
@@ -98,6 +99,9 @@ pub trait WebPage {
     /// The page must have the keyboard. Does nothing without such a field, or if the system
     /// can't.
     fn open_native_password_manager(&self);
+    /// Whether the page is drawn in the window now, anywhere: in the page area, or where a
+    /// mod draws it.
+    fn is_on_screen(&self) -> bool;
     /// What [`WebEngine::open_page`] needs to bring this page back, after it was dropped.
     fn save_state(&self) -> SavedPageState;
     /// Whether a `<video>` or `<audio>` of the page plays now. A paused one doesn't count.
@@ -360,6 +364,41 @@ struct LivePage {
     reached_url: Option<String>,
     /// What last sent this page somewhere, and when.
     sent_by: Option<(Cause, Instant)>,
+    /// Puts its tab in front when the page gets the keyboard, such as by a click in it.
+    _when_it_gets_the_keyboard: Subscription,
+}
+
+/// For [`look_up_page_of_tab`], because what draws a mod knows no boxes.
+struct SharedBrowser(WeakEntity<Browser>);
+
+impl Global for SharedBrowser {}
+
+/// What a mod can draw for a tab now.
+pub enum PageOfTabNow {
+    Page(NativeView),
+    /// The tab is unloaded, not loaded yet, shows a mod, or isn't open.
+    None,
+}
+
+/// The page of a tab, to draw where a mod wants it. Draw it again when the tab changes,
+/// because its page may come or go then. A page drawn twice shows only where it is drawn
+/// first.
+pub fn look_up_page_of_tab(tab: TabId, cx: &App) -> PageOfTabNow {
+    let Some(SharedBrowser(browser)) = cx.try_global() else {
+        return PageOfTabNow::None;
+    };
+    let Some(browser) = browser.upgrade() else {
+        return PageOfTabNow::None;
+    };
+    let browser = browser.read(cx);
+    // So that whoever draws it is drawn again when its page comes or goes.
+    let Some(known) = browser.tabs.tab(tab) else {
+        return PageOfTabNow::None;
+    };
+    match (known.shows(), browser.pages.get(&tab)) {
+        (ShownInTab::WebPage, Some(live)) => PageOfTabNow::Page(live.view.clone()),
+        _ => PageOfTabNow::None,
+    }
 }
 
 impl Browser {
@@ -383,6 +422,8 @@ impl Browser {
         })
         .detach();
         Self::check_every_minute_which_tabs_to_unload(cx);
+        let this = cx.weak_entity();
+        cx.set_global(SharedBrowser(this));
         Self {
             tabs: TabStore::default(),
             pages: HashMap::new(),
@@ -448,6 +489,22 @@ impl Browser {
     /// also if that is a mod.
     pub fn leaving_tab(&self) -> Option<TabId> {
         Some(self.leaving.as_ref()?.tab)
+    }
+
+    /// Puts a tab in front, so that shortcuts such as Cmd+R are about it, and gives its page
+    /// the keyboard. Loads its page if it has none. For a tab whose page a mod draws,
+    /// such as over the shown one or beside it. Does nothing if the tab has gone.
+    pub fn put_in_front(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.tab(tab).is_none() {
+            return;
+        }
+        if let Err(error) = self.load(tab, window, cx) {
+            eprintln!("could not open the page of a tab: {error:#}");
+        }
+        self.tabs.put_in_front(Some(tab), cx);
+        if let Some(live) = self.pages.get(&tab) {
+            window.focus(&live.view.focus_handle(cx), cx);
+        }
     }
 
     /// What should have the keyboard when nothing else needs it.
@@ -524,6 +581,7 @@ impl Browser {
     /// or the most recently viewed one.
     pub fn close(&mut self, tab: TabId, cause: Cause, window: &mut Window, cx: &mut Context<Self>) {
         let was_shown = self.tabs.shown() == Some(tab);
+        let was_in_front_of_shown = !was_shown && self.tabs.in_front() == Some(tab);
         let Some(closed) = self.tabs.remove(tab, cx) else {
             return;
         };
@@ -537,6 +595,10 @@ impl Browser {
             what,
             cause: cause.clone(),
         });
+        if was_in_front_of_shown {
+            // The page behind it is in front again, and gets the keyboard back.
+            window.focus(&self.focus_handle(cx), cx);
+        }
         if !was_shown {
             return;
         }
@@ -916,12 +978,17 @@ impl Browser {
         // hierarchy. GPUI retains it and manages its frame.
         let view = unsafe { NativeView::new(page.native_view(), window, cx) }?;
         (self.prepare_view)(&view);
+        let put_in_front = move |browser: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            browser.tabs.put_in_front(Some(tab), cx);
+        };
+        let when_it_gets_the_keyboard = cx.on_focus(&view.focus_handle(cx), window, put_in_front);
         let page = LivePage {
             view,
             page,
             is_restored: restored_url.is_some(),
             reached_url: restored_url,
             sent_by: None,
+            _when_it_gets_the_keyboard: when_it_gets_the_keyboard,
         };
         self.pages.insert(tab, page);
         Ok(())

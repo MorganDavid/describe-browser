@@ -142,6 +142,8 @@ struct FakeState {
     is_busy: bool,
     is_playing_video_or_audio: bool,
     is_using_camera_or_microphone: bool,
+    /// Whether something draws it. Test windows never really do.
+    is_on_screen: bool,
     /// What it was brought back from, if it was unloaded before.
     restored_from: Option<SavedPageState>,
     searches: Vec<TextSearch>,
@@ -213,6 +215,7 @@ impl FakeWeb {
             is_busy: false,
             is_playing_video_or_audio: false,
             is_using_camera_or_microphone: false,
+            is_on_screen: false,
             restored_from: None,
             searches: Vec::new(),
             highlights: Vec::new(),
@@ -292,6 +295,11 @@ impl FakeWeb {
     /// It never answers a search, or whether it plays something.
     pub fn make_busy(&self, tab: TabId) {
         self.with_page(tab, |page| page.is_busy = true);
+    }
+
+    /// As if a mod drew the page somewhere, or stopped.
+    pub fn set_on_screen(&self, tab: TabId, is_on_screen: bool) {
+        self.with_page(tab, |page| page.is_on_screen = is_on_screen);
     }
 
     pub fn set_playing_video_or_audio(&self, tab: TabId, is_playing: bool) {
@@ -657,6 +665,10 @@ impl WebPage for FakePage {
             .with_page(self.tab, |page| (page.url.clone(), page.zoom));
         FakeWeb::saved_state_of(&url, zoom)
     }
+    fn is_on_screen(&self) -> bool {
+        self.web.with_page(self.tab, |page| page.is_on_screen)
+    }
+
     fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool> {
         let (sender, receiver) = oneshot::channel();
         self.web.with_page(self.tab, |page| match page.is_busy {

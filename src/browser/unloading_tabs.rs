@@ -133,7 +133,7 @@ impl Browser {
     /// `playing` says which pages play something. One that wasn't asked counts as playing,
     /// because its page is newer than the question.
     fn collect_facts_about_tabs(&self, playing: &HashMap<TabId, bool>) -> Vec<FactsAboutOneTab> {
-        let shown = self.tabs.shown();
+        let (shown, in_front) = (self.tabs.shown(), self.tabs.in_front());
         let closing = self.leaving.as_ref().map(|leaving| leaving.tab);
         self.tabs
             .tabs()
@@ -144,7 +144,11 @@ impl Browser {
                 FactsAboutOneTab {
                     tab: tab.id,
                     has_live_web_page: live.is_some() && tab.shows() == ShownInTab::WebPage,
-                    is_shown_or_closing: Some(tab.id) == shown || Some(tab.id) == closing,
+                    // A mod may draw it, such as over the shown one or beside it.
+                    is_shown_or_closing: Some(tab.id) == shown
+                        || Some(tab.id) == closing
+                        || Some(tab.id) == in_front
+                        || live.is_some_and(|live| live.page.is_on_screen()),
                     is_loading: tab.live == Live::Loading,
                     is_playing_video_or_audio: playing.get(&tab.id).copied().unwrap_or(true),
                     is_using_camera_or_microphone: state
