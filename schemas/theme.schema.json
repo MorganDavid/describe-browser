@@ -14,7 +14,7 @@
       "properties": {
         "background": {
           "$ref": "#/$defs/color",
-          "description": "Text fields, menus, popovers and the selected row."
+          "description": "Text fields, menus, popovers and the selected row. If it is dark, websites that have a dark look use it."
         },
         "foreground": {
           "$ref": "#/$defs/color",

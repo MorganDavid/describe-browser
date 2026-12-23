@@ -7,7 +7,7 @@ use crate::{
     browser::{LinkPress, PageEvent},
     fake_web_engine::make_icon_file,
     page_questions::{Asks, Devices, PageQuestion, WaitingAnswer},
-    site_icons::PageIconEvent,
+    site_icons::{PageIconEvent, SiteIconNow, look_up_icon},
     tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
@@ -15,6 +15,7 @@ use gpui::{
     Hsla, Modifiers, MouseButton, NavigationDirection, Pixels, Point, Rgba, TestAppContext,
     VisualTestContext, point, px, size,
 };
+use gpui_component::ActiveTheme as _;
 use serde_json::Value;
 use std::{
     cell::RefCell,
@@ -482,6 +483,44 @@ fn two_pages_of_one_website_keep_their_own_icons(cx: &mut TestAppContext) {
     answer_with_icon(&setup, home_icon, cx);
     assert!(cx.debug_bounds("icon of https://www.google.com/").is_some());
     assert_eq!(setup.web.icons.take_asked(), [home_icon, maps_icon]);
+}
+
+#[gpui::test]
+fn an_icon_fits_the_light_or_dark_theme(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let url = "https://github.com/";
+    let tab = open_page(&setup, url, cx);
+    name_icon(&setup, tab, url, "https://github.com/black.png", cx);
+    let black = make_icon_file([0, 0, 0]);
+    let icons = setup.web.icons.clone();
+    assert!(icons.answer("https://github.com/black.png", Ok(black)));
+    cx.run_until_parked();
+    // What a `SiteIcon` draws, which asks the same.
+    let seen = |cx: &mut VisualTestContext| {
+        assert!(cx.debug_bounds("icon of https://github.com/").is_some());
+        cx.update(|_, cx| match look_up_icon(url, cx.theme().is_dark(), cx) {
+            SiteIconNow::Known(picture) => picture.as_bytes(0).unwrap()[0],
+            _ => panic!("it has no icon"),
+        })
+    };
+    assert!(!setup.web.is_dark.get());
+    assert_eq!(seen(cx), 0);
+
+    // Websites are told, and then this one names another icon.
+    click_in("panel theme-toggle-panel", 40., 24., cx);
+    assert!(setup.web.is_dark.get());
+    wait_a_second(cx);
+    icons.name_icon_in_mode(true, tab, url, "https://github.com/white.png");
+    cx.run_until_parked();
+    let white = make_icon_file([255, 255, 255]);
+    assert!(icons.answer("https://github.com/white.png", Ok(white)));
+    cx.run_until_parked();
+    assert_eq!(seen(cx), 255);
+
+    // Back at once, before the page has said anything.
+    click_in("panel theme-toggle-panel", 40., 24., cx);
+    assert!(!setup.web.is_dark.get());
+    assert_eq!(seen(cx), 0);
 }
 
 #[gpui::test]

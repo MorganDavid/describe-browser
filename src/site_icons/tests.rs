@@ -86,7 +86,11 @@ impl Setup {
 }
 
 fn look(url: &str, cx: &mut TestAppContext) -> Seen {
-    cx.update(|cx| match look_up_icon(url, cx) {
+    look_in_mode(false, url, cx)
+}
+
+fn look_in_mode(is_dark: bool, url: &str, cx: &mut TestAppContext) -> Seen {
+    cx.update(|cx| match look_up_icon(url, is_dark, cx) {
         SiteIconNow::Known(picture) => {
             let pixels = picture.as_bytes(0).unwrap();
             Seen::Icon([pixels[2], pixels[1], pixels[0]])
@@ -171,8 +175,13 @@ fn a_page_that_names_no_icon_gets_the_usual_one(cx: &mut TestAppContext) {
     let name_nothing = |url: &str, cx: &mut TestAppContext| {
         let (tab, url) = (TabId::new(), url.to_string());
         setup.load(tab, &url, cx);
-        let links = Vec::new();
-        setup.tell(PageIconEvent::NamesIcons { tab, url, links }, cx);
+        let names_nothing = PageIconEvent::NamesIcons {
+            tab,
+            url,
+            is_dark: false,
+            links: Vec::new(),
+        };
+        setup.tell(names_nothing, cx);
     };
     name_nothing(PAGE, cx);
     let usual = "https://a.example/favicon.ico";
@@ -278,6 +287,34 @@ fn an_address_that_changes_without_loading_keeps_its_icon(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_page_can_have_another_icon_in_dark_mode(cx: &mut TestAppContext) {
+    let setup = open(cx);
+    let tab = setup.name_icon_in_new_tab(PAGE, ICON, cx);
+    setup.answer(ICON, RED, cx);
+    // Until the page says otherwise, it has the one it had.
+    assert_eq!(look_in_mode(true, PAGE, cx), Seen::Icon(RED));
+    wait(TIME_BETWEEN_CHANGES, cx);
+    setup.icons.name_icon_in_mode(true, tab, PAGE, OTHER_ICON);
+    cx.run_until_parked();
+    assert_eq!(look_in_mode(true, PAGE, cx), Seen::Icon(RED));
+    setup.answer(OTHER_ICON, BLUE, cx);
+    let url = OTHER_PAGE.into();
+    setup.tell(PageIconEvent::Moved { tab, url }, cx);
+    assert_eq!(setup.icons.take_asked(), [ICON, OTHER_ICON]);
+    wait(TIME_BEFORE_SAVING, cx);
+
+    // Both are kept, so going back and forth needs no page and no download.
+    let mut cx = cx.new_app();
+    let setup = open_with(setup.storage, setup._folder, &mut cx);
+    for page in [PAGE, OTHER_PAGE] {
+        for (is_dark, color) in [(false, RED), (true, BLUE), (false, RED)] {
+            assert_eq!(look_in_mode(is_dark, page, &mut cx), Seen::Icon(color));
+        }
+    }
+    assert!(setup.icons.take_asked().is_empty());
+}
+
+#[gpui::test]
 fn an_icon_in_the_page_changes_at_most_once_a_second(cx: &mut TestAppContext) {
     let setup = open(cx);
     let icon = |[red, green, blue]: [u8; 3]| {
@@ -347,7 +384,7 @@ fn an_old_icon_is_downloaded_again_when_you_visit_its_page(cx: &mut TestAppConte
         downloaded_at: now() - milliseconds(age),
     };
     let use_icon = |page: &str, icon: &str| SavedPageWithIcon {
-        page: PageId::of(page).0,
+        page: PageId::of(page).in_mode(false).0,
         icon: IconId::of(icon).0,
         last_used_at: 0,
     };
@@ -384,7 +421,7 @@ fn only_the_pages_that_were_used_last_are_kept(cx: &mut TestAppContext) {
         downloaded_at: now(),
     };
     let page = |number: usize| SavedPageWithIcon {
-        page: PageId::of(&address(number)).0,
+        page: PageId::of(&address(number)).in_mode(false).0,
         icon: IconId::of(&address(number)).0,
         // Several at the same time.
         last_used_at: number as i64 / 10,

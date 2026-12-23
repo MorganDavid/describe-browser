@@ -40,7 +40,7 @@ fn draw_site_icon(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElem
     let (icon, size, gray, letter_background, letter_color) =
         request.with_window_app(|window, cx| {
             let size = read_size(&style, window.rem_size()).unwrap_or(px(SIZE));
-            let icon = look_up_icon(&url, cx);
+            let icon = look_up_icon(&url, cx.theme().is_dark(), cx);
             let theme = cx.theme();
             let (gray, primary) = (theme.border, theme.primary);
             Ok((icon, size, gray, primary, theme.primary_foreground))

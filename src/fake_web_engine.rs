@@ -44,6 +44,8 @@ pub struct FakeWeb {
     /// Whether new pages load until their title is set. Otherwise they are done at
     /// once.
     pub pages_keep_loading: Rc<Cell<bool>>,
+    /// Whether websites are told that you like them dark.
+    pub is_dark: Rc<Cell<bool>>,
     pub site_mods: Rc<FakeSiteMods>,
     pub icons: Rc<FakeIcons>,
     pub files: Rc<FakeFiles>,
@@ -126,6 +128,7 @@ impl FakeWeb {
             events,
             pages: Rc::default(),
             pages_keep_loading: Rc::default(),
+            is_dark: Rc::default(),
             site_mods: Rc::default(),
             icons: Rc::default(),
             files: Rc::default(),
@@ -250,11 +253,16 @@ impl FakeIcons {
         receiver
     }
 
-    /// The page says that its icon is here.
+    /// The page says that its icon is here, in light mode.
     pub fn name_icon(&self, tab: TabId, url: &str, icon: &str) {
+        self.name_icon_in_mode(false, tab, url, icon);
+    }
+
+    pub fn name_icon_in_mode(&self, is_dark: bool, tab: TabId, url: &str, icon: &str) {
         self.tell(PageIconEvent::NamesIcons {
             tab,
             url: url.into(),
+            is_dark,
             links: vec![IconLink {
                 address: icon.into(),
                 rel: "icon".into(),
@@ -389,6 +397,9 @@ impl WebEngine for FakeWeb {
         let page = self.page(tab);
         page.load(url)?;
         Ok(page)
+    }
+    fn set_dark_mode(&self, is_dark: bool) {
+        self.is_dark.set(is_dark);
     }
 }
 

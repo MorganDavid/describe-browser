@@ -97,7 +97,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 
 - `core/ui`: `Button`, `IconButton`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
 - `core/component-library`: ready parts of the address bar: its buttons and `AddressField`.
-- `core/theme`: colours, and light or dark.
+- `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
 - `core/panel`: `closeFloatingPanel`.

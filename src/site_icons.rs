@@ -66,6 +66,8 @@ pub enum PageIconEvent {
     NamesIcons {
         tab: TabId,
         url: String,
+        /// Whether it was told to be dark. Some pages have another icon then.
+        is_dark: bool,
         links: Vec<IconLink>,
     },
     /// It is complete, failed or was stopped.
@@ -86,6 +88,11 @@ pub enum SiteIconNow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PageId(Uuid);
 
+/// A page, in light or in dark mode, because some have another icon in each. Only this list
+/// knows the mode. Two icons have two addresses, so the icons themselves don't need it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct PageInMode(Uuid);
+
 /// The address of an icon, as a code. It can be as long as the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct IconId(Uuid);
@@ -95,6 +102,14 @@ impl PageId {
         // So that a missing slash at the end makes no difference.
         let complete = Url::parse(url).map_or_else(|_| url.to_string(), Into::into);
         Self(Uuid::new_v5(&Uuid::NAMESPACE_URL, complete.as_bytes()))
+    }
+
+    /// In light mode this is the same code, as in databases from before there were modes.
+    fn in_mode(self, is_dark: bool) -> PageInMode {
+        PageInMode(match is_dark {
+            true => Uuid::new_v5(&self.0, b"dark"),
+            false => self.0,
+        })
     }
 }
 
@@ -132,11 +147,11 @@ struct PageInTab {
 pub struct SiteIcons {
     downloader: Rc<dyn IconDownloader>,
     storage: Storage,
-    pages: HashMap<PageId, Page>,
+    pages: HashMap<PageInMode, Page>,
     icons: HashMap<IconId, Icon>,
     tabs: HashMap<TabId, PageInTab>,
     /// The pages that get an icon once it is downloaded.
-    waiting: HashMap<PageId, IconId>,
+    waiting: HashMap<PageInMode, IconId>,
     downloads: HashMap<IconId, Task<()>>,
     /// When each last failed.
     failed: HashMap<IconId, Instant>,
@@ -150,13 +165,16 @@ struct SharedSiteIcons(Entity<SiteIcons>);
 
 impl Global for SharedSiteIcons {}
 
-/// What to draw for the page with this address. Never downloads or waits.
-pub fn look_up_icon(url: &str, cx: &mut App) -> SiteIconNow {
+/// What to draw for the page with this address, on something dark or light. Never downloads
+/// or waits.
+pub fn look_up_icon(url: &str, is_dark: bool, cx: &mut App) -> SiteIconNow {
     read(Key::SiteIcons);
     let Some(SharedSiteIcons(icons)) = cx.try_global() else {
         return SiteIconNow::Missing;
     };
-    icons.clone().update(cx, |icons, _| icons.look_up(url))
+    icons
+        .clone()
+        .update(cx, |icons, _| icons.look_up(url, is_dark))
 }
 
 impl SiteIcons {
@@ -194,22 +212,27 @@ impl SiteIcons {
         this
     }
 
-    fn look_up(&mut self, url: &str) -> SiteIconNow {
+    fn look_up(&mut self, url: &str, is_dark: bool) -> SiteIconNow {
         let id = PageId::of(url);
-        if let Some(page) = self.pages.get_mut(&id)
-            && let Some(icon) = self.icons.get_mut(&page.icon)
-        {
-            page.last_used_at = now();
-            self.has_changed = true;
-            if icon.drawn.is_none() {
-                icon.drawn = prepare_to_draw(&icon.png).ok();
-            }
-            if let Some(picture) = &icon.drawn {
-                return SiteIconNow::Known(picture.clone());
+        // Most pages have the same icon in both modes. So one that wasn't open in this mode
+        // yet shows what it has.
+        let modes = [is_dark, !is_dark].map(|is_dark| id.in_mode(is_dark));
+        for page in modes {
+            if let Some(page) = self.pages.get_mut(&page)
+                && let Some(icon) = self.icons.get_mut(&page.icon)
+            {
+                page.last_used_at = now();
+                self.has_changed = true;
+                if icon.drawn.is_none() {
+                    icon.drawn = prepare_to_draw(&icon.png).ok();
+                }
+                if let Some(picture) = &icon.drawn {
+                    return SiteIconNow::Known(picture.clone());
+                }
             }
         }
         let mut tabs = self.tabs.values();
-        let is_on_its_way = self.waiting.contains_key(&id)
+        let is_on_its_way = modes.iter().any(|page| self.waiting.contains_key(page))
             || tabs.any(|tab| tab.is_loading && tab.page == Some(id));
         match is_on_its_way {
             true => SiteIconNow::OnItsWay,
@@ -236,8 +259,13 @@ impl SiteIcons {
                 }
                 publish(Key::SiteIcons, cx);
             }
-            PageIconEvent::NamesIcons { tab, url, links } => {
-                self.use_links_in_turn(tab, url, links, cx);
+            PageIconEvent::NamesIcons {
+                tab,
+                url,
+                is_dark,
+                links,
+            } => {
+                self.use_links_in_turn(tab, url, is_dark, links, cx);
             }
             PageIconEvent::StoppedLoading(tab) => {
                 if let Some(tab) = self.tabs.get_mut(&tab)
@@ -256,13 +284,16 @@ impl SiteIcons {
 
     /// Until the page says its links, so that the icon doesn't go away for a moment.
     fn use_same_icon(&mut self, from: PageId, to: PageId, cx: &mut Context<Self>) {
-        if self.pages.contains_key(&to) {
-            return;
-        }
-        if let Some(icon) = self.pages.get(&from).map(|page| page.icon) {
-            self.set_icon(to, icon, cx);
-        } else if let Some(icon) = self.waiting.get(&from).copied() {
-            self.waiting.insert(to, icon);
+        for is_dark in [false, true] {
+            let (from, to) = (from.in_mode(is_dark), to.in_mode(is_dark));
+            if self.pages.contains_key(&to) {
+                continue;
+            }
+            if let Some(icon) = self.pages.get(&from).map(|page| page.icon) {
+                self.set_icon(to, icon, cx);
+            } else if let Some(icon) = self.waiting.get(&from).copied() {
+                self.waiting.insert(to, icon);
+            }
         }
     }
 
@@ -271,6 +302,7 @@ impl SiteIcons {
         &mut self,
         tab: TabId,
         url: String,
+        is_dark: bool,
         links: Vec<IconLink>,
         cx: &mut Context<Self>,
     ) {
@@ -287,7 +319,7 @@ impl SiteIcons {
             if known.page == Some(PageId::of(&url)) {
                 known.is_loading = false;
             }
-            return self.use_links(&url, &links, cx);
+            return self.use_links(&url, is_dark, &links, cx);
         };
         known.next_change = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
@@ -297,7 +329,7 @@ impl SiteIcons {
                     tab.last_change = Some(cx.background_executor().now());
                     tab.next_change.take()
                 });
-                this.use_links(&url, &links, cx);
+                this.use_links(&url, is_dark, &links, cx);
                 this_task
             };
             // Fails only if the window has closed.
@@ -306,8 +338,8 @@ impl SiteIcons {
         }));
     }
 
-    fn use_links(&mut self, url: &str, links: &[IconLink], cx: &mut Context<Self>) {
-        let page = PageId::of(url);
+    fn use_links(&mut self, url: &str, is_dark: bool, links: &[IconLink], cx: &mut Context<Self>) {
+        let page = PageId::of(url).in_mode(is_dark);
         self.waiting.remove(&page);
         if let Some(address) = choose_icon(url, links) {
             self.use_icon(page, address, cx);
@@ -315,7 +347,7 @@ impl SiteIcons {
         publish(Key::SiteIcons, cx);
     }
 
-    fn use_icon(&mut self, page: PageId, address: String, cx: &mut Context<Self>) {
+    fn use_icon(&mut self, page: PageInMode, address: String, cx: &mut Context<Self>) {
         let id = IconId::of(&address);
         if let Some(icon) = self.icons.get(&id) {
             let age = now().saturating_sub(icon.downloaded_at);
@@ -380,7 +412,7 @@ impl SiteIcons {
         self.downloads.remove(&id)
     }
 
-    fn set_icon(&mut self, page: PageId, icon: IconId, cx: &mut Context<Self>) {
+    fn set_icon(&mut self, page: PageInMode, icon: IconId, cx: &mut Context<Self>) {
         let now = Page {
             icon,
             last_used_at: now(),
@@ -490,7 +522,7 @@ fn forget_drawing(icon: Option<Icon>, cx: &mut App) {
     }
 }
 
-fn load_saved(storage: &Storage) -> (HashMap<PageId, Page>, HashMap<IconId, Icon>) {
+fn load_saved(storage: &Storage) -> (HashMap<PageInMode, Page>, HashMap<IconId, Icon>) {
     let (pages, icons) = storage.load_site_icons().unwrap_or_else(|error| {
         eprintln!("the icons of websites could not be read: {error}");
         Default::default()
@@ -509,7 +541,7 @@ fn load_saved(storage: &Storage) -> (HashMap<PageId, Page>, HashMap<IconId, Icon
             icon: IconId(saved.icon),
             last_used_at: saved.last_used_at,
         };
-        (PageId(saved.page), page)
+        (PageInMode(saved.page), page)
     });
     (pages.collect(), icons.collect())
 }

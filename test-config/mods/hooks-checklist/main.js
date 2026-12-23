@@ -96,7 +96,7 @@ const STEPS = [
     id: "switch_between_dark_and_light",
     title: "Switch between dark and light",
     todo: "Turn on “Dark”, at the top right. Then turn it off again.",
-    expected: "The whole window turns dark, and then light again. Only the page stays as it is.",
+    expected: "The whole window turns dark, and then light again. So do websites that have a dark look, such as github.com. The others stay as they are.",
   },
   {
     id: "save_a_theme_of_your_own",
@@ -121,6 +121,12 @@ const STEPS = [
     title: "See two icons of one website",
     todo: "Open www.google.com and www.google.com/maps, each in a tab. If Google asks about cookies first, answer that.",
     expected: "Each tab has its own icon: a G, and the pin of Maps.",
+  },
+  {
+    id: "an_icon_fits_the_light_or_dark_theme",
+    title: "See an icon that fits the theme",
+    todo: "Open github.com, and keep its tab selected. Turn on “Dark”, at the top right. Then turn it off again.",
+    expected: "The icon of GitHub is white in the dark window, and almost black in the light one. You can always see it, whether macOS is dark or light.",
   },
   {
     id: "icons_are_still_there_after_a_restart",
