@@ -99,11 +99,6 @@ const TYPES_FOR_DATA_MODS: &str = r#"
     events?: Events;
     /** What the browser asks before it goes on. Only for that: to hear what happened, use events. */
     decisions?: Decisions;
-    /**
-     * What this adds to the menu bar, under "Mods". Each name runs one of the `actions`,
-     * without arguments: `{ "Export History": "exportToFile" }`
-     */
-    menuItems?: { [name: string]: string };
   }
 
   /**
@@ -441,10 +436,6 @@ pub(super) fn make_run_data_mod(
                     actions: read_names(arguments.value(1)?),
                     events: read_names(arguments.value(2)?),
                     decisions: read_names(arguments.value(3)?),
-                    menu_items: {
-                        let names = read_names(arguments.value(4)?).into_iter();
-                        names.zip(read_names(arguments.value(5)?)).collect()
-                    },
                 };
                 with_data_mods(&data_mods, |data_mods, _| {
                     data_mods.set_offered_functions(&id, &version, offered);

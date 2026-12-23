@@ -106,7 +106,7 @@ File names are in `src/`. "Default" means that Rust keeps a simple version, used
 | It opens when there are no tabs | `layout.rs:146-148` | **Move.** It must wait until mods run |
 | Cmd+Q, and Quit in the menu bar | `main.rs:120-139` | **Keep.** You must always be able to quit |
 | Cut, copy, paste and select all | `main.rs:122-137` | **Keep.** macOS connects these to pages and text fields itself |
-| What else is in the menu bar | `main.rs:127-139` | **Move** later: mods add items, Rust adds its own |
+| What else is in the menu bar | `main.rs:127-139` | **Keep.** Decided on 13 December 2026: mods don't add to it |
 
 ### The window
 
@@ -474,7 +474,6 @@ Each row is a piece of its own, in this order:
 | `notifications` | Messages from macOS | Show one | Reminders |
 | `panel` | One area of the window | Show, hide, resize, draw above the page | Command palette, hidden sidebar |
 | `download` | One file | Start, pause, cancel | Download manager |
-| `menuBar` | The menu at the top of the screen | Add items that run an action | Any action in the menu |
 
 The events `browser.onIdle` and those for `download`, with the `downloads` mod, belong here too. `wait`, from step 2, covers timers.
 
@@ -707,11 +706,11 @@ All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can
 
 **Seen in the real app:** the command palette over a live website.
 
-#### Menu bar and timers
+#### Timers
 
 | Plan | Built | Why |
 |---|---|---|
-| `menuBar`: add items | A data mod lists `menuItems: { "Name": "action" }` beside its actions. They are in a menu "Mods" | There is nothing to add or remove while running, and they go when the mod goes. In a menu of their own, they can't pass for the browser's |
+| `menuBar`: add items | **No.** Built and removed | Decided on 13 December 2026 |
 | "`wait` covers timers" | Also `runActionLater(milliseconds, action, arguments)`, up to 30 days | `wait` takes at most 9 seconds, so nothing could happen every few minutes. Asking again for the same thing moves it, so there are never two |
 
 - `runActionLater` counts as a new beginning after a minute or more, so a mod can repeat something forever. Faster than that, the [loop guard](#rules) stops it.
@@ -721,7 +720,6 @@ All examples are in [`examples/what-mods-can-ask-for`](../examples/what-mods-can
 #### Not tried for real
 
 - **A notification from macOS.** Only tested with a fake, because the first one makes macOS ask you a question.
-- **Choosing an item in the menu "Mods" with the pointer.** Tests run what it would run.
 - **The GitHub example against GitHub.** `fetch` was tested with a server on this Mac.
 - Finding and zooming in a real page. The calls compile against WebKit, and tests use a fake page.
 

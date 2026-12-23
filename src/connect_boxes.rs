@@ -4,7 +4,6 @@
 
 use crate::{
     browser::{Browser, BrowserEvent, PageEvent, WebEngine},
-    causes::Chain,
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
@@ -15,7 +14,6 @@ use crate::{
     data_mods::{DataModNews, DataMods},
     layout::{WindowLayout, reserve_shortcuts},
     live_reload::{FrozenMod, LiveReload},
-    menu_bar::{ItemOfMod, MenuBar, RunActionOfDataMod},
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     notifications::NotificationCenter,
@@ -26,11 +24,8 @@ use crate::{
     window_picture::take_picture_of_window,
 };
 use anyhow::Result;
-use futures::{
-    StreamExt,
-    channel::mpsc::{UnboundedReceiver, unbounded},
-};
-use gpui::{AnyWindowHandle, App, AsyncApp, Context, Entity, Window, prelude::*};
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Window, prelude::*};
 use std::{
     cell::OnceCell,
     rc::{Rc, Weak},
@@ -49,7 +44,6 @@ pub struct OutsideWorld {
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
     pub notification_center: Rc<dyn NotificationCenter>,
-    pub menu_bar: MenuBar,
 }
 
 const YOUR_MODS_ARE_OFF: &str = "Your mods and layout.json are ignored. They are still in your \
@@ -71,7 +65,6 @@ pub fn connect_boxes(
         storage,
         storage_news,
         notification_center,
-        menu_bar,
     } = outside_world;
     let problems = cx.new(|_| ProblemList::new(print_problem));
     list_storage_news(storage_news, &problems, cx);
@@ -176,7 +169,6 @@ pub fn connect_boxes(
     };
     when_something_changes(tell_that_facts_changed, cx);
     let told = data_mods.downgrade();
-    show_menu_items_of_mods(menu_bar, &data_mods, cx);
     let pass_on_event = move |_: Entity<Browser>, event: &BrowserEvent, cx: &mut App| {
         if let Some(data_mods) = told.upgrade() {
             tell_data_mods(event, &data_mods, cx);
@@ -200,46 +192,6 @@ pub fn connect_boxes(
     cx.spawn(async move |cx| answer_questions(questions, &started, &problems, window, cx).await)
         .detach();
     window_layout
-}
-
-/// Keeps the menu bar up to date with what data mods add, and runs what you choose there.
-fn show_menu_items_of_mods(mut menu_bar: MenuBar, data_mods: &Entity<DataMods>, cx: &mut App) {
-    let chosen_from = data_mods.downgrade();
-    cx.on_action(move |chosen: &RunActionOfDataMod, cx| {
-        let run = |data_mods: &mut DataMods, cx: &mut Context<DataMods>| {
-            let (data_mod, action) = (&chosen.data_mod, &chosen.action);
-            let chain = Chain::default();
-            data_mods.run_action_for_nobody(data_mod, action, Default::default(), chain, cx);
-        };
-        // Fails only if the window has closed.
-        chosen_from.update(cx, run).ok();
-    });
-    let (changed, mut changes) = unbounded();
-    let note_change = move |key, _: &mut App| {
-        if let Key::DataMod(_) = key {
-            changed.unbounded_send(()).ok();
-        }
-    };
-    when_something_changes(note_change, cx);
-    let data_mods = data_mods.downgrade();
-    cx.spawn(async move |cx| {
-        while changes.next().await.is_some() {
-            let show = |cx: &mut App| {
-                let data_mods = data_mods.upgrade()?;
-                let items = data_mods.read(cx).list_menu_items().into_iter();
-                let items = items.map(|(data_mod, name, action)| ItemOfMod {
-                    name,
-                    runs: RunActionOfDataMod { data_mod, action },
-                });
-                menu_bar.set_items_of_mods(items.collect(), cx);
-                Some(())
-            };
-            if cx.update(show).is_none() {
-                return;
-            }
-        }
-    })
-    .detach();
 }
 
 /// Until the window closes.
@@ -506,7 +458,6 @@ mod tests {
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 notification_center: notifications,
-                menu_bar: MenuBar::set_up(&mod_finder, cx),
                 engine,
                 page_events,
                 questions,

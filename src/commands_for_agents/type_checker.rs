@@ -141,7 +141,6 @@ mod tests {
             "history-panel",
             "page-search",
             "pull-requests-panel",
-            "reminders",
             "tab-cleaner",
             "toolbar",
         ] {

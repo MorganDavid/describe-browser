@@ -358,58 +358,6 @@ fn only_your_own_actions_can_run_later(cx: &mut TestAppContext) {
     );
 }
 
-fn items_in_menu_of_mods(cx: &mut VisualTestContext) -> Vec<(String, Box<dyn gpui::Action>)> {
-    let menus = cx.update(|_, cx| cx.get_menus()).unwrap();
-    let items = menus.into_iter().filter(|menu| menu.name == "Mods");
-    let items = items.flat_map(|menu| menu.items);
-    let items = items.filter_map(|item| match item {
-        gpui::OwnedMenuItem::Action { name, action, .. } => Some((name, action)),
-        _ => None,
-    });
-    items.collect()
-}
-
-#[gpui::test]
-fn mods_add_to_the_menu_bar(cx: &mut TestAppContext) {
-    let code = r#"actions: { work() { openTab("https://menu.example/"); } }, menuItems: { "Do It": "work" }"#;
-    let (setup, cx) = open_with_data_mod(code, cx);
-    let before = setup.web.open_tabs().len();
-    let (name, action) = items_in_menu_of_mods(cx).remove(0);
-    assert_eq!(name, "Do It");
-    cx.update(|window, cx| window.dispatch_action(action, cx));
-    cx.run_until_parked();
-    assert_eq!(setup.web.open_tabs().len(), before + 1);
-
-    let code = r#"export default { actions: { work() {} }, menuItems: { "Do It": "wrok" } };"#;
-    setup.folder.write("setup/mods/worker/main.js", code);
-    wait_a_second(cx);
-    let (text, _) = setup.ask_for_problems(cx);
-    assert!(
-        text.contains("runs \"wrok\", which isn't one of the actions"),
-        "{text}"
-    );
-
-    std::fs::remove_dir_all(setup.folder.path().join("setup/mods/worker")).unwrap();
-    wait_a_second(cx);
-    assert!(items_in_menu_of_mods(cx).is_empty());
-}
-
-#[gpui::test]
-fn the_example_reminder_shows_a_notification(cx: &mut TestAppContext) {
-    let folder = TemporaryFolder::new();
-    copy_folder(
-        std::path::Path::new("examples/what-mods-can-ask-for/mods/reminders"),
-        &folder.path().join("setup/mods/reminders"),
-    );
-    let (setup, cx) = open_in(folder, cx);
-    let (_, action) = items_in_menu_of_mods(cx).remove(0);
-    cx.update(|window, cx| window.dispatch_action(action, cx));
-    let_time_pass(599, cx);
-    assert!(setup.notifications.borrow().is_empty());
-    let_time_pass(2, cx);
-    assert_eq!(setup.notifications.borrow()[0].title, "Reminder");
-}
-
 #[gpui::test]
 fn a_mod_can_fetch_from_the_website_it_lists(cx: &mut TestAppContext) {
     use std::io::{Read as _, Write as _};
@@ -466,9 +414,8 @@ fn a_mod_can_keep_at_most_20_tabs(cx: &mut TestAppContext) {
     let code = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
-  actions: { openMany() { for (let i = 0; i < 30; i++) openTab("https://many.example/"); } },
-  menuItems: { "Open Many": "openMany" },
   events: {
+    "browser.onStart"() { for (let i = 0; i < 30; i++) openTab("https://many.example/"); },
     "tab.onOpen"({ tab }) {
       const tooMany = getOpenTabs().length - 20;
       const others = getOpenTabs().filter(({ id }) => id !== tab.id);
@@ -481,8 +428,6 @@ export default dataMod;"#;
     let folder = TemporaryFolder::new();
     write_mod_of_kind(&folder, "data", "at-most-20", code);
     let (setup, cx) = open_in(folder, cx);
-    let (_, action) = items_in_menu_of_mods(cx).remove(0);
-    cx.update(|window, cx| window.dispatch_action(action, cx));
     wait_a_second(cx);
     assert_eq!(setup.web.open_tabs().len(), 20);
     let (text, exit_code) = setup.ask_for_problems(cx);
