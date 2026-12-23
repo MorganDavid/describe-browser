@@ -2,6 +2,7 @@
 //! soon as a file is too large.
 
 use super::choose_icon::is_allowed_address;
+use crate::user_agent::USER_AGENT_THAT_WEBSITES_SEE;
 use block2::DynBlock;
 use futures::{FutureExt, channel::oneshot, future::LocalBoxFuture};
 use objc2::{
@@ -19,9 +20,6 @@ use std::sync::Mutex;
 use url::Url;
 
 const MOST_REDIRECTS: usize = 5;
-/// What our pages say too. Some websites refuse programs that they don't know.
-const WHO_WE_ARE: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
-     (KHTML, like Gecko)";
 
 /// Gets files from websites. Tests have their own.
 pub trait IconDownloader {
@@ -48,7 +46,8 @@ impl IconDownloader for DownloadWithoutCookies {
         };
         let request = NSMutableURLRequest::requestWithURL(&url);
         request.setValue_forHTTPHeaderField(
-            Some(&NSString::from_str(WHO_WE_ARE)),
+            // What pages say too. Some websites refuse programs that they don't know.
+            Some(&NSString::from_str(USER_AGENT_THAT_WEBSITES_SEE)),
             ns_string!("User-Agent"),
         );
         request.setValue_forHTTPHeaderField(Some(ns_string!("image/*")), ns_string!("Accept"));
@@ -320,10 +319,13 @@ mod tests {
         for address in ["/icon", "/icon", "/redirect/4"] {
             assert_eq!(download(address).unwrap(), b"picture", "{address}");
         }
+        // Not what macOS would send by itself, which names the app and CFNetwork.
+        let says_who_we_are = format!("user-agent: {USER_AGENT_THAT_WEBSITES_SEE}");
         for asked in asked.lock().unwrap().iter() {
             let asked = asked.to_lowercase();
             assert!(!asked.contains("cookie"), "{asked}");
-            assert!(!asked.contains("describe"), "{asked}");
+            let is_ours = |line: &str| line == says_who_we_are.to_lowercase();
+            assert!(asked.lines().any(is_ours), "{asked}");
         }
         for (address, problem) in [
             ("/says-large", TOO_LARGE),

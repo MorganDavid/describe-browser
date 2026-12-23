@@ -834,6 +834,16 @@ fn answer_with_icon(setup: &Setup, icon: &str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+/// WebKit sends the user agent, so tests/site_mods_in_webkit.rs checks what a website gets.
+/// Here, only that google.com opens in a tab of the list.
+#[gpui::test]
+fn google_looks_as_it_does_in_safari(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    open_page(&setup, "https://www.google.com/", cx);
+    let in_list = bounds_of("gray box of https://www.google.com/", cx);
+    assert!(bounds_of(TABS, cx).contains(&in_list.center()));
+}
+
 #[gpui::test]
 fn tabs_show_the_icon_of_their_website(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);

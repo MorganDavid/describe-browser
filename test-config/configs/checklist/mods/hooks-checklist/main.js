@@ -153,6 +153,12 @@ const STEPS = [
     expected: "github.com has a gray box in the list on the left, and then its icon. The test page has no icon, so it keeps a letter.",
   },
   {
+    id: "google_looks_as_it_does_in_safari",
+    title: "See Google as Safari sees it",
+    todo: "Open google.com.",
+    expected: "The search box is round, with buttons under it in round grey boxes, as in Safari. Not the old page with square grey buttons “Google Search” and “I'm Feeling Lucky”.",
+  },
+  {
     id: "two_pages_of_one_website_keep_their_own_icons",
     title: "See two icons of one website",
     todo: "Open www.google.com and www.google.com/maps, each in a tab. If Google asks about cookies first, answer that.",
