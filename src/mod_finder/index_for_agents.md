@@ -71,9 +71,9 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/config.json`
 - Read first: `reference/schemas/config.schema.json`
 
-### Which config is used, sites where site mods never run
+### Which config is used, sites where site mods never run, when tabs are unloaded
 
-- Edit: `settings.json`
+- Edit: `settings.json`. `"tabs"` says after how many minutes a tab that isn't shown is unloaded to save memory, and how many may stay loaded. `null` turns either off
 - Read first: `reference/schemas/settings.schema.json`
 
 ### What a panel shows or does
