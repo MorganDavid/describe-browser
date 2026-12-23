@@ -142,7 +142,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### Another tab's page over the page, such as a glance at a link, or two pages side by side
 
 - Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. In `vertical-tabs`, Glance is these two: `glance` and `glance-card`. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
-- Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`
+- Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`. An address field shows it, and types into it
 - For a link, open the tab from `link.onPressDecision`, with `newHiddenTabKind` and `newTabIsLeftOutOfTabLists`, so that it has both from its first moment
 - To keep such a tab out of every tab list, open it with `isLeftOutOfTabLists: true`. `tab-organizer` leaves it out, so a list's `main.js` needs nothing. Give it a `hiddenTabKind` too, such as `"glance"`, so that your mods know it
 - Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`

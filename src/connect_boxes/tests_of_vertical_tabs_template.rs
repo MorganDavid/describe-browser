@@ -659,6 +659,44 @@ fn a_glance_closes_after_glance_was_saved(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// With a glance open, Cmd+L is about its tab: the field has the glance's address, and what is
+/// typed loads in the card. Without the mod `glance`, Cmd+L is the same.
+#[gpui::test]
+fn cmd_l_types_an_address_into_a_glance(cx: &mut TestAppContext) {
+    let (setup, cx, first) = open_vertical_tabs_for_glances(cx);
+    let before = setup.web.open_tabs();
+    shift_click_link(&setup, first, GLANCED_LINK, cx);
+    wait_until_saves_are_noticed(cx);
+    let glanced = find_new_tab(&setup, &before).unwrap();
+    setup.web.set_url(glanced, GLANCED_LINK, cx);
+    let calls_of_first = setup.web.calls(first).len();
+    // Enter at once opens what the field has: the glance's address.
+    press_keys("cmd-l", cx);
+    press_keys("enter", cx);
+    assert_eq!(setup.web.calls(glanced).last().unwrap(), &format!("load {GLANCED_LINK}"));
+    press_keys("cmd-l", cx);
+    cx.simulate_input("typed.example");
+    press_keys("enter", cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.calls(glanced).last().unwrap(), "load https://typed.example");
+    assert_eq!(setup.web.calls(first).len(), calls_of_first);
+    assert!(find_page_in_card(glanced, cx).is_some(), "the glance should stay open");
+    // Keys are about the glance again, so Escape closes it.
+    press_keys("escape", cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(!setup.web.is_open(glanced));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    // Without `glance`.
+    std::fs::remove_dir_all(setup.folder.path().join("setup/configs/vertical-tabs/mods/glance")).unwrap();
+    wait_until_saves_are_noticed(cx);
+    press_keys("cmd-l", cx);
+    cx.simulate_input("other.example");
+    press_keys("enter", cx);
+    assert_eq!(setup.web.calls(first).last().unwrap(), "load https://other.example");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// `tab-organizer` leaves a tab with `isLeftOutOfTabLists` out of the list, and Ctrl+Tab and
 /// closing a tab skip it. A tab with only a `hiddenTabKind` is an ordinary tab of the list.
 #[gpui::test]

@@ -440,6 +440,27 @@ fn a_link_in_a_glance_opens_in_the_card(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// Cmd+L is about the glance while it is open, so a typed address opens in the card.
+#[gpui::test]
+fn an_address_is_typed_into_a_glance(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    shift_click_and_wait(&setup, page, ORDINARY_LINK, cx);
+    let glanced = newest_tab(&setup);
+    let calls_of_page = setup.web.calls(page).len();
+    press_keys("cmd-l", cx);
+    cx.simulate_input("typed.example");
+    press_keys("enter", cx);
+    cx.run_until_parked();
+    assert_eq!(setup.web.calls(glanced).last().unwrap(), "load https://typed.example");
+    assert_eq!(setup.web.calls(page).len(), calls_of_page);
+    press_keys("escape", cx);
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(!setup.web.is_open(glanced));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 /// Ctrl+Tab and Ctrl+Shift+Tab go to the tabs of the list, never to a glance's tab, which is
 /// below the tab it came from.
 #[gpui::test]

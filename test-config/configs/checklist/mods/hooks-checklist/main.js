@@ -123,6 +123,12 @@ const STEPS = [
     expected: "The glance closes, and the tab below the test page in the list comes on screen. Ctrl+Shift+Tab goes back to the test page. Neither ever shows the glanced page.",
   },
   {
+    id: "an_address_is_typed_into_a_glance",
+    title: "Type an address into a glance",
+    todo: "On the test page, hold Shift and click “Ordinary link”. Press Cmd+L, type wikipedia.org, and press Enter. Then press Escape.",
+    expected: "The address bar shows example.com while the card is open. Wikipedia opens in the card, not in the test page. Escape then closes the card.",
+  },
+  {
     id: "a_link_for_a_new_tab_is_glanced_at",
     title: "Glance at a link for a new tab",
     todo: "On the test page, click “Link for a new tab”, without a key. Press Escape. Then hold Cmd and click it.",
