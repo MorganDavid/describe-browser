@@ -14,7 +14,7 @@ flowchart TB
         ab["address-bar"]
         bv["browser-view"]
     end
-    subgraph behind["No view"]
+    subgraph behind["Data mod: no view"]
         org["organizer"]
     end
     core["Core: tabs, panes, pages"]
@@ -23,21 +23,21 @@ flowchart TB
     window -->|"places"| ab
     window -->|"places"| bv
     ab -->|"open, navigate"| core
-    vt -->|"organizer@1"| org
+    vt -->|"items, move"| org
     vt -->|"show, close"| core
     bv -->|"which tab is in this pane?"| core
     org -->|"which tabs exist?"| core
 ```
 
-| Mod | Does | Provides |
-|---|---|---|
-| **`window`** | Arranges the sidebar and panes; remembers sizes and what is collapsed | `window.toggle-sidebar`, `window.split-pane`, `window.close-pane` |
-| **`browser-view`** | Shows the tab in one pane, with loading, crashed and empty states | None |
-| **`organizer`** | Keeps lists, folders, pins and order; decides where new tabs go | `organizer@1`, `organizer.next-tab`, `organizer.previous-tab` |
-| **`vertical-tabs`** | Draws one list as rows, with dragging, closing and renaming | None |
-| **`address-bar`** | Shows and edits the address; decides whether text is an address or a search | `address-bar.focus`, `address-bar.new-tab` |
+| Mod | Type | Does | Commands |
+|---|---|---|---|
+| **`window`** | View | Arranges the sidebar and panes; remembers sizes and what is collapsed | `window.toggle-sidebar`, `window.split-pane`, `window.close-pane` |
+| **`browser-view`** | View | Shows the tab in one pane, with loading, crashed and empty states | None |
+| **`organizer`** | Data | Keeps lists, folders, pins and order; decides where new tabs go | All its actions, such as `organizer.move` and `organizer.nextTab` |
+| **`vertical-tabs`** | View | Draws one list as rows, with dragging, closing and renaming | None |
+| **`address-bar`** | View | Shows and edits the address; decides whether text is an address or a search | `address-bar.focus`, `address-bar.new-tab` |
 
-`browser-view` contains no web engine. It is a small mod around the core's `<Page>` element.
+`browser-view` contains no web engine. It is a small mod around the core's `Page` element.
 
 ### First launch
 
@@ -49,7 +49,7 @@ sequenceDiagram
     participant AB as address-bar
 
     Core->>Core: Create core.db, a profile, a window and one empty pane
-    Core->>Org: Start services
+    Core->>Org: Start data mods
     Org->>Org: Create the default list, "side"
     Core->>Win: Draw the window mod
     Win->>AB: Place the address bar, sidebar and pane
@@ -81,10 +81,10 @@ sequenceDiagram
 
 The two mods never talk to each other. Both respond to the core, so either can be replaced alone.
 
-## The organizer's interface
+## What the organizer offers
 
 ```ts
-// interfaces/organizer@1
+// mods/organizer/types.d.ts
 type Item =
   | { type: "tab"; id: TabId; folder: string | null; pinned: boolean; name?: string }
   | { type: "folder"; id: string; key?: string; name: string; parent: string | null };
@@ -95,16 +95,25 @@ interface Organizer {
     lists(): { id: string; count: number }[];
   };
   actions: {
-    move(id: string, to: { list?: string; folder?: string | null; after?: string | null }): void;
-    createFolder(list: string, name: string): string;
-    renameFolder(id: string, name: string): void;
-    removeFolder(id: string): void;              // tabs inside move out, never close
-    setPinned(tabId: string, on: boolean): void;
-    setName(tabId: string, name: string | null): void;
-    attach(list: string, viewId: string): void;  // "I am showing this list"
-    detach(viewId: string): void;
+    move(a: { id: string; list?: string; folder?: string | null; after?: string | null }): void;
+    createFolder(a: { list: string; name: string }): string;
+    renameFolder(a: { id: string; name: string }): void;
+    removeFolder(a: { id: string }): void;       // tabs inside move out, never close
+    setPinned(a: { tabId: string; on: boolean }): void;
+    setName(a: { tabId: string; name: string | null }): void;
+    nextTab(): void;
+    previousTab(): void;
+    attach(a: { list: string; viewId: string }): void;   // "I am showing this list"
+    detach(a: { viewId: string }): void;
   };
 }
+```
+
+Views use it like any data mod:
+
+```js
+const { data } = useDatamod("organizer").items({ list: "side" });   // while drawing
+datamod("organizer").setPinned({ tabId, on: true });                // in a click
 ```
 
 `items` returns one flat list in display order. Each item names its folder, so a view can indent or hide it.
@@ -116,52 +125,57 @@ interface Organizer {
 ```mermaid
 flowchart LR
     subgraph data["Data mods"]
-        org["organizer@1"]
-        bm["bookmarks@1"]
-        hist["history@1"]
+        org["organizer"]
+        bm["bookmarks"]
+        hist["history"]
     end
-    subgraph views["Views"]
+    subgraph views["View mods"]
+        bp["bookmarks-panel"]
         vt["vertical-tabs"]
         ht["horizontal-tabs"]
         ab["address-bar"]
         pal["command-palette"]
         dl["downloads"]
     end
-    vt --> org
-    ht --> org
-    vt -.->|"optional"| bm
-    hist -.->|"contributes suggestions"| ab
-    bm -.->|"contributes suggestions"| ab
-    org -.->|"contributes open tabs"| ab
-    bm -.->|"contributes entries"| pal
-    hist -.->|"contributes entries"| pal
+    org --> vt
+    org --> ht
+    bm --> bp
+    org -.->|"suggest"| ab
+    bm -.->|"suggest"| ab
+    hist -.->|"suggest"| ab
+    org -.->|"suggest"| pal
+    bm -.->|"suggest"| pal
+    hist -.->|"suggest"| pal
 ```
 
-Solid arrows are required. Dotted arrows are optional, so nothing breaks if that mod is off.
+Arrows show data flowing from data mods to views. Solid means the view is of little use without it; dotted means it simply adds results. Nothing crashes if any of them is off. `downloads` reads the core directly, so it has no arrow.
+
+No data mod points to another. That is [the rule](04-storage-and-data-mods.md#the-three-rules) that keeps this simple.
 
 | Order | Mod | Why at this point |
 |---|---|---|
 | 6 | `horizontal-tabs` | Proves two views can share one order, and dragging between mods |
-| 7 | `bookmarks` | Proves `useBookmarks()` |
+| 7 | `bookmarks` and `bookmarks-panel` | Proves a data mod with a separate view |
 | 8 | `command-palette` | Proves overlays and commands |
-| 9 | `toasts` | Other mods need a way to say something |
+| 9 | `toasts` | Draws the notices other mods send |
 | 10 | `history` | Proves events and large storage |
 | 11 | `downloads`, `find-in-page`, `settings` | Everyday needs |
 
-Address bar suggestions use a **contribution list**: history, bookmarks and open tabs each add entries, and the address bar draws them.
+The address bar and palette call `useDatamods("suggest", { text })`, which asks every data mod that has a `suggest` query. A new data mod appears there without changing either view.
 
 ## How your example requests map to mods
 
 | Request | File the agent edits |
 |---|---|
-| "More spacing between tabs" | `vertical-tabs/main.tsx` |
-| "Star tabs I haven't read today" | `vertical-tabs/main.tsx` |
-| "Notion links go in a subfolder" | `organizer/assign.ts` |
-| "Vertical and horizontal tabs, only Google results on top" | `organizer/assign.ts` and `window/main.tsx` |
-| "Show bookmarks under my tabs" | `window/main.tsx`, or `vertical-tabs/main.tsx` |
-| "Archive tabs after 12 hours" | `organizer`, or a new mod |
+| "More spacing between tabs" | `vertical-tabs/main.js` |
+| "Star tabs I haven't read today" | `vertical-tabs/main.js` |
+| "Notion links go in a subfolder" | `organizer/assign.js` |
+| "Vertical and horizontal tabs, only Google results on top" | `organizer/assign.js` and `window/main.js` |
+| "Show bookmarks under my tabs" | `window/main.js`, to place `bookmarks-panel` |
+| "Archive tabs after 12 hours" | `organizer/main.js`, which knows what is pinned |
+| "Show time spent on each site" | A new data mod, and a view to draw it |
 
-Requests about **where a tab belongs** go to the organizer. Requests about **how things look** go to a view. Requests about **what is on screen** go to the window. The agent guide should begin with that rule.
+Requests about **where a tab belongs** go to the organizer. Requests to **remember something new** need a data mod. Requests about **how things look** go to a view. Requests about **what is on screen** go to the window. The agent guide should begin with that rule.
 
 ## Recovery screen
 
