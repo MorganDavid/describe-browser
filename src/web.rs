@@ -1,6 +1,7 @@
 //! Everything that touches WebKit. No WebKit type leaves this box.
 
 mod downloads;
+mod failure_page;
 mod icon_links;
 mod native_password_manager;
 mod questions_of_page;
@@ -21,6 +22,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
 use downloads::{Downloads, decide_about_response};
+use failure_page::{Failure, write_failure_page};
 use futures::channel::{mpsc::UnboundedSender, oneshot};
 use gpui::{Modifiers, MouseButton};
 use icon_links::{IconLinksOfPage, let_script_into_pages_of};
@@ -29,6 +31,7 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, Bool, ProtocolObject},
+    sel,
 };
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
@@ -37,8 +40,8 @@ use objc2_app_kit::{
 use objc2_foundation::{
     NSArray, NSData, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
     NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
-    NSURLConnection, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
-    NSURLRequest, NSURLRequestCachePolicy, ns_string,
+    NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLRequestCachePolicy,
+    ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureState, WKMediaCaptureType, WKMediaPlaybackState,
@@ -48,7 +51,8 @@ use objc2_web_kit::{
     WKWebsiteDataStore, WKWindowFeatures,
 };
 use questions_of_page::{
-    describe_choice_of_files, describe_message, describe_wish_for_devices, describe_yes_or_no,
+    describe_choice_of_files, describe_message, describe_request_for_text,
+    describe_wish_for_devices, describe_yes_or_no,
 };
 use site_mods_in_webkit::{EngineForSiteMods, SiteModsInWebKit, TabOfPage};
 use std::{
@@ -64,6 +68,9 @@ use uuid::Uuid;
 /// How long an address that we load may send nothing. The usual minute would also end the
 /// download of a file that comes slowly. WebKit has no such limit for links.
 const LONGEST_SILENCE: Duration = Duration::from_secs(60 * 60);
+/// If the process of a page ends again within this time, the page isn't loaded again by
+/// itself, so that one that always crashes doesn't do it forever.
+const A_PAGE_MAY_CRASH_AGAIN_AFTER: Duration = Duration::from_secs(60);
 
 /// Creates pages that share cookies and site data. WebKit saves those itself, in your
 /// Library folder, under the app's bundle ID. We never read them.
@@ -457,18 +464,32 @@ fn settled_address(web_view: &WKWebView) -> Option<String> {
 
 /// Not a failure: something else was loaded instead, or a link opened elsewhere.
 fn was_on_purpose(error: &NSError) -> bool {
-    /// `WebKitErrorFrameLoadInterruptedByPolicyChange` in Apple's headers: a navigation
-    /// was refused, or became a download.
-    const REFUSED: isize = 102;
-    /// Not in Apple's headers. Something else shows the file.
-    const SHOWN_BY_SOMETHING_ELSE: isize = 204;
+    failure_page::was_on_purpose(&error.domain().to_string(), error.code())
+}
+
+/// The address that failed to load.
+fn find_failed_address(error: &NSError) -> Option<Retained<NSURL>> {
     // SAFETY: This is a constant.
-    let is_about_connection = *error.domain() == *unsafe { NSURLErrorDomain };
-    match is_about_connection {
-        true => error.code() == NSURLErrorCancelled,
-        false => {
-            *error.domain() == *ns_string!("WebKitErrorDomain")
-                && [REFUSED, SHOWN_BY_SOMETHING_ELSE].contains(&error.code())
+    let key = unsafe { NSURLErrorFailingURLErrorKey };
+    let url = error.userInfo().objectForKey(key)?;
+    url.downcast::<NSURL>().ok()
+}
+
+/// Shows this page in the place of the one at `url`, and under its address, so that the
+/// address field, Reload and Back work as for the page itself.
+fn show_in_place_of(web_view: &WKWebView, html: &str, url: &NSURL) {
+    let html = NSString::from_str(html);
+    // Safari's way. Not in Apple's headers, so it is checked first.
+    let private = sel!(_loadAlternateHTMLString:baseURL:forUnreachableURL:);
+    // SAFETY: We are on the main thread, and the method takes these types.
+    unsafe {
+        match web_view.respondsToSelector(private) {
+            true => {
+                let _: () = msg_send![web_view, _loadAlternateHTMLString: &*html, baseURL: url, forUnreachableURL: url];
+            }
+            false => {
+                web_view.loadHTMLString_baseURL(&html, Some(url));
+            }
         }
     }
 }
@@ -501,6 +522,11 @@ struct ObserverState {
     text_in_page: TextInPage,
     /// When the page began to load.
     loading_since: Cell<Option<Instant>>,
+    /// The address of the failure page that loads now, if one does. It isn't a page that
+    /// loaded.
+    failure_page_at: RefCell<Option<String>>,
+    /// When the process of the page last ended unexpectedly.
+    process_ended_at: Cell<Option<Instant>>,
 }
 
 type DecisionHandler = dyn Fn(WKNavigationActionPolicy);
@@ -695,7 +721,12 @@ define_class!(
             _navigation: Option<&WKNavigation>,
         ) {
             let began = self.ivars().loading_since.take();
-            if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
+            let url = unsafe { web_view.URL() }.and_then(|url| address(&url));
+            let failure_page_at = self.ivars().failure_page_at.take();
+            if url.is_some() && url == failure_page_at {
+                return;
+            }
+            if let Some(url) = url {
                 self.send(PageEvent::Loaded {
                     tab: self.ivars().tab,
                     url,
@@ -708,11 +739,46 @@ define_class!(
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn webView_didFailProvisionalNavigation_withError(
             &self,
-            _web_view: &WKWebView,
+            web_view: &WKWebView,
             _navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
             self.tell_failure(error);
+            if !was_on_purpose(error) && let Some(url) = find_failed_address(error) {
+                let failure = Failure {
+                    url: &address(&url).unwrap_or_default(),
+                    domain: &error.domain().to_string(),
+                    code: error.code(),
+                    description: &error.localizedDescription().to_string(),
+                };
+                self.show_failure_page(web_view, &failure, &url);
+            }
+        }
+
+        /// WebKit runs each page in a process of its own, and this one ended, such as when it
+        /// crashed. Without this, WebKit would load it again by itself.
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn webViewWebContentProcessDidTerminate(&self, web_view: &WKWebView) {
+            let Some(url) = (unsafe { web_view.URL() }) else {
+                return;
+            };
+            let host = url.host().map(|host| host.to_string()).unwrap_or_default();
+            let now = Instant::now();
+            let ended_before = self.ivars().process_ended_at.replace(Some(now));
+            let ends_again = ended_before.is_some_and(|before| now - before < A_PAGE_MAY_CRASH_AGAIN_AFTER);
+            eprintln!("the process of a page of {host} ended unexpectedly");
+            if !ends_again {
+                unsafe { web_view.reload() };
+                return;
+            }
+            let failure = Failure {
+                url: &address(&url).unwrap_or_default(),
+                domain: failure_page::PROCESS_ENDED,
+                code: 0,
+                description: "Its process ended twice within a minute, so the browser didn't \
+                              load it again by itself.",
+            };
+            self.show_failure_page(web_view, &failure, &url);
         }
 
         /// It stopped halfway.
@@ -781,6 +847,19 @@ define_class!(
             self.ask(describe_yes_or_no(frame, message, completion_handler));
         }
 
+        /// `prompt()` of a website.
+        #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
+        fn webView_runJavaScriptTextInputPanelWithPrompt_defaultText_initiatedByFrame_completionHandler(
+            &self,
+            _web_view: &WKWebView,
+            message: &NSString,
+            default_text: Option<&NSString>,
+            frame: &WKFrameInfo,
+            completion_handler: &DynBlock<dyn Fn(*mut NSString)>,
+        ) {
+            self.ask(describe_request_for_text(frame, message, default_text, completion_handler));
+        }
+
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         fn webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler(
             &self,
@@ -823,6 +902,8 @@ impl PageObserver {
             text_in_page: TextInPage::default(),
             for_every_page,
             loading_since: Cell::default(),
+            failure_page_at: RefCell::default(),
+            process_ended_at: Cell::default(),
         });
         // SAFETY: This is NSObject's initializer.
         unsafe { msg_send![super(observer), init] }
@@ -847,15 +928,21 @@ impl PageObserver {
             return;
         }
         self.ivars().loading_since.take();
-        // SAFETY: This is a constant.
-        let key = unsafe { NSURLErrorFailingURLErrorKey };
-        let url = error.userInfo().objectForKey(key);
-        let url = url.and_then(|url| url.downcast::<NSURL>().ok());
+        let url = find_failed_address(error);
         self.send(PageEvent::LoadFailed {
             tab: self.ivars().tab,
             url: url.and_then(|url| address(&url)).unwrap_or_default(),
             problem: error.localizedDescription().to_string(),
         });
+    }
+
+    fn show_failure_page(&self, web_view: &WKWebView, failure: &Failure, url: &NSURL) {
+        let (_, random) = Uuid::now_v7().as_u64_pair();
+        let page = write_failure_page(failure, &format!("{random:016x}"));
+        self.ivars()
+            .failure_page_at
+            .replace(Some(failure.url.into()));
+        show_in_place_of(web_view, &page, url);
     }
 
     fn send(&self, event: PageEvent) {

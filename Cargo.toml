@@ -33,9 +33,11 @@ data-url = "0.3"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSEvent", "NSImage", "NSResponder", "NSWindow", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAlert", "NSAppearance", "NSApplication", "NSButton", "NSControl", "NSEvent", "NSImage", "NSResponder", "NSRunningApplication", "NSText", "NSTextField", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = "0.3"
 objc2-web-kit = "0.3"
+# To find the window of a dialog. The version that GPUI uses.
+raw-window-handle = "0.6"
 # With its own SQLite, so that every Mac has the same one.
 rusqlite = { version = "0.44", features = ["bundled"] }
 # Draws icons that are SVG.
@@ -47,6 +49,12 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 tracing = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v5", "v7"] }
+
+# A panic becomes a crash, so that macOS writes its report too, with the names of functions,
+# files and lines. Our own report is written first: see src/logging.rs.
+[profile.release]
+panic = "abort"
+debug = "line-tables-only"
 
 [dev-dependencies]
 # Only to test that the schemas for agents and editors agree with what we accept. No default
