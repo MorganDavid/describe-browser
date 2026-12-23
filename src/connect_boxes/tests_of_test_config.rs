@@ -2859,6 +2859,32 @@ fn search_or_open_an_address_in_a_new_tab(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+#[gpui::test]
+fn pages_visited_most_come_first(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.web.open_tabs()[0];
+    let elsewhere = "https://elsewhere.test/";
+    for url in [
+        "https://example.com/",
+        elsewhere,
+        "https://example.com/",
+        elsewhere,
+        "https://example.com/",
+        "https://example.org/",
+        elsewhere,
+    ] {
+        setup.web.set_url(tab, url, cx);
+        setup.web.reach(tab, url, cx);
+    }
+    // The first row is what was typed.
+    choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
+    cx.simulate_input("example");
+    cx.run_until_parked();
+    click_in("panel floating pretend-search-box", 60., 94., cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://example.com/");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 pub(super) const VISITED_PAGE: &str = "https://apple.example/visited";
 
 /// The first tab has a page about apples, and had another one before. A newer tab is on screen.
