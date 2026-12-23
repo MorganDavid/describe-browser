@@ -7,7 +7,7 @@
 
 use super::{
     WindowLayout,
-    layout_file::{EdgeOfWindow, EntryIndex},
+    layout_file::{EdgeOfWindow, EntryIndex, Shows},
     mouse_at_edges::{
         FeelOfPanelsAtEdges, PanelAtEdge, StateOfPanelAtEdge, WatcherOfMouseAtEdges,
         WhatIsKnownAboutTheMouse, WhatToDoWithPanelAtEdge,
@@ -387,6 +387,12 @@ impl WindowLayout {
         self.ask_where_mouse_is_if_outside();
     }
 
+    /// Call this when the answer for [`Self::ask_for_open_popovers_with`] is another one, and
+    /// not in the middle of what changed it.
+    pub fn popover_opened_or_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.look_at_mouse(window, cx);
+    }
+
     /// Does what the rules say now, for every panel that can peek or does.
     pub(super) fn look_at_mouse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut panels = self.tree.find_hidden_panels_that_show_at_edges();
@@ -432,8 +438,9 @@ impl WindowLayout {
                     || peeking.is_some_and(|peeking| {
                         !peeking.gives_keyboard_back && peeking.focus.contains_focused(window, cx)
                     }),
-                // Nothing behind it can be used, whoever opened it.
-                has_open_child: is_window_blocked,
+                // Nothing behind a floating panel that blocks the window can be used, whoever
+                // opened it.
+                has_open_child: is_window_blocked || self.has_open_popover(panel, cx),
                 must_wait: has_something_else_to_do
                     || self
                         .at_edges
@@ -474,6 +481,13 @@ impl WindowLayout {
                 this.update_in(cx, look).ok();
             })
         });
+    }
+
+    fn has_open_popover(&self, panel: EntryIndex, cx: &App) -> bool {
+        match (&self.tree.entries[panel].shows, &self.ask_for_open_popover) {
+            (Shows::Mod(panel), Some(ask)) => ask(&panel.id, cx),
+            _ => false,
+        }
     }
 
     fn let_panel_peek(

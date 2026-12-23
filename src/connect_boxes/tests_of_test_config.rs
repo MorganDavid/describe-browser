@@ -1993,6 +1993,21 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(first));
     watch_for(1000, cx);
     assert_eq!(bounds_of(TABS, cx), list);
+    // So does the menu of a row, also where it reaches outside the panel.
+    right_click(row, cx);
+    hover(700., cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
+    let reload = point(list.right() + px(30.), row.y + px(41.));
+    click(reload, cx);
+    assert_eq!(setup.web.calls(first).last().unwrap(), "reload");
+    // The menu gives the keyboard back to the row, and a click on the page takes it from there.
+    click(pages.center(), cx);
+    watch_for(176, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    hover(3., cx);
+    watch_for(224, cx);
+    assert_eq!(bounds_of(TABS, cx), list);
 
     hover(700., cx);
     watch_for(256, cx);
@@ -2009,6 +2024,64 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
     hover(700., cx);
     watch_for(1000, cx);
     assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_panel_at_the_edge_stays_while_it_has_something_open(cx: &mut TestAppContext) {
+    const EDGE_PANEL: &str = "panel edge-panel";
+    let (setup, cx) = open_test_config(cx);
+    cx.update(|window, _| window.activate_window());
+    let pages = bounds_of("pages", cx);
+    let hover = |at: Point<Pixels>, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    let on_page = pages.center();
+    let peek = |cx: &mut VisualTestContext| {
+        hover(on_page, cx);
+        hover(point(on_page.x, pages.bottom() - px(2.)), cx);
+        watch_for(224, cx);
+        let panel = bounds_of(EDGE_PANEL, cx);
+        assert_eq!(
+            (panel.bottom(), panel.size.height),
+            (pages.bottom(), px(64.))
+        );
+        panel
+    };
+    let goes_after_a_moment = |cx: &mut VisualTestContext| {
+        watch_for(256, cx);
+        assert_eq!(bounds_of(EDGE_PANEL, cx).bottom(), pages.bottom());
+        watch_for(256, cx);
+        assert!(cx.debug_bounds(EDGE_PANEL).is_none());
+    };
+
+    let panel = peek(cx);
+    click(panel.origin + point(px(72.), px(32.)), cx);
+    let the_box = bounds_of("floating panel", cx);
+    assert_eq!(the_box.left(), pages.left() + px(12.));
+    assert_eq!(the_box.bottom(), panel.top() - px(12.));
+    hover(the_box.center(), cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(EDGE_PANEL, cx), panel);
+    assert_eq!(bounds_of("floating panel", cx), the_box);
+    hover(on_page, cx);
+    click(on_page, cx);
+    assert!(!is_floating_panel_open(cx));
+    goes_after_a_moment(cx);
+
+    let panel = peek(cx);
+    hover(panel.origin + point(px(200.), px(32.)), cx);
+    watch_for(700, cx);
+    // Above the panel, and over the page.
+    hover(panel.origin + point(px(200.), px(-40.)), cx);
+    watch_for(2000, cx);
+    assert_eq!(bounds_of(EDGE_PANEL, cx), panel);
+    hover(on_page, cx);
+    // The card waits before it closes, and then the panel does.
+    watch_for(304, cx);
+    goes_after_a_moment(cx);
+    assert_eq!(bounds_of("pages", cx), pages);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

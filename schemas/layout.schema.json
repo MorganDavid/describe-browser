@@ -37,12 +37,12 @@
             "exclusiveMinimum": 0
           },
           "position": {
-            "description": "Where it is over the page.",
+            "description": "Where it is over the page. A corner is beside the docked panels, also while one slides in over the page.",
             "enum": ["center", "topLeft", "topRight", "bottomLeft", "bottomRight"],
             "default": "center"
           },
           "closeOnClickOutside": {
-            "description": "`false` keeps it open while the user works in the page. Use that with a corner.",
+            "description": "`false` keeps it open while the user works in the page. Use that with a corner. Otherwise, a panel that slid in because the mouse was at its edge stays while this is open.",
             "type": "boolean",
             "default": true
           },

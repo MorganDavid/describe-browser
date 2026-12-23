@@ -692,3 +692,74 @@ fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut T
     assert!(cx.debug_bounds(TABS).is_none());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
+
+/// Its panel is 200 wide. A card shows on hover, and a click at the top opens a `Popup` that has
+/// no rule for the keyboard. Both reach far outside the panel.
+const OPENS_POPOVERS: &str = r#"import { View, div } from "gpui-kit";
+import { HoverCard, Popup } from "gpui-base";
+const large = (name) => div().id(name).w(500).h(150);
+export default class Mine extends View {
+  render(cx) {
+    return div().size_full()
+      .child(Popup.new("popup", div().id("button").w(200).h(100).on_click((event, cx) => {
+        this.isOpen = !this.isOpen;
+        cx.notify();
+      })).when(this.isOpen, (popup) => popup.content(large("popup"))))
+      .child(HoverCard.new("card").anchor("top_left")
+        .trigger(div().w(200).h(100)).content(large("card")));
+  }
+}"#;
+
+#[gpui::test]
+fn a_peeking_panel_stays_while_one_of_its_popovers_is_open(cx: &mut TestAppContext) {
+    const PANEL: &str = "panel mine";
+    let layout = r#"{ "row": [
+        { "mod": "mine", "size": 200, "hidden": true, "autoShowOnHoverIfHidden": true },
+        { "pages": true }
+    ] }"#;
+    let (setup, cx) = open_with(Some(layout), &[("mine", OPENS_POPOVERS)], cx);
+    cx.update(|window, _| window.activate_window());
+    let hover = |x: f32, y: f32, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    let peek = |cx: &mut VisualTestContext| {
+        hover(900., 500., cx);
+        hover(2., 400., cx);
+        watch_for(224, cx);
+        assert_eq!(bounds_of(PANEL, cx).left(), px(0.));
+    };
+    let goes_after_a_moment = |cx: &mut VisualTestContext| {
+        watch_for(256, cx);
+        assert_eq!(bounds_of(PANEL, cx).left(), px(0.));
+        watch_for(256, cx);
+        assert!(cx.debug_bounds(PANEL).is_none());
+    };
+
+    peek(cx);
+    hover(100., 150., cx);
+    watch_for(700, cx);
+    hover(400., 280., cx);
+    watch_for(2000, cx);
+    assert_eq!(bounds_of(PANEL, cx).left(), px(0.));
+    // Its own wait, and then that of the panel.
+    hover(900., 500., cx);
+    watch_for(304, cx);
+    goes_after_a_moment(cx);
+
+    // This one stays open wherever the mouse is, and also in the background.
+    peek(cx);
+    click(point(px(100.), px(50.)), cx);
+    watch_for(32, cx);
+    hover(900., 500., cx);
+    watch_for(1000, cx);
+    cx.deactivate_window();
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(PANEL, cx).left(), px(0.));
+    // A new version of the mod has none open. Then the panel goes at once there.
+    setup.write_mod("mine", &OPENS_POPOVERS.replace("isOpen", "isOpened"));
+    wait_until_saves_are_noticed(cx);
+    watch_for(176, cx);
+    assert!(cx.debug_bounds(PANEL).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}

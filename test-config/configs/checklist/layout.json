@@ -4,7 +4,8 @@
     { "mod": "vertical-tabs", "size": 240, "autoShowOnHoverIfHidden": true },
     { "column": [
       { "mod": "address-bar", "size": 44, "resizable": false },
-      { "pages": true }
+      { "pages": true },
+      { "mod": "edge-panel", "size": 64, "hidden": true, "autoShowOnHoverIfHidden": true }
     ] },
     { "size": 420, "column": [
       { "mod": "theme-toggle-panel", "size": 48 },
@@ -22,7 +23,8 @@
     { "mod": "downloads-list", "position": "topRight", "width": 380, "height": 480, "closeOnClickOutside": false },
     { "mod": "installed-mods-list", "width": 480, "height": 640 },
     { "mod": "pretend-search-box", "frameless": true },
-    { "mod": "theme-toggle-panel", "width": 280, "height": 100 }
+    { "mod": "theme-toggle-panel", "width": 280, "height": 100 },
+    { "mod": "edge-panel", "position": "bottomLeft", "width": 280, "height": 110 }
   ],
   "menu": {
     "tabs": [

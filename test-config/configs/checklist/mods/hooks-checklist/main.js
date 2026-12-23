@@ -267,6 +267,12 @@ const STEPS = [
     expected: "The list slides in over the page, and out again a moment after you move away. The page doesn't move. With Cmd+S, the list stays, and the page makes room for it.",
   },
   {
+    id: "a_panel_at_the_edge_stays_while_it_has_something_open",
+    title: "Use what a panel at the edge opens",
+    todo: "Move the mouse to the bottom of the window, below the page. Press “Open a box” in the panel that slides in, and move onto the box. Click on the page. Then do it again, but rest the mouse on “Rest here”, and move onto the card.",
+    expected: "The box is above the panel, and not over it. The panel stays while the mouse is on the box or on the card, and slides out a moment after that is gone.",
+  },
+  {
     id: "a_hidden_address_bar_comes_back_when_you_need_it",
     title: "Use a hidden address bar",
     todo: "Press Cmd+Shift+B, so that the address bar goes away. Press Cmd+L and type an address.",
