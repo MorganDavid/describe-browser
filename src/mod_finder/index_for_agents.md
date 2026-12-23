@@ -57,6 +57,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/themes/<name>.json`
 - Read first: `reference/schemas/theme.schema.json` and `reference/defaults/themes/`
 
+### Pictures of the user's own, such as a logo or buttons made of pictures
+
+- Put the files in `configs/<config>/images/`. Show them in a copy of the mod for that part of the window, in `configs/<config>/mods/<name>/`
+- Read first: "Images" in `SKILL.md`
+
 ### Which theme is used, what the config is called
 
 - Edit: `configs/<config>/config.json`

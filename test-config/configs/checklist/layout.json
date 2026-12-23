@@ -12,6 +12,7 @@
       { "mod": "page-text-panel", "size": 48 },
       { "mod": "run-actions-panel", "size": 48 },
       { "mod": "component-library-panel", "size": 48 },
+      { "mod": "config-images-panel", "size": 48 },
       { "mod": "redraw-counter-panel", "size": 48 },
       { "mod": "checklist-panel" },
       { "mod": "hook-log-panel", "size": 240 }

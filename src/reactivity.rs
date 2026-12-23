@@ -23,6 +23,8 @@ pub enum Key {
     InstalledMods,
     /// Changes when the icon of any page does, or is on its way.
     SiteIcons,
+    /// Changes when a file in `images/` of the config does.
+    ConfigImages,
     /// Changes when a download starts, goes on or ends. At most twice a second for progress.
     Downloads,
     /// Changes when another version of this data mod starts, or it stops.

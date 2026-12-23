@@ -1,11 +1,10 @@
 //! `SiteIcon`.
 
-use super::describe_to_mods::{describe_component_without_id, finish_without_children, read_made};
-use crate::site_icons::{SiteIconNow, look_up_icon};
-use gpui::{
-    AbsoluteLength, AnyElement, DefiniteLength, FontWeight, Length, Pixels, StyleRefinement, div,
-    img, prelude::*, px,
+use super::describe_to_mods::{
+    describe_component_without_id, finish_without_children, read_length, read_made,
 };
+use crate::site_icons::{SiteIconNow, look_up_icon};
+use gpui::{AnyElement, FontWeight, div, img, prelude::*, px};
 use gpui_component::ActiveTheme as _;
 use gpui_shell::{ComponentDescriptor, MaterializeRequest, anyhow};
 
@@ -42,7 +41,7 @@ fn draw_site_icon(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElem
     let style = request.take_style();
     let (icon, size, gray, letter_background, letter_color) =
         request.with_window_app(|window, cx| {
-            let size = read_size(&style, window.rem_size()).unwrap_or(px(SIZE));
+            let size = read_length(style.size.width, window.rem_size()).unwrap_or(px(SIZE));
             let icon = look_up_icon(&url, cx.theme().is_dark(), cx);
             let theme = cx.theme();
             let (gray, primary) = (theme.border, theme.primary);
@@ -69,17 +68,6 @@ fn draw_site_icon(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElem
     };
     drawn.style().refine(&style);
     finish_without_children(&mut request, drawn)
-}
-
-/// What the mod asked for. `None` if that depends on what is around it.
-fn read_size(style: &StyleRefinement, rem: Pixels) -> Option<Pixels> {
-    match style.size.width? {
-        Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Pixels(size))) => Some(size),
-        Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Rems(size))) => {
-            Some(size.to_pixels(rem))
-        }
-        _ => None,
-    }
 }
 
 /// Of the name of the website, such as `G` for `https://www.github.com/`.

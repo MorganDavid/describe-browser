@@ -36,9 +36,10 @@ fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) 
     let folder = TemporaryFolder::new();
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config");
     let copy = |file: &Path| {
-        let relative = file.strip_prefix(&config).unwrap().to_str().unwrap();
-        let contents = fs::read_to_string(file).unwrap();
-        folder.write(&format!("setup/{relative}"), &contents);
+        let relative = file.strip_prefix(&config).unwrap();
+        let copy = folder.path().join("setup").join(relative);
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        fs::copy(file, copy).unwrap();
     };
     copy(&config.join("settings.json"));
     let mut folders = vec![config.join("configs")];
@@ -1491,6 +1492,83 @@ fn a_mod_shows_that_it_is_busy(cx: &mut TestAppContext) {
         }
     }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+const IMAGES_PANEL: &str = "panel config-images-panel";
+
+#[gpui::test]
+fn a_mod_shows_images_of_the_config(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(cx.debug_bounds("image four-squares.svg").is_some());
+    let arrow = bounds_of("image buttons/back.png", cx);
+    assert_eq!(arrow.size, size(px(32.), px(32.)));
+    let tab = setup.web.open_tabs()[0];
+    let press_arrow = |cx: &mut VisualTestContext| {
+        click(arrow.center(), cx);
+        setup.web.calls(tab).last().cloned()
+    };
+    assert_ne!(press_arrow(cx).as_deref(), Some("back"));
+    setup.web.set_ways_to_go(tab, (true, false), cx);
+    assert_eq!(press_arrow(cx).as_deref(), Some("back"));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+/// An agent copies it, and changes only the name.
+#[gpui::test]
+fn the_button_made_of_a_picture_in_the_guide_works(cx: &mut TestAppContext) {
+    let guide = include_str!("../../.claude/skills/change-mod-writing/SKILL.md");
+    let (_, section) = guide.split_once("### Images").unwrap();
+    let (_, example) = section.split_once("```js").unwrap();
+    let (render_back_button, _) = example.split_once("```").unwrap();
+    let code = format!(
+        r#"import {{ View, div }} from "gpui-kit";
+import {{ getShownTab, goBackInTab }} from "core/tabs";
+import {{ getTheme }} from "core/theme";
+import {{ Image }} from "core/ui";
+export default class extends View {{
+  render() {{ return div().size_full().child(this.renderBackButton()); }}
+  {render_back_button}
+}}"#
+    );
+    let (setup, cx) = open_test_config(cx);
+    setup.write_mod("config-images-panel", &code);
+    wait_until_saves_are_noticed(cx);
+    let picture = bounds_of("image buttons/back.png", cx);
+    assert_eq!(picture.size, size(px(20.), px(20.)));
+    let tab = setup.web.open_tabs()[0];
+    setup.web.set_ways_to_go(tab, (true, false), cx);
+    click(picture.center(), cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), "back");
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn an_image_that_is_not_there_is_explained(cx: &mut TestAppContext) {
+    const GRAY_BOX: &str = "gray box of image four-squares.svg";
+    let (setup, cx) = open_test_config(cx);
+    let images = setup.folder.path().join("setup/configs/checklist/images");
+    let (image, elsewhere) = (images.join("four-squares.svg"), images.join("away.svg"));
+    fs::rename(&image, &elsewhere).unwrap();
+    wait_until_saves_are_noticed(cx);
+    // The second one has a size, so its gray box has it too.
+    assert_eq!(bounds_of(GRAY_BOX, cx).size, size(px(36.), px(36.)));
+    assert!(cx.debug_bounds("image four-squares.svg").is_none());
+    let panel = bounds_of(IMAGES_PANEL, cx);
+    assert!(panel.contains(&bounds_of("image buttons/back.png", cx).center()));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    let expected = format!("config-images-panel: there is no image {}", image.display());
+    assert!(text.contains(&expected), "{text}");
+
+    // Its mod wasn't saved, and still it is right again.
+    fs::rename(&elsewhere, &image).unwrap();
+    wait_until_saves_are_noticed(cx);
+    assert!(cx.debug_bounds("image four-squares.svg").is_some());
+    assert!(cx.debug_bounds(GRAY_BOX).is_none());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
 }
 
 #[gpui::test]
