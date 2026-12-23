@@ -18,8 +18,6 @@ pub enum Key {
     Tab(TabId),
     /// Changes when a different tab is showing.
     ShownTab,
-    /// Changes when a panel of the window is shown, hidden, resized or replaced.
-    Panels,
     /// Changes when another version of this data mod starts, or it stops.
     DataMod(Rc<str>),
     /// Changes when one query of a data mod, with these arguments, gives a

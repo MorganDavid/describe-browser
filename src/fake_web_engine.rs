@@ -1,14 +1,11 @@
 //! For tests: stands in for WebKit, which they can't use off the main thread.
 
 use crate::{
-    browser::{HeldLink, LinkPress, PageEvent, PageState, Search, WebEngine, WebPage},
+    browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
     tabs::{Live, TabId},
 };
 use anyhow::{Result, ensure};
-use futures::channel::{
-    mpsc::{UnboundedReceiver, UnboundedSender, unbounded},
-    oneshot,
-};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::VisualTestContext;
 use std::{
     cell::{Cell, RefCell},
@@ -157,14 +154,6 @@ impl WebPage for FakePage {
     }
     fn reload(&self) {
         self.call("reload".into());
-    }
-    /// Finds only "here".
-    fn find(&self, search: Search, found: oneshot::Sender<bool>) {
-        found.send(search.text == "here").ok();
-        self.call(format!("find {search:?}"));
-    }
-    fn set_zoom(&self, zoom: f64) {
-        self.call(format!("zoom {zoom}"));
     }
 }
 

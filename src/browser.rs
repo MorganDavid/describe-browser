@@ -38,18 +38,6 @@ pub trait WebPage {
     fn back(&self);
     fn forward(&self);
     fn reload(&self);
-    /// Shows the next place with this text. Drops `found` if it can't say.
-    fn find(&self, search: Search, found: oneshot::Sender<bool>);
-    /// 1 is normal.
-    fn set_zoom(&self, zoom: f64);
-}
-
-/// What to look for in a page.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Search {
-    pub text: String,
-    pub backwards: bool,
-    pub case_sensitive: bool,
 }
 
 pub struct PageState {
@@ -547,21 +535,6 @@ impl Browser {
         Ok(())
     }
 
-    /// Drops `found` if the tab has no page.
-    pub fn find_in_page(&self, tab: TabId, search: Search, found: oneshot::Sender<bool>) {
-        if let Some(live) = self.pages.get(&tab) {
-            live.page.find(search, found);
-        }
-    }
-
-    /// A tab that isn't loaded yet gets it when it is.
-    pub fn set_page_zoom(&mut self, tab: TabId, zoom: f64, cx: &mut Context<Self>) {
-        self.tabs.update(tab, cx, |tab| tab.zoom = zoom);
-        if let Some(live) = self.pages.get(&tab) {
-            live.page.set_zoom(zoom);
-        }
-    }
-
     fn add_page(
         &mut self,
         new_tab: NewTab,
@@ -607,11 +580,6 @@ impl Browser {
         let last_url = self.tabs.tab(tab).map(|tab| tab.url.clone());
         self.put_in_window(tab, page, last_url, window, cx)?;
         self.tabs.update(tab, cx, |tab| tab.url = url.into());
-        if let (Some(known), Some(live)) = (self.tabs.tab(tab), self.pages.get(&tab))
-            && known.zoom != 1.
-        {
-            live.page.set_zoom(known.zoom);
-        }
         self.refresh_tab(tab, cx);
         Ok(())
     }

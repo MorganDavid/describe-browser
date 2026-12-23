@@ -10,7 +10,6 @@ mod layout;
 mod live_reload;
 mod mod_finder;
 mod mod_runtime;
-mod notifications;
 mod problem_list;
 mod reactivity;
 mod restart;
@@ -32,9 +31,8 @@ use gpui::{
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use mod_finder::ModFinder;
-use notifications::MacNotificationCenter;
 use restart::open_again_after_quitting;
-use std::{process::ExitCode, rc::Rc};
+use std::process::ExitCode;
 use storage::{IsInUse, Storage};
 use web::WebKit;
 
@@ -97,7 +95,6 @@ fn main() -> ExitCode {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let outside_world = OutsideWorld {
-                    notification_center: Rc::new(MacNotificationCenter::new()),
                     engine: Box::new(WebKit::new(sender)),
                     page_events,
                     questions,

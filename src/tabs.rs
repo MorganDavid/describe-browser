@@ -60,8 +60,6 @@ pub struct Tab {
     /// The tab that this one was opened from. It may have closed since. Not saved, so
     /// `None` after a restart.
     pub opener: Option<TabId>,
-    /// How large its page is drawn. 1 is normal. Not saved.
-    pub zoom: f64,
 }
 
 /// Tabs are kept in the order they were opened.
@@ -97,7 +95,6 @@ impl TabStore {
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,
-            zoom: 1.,
         });
         publish(Key::Tab(id), cx);
         publish(Key::Tabs, cx);
