@@ -24,7 +24,9 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 | Can the app open the panel on a username or password field in a page? | **Yes**, on both |
 | Does macOS 27's own key icon show in the field? | **Yes**, and the app is told when it is clicked |
 | Does the panel open after a click on the icon? | **Only if the field loses the focus and gets it back first.** Otherwise the request is accepted and nothing shows |
-| Does picking a login fill the page? | **Not tested**, because it needs your Touch ID. Zigzag's author reports that it fills. See [step 0](#step-0-check-that-it-fills-s) |
+| Does picking a login fill the page? | **Yes, but only the field with the key.** Picked in the username field, it filled the email and not the password. The page got `beforeinput`, `input` and `change`, as if you had typed. Picking in the password field is [not tested yet](#step-0-check-that-it-fills-s) |
+| Can the key be turned on when you click into a field, not before? | **Yes** |
+| Does the key work again in another field, after the panel has closed? | **Yes** |
 | May we start Apple's helper for Chrome's iCloud Passwords extension ourselves? | **No.** Its signature names the browsers that may start it. Others report that macOS stops it at once for any other app |
 
 ## How it works
@@ -51,24 +53,20 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 
 ### Step 0: check that it fills (S)
 
-**Do this before anything is built.** The test app shows a login page, and prints only the length of what was filled. Run it, click the key in the password field, pick any login, then do the same in the username field:
+**Half done.** The username field fills. Two questions are left, for the same test app:
 
 ```sh
 /private/tmp/claude-501/s/631442823240/scratchpad/autofill-probe/PasswordPanelTest.app/Contents/MacOS/panel
 ```
 
-It is in a temporary folder that macOS may empty. We need to know:
+It is in a temporary folder that macOS may empty.
 
-- Are **both** fields filled, or only the one with the key?
-- Does the page get an `input` event? Without it, many websites think that the field is empty.
+| Test | Question | Then |
+|---|---|---|
+| **A**: the key in the password field | Is the password filled, and maybe the username too? | If only the password is, each login takes two picks |
+| **B**: two native fields, marked as username and password | Does one pick fill both? | If so, the fallback gives one pick for both |
 
-| Result | Then |
-|---|---|
-| Both are filled | Go on |
-| Only one is filled | Still useful: click the key in each field. Or use the fallback |
-| Nothing is filled | Use the fallback |
-
-**The fallback** (read in Zigzag, for macOS 26 and older): put two nearly invisible native fields over the page's field, let macOS fill those, and copy the login into the page. It is worse: the browser then holds the password for a moment, and Zigzag needed many fixes for it. Only build it if step 0 fails.
+**The fallback** (read in Zigzag, for macOS 26 and older): put two nearly invisible native fields over the page's field, let macOS fill those, and copy the login into the page. It is worse: the browser then holds the password for a moment, and Zigzag needed many fixes for it. Only build it if two picks for each login are too annoying.
 
 ### Step 1: a key or menu item opens the panel (S)
 
@@ -76,11 +74,22 @@ It is in a temporary folder that macOS may empty. We need to know:
 
 **Done when** the menu item opens the panel on a real login page, and does nothing on a page without a login field.
 
-### Step 2: the key in login fields (M)
+### Step 2: the key in login fields (S)
 
-- Password fields get it, and so does the username field of the same form.
-- Also fields that a website adds later, such as after you typed your email address.
-- Not fields for a new password (`autocomplete="new-password"`), because there is nothing to fill.
+**Decide when you click into a field, and only by its label.** No guessing from names, and no watching the page for changes:
+
+```js
+document.addEventListener("focusin", (event) => {
+  const field = event.composedPath()[0];
+  if (field.matches?.('input[type="password"]:not([autocomplete="new-password"]), input[autocomplete~="username"]')) {
+    field.autofillButtonType = "credentials";
+  }
+});
+```
+
+- It also finds fields that a website adds later.
+- The key shows once you are in the field, not before.
+- Username fields without a label get no key. Step 1 works there.
 - Only the main page at first, not frames of other websites. Some logins, such as those of banks, are in a frame and need step 1.
 
 **Done when** the key shows on five real login pages, among them one in two steps, and not in a search field.
