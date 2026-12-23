@@ -24,7 +24,7 @@ writes that file at every start. You can't build without finding it.
 A config is one folder that says how the whole browser looks and behaves. The user can have several. Only the one in use runs.
 
 - `settings.json` names the config in use, as `"config"`.
-- A new user has `configs/my-config/`, a copy of the template that they chose the first time. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
+- A new user has `configs/my-config/`, a copy of the template that they chose the first time. The browser then showed them `mod://how-to-modify-browser`. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
 - The templates are `vertical-tabs` and `horizontal-tabs`. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
 - To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.

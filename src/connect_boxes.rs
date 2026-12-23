@@ -104,7 +104,7 @@ pub fn fill_window(
     cx: &mut App,
 ) -> Entity<WindowContents> {
     if !outside_world.mod_finder.has_no_config_yet() {
-        let browser = connect_boxes(outside_world, print_problem, window, cx);
+        let browser = connect_boxes(outside_world, print_problem, FirstTab::Saved, window, cx);
         return cx.new(|_| WindowContents(browser.into()));
     }
     show_only_quit(cx);
@@ -128,7 +128,8 @@ pub fn fill_window(
             let contents = contents.clone();
             // Later, because the screen is still using the window.
             window.defer(cx, move |window, cx| {
-                let browser = connect_boxes(outside_world, print_problem, window, cx);
+                let first_tab = FirstTab::HowToModifyBrowser;
+                let browser = connect_boxes(outside_world, print_problem, first_tab, window, cx);
                 let show = |contents: &mut WindowContents, cx: &mut Context<WindowContents>| {
                     contents.0 = browser.into();
                     cx.notify();
@@ -168,11 +169,20 @@ fn answer_until_there_is_a_browser(
     for_the_browser
 }
 
+/// What the browser shows when it starts.
+enum FirstTab {
+    /// The tabs from last time, if any.
+    Saved,
+    /// The page about modifying the browser, for a new user who has just chosen a template.
+    HowToModifyBrowser,
+}
+
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
 fn connect_boxes(
     outside_world: OutsideWorld,
     print_problem: impl Fn(&str) + 'static,
+    first_tab: FirstTab,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<WindowLayout> {
@@ -229,6 +239,15 @@ fn connect_boxes(
         window,
         cx,
     );
+    if let FirstTab::HowToModifyBrowser = first_tab {
+        let show = |browser: &mut Browser, cx: &mut Context<Browser>| {
+            browser.show_or_open(HOW_TO_MODIFY_BROWSER, Cause::browser(), window, cx)
+        };
+        // Fails only if the page can't be put in the window, and then the user still has a browser.
+        if let Err(error) = browser.update(cx, show) {
+            print_problem(&format!("Could not show how to modify the browser: {error}"));
+        }
+    }
     let site_icons = SiteIcons::start(icon_downloader, icon_events, storage.clone(), cx);
     save_everything_before_quitting(
         tab_saver,
