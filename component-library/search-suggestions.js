@@ -73,7 +73,8 @@ export class SearchSuggestions {
   }
 
   /**
-   * The last one you looked at comes first. Several with the same page are there once.
+   * The last one you looked at comes first. Several with the same page are there once. Tabs with
+   * `isLeftOutOfTabLists`, such as a glance, aren't there.
    * @returns {SuggestionRow[]}
    */
   findOpenTabs(text) {
@@ -82,7 +83,8 @@ export class SearchSuggestions {
     const seen = new Set(shown ? [shown.url] : []);
     return [...getOpenTabs()]
       .sort((one, other) => (other.lastViewedAt ?? 0) - (one.lastViewedAt ?? 0))
-      .filter(({ id, title, url }) => {
+      .filter(({ id, title, url, isLeftOutOfTabLists }) => {
+        if (isLeftOutOfTabLists) return false;
         const all = `${title} ${url}`.toLowerCase();
         if (id === shown?.id || seen.has(url) || !words.every((word) => all.includes(word))) return false;
         seen.add(url);

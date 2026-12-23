@@ -37,7 +37,6 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
  * @property {string} title Its name, or the title of its page, or of its pinned page if it is
  *   closed. Never empty.
  * @property {"none" | "loading" | "ready" | "unloaded" | null} live As `Tab.live`. `null` if it is closed.
- * @property {string | null} label As `Tab.label`, such as `"glance"`, or `null`.
  * @property {boolean} hasLeftPinnedPage Draw it as "icon / title".
  * @typedef {{ type: "folder", id: string, name: string, section: "pinned" | "normal" }} FolderRow
  * @typedef {TabRow | FolderRow} Row
@@ -52,13 +51,12 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
  * Sorts the items of `readFromDataMod("tab-organizer", "items")` into sections. It only reshapes
  * them, and never reads the open tabs: `tab-organizer` already put those in, at the same moment,
  * so the list never shows a tab as both open and closed. Without `tab-organizer` (`items` is
- * `null`), every open tab is a normal row.
+ * `null`), every open tab is a normal row, but for those with `isLeftOutOfTabLists`, as
+ * `tab-organizer` does.
  * @param {readonly any[] | null} items
- * @param {{ leaveOut?: (row: TabRow) => boolean }} [options] Tabs that the list doesn't show, such
- *   as a glance: `(row) => row.label === "glance"`.
  * @returns {Sections}
  */
-export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {}) {
+export function arrangeTabsForVerticalTabs(items) {
   /** @type {Row[]} */
   const all = [];
   for (const item of items ?? listOpenTabsAsNormalItems()) {
@@ -66,8 +64,7 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
       all.push({ type: "folder", id: item.id, name: item.name, section: item.section ?? "normal" });
       continue;
     }
-    const row = makeTabRow(item);
-    if (!leaveOut(row)) all.push(row);
+    all.push(makeTabRow(item));
   }
   return {
     favorites: /** @type {TabRow[]} */ (all.filter((row) => row.section === "favorites")),
@@ -79,9 +76,9 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
 
 /** Only for a list without `tab-organizer`: the one place where it reads the open tabs. */
 function listOpenTabsAsNormalItems() {
-  return getOpenTabs().map((tab) => ({
+  return getOpenTabs().filter((tab) => !tab.isLeftOutOfTabLists).map((tab) => ({
     type: "tab", id: tab.id, folder: null, section: "normal", pinnedPage: null, name: null,
-    isOpen: true, url: tab.url, title: tab.title || tab.url, live: tab.live, label: tab.label ?? null,
+    isOpen: true, url: tab.url, title: tab.title || tab.url, live: tab.live,
     hasLeftPinnedPage: false,
   }));
 }
@@ -93,7 +90,7 @@ function makeTabRow(item) {
     type: "tab", id: item.id, folder: item.folder ?? null, section,
     pinnedPage: section === "normal" ? null : item.pinnedPage ?? null,
     isOpen: item.isOpen !== false, url: item.url ?? "", name: item.name || null,
-    title: item.title || "New tab", live: item.live ?? null, label: item.label ?? null,
+    title: item.title || "New tab", live: item.live ?? null,
     hasLeftPinnedPage: item.hasLeftPinnedPage === true,
   };
 }

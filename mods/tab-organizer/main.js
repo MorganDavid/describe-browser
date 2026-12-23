@@ -39,7 +39,8 @@ const dataMod = {
     /**
      * Every tab and folder, in order: favorites, then pinned, then normal. The tabs of a folder
      * come straight after it. A closed pin has `isOpen: false`, and its `id` is that of the tab it
-     * had last. A tab's `name` is the one it was given, or `null`. Each tab also has what a list
+     * had last. A tab's `name` is the one it was given, or `null`. A tab with `isLeftOutOfTabLists`
+     * isn't there, though it has its place. Each tab also has what a list
      * draws of it: see `TabItemForViews` in `arrangement.js`. All of it is from the open tabs at
      * one moment, so a view draws only this, and never joins it with `getOpenTabs()`.
      * @returns {Promise<(import("./arrangement.js").TabItemForViews | import("./arrangement.js").FolderItem)[]>}
@@ -176,10 +177,13 @@ const dataMod = {
       if (modifiers.includes("cmd") || mouseButton === "middle") return { where: "backgroundTab", url };
     },
 
-    /** The most recently viewed one. Change this to go to the tab below, or to the opener. */
+    /**
+     * The most recently viewed one, of those in tab lists. Change this to go to the tab below, or
+     * to the opener.
+     */
     "tab.onCloseDecision"() {
       const lastUsed = (/** @type {import("core/tabs").Tab} */ tab) => tab.lastViewedAt ?? 0;
-      const [next] = [...getOpenTabs()].sort((a, b) => lastUsed(b) - lastUsed(a) || b.openedAt - a.openedAt);
+      const [next] = getOpenTabs().filter((tab) => !tab.isLeftOutOfTabLists).sort((a, b) => lastUsed(b) - lastUsed(a) || b.openedAt - a.openedAt);
       return next?.id;
     },
   },
@@ -257,10 +261,14 @@ function readNamesOfTabs(saved) {
   return names;
 }
 
-/** @param {number} steps */
+/**
+ * Among the tabs of lists, so never one with `isLeftOutOfTabLists`.
+ * @param {number} steps
+ */
 async function showTabAfterSteps(steps) {
   const items = listItems(arrange(await getAllItems(), getIdsOfOpenTabs()));
-  const tabs = items.filter((item) => item.type === "tab" && item.isOpen);
+  const leftOut = new Set(getOpenTabs().flatMap((tab) => tab.isLeftOutOfTabLists ? [tab.id] : []));
+  const tabs = items.filter((item) => item.type === "tab" && item.isOpen && !leftOut.has(item.id));
   const index = tabs.findIndex((tab) => tab.id === getShownTab()?.id);
   if (index !== -1) showTab(tabs[(index + steps + tabs.length) % tabs.length].id);
 }
