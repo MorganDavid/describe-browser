@@ -2,14 +2,15 @@
 //! files, to say where a download goes, or to let it use your camera and microphone. It shows
 //! the dialogs of the system, one at a time. GPUI has those for every system, except one with
 //! a text field, which [`AskForText`] shows. And whether an agent in a terminal may use page
-//! tools on a site, which [`AskAboutConnection`] shows.
+//! tools on a site, which [`AskAboutConnection`] shows, and whether a site mod may run a
+//! program, which [`AskAboutCommand`] shows.
 
-mod native_connection_dialog;
+mod native_choice_dialogs;
 mod native_text_dialog;
 
 use futures::{Stream, StreamExt, channel::oneshot};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
-pub use native_connection_dialog::ask_about_connection_with_appkit;
+pub use native_choice_dialogs::{ask_about_command_with_appkit, ask_about_connection_with_appkit};
 pub use native_text_dialog::ask_for_text_with_appkit;
 use std::{path::PathBuf, rc::Rc};
 
@@ -130,6 +131,58 @@ pub fn describe_connection_dialog(dialog: &ConnectionDialog) -> (String, String)
         "The agent will be able to read and write to the page, as you.\n\nPattern: {}",
         dialog.pattern
     );
+    (title, message)
+}
+
+/// Whether a site mod may run a program that its `mod.json` declares. Nothing in it comes from
+/// the page or from the mod's message: a dialog that shows a website's words could be made to
+/// lie.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandDialog {
+    /// From its `mod.json`, or its ID. One short line.
+    pub title_of_mod: String,
+    /// The whole path.
+    pub program: String,
+}
+
+/// What the user pressed. Return and Escape are Don't Allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandChoice {
+    AllowUntilQuit,
+    AllowForAWhile,
+    DontAllow,
+}
+
+pub const ALLOW_UNTIL_QUIT: &str = "Allow Until Quit";
+
+/// A command dialog that is open on the window.
+pub struct OpenCommandDialog {
+    /// Canceled, or Don't Allow, if the dialog went away without a press.
+    pub choice: oneshot::Receiver<CommandChoice>,
+    /// Closes it without a choice, such as when nobody answered in time.
+    pub close: Box<dyn FnOnce()>,
+}
+
+/// Shows the dialog, in front of the window. Tests have a fake one.
+pub type AskAboutCommand = Rc<dyn Fn(CommandDialog, &mut Window) -> OpenCommandDialog>;
+
+/// Programs that can run any other program, so allowing them allows everything.
+const PROGRAMS_THAT_RUN_ANYTHING: [&str; 16] = [
+    "bash", "sh", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "osascript", "env", "python",
+    "python3", "node", "perl", "ruby", "open",
+];
+
+/// What the dialog says.
+pub fn describe_command_dialog(dialog: &CommandDialog) -> (String, String) {
+    let title = format!("“{}” wants to run a program", dialog.title_of_mod);
+    let mut message = format!(
+        "The site mod will run {} with arguments it chooses, and read what it prints.",
+        dialog.program
+    );
+    let name = dialog.program.rsplit('/').next().unwrap_or_default();
+    if PROGRAMS_THAT_RUN_ANYTHING.contains(&name) {
+        message.push_str("\n\nThis program can run any other program, so the mod could do anything you can.");
+    }
     (title, message)
 }
 
@@ -304,6 +357,22 @@ mod tests {
             message,
             "The agent will be able to read and write to the page, as you.\n\nPattern: https://example.com/*"
         );
+    }
+
+    #[test]
+    fn the_command_dialog_names_the_mod_and_the_whole_program() {
+        let dialog = |program: &str| CommandDialog {
+            title_of_mod: "Open in Zed".into(),
+            program: program.into(),
+        };
+        let (title, message) = describe_command_dialog(&dialog("/usr/local/bin/zed"));
+        assert_eq!(title, "“Open in Zed” wants to run a program");
+        assert_eq!(
+            message,
+            "The site mod will run /usr/local/bin/zed with arguments it chooses, and read what it prints."
+        );
+        let (_, message) = describe_command_dialog(&dialog("/bin/bash"));
+        assert!(message.ends_with("so the mod could do anything you can."), "{message}");
     }
 
     #[test]
