@@ -143,6 +143,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. In `vertical-tabs`, Glance is these two: `glance` and `glance-card`. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
 - Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`
+- For a link, open the tab from `link.onPressDecision`, with `newHiddenTabKind` and `newTabIsLeftOutOfTabLists`, so that it has both from its first moment
 - To keep such a tab out of every tab list, open it with `isLeftOutOfTabLists: true`. `tab-organizer` leaves it out, so a list's `main.js` needs nothing. Give it a `hiddenTabKind` too, such as `"glance"`, so that your mods know it
 - Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`
 
@@ -231,7 +232,7 @@ Their code is in the config itself, so edit it there. Each is in `mods/` of a te
 - `vertical-tabs`: the list of tabs, on the left, with the address above it. Only in the template with its name
 - `frame-around-page`: a strip of colour on each side of the rounded page, which moves the window when dragged. Where it is beside the tabs, it resizes them instead. Only in `vertical-tabs`
 - `search-box`: the box that Cmd+T opens, and also New Tab and the window without tabs. It also finds open tabs and visited pages. Only in `vertical-tabs`
-- `glance` and `glance-card`: Glance. A plain click on a link that the website made to open a new tab (`target="_blank"`), or a Shift-click on any link, shows its page in a card over this one, in a tab of its own that the list leaves out. `glance` decides which clicks, in `link.onPressDecision`. `glance-card` draws the card. Only in `vertical-tabs`
+- `glance` and `glance-card`: Glance. A plain click on a link that the website made to open a new tab (`target="_blank"`), or a Shift-click on any link, shows its page in a card over this one, in a tab of its own, with the `hiddenTabKind` `"glance"` and `isLeftOutOfTabLists`. A link in the card opens in the card. `glance` decides which clicks, in `link.onPressDecision`, and opens the tab there. The first decision wins, in the order of mod names, so a mod that blocks links must be named before `glance`. `glance-card` draws the card. Only in `vertical-tabs`
 - `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. In the template with its name, and in `windows-98` with a toolbar of pictures above it
 - `new-tab`: what an empty new tab shows. In `horizontal-tabs` and `windows-98`
 - `status-bar`: the bar below the page: whether the page has loaded, and where it is from. Only in `windows-98`
