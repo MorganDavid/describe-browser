@@ -1,8 +1,7 @@
 //! Decides where everything in the window sits, and draws it there. It knows
 //! that a mod has a panel, but not what the mod is for. See docs/05-ui.md.
 //!
-//! It also has a temporary menu and shortcuts, only for testing the core. Mods
-//! replace them in stage 7.
+//! It also has the shortcuts, until mods can have those. See docs/12-hooks-plan.md.
 
 mod layout_file;
 
@@ -19,10 +18,8 @@ use anyhow::Result;
 use gpui::{
     Action, Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, KeyBinding,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NativeView, Pixels, Point, Render,
-    SharedString, Subscription, Window, actions, anchored, canvas, deferred, div, prelude::*, px,
-    relative, rgb,
+    SharedString, Window, actions, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
-use gpui_base::input::{Escape, Input, InputEvent, InputState};
 use layout_file::{EntryIndex, LayoutTree, Shows};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
@@ -31,18 +28,7 @@ const REACH_OF_LINE: Pixels = px(3.);
 /// Dragging leaves at least this much, unless the layout says otherwise, so that
 /// nothing gets lost.
 const USUAL_MIN: Pixels = px(40.);
-/// Wide, so that the menu overlaps the page.
-const MENU_WIDTH: Pixels = px(320.);
 const START_URL: &str = "https://duckduckgo.com/";
-const HELP: [&str; 6] = [
-    "Cmd+T: new tab",
-    "Cmd+W: close tab",
-    "Ctrl+Tab, Ctrl+Shift+Tab: switch",
-    "Cmd+[, Cmd+]: back, forward",
-    "Cmd+R: reload",
-    "Right-click a mod: this menu",
-];
-
 actions!(
     change_browse,
     [
@@ -93,7 +79,6 @@ pub struct WindowLayout {
     /// How long each entry was when it was last drawn.
     drawn_lengths: Rc<RefCell<HashMap<EntryIndex, Pixels>>>,
     line_drag: Option<LineDrag>,
-    menu: Option<OpenMenu>,
 }
 
 /// The line between two entries that are beside or above each other.
@@ -112,12 +97,6 @@ struct LineDrag {
     line: Line,
     started_at: Pixels,
     moved_by: Pixels,
-}
-
-struct OpenMenu {
-    position: Point<Pixels>,
-    field: Entity<InputState>,
-    _submit: Subscription,
 }
 
 impl WindowLayout {
@@ -141,7 +120,6 @@ impl WindowLayout {
             mod_views: HashMap::new(),
             drawn_lengths: Rc::default(),
             line_drag: None,
-            menu: None,
         };
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
         // shortcuts wouldn't work in a window without tabs.
@@ -216,7 +194,6 @@ impl WindowLayout {
         act: impl Fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) + 'static,
     ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
         cx.listener(move |this, _: &A, window, cx| {
-            this.close_menu(window, cx);
             this.browser.update(cx, |browser, cx| {
                 if let Some(tab) = browser.read_tab_store().shown() {
                     act(browser, tab, window, cx);
@@ -225,95 +202,12 @@ impl WindowLayout {
         })
     }
 
-    fn open_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Address, then Enter"));
-        field.update(cx, |field, cx| field.focus(window, cx));
-        let submit = cx.subscribe_in(&field, window, |this, field, event, window, cx| {
-            if let InputEvent::PressEnter { .. } = event {
-                let address = field.read(cx).value().to_string();
-                this.close_menu(window, cx);
-                this.go_to(&address, window, cx);
-            }
-        });
-        self.menu = Some(OpenMenu {
-            position: event.position,
-            field,
-            _submit: submit,
-        });
-        cx.notify();
-    }
-
-    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.menu.take().is_none() {
-            return;
-        }
-        self.focus_page(window, cx);
-        cx.notify();
-    }
-
     /// Gives the keyboard to the page.
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self
             .browser
             .update(cx, |browser, cx| browser.focus_handle(cx));
         window.focus(&focus, cx);
-    }
-
-    fn go_to(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let address = address.trim();
-        if address.is_empty() {
-            return;
-        }
-        let url = if address.contains("://") {
-            address.to_string()
-        } else {
-            format!("https://{address}")
-        };
-        self.browser.update(cx, |browser, cx| {
-            if let Some(tab) = browser.read_tab_store().shown() {
-                report(browser.navigate(tab, &url, window, cx));
-            }
-        });
-    }
-
-    fn render_menu(&self, menu: &OpenMenu, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let content = div()
-            .id("menu")
-            .debug_selector(|| "menu".into())
-            // Without this, clicks on the menu would also reach the page.
-            .occlude()
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_menu(window, cx)))
-            .on_action(cx.listener(|this, _: &Escape, window, cx| this.close_menu(window, cx)))
-            .w(MENU_WIDTH)
-            .p_2()
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(0xd4d4d8))
-            .bg(rgb(0xffffff))
-            .shadow_lg()
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(rgb(0xa1a1aa))
-                    .child(Input::new(&menu.field)),
-            )
-            .child(
-                div()
-                    .px_2()
-                    .pt_2()
-                    .text_xs()
-                    .text_color(rgb(0x71717a))
-                    .children(HELP),
-            );
-        deferred(
-            anchored()
-                .position(menu.position)
-                .snap_to_window_with_margin(px(8.))
-                .child(content),
-        )
     }
 
     fn start_dragging_line(&mut self, line: Line, pointer: Point<Pixels>, cx: &mut Context<Self>) {
@@ -409,7 +303,6 @@ impl WindowLayout {
                 .flex_col()
                 .debug_selector(|| format!("panel {}", panel.id))
                 .bg(rgb(0xf4f4f5))
-                .on_mouse_down(MouseButton::Right, cx.listener(Self::open_menu))
                 .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
                 .child(
                     div()
@@ -611,7 +504,6 @@ fn resize_cursor(axis: Axis) -> CursorStyle {
 
 impl Render for WindowLayout {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let menu = self.menu.as_ref().map(|menu| self.render_menu(menu, cx));
         let entry = self.render_entry(self.tree.root, cx);
         let drag_listeners = self.render_drag_listeners(cx);
         let problems = self.problems.read(cx);
@@ -631,15 +523,12 @@ impl Render for WindowLayout {
             .text_color(rgb(0x18181b))
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
-                this.close_menu(window, cx);
                 this.open_tab(window, cx);
             }))
             .on_action(cx.listener(|this, _: &NextTab, window, cx| {
-                this.close_menu(window, cx);
                 this.switch_tab(1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
-                this.close_menu(window, cx);
                 this.switch_tab(-1, window, cx);
             }))
             .on_action(Self::on_shown_tab::<CloseTab>(
@@ -666,7 +555,6 @@ impl Render for WindowLayout {
             .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
             .child(div().flex_1().min_h_0().w_full().child(entry))
             .child(drag_listeners)
-            .children(menu)
     }
 }
 
@@ -752,15 +640,6 @@ mod tests {
         })
     }
 
-    fn right_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
-        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
-        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
-    }
-
-    fn menu_is_open(view: &Entity<WindowLayout>, cx: &mut VisualTestContext) -> bool {
-        view.read_with(cx, |view, _| view.menu.is_some())
-    }
-
     fn page_is_focused(view: &Entity<WindowLayout>, cx: &mut VisualTestContext) -> bool {
         view.update_in(cx, |view, window, cx| {
             let page = view.browser.read(cx).shown_view();
@@ -776,66 +655,6 @@ mod tests {
             self.0 += 1;
             div()
         }
-    }
-
-    #[gpui::test]
-    fn clicking_the_menu_over_the_page_keeps_it_open(cx: &mut TestAppContext) {
-        let (view, _, cx) = open(cx);
-        right_click(IN_PANEL, cx);
-        let menu = cx.debug_bounds("menu").unwrap();
-        assert!(
-            menu.right() > bounds_of("panel panel", cx).right(),
-            "the menu should overlap the page"
-        );
-
-        cx.simulate_click(
-            point(menu.right() - px(10.), menu.center().y),
-            Modifiers::default(),
-        );
-        assert!(menu_is_open(&view, cx));
-    }
-
-    #[gpui::test]
-    fn typing_goes_to_the_menu_then_back_to_the_page(cx: &mut TestAppContext) {
-        let (view, _, cx) = open(cx);
-        assert!(page_is_focused(&view, cx));
-
-        // Opening the menu again while it is open must not lose the page.
-        right_click(IN_PANEL, cx);
-        right_click(point(px(20.), px(400.)), cx);
-        assert!(!page_is_focused(&view, cx));
-        cx.simulate_input("hello");
-        view.read_with(cx, |view, cx| {
-            let menu = view.menu.as_ref().unwrap();
-            assert_eq!(menu.field.read(cx).value(), "hello");
-        });
-
-        cx.simulate_keystrokes("escape");
-        assert!(!menu_is_open(&view, cx));
-        assert!(page_is_focused(&view, cx));
-    }
-
-    #[gpui::test]
-    fn clicking_outside_closes_the_menu(cx: &mut TestAppContext) {
-        let (view, _, cx) = open(cx);
-        for outside in [ON_PAGE, point(px(20.), px(400.))] {
-            right_click(IN_PANEL, cx);
-            assert!(menu_is_open(&view, cx));
-            cx.simulate_click(outside, Modifiers::default());
-            assert!(!menu_is_open(&view, cx));
-            assert!(page_is_focused(&view, cx));
-        }
-    }
-
-    #[gpui::test]
-    fn an_address_typed_in_the_menu_loads_in_the_shown_tab(cx: &mut TestAppContext) {
-        let (view, web, cx) = open(cx);
-        right_click(IN_PANEL, cx);
-        cx.simulate_input("apple.com");
-        cx.simulate_keystrokes("enter");
-        assert!(!menu_is_open(&view, cx));
-        let tab = shown(&view, cx).unwrap();
-        assert_eq!(web.calls(tab).last().unwrap(), "load https://apple.com");
     }
 
     #[gpui::test]
@@ -890,13 +709,10 @@ mod tests {
     }
 
     #[gpui::test]
-    fn shortcuts_reach_the_shown_page_even_from_the_menu(cx: &mut TestAppContext) {
+    fn shortcuts_reach_the_shown_page(cx: &mut TestAppContext) {
         let (view, web, cx) = open(cx);
         let tab = shown(&view, cx).unwrap();
-        cx.simulate_keystrokes("cmd-[ cmd-]");
-        right_click(IN_PANEL, cx);
-        cx.simulate_keystrokes("cmd-r");
-        assert!(!menu_is_open(&view, cx));
+        cx.simulate_keystrokes("cmd-[ cmd-] cmd-r");
         assert_eq!(web.calls(tab)[1..], ["back", "forward", "reload"]);
     }
 
@@ -1182,9 +998,7 @@ mod tests {
             assert!(cx.debug_bounds("pages").is_none());
             cx.simulate_keystrokes("cmd-t");
             assert_eq!(tab_ids(&view, cx).len(), 2);
-            right_click(IN_PANEL, cx);
-            assert!(menu_is_open(&view, cx));
-            cx.simulate_keystrokes("escape cmd-w cmd-w cmd-t");
+            cx.simulate_keystrokes("cmd-w cmd-w cmd-t");
             assert_eq!(tab_ids(&view, cx).len(), 1);
         }
     }

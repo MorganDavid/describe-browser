@@ -571,15 +571,6 @@ export default class TestMod extends View {{
     }
 
     #[gpui::test]
-    fn the_menu_still_opens_over_a_mod(cx: &mut TestAppContext) {
-        let (_setup, cx) = open(None, cx);
-        let on_a_title = point(px(60.), px(20.));
-        cx.simulate_mouse_down(on_a_title, MouseButton::Right, Modifiers::default());
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("menu").is_some());
-    }
-
-    #[gpui::test]
     fn your_copy_hears_of_new_titles_but_not_of_the_same_one(cx: &mut TestAppContext) {
         let code = test_mod(
             "this.titles = core.getOpenTabs().map((tab) => tab.title);",
@@ -2443,7 +2434,7 @@ export default class HorizontalTabs extends View {{
         let rows = find_rows(&setup, cx);
         let height = rows[rows.len() - 1].1 - rows[rows.len() - 2].1;
         let row = |number: usize| 8. + height * (number as f32 + 0.5);
-        let (pin, rename, remove) = (214., 190., 214.);
+        let (pin, rename, remove) = (190., 190., 214.);
         click_panel(row(3), cx);
         assert_eq!(setup.find_shown_tab(cx), shown);
 

@@ -10,7 +10,7 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | 2. [New tabs and the start page](#step-2-new-tabs-and-the-start-page-m) | **Built** on 13 December 2026. [What differs](#step-2) |
 | 3. [A way out when your mods are broken](#step-3-a-way-out-when-your-mods-are-broken-s) | **Built** on 13 December 2026. [What differs](#step-3) |
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | **Built** on 13 December 2026. [What differs](#step-4) |
-| 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | Not started |
+| 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | **Built** on 13 December 2026. [What differs](#step-5) |
 | 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | Not started |
 | 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | Not started |
 | 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | Not started |
@@ -583,6 +583,19 @@ Written while building. Each entry is something that isn't in the plan, or isn't
 ### Step 4
 
 Nothing in `layout.json` ever said "place", so old files need no change. The reports now say `in the panel "first"`. One word stays: the `place` that a `mod.json` may suggest, such as `left`, which isn't built. It is a side of the window, not a panel.
+
+### Step 5
+
+| Plan | Built | Why |
+|---|---|---|
+| Not mentioned | **Your own `layout.json` needs a line for `address-bar`.** Without it there is nowhere to type an address, because the Rust menu had the only field | The browser never edits your layout |
+| Not mentioned | `localhost`, `.local` names and number addresses open with `http://`, everything else with `https://` | Computers at home rarely have a certificate |
+| Not mentioned | A click selects the whole address, after the mouse button is let go | If it happens earlier, the same click puts the cursor somewhere and the selection is lost |
+| Not mentioned | Back and forward always look usable | Mods can't see yet whether there is anything to go back to |
+
+`Popover` is drawn above the page area, also outside its own panel. Its source uses the same layer and the same blocking of clicks as the Rust menu, which worked above live pages. Nobody has clicked it above a live page yet, because the pictures an agent can take have no web page in them.
+
+**Not done:** "can be used for a day without the Rust menu" needs a person and a day.
 
 ## Decisions
 

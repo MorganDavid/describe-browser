@@ -17,13 +17,18 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 
 ```json
 { "row": [
-  { "pages": true },
+  { "column": [
+    { "mod": "address-bar", "size": 44 },
+    { "pages": true }
+  ] },
   { "size": 240, "column": [
     { "mod": "vertical-tabs" },
     { "mod": "notes", "size": 120 }
   ] }
 ] }
 ```
+
+A layout without `address-bar` has nowhere to type an address, so keep it if you want one.
 
 Drag the line between two panels to resize them. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
 

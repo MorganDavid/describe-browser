@@ -1,16 +1,30 @@
-// Decides what opens in a new tab. To change the start page, copy this folder to
-// `mods/tab-opener/` in your setup folder, and edit START_URL.
+// Decides what opens in a new tab, and what text means that you type in the address
+// bar. To change the start page or the search engine, copy this folder to
+// `mods/tab-opener/` in your setup folder, and edit the addresses below.
 
-import { getOpenTabs, openTab } from "core/tabs";
+import { getOpenTabs, navigateTab, openTab } from "core/tabs";
 
 /** Cmd+T doesn't use this yet. See "Later: shortcuts" in docs/12-hooks-plan.md. */
 const START_URL = "https://duckduckgo.com/";
+/** What you search for replaces `WORDS`. */
+const SEARCH_URL = "https://duckduckgo.com/?q=WORDS";
 
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
   actions: {
     openNewTab() {
       openTab(START_URL);
+    },
+
+    /**
+     * Opens an address, or searches for anything else. Without a tab, in a new one.
+     * @param {{ text: string, tabId?: string | null }} options
+     */
+    openTypedText({ text, tabId }) {
+      const url = findAddress(text.trim());
+      if (url === null) return;
+      if (tabId) navigateTab(tabId, url);
+      else openTab(url);
     },
   },
 
@@ -22,3 +36,24 @@ const dataMod = {
 };
 
 export default dataMod;
+
+/**
+ * The complete address for typed text, or `null` if there is nothing to open.
+ * @param {string} text
+ */
+function findAddress(text) {
+  if (text === "") return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(text) || /^(about|data):/i.test(text)) return text;
+  const host = /^([^\s/?#:@]+|\[[0-9a-f:.]+\])(:\d{1,5})?([/?#]\S*)?$/i.exec(text)?.[1];
+  // A computer at home has no certificate.
+  if (host && isOnThisNetwork(host)) return `http://${text}`;
+  if (host && /^[^.]+(\.[^.]+)*\.(\p{L}{2,}|xn--[a-z0-9-]+)\.?$/iu.test(host)) return `https://${text}`;
+  return SEARCH_URL.replace("WORDS", () => encodeURIComponent(text));
+}
+
+/** @param {string} host */
+function isOnThisNetwork(host) {
+  if (/^(localhost|.+\.localhost|.+\.local)$/i.test(host) || host.startsWith("[")) return true;
+  const numbers = host.split(".");
+  return numbers.length === 4 && numbers.every((number) => /^\d{1,3}$/.test(number) && Number(number) < 256);
+}

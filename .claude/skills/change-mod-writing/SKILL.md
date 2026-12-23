@@ -9,16 +9,16 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 
 ## What works so far
 
-- The browser loads every mod named in `layout.json`. The shipped layout has one, `vertical-tabs`, the list of tabs on the left.
+- The browser loads every mod named in `layout.json`. The shipped layout has two: `vertical-tabs`, the list of tabs on the left, and `address-bar`, above the page. Keep `address-bar` in a layout of your own, or there is nowhere to type an address.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
 - The shipped data mod `history` remembers the tabs you closed. Its action `reopenLastClosedTab` opens the last one again.
-- The shipped data mod `tab-opener` opens the start page when there are no tabs at the start. Its address is at the top of its `main.js`. Cmd+T doesn't use it yet.
+- The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. Cmd+T doesn't use it yet.
 - Saving a mod or `layout.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.
 - Tabs, logins and what data mods save are still there after a restart. What a view keeps on `this` isn't.
 
-Not built yet: `props`, splitting the page area, and replacing the shortcuts or the right-click menu. If a request needs one of these, say so. Don't work around it in Rust.
+Not built yet: `props`, splitting the page area, and replacing the shortcuts. If a request needs one of these, say so. Don't work around it in Rust.
 
 ## Change a mod
 
@@ -225,6 +225,7 @@ export default class AddressField extends View {
 - `Button`, `Input`, `Checkbox` and the others from `gpui-base` have no look of their own. Give them a size, a colour and a border. A `Checkbox` draws no tick either: `Checkbox.new(id).checked(isDone).on_change((isDone, cx) => …)`, with the tick as its child.
 - For text with several lines, there is `TextareaState`.
 - For text that should shrink to fit in a row, use `.flex_1().min_w_0().truncate()`. To wrap it instead, use `.whitespace_normal()` in place of `.truncate()`.
+- For a menu, use `Popover.new(id).trigger(row).open(isOpen).on_open_change(…).content(menu)`. It may be larger than the panel: it is drawn above everything, also the page. Fill `content` only while it is open. `.mouse_button("right")` makes it a right-click menu. `renderWithMenu` in `vertical-tabs` is an example.
 - For a list that scrolls below something that stays, use `.flex_1().min_h_0().overflow_y_scroll()` in a `v_flex().size_full()`.
 - To look up a function in `types/core.d.ts`, search for its name with `<` or `(` after it, such as `grep -nE '\btruncate[<(]'`.
 
