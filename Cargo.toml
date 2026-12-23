@@ -1,0 +1,24 @@
+[package]
+name = "change-browse"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# These versions move together. gpui-shell 0.13.0 requires exactly gpui-pre
+# 0.3.16, which is also the first release where a hover-only element above a
+# NativeView no longer blocks clicks on the page (zed#67686).
+[dependencies]
+anyhow = "1"
+gpui = { package = "gpui-pre", version = "=0.3.16" }
+# runtime_shaders compiles Metal shaders at launch, so Xcode isn't needed.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "runtime_shaders"] }
+# No default features: "webview" would switch everything to the GPUI Fast fork.
+# gpui-shell's own base library, for its text input.
+gpui-base = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs"] }
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-web-kit = "0.3"
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
