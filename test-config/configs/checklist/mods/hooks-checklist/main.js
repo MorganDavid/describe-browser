@@ -351,6 +351,12 @@ const STEPS = [
     expected: "The list of tabs and the page follow the pointer the whole time, and there is no blue line. A heavy page may lag a little, with the window's background colour beside it, never black. Both stay where you let go.",
   },
   {
+    id: "double_click_a_line_to_put_back_its_size",
+    title: "Put back the size of the list of tabs",
+    todo: "Drag the line between the list of tabs and the page. Then double-click that line.",
+    expected: "The list of tabs is as wide again as when the browser opened, 240 pixels, and the page fills the rest.",
+  },
+  {
     id: "download_a_file",
     title: "Download a file",
     todo: "On the test page, click “Download a file” and press Save. Then open any project on github.com, press “Code” and then “Download ZIP”, and choose another folder for it.",
