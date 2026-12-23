@@ -1,6 +1,6 @@
 # 31. Ready for release: plan
 
-Written on 18 December 2026. Built so far: the licence, crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` from step 5. HTTP sign-in is left out for now.
+Written on 18 December 2026. **Done:** the licence (step 8), crash reports and logs (step 3), the page when a page fails (step 4), and `prompt()` from step 5, all on 19 December 2026 except the licence. HTTP sign-in is left out for now.
 
 **The goal: a stranger can download change-browse from describebrowser.com, open it without a warning from macOS, use it every day, install a newer version over it without losing anything, and send us a useful report when it crashes.**
 
@@ -18,9 +18,9 @@ In this document, **tested** means on this Mac, **read** means in Apple's docume
 
 1. [Signing and notarising](#1-signing-and-notarising) (M)
 2. [Installing a new version, and Check for Updates](#2-installing-a-new-version-and-check-for-updates) (S)
-3. [Crash reports and logs](#3-crash-reports-and-logs) (M, built)
-4. [A page when a page fails](#4-a-page-when-a-page-fails) (S, built)
-5. [Sign-in dialogs and `prompt()`](#5-sign-in-dialogs-and-prompt) (M, `prompt()` built)
+3. [Crash reports and logs](#3-crash-reports-and-logs) (M, done)
+4. [A page when a page fails](#4-a-page-when-a-page-fails) (S, done)
+5. [Sign-in dialogs and `prompt()`](#5-sign-in-dialogs-and-prompt) (M, `prompt()` done, sign-in not built)
 6. [Clearing cookies and site data](#6-clearing-cookies-and-site-data) (S)
 7. [VoiceOver](#7-voiceover) (M, or skip)
 8. [Licence](#8-licence) (done)
@@ -104,6 +104,11 @@ Update `src/mod_finder/index_for_agents.md`, the skill and the schema, and a ste
 
 ## 3. Crash reports and logs
 
+**Done on 19 December 2026.** Built as below, except:
+
+- The log is a copy of everything written to stderr, through a pipe, instead of a layer of the `tracing` subscriber. `MessageKeeper` is unchanged.
+- When a page's process crashes, the page reloads once. If it crashes again within 60 s, the failure page from step 4 says "This page stopped working" instead, so a page can't crash over and over.
+
 ### How other browsers do it
 
 - **Chrome** uses Crashpad. A small second process watches the browser. When it crashes, it writes a "minidump" (the state of each thread) to `~/Library/Application Support/Google/Chrome/Crashpad/`, and sends it to Google if you agreed. `chrome://crashes` lists them. Its own log file is off unless you start it with `--enable-logging`.
@@ -126,6 +131,8 @@ Chrome and Firefox need servers to receive reports. We have none, and an open-so
 **Test:** unit tests for the log file (turning over at 5 MB, no addresses), and for the crash notice (a fake crash file). A step in `test-config/` that crashes on purpose and looks for the notice. To try the real thing, an argument `--crash-on-purpose` in debug builds only.
 
 ## 4. A page when a page fails
+
+**Done on 19 December 2026**, as below.
 
 Today a page that can't load shows nothing, or the last page. The browser sends `page.onLoadFail` to mods, but no shipped mod uses it (read).
 
@@ -151,6 +158,8 @@ WebKit asks the app with `webView:didReceiveAuthenticationChallenge:completionHa
 The same method is also asked about the website's certificate (TLS) and client certificates. Those keep WebKit's default answer.
 
 ### What we build
+
+**`prompt()` is done (19 December 2026). Sign-in isn't built**: everything about `SignIn` below is still to do.
 
 - **`prompt()`** isn't built either: `runJavaScriptTextInputPanelWithPrompt:` isn't in `src/web.rs`, so a website's `prompt()` gets `null` at once (read). `alert()` and `confirm()` work.
 - Two new questions in `src/page_questions.rs`:
@@ -226,7 +235,7 @@ If you'd rather have a licence that forces changes to stay open (MPL-2.0 or GPL-
 - **Layout and Menu bar:** a third menu, Help, from `layout.json`.
 - **Core API for mods:** the version of the browser, if we choose that.
 - **Actions → Browser → Web:** `clear_website_data`.
-- **Web → Page questions:** two new questions, `TypeText` and `SignIn`.
-- **New box, Logging:** owns the log folder. `main.rs` sets it up first. The Mod runtime keeps the messages of mods as one layer of it. The Problem list gets the crash notice from it.
+- **Web → Page questions:** two new questions, `TypeText` (done) and `SignIn`.
+- **New box, Logging (done):** owns the log folder. `main.rs` sets it up first, after commands. It copies stderr, so the Mod runtime is unchanged. The Problem list gets the crash notice from it, through `OutsideWorld`.
 
 Update [the map](architecture.html) with each step.
