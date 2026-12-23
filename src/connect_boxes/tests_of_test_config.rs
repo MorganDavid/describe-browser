@@ -1669,6 +1669,14 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
             );
         }
         "cmd-shift-l" => assert_eq!(asked_of_page(), ["open native password manager"]),
+        "cmd-shift-c" => {
+            let address = "https://copied.example/a?b=c";
+            setup.web.set_url(shown, address, cx);
+            press_keys(key, cx);
+            cx.run_until_parked();
+            let copied = cx.update(|_, cx| cx.read_from_clipboard()?.text());
+            assert_eq!(copied.as_deref(), Some(address));
+        }
         "cmd-s" => assert!(cx.debug_bounds("panel vertical-tabs").is_none()),
         "cmd-shift-b" => assert!(cx.debug_bounds("panel address-bar").is_none()),
         "cmd-=" | "cmd-+" => assert_eq!(asked_of_page(), ["zoom 1.1"]),
