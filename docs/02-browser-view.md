@@ -51,16 +51,17 @@ Menus are then ordinary GPUI drawing. GPUI's own example shows a command palette
 ## The page element
 
 ```js
-import { View, v_flex, div, text } from "gpui-kit";
+import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
 import { Page, Mod } from "core/ui";
-import { usePane, useTab } from "core/tabs";
+import { getPane, getTab } from "core/tabs";
 
 export default class BrowserView extends View {
   render(cx) {
-    const tab = useTab(usePane(this.props.pane).tabId);
+    const tab = getTab(getPane(this.props.pane).tabId);
 
-    if (!tab) return text("No tab open");
-    if (tab.content.type === "mod") return Mod.new(tab.content.mod, tab.content.props);
+    if (!tab) return div().child("No tab open");
+    if (tab.type === "mod") return Mod.new(tab.mod, tab.props);
 
     return v_flex().relative().size_full()
       .child(Page.new(tab.id).size_full())
@@ -86,8 +87,8 @@ stateDiagram-v2
     Hidden --> Visible: shown
     Hidden --> Parked: idle for a while
     Parked --> Visible: shown
-    Parked --> Unloaded: memory needed, or tabs.sleep
-    Hidden --> Unloaded: tabs.sleep
+    Parked --> Unloaded: memory needed, or putTabToSleep
+    Hidden --> Unloaded: putTabToSleep
     Visible --> Crashed: page process ends
     Hidden --> Crashed: page process ends
     Parked --> Crashed: page process ends
@@ -96,7 +97,7 @@ stateDiagram-v2
 
 - **Parked:** the page is kept but detached, so WebKit can slow or suspend it.
 - **Unloaded:** only saved state and a small picture remain.
-- The core unloads pages by itself **only when memory is short**, least recently viewed first. "Sleep tabs after an hour" is a choice, so it belongs in a mod that calls `tabs.sleep`.
+- The core unloads pages by itself **only when memory is short**, least recently viewed first. "Sleep tabs after an hour" is a choice, so it belongs in a mod that calls `putTabToSleep`.
 - It skips tabs that are using the camera, downloading, playing media, or have form edits. Detecting the last two may need private API or a page script. **If the core can't tell, it doesn't unload the page.**
 
 How this maps to `tab.live`, which mods see:

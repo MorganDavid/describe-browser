@@ -6,7 +6,7 @@ How a change anywhere reaches the screen. One model covers core facts, saved set
 
 **The core remembers what each view read while drawing. When any of it changes, the core redraws that view.** Nobody subscribes or sends updates by hand.
 
-We can always tell what changed, because **there is only one way to change anything**: a core function. Mods can't open SQLite directly, so every `put`, `delete`, `kv.set` and `tabs.open` passes through code that can say "this changed".
+We can always tell what changed, because **there is only one way to change anything**: a core function. Mods can't open SQLite directly, so every `put`, `delete`, `kv.set` and `openTab` passes through code that can say "this changed".
 
 That also means we can start simple.
 
@@ -22,7 +22,7 @@ The mod's code is **the same in every stage**. Only the core gets more selective
 
 ```mermaid
 flowchart LR
-    w["Any change: tabs.open, kv.set, db.put"] --> p["publish(key)"]
+    w["Any change: openTab, kv.set, db.put"] --> p["publish(key)"]
     p --> s{"Which stage?"}
     s -->|"1"| all["Every visible view"]
     s -->|"2"| some["Views that read this source"]
@@ -65,9 +65,10 @@ There are only these three steps. Because a data mod can't use another data mod,
 ## What a view looks like
 
 ```js
-import { View, v_flex, div, text } from "gpui-kit";
+import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
 import { useDatamod, datamod } from "core/data";
-import { tabs } from "core/tabs";
+import { openTab } from "core/tabs";
 
 export default class BookmarksPanel extends View {
   init(_props, _cx) {
@@ -77,12 +78,12 @@ export default class BookmarksPanel extends View {
   render(cx) {
     const { data, status } = useDatamod("bookmarks").list({ folder: this.folder });
 
-    if (status === "missing") return text("No bookmarks mod is turned on");
-    if (status === "loading") return text("Loading");
+    if (status === "missing") return div().child("No bookmarks mod is turned on");
+    if (status === "loading") return div().child("Loading");
 
     return v_flex().gap(4).children(data.items.map((b) =>
       div().id(b.id).child(b.title)
-        .on_click(() => tabs.open({ content: { type: "web", url: b.url } }))));
+        .on_click(() => openTab(b.url))));
   }
 
   showFolder(name, cx) {
@@ -173,6 +174,8 @@ Notes about what was read are replaced on every draw. If a section closes and st
 | Version numbers and tracking reads | Herdr has this in its own app code (`src/mods.rs`); gpui-shell doesn't |
 | Tracking queries from data mods | **New; nobody has built this here** |
 
+Redrawing the window isn't enough: gpui-shell reuses a mod's last description unless `refresh` is called on its view.
+
 The tracking shouldn't need changes to gpui-shell. Running data mods with no view probably does.
 
 ## The order within one update
@@ -208,21 +211,21 @@ An ordinary update stays `ready` and swaps old data for new, so views don't flic
 
 **Avoiding a flash of "Loading":** when a view first appears, the core waits for its first reads for up to 100 ms before showing it. After that it appears with `loading`.
 
-Core facts such as `useTabs()` and `useKv()` are always in memory, so they return the value directly with no status.
+Core facts such as `getOpenTabs()` and `useKv()` are always in memory, so they return the value directly with no status.
 
 ## Rules for mods
 
-1. **`use…` means "read and follow".** Use it in `render()` and inside queries. Anywhere else is an error.
+1. **Reading tabs works anywhere.** In `render()` and queries, `getOpenTabs()` and the other `get…` functions also follow what they read. In a click, they just return it. The `use…` functions, for settings and data mods, work only in `render()` and queries.
 2. **`render()` and queries only read.** Asking for a change there is an error, because it could redraw forever.
-3. **Make changes in clicks, commands and events.**
-4. **Read before building rows.** Call `use…` in `render()`, not inside a long list's row function, which runs during layout.
+3. **Make changes in clicks, commands and events.** They take effect just after the click or event finishes.
+4. **Read before building rows.** Call `get…` and `use…` in `render()`, not inside a long list's row function, which runs during layout.
 5. **Treat data as read-only.** Changing a returned object does nothing for other mods.
 
 ## When two sources briefly disagree
 
 Core facts update at once; database results arrive a moment later. A list could briefly mention a tab that has just closed.
 
-- `useTab(id)` returns nothing for a tab that is gone, and views skip it.
+- `getTab(id)` returns nothing for a tab that is gone, and views skip it.
 - After a drag, the core holds the dropped position until the new order arrives. See [Interface](05-ui.md#dragging).
 - `await datamod("bookmarks").add(...)` finishes once the change is saved. Views update just after.
 

@@ -2,7 +2,7 @@
 
 The MVP answers one question: **can you ask an agent to change the browser, and see it change, without touching Rust?**
 
-It is three mods and the smallest core that supports them. Where this document and the [roadmap](08-roadmap.md) differ, follow this one first. It covers most of prototypes A and C; data mods (prototype B) come straight after.
+It is three mods and the smallest core that supports them. Where this document and the [roadmap](08-roadmap.md) differ, follow this one first. It covers most of prototypes A and C; basic sharing and data mods (prototype B) come straight after.
 
 ## Full docs
 
@@ -31,7 +31,7 @@ The research notes hold source-level evidence. They are older, so the numbered d
 
 **Not included:** data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened.
 
-**Nothing is saved.** Everything is in memory: tabs, mod state, cookies and logins. Quitting gives you a clean start. The only files the MVP reads are the mods themselves.
+**Nothing is saved.** Everything is in memory: tabs, mod state, cookies and logins. Quitting gives you a clean start. The only files the MVP reads are the mods themselves, and the only ones it writes are types and guides for agents.
 
 ## The stages
 
@@ -122,18 +122,18 @@ The store is a list in Rust, held in memory. It is the only place that knows whi
 
 ```mermaid
 flowchart LR
-    mod["A mod or shortcut: tabs.show(12)"] --> store["Tab store: update the tab"]
+    mod["A mod or shortcut: showTab(12)"] --> store["Tab store: update the tab"]
     webkit["WebKit: the title changed"] --> store
     store -->|"only if something really changed"| pub["publish(tab:12)"]
     pub --> views["Views redraw and read the tabs again"]
 ```
 
 - This is the same reactivity system that settings and data mods will use later. Tabs are its first user.
-- `useTabs()` returns the tabs at once, with no `loading` status, because they are already in memory.
+- `getOpenTabs()` returns the tabs at once, with no `loading` status, because they are already in memory.
 - Live pages are kept separately, matched by tab ID. Mods get plain data, never the page.
 - Tabs are in Rust rather than a data mod because WebKit needs an immediate answer when a site opens a new window, and because a broken mod must not lose your tabs.
 
-**Does this need storage first?** No. The MVP saves nothing, so the list in memory is enough. When SQLite comes later, the store will load tabs at startup and save after each change. `useTabs()` and every mod stay the same.
+**Does this need storage first?** No. The MVP saves nothing, so the list in memory is enough. When SQLite comes later, the store will load tabs at startup and save after each change. `getOpenTabs()` and every mod stay the same.
 
 **Done when**
 - You can switch between five real sites without any of them reloading, and closing one shows another.
@@ -143,23 +143,38 @@ flowchart LR
 
 **Read first:** [Mod language](06-mod-language.md), [UI](05-ui.md), [Reactivity](09-reactivity.md), [mod runtime research](research/mod-runtime.md)
 
-**Build**
-- Run gpui-shell inside our window.
-- `core/tabs`: `useTabs()`, `useActiveTab()` and the `tabs` operations.
-- A first `vertical-tabs` mod in the left panel, listing tab titles. Click to switch.
+**Build**, in this order
+
+1. **Find mods.** Look in `~/.config/change-browse/mods/`, then in the shipped mods. `--config <folder>` uses another setup folder. Each mod has a small `mod.json`: `type`, `entry` and `core`.
+2. **One identity per mod.** Each mod has its own gpui-shell policy, with files, network and programs off, and its own copy of `core/tabs`. That tells us which mod is calling.
+3. **`core/tabs`**, with its types. The functions are the ones marked MVP in [Tabs](03-tabs.md#functions).
+4. **Redrawing.** When something changes, refresh every mod, at most once per frame.
+5. **The `vertical-tabs` mod**, replacing the Rust tab list. Click a title to switch. Shortcuts and the test menu stay in Rust until stage 7.
+6. **Failures.** Show the error in the mod's place. If your copy of a mod can't load, use the shipped one and say so.
+7. **Types.** Turn off gpui-shell's editor files. At each start, write `types/` and `jsconfig.json` to the setup folder, and a `.gitignore` for them if there isn't one.
 
 ```js
+import { View, div } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { getOpenTabs, showTab } from "core/tabs";
+
 export default class VerticalTabs extends View {
   render(cx) {
-    return v_flex().gap(4).children(useTabs().map((t) =>
-      div().id(t.id).child(t.title).on_click(() => tabs.show(t.id))));
+    return v_flex().gap(4).children(getOpenTabs().map((tab) =>
+      div().id(tab.id).child(tab.title).on_click(() => showTab(tab.id))));
   }
 }
 ```
 
-**Done when** titles update by themselves as pages load, and clicking a title switches the page.
+**Done when**
+- Titles update by themselves as pages load, and clicking a title switches the page.
+- 100 changes at once cause one redraw, and setting the same title again causes none.
+- Changing a tab while drawing gives an error with file and line.
+- A syntax error, a bad import and an error in `render` each leave the page usable, and the error names the mod.
+- Your copy of `vertical-tabs` is used instead of the shipped one.
+- The tests for tabs, focus and shortcuts still pass.
 
-**Watch for:** the cost of redrawing while pages load. Write down the time per redraw with 5 and with 50 tabs.
+**Known limits:** an endless loop while drawing freezes the window for up to 2 seconds. Stage 6 shortens that. Saving a mod's file does nothing until stage 6.
 
 ### Stage 5: mods inside mods (M)
 
@@ -221,7 +236,7 @@ export default class Window extends View {
 
 **Build**
 - A short `AGENTS.md`: what each mod does, the `core` functions, and how to check a change.
-- Type files for editors and agents.
+- `browser fork`, and a menu item that opens the setup folder.
 
 **Then ask Claude Code, with no changes to Rust allowed:**
 
@@ -246,10 +261,11 @@ export default class Window extends View {
 
 ## After the MVP
 
-1. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
-2. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods.
-3. **`organizer`**, so order and folders are kept.
-4. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
-5. Dragging, then horizontal tabs.
+1. **Basic sharing:** `browser add`, and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
+2. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
+3. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods.
+4. **`organizer`**, so order and folders are kept.
+5. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
+6. Dragging, then horizontal tabs.
 
 Then continue with the [roadmap](08-roadmap.md).

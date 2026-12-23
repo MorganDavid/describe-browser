@@ -8,15 +8,16 @@ Mods are written in **plain JavaScript using gpui-shell's own style**, the same 
 
 ```js
 // mods/vertical-tabs/main.js
-import { View, v_flex, h_flex, text, svg } from "gpui-kit";
-import { useTabs, tabs } from "core/tabs";
+import { View, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { getOpenTabs, showTab } from "core/tabs";
 import { useDatamod } from "core/data";
 
 export default class VerticalTabs extends View {
   render(cx) {
     const { list } = this.props;
     const { data } = useDatamod("organizer").items({ list });
-    const open = new Map(useTabs().map((t) => [t.id, t]));
+    const open = new Map(getOpenTabs().map((t) => [t.id, t]));
 
     return v_flex().gap(4).children((data ?? []).map((item) =>
       item.type === "folder"
@@ -27,15 +28,15 @@ export default class VerticalTabs extends View {
   tab(tab) {
     if (!tab) return null;                      // just closed
     return h_flex().id(tab.id).p(6).gap(6)
-      .child(text(tab.content.title))
-      .when(!viewedToday(tab), (row) => row.child(text("★")))
-      .on_click(() => tabs.show(tab.id));
+      .child(tab.title)
+      .when(!viewedToday(tab), (row) => row.child("★"))
+      .on_click(() => showTab(tab.id));
   }
 
   folder(folder) {
     return h_flex().id(folder.id).p(6).gap(6)
       .child(svg("mods/vertical-tabs/folder.svg"))
-      .child(text(folder.name));
+      .child(folder.name);
   }
 }
 
@@ -45,7 +46,7 @@ const viewedToday = (tab) =>
 
 It can look like Rust because gpui-shell copies GPUI's names, such as `v_flex()` and `.on_click()`. It is ordinary JavaScript: the calls record a description, and Rust draws it.
 
-The examples in this plan show the intended shape. `core/…` modules don't exist yet, and exact gpui-shell names should be checked against its type file.
+The examples in this plan show the intended shape. Check exact gpui-shell names against its type file.
 
 ### Why not TSX?
 
@@ -58,7 +59,7 @@ The examples in this plan show the intended shape. `core/…` modules don't exis
 
 TSX would be a convenience, not an ability: it would end up making the same calls. It can be added later without breaking existing mods. Do that only if agents clearly struggle.
 
-Types still help. Mods are `.js`, with `.d.ts` files beside them for editors, agents and `check`.
+Types still help. Mods are `.js`. The app writes one set of `.d.ts` files to `types/` in your setup folder at each start, for editors, agents and `check`. gpui-shell would otherwise write a copy into every mod's folder, so we turn that off.
 
 ## What we reuse and what we add
 
@@ -102,7 +103,6 @@ A view mod's `mod.json`:
 
 ```json
 {
-  "id": "vertical-tabs",
   "type": "view",
   "version": "1.0.0",
   "core": "1",
@@ -112,6 +112,8 @@ A view mod's `mod.json`:
   "permissions": ["tabs.read", "tabs.control"]
 }
 ```
+
+**The folder name is the mod's ID**, so `mod.json` doesn't repeat it. `mods/vertical-tabs/` is always `vertical-tabs`.
 
 A data mod's is in [Storage and data mods](04-storage-and-data-mods.md#writing-a-data-mod). The core reads `mod.json` without running the mod, so it knows every command, dependency and permission in advance.
 
@@ -126,10 +128,17 @@ A data mod's is in [Storage and data mods](04-storage-and-data-mods.md#writing-a
 | `core/data` | `useDatamod`, `useDatamods`, `datamod` | View mods |
 | `core/data` | `dataMod`, `openDb` | Data mods |
 | `core/tabs`, `core/pages`, `core/storage`, `core/system` | The core's abilities, listed below | Both |
-| `lib/<name>` | Shared helpers with no data of their own | Both |
 | `./file.js` | The mod's own files | Both |
 
-Importing something meant for the other kind of mod is an error with an explanation. Changing a `lib` reloads the mods that use it.
+**Why imports, not arguments to `render`?** Helper methods and other files can use them directly, editors know their types, and a misspelled name fails when the mod loads. Each mod still gets its own `core/…` modules, so the core decides what it can do and can supply fakes for `check`.
+
+The core exports plain functions with names that make sense alone, such as `showTab(id)`.
+
+Importing something meant for the other kind of mod is an error with an explanation.
+
+Mods can't import each other's files, and there is no shared helper folder. Every mod works by itself, so it can be shared by itself. Two mods that need the same helper each keep a copy.
+
+Later, the browser may ship its own helpers as `lib/<name>`. Mods could import them but never add to them, so sharing would still work. Add one only when several mods need the same helper.
 
 ### Everything the core offers
 
@@ -220,17 +229,38 @@ Reloading a data mod never reloads its views, because they hold only data, not i
 | Too much memory | The JavaScript engine restarts. Tabs, pages and stored data are unaffected; state on `this` is lost. |
 | Engine crash | Recovery screen after repeated crashes |
 
+The published gpui-shell allows 2 seconds to draw and 5 for an event. Shorter limits need our patched copy.
+
 Starting limits, based on Herdr's: 50 ms to draw, 500 ms for an event, 256 MiB for all mods together.
 
-All mods share **one JavaScript engine**, so one mod can slow the others. Since only plain data passes between mods, moving to separate engines later wouldn't change how mods are written, except for `lib`.
+All mods share **one JavaScript engine**, so one mod can slow the others. Since only plain data passes between mods, moving to separate engines later wouldn't change how mods are written.
 
 ## Customising a shipped mod
 
-1. The agent runs `browser fork vertical-tabs`, which copies it to your mods folder with the same ID.
+1. The agent runs `browser fork vertical-tabs`, which copies it to your mods folder under the same name.
 2. Your copy is used from then on.
 3. If we later update the original, the browser tells you. The agent can merge the update because the version you started from is kept.
 
 Your copies are never overwritten.
+
+## Sharing mods
+
+This comes [just after the MVP](10-mvp.md#after-the-mvp). Sharing uses Git; there is no store or registry.
+
+| To share | Do this | Others use it with |
+|---|---|---|
+| Your whole setup | Push `~/.config/change-browse/` | `change-browse --config <folder>`, which leaves their own setup alone |
+| One mod, in its own repository | Push the mod's folder | `browser add alice/fancy-tabs` |
+| One mod from a setup | Nothing more | `browser add alice/my-setup/mods/vertical-tabs` |
+
+`browser add`:
+
+- Copies the files into your mods folder. They are yours to edit, and your setup still works if the original disappears.
+- Records the repository and commit, so updates can be merged later. Nothing updates by itself.
+- Shows the mod's permissions and asks before adding it.
+- Refuses to replace a mod you already have.
+
+Mods are trusted code, so only add them from people you trust.
 
 ## Tools for the agent
 
@@ -239,6 +269,7 @@ Your copies are never overwritten.
 | `browser check [mod]` | Loading, one draw or one run of each query with sample data, types, migrations on a copy of your data |
 | `browser shot [file]` | Picture of the window |
 | `browser fork <mod>` | Make an editable copy |
+| `browser add <repository>` | Copy in someone else's mod |
 | `browser do <command>` | Run any command |
 | `browser data <mod>` | List a data mod's queries and actions, and who uses them |
 | `browser why <mod>` | What made a view redraw |
@@ -278,4 +309,6 @@ This makes mistakes visible and gives you something to review. As explained in [
 | MOD-12 | `check` gives a clear pass or fail in under 5 seconds | Should |
 | MOD-13 | Updates to a shipped mod can be merged into your copy | Should |
 | MOD-14 | TSX | Later, if agents need it |
-| MOD-15 | Installing other people's mods safely | Later |
+| MOD-15 | Running mods from people you don't trust safely | Later |
+| MOD-16 | A setup or a single mod can be shared through Git | Should, just after the MVP |
+| MOD-17 | Every mod works without files from outside its own folder | Must |

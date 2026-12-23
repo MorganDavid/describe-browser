@@ -25,10 +25,11 @@ A fact belongs here if a mod could not work it out later.
 
 ```ts
 interface Tab {
-  id: TabId;                 // permanent, the same after restart and reopen
+  id: string;                // permanent, the same after restart and reopen
+  type: "web" | "mod";
+  title: string;
   profile: ProfileId;        // cannot change
   private: boolean;
-  content: TabContent;
 
   openedAt: number;
   openedBy: "user" | "page" | "mod" | "external" | "duplicate";
@@ -40,32 +41,52 @@ interface Tab {
   audible?: boolean;         // missing when the engine can't tell
   muted?: boolean;
   capturing: ("camera" | "microphone" | "screen")[];
-}
 
-type TabContent =
-  | { type: "web"; url: string; title: string; icon?: IconRef;
-      canGoBack: boolean; canGoForward: boolean }
-  | { type: "mod"; mod: ModId; view: string; props: Json; title: string };
+  // Only when type is "web"
+  url?: string;
+  icon?: IconRef;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+
+  // Only when type is "mod"
+  mod?: ModId;
+  view?: string;
+  props?: Json;
+}
 ```
+
+The MVP has `id`, `title`, `url`, `live`, `openedAt` and `lastViewedAt`. Times are milliseconds, as in JavaScript's `Date.now()`.
 
 `lastViewedAt` is updated when a tab becomes visible **and** when it stops being visible. Otherwise a tab you watched for three hours would look three hours old.
 
-`content` can be a web page or a mod's view, so history or settings can open as ordinary tabs. A terminal could become a third type later.
+A tab can hold a web page or a mod's view, so history or settings can open as ordinary tabs. A terminal could become a third type later.
 
-## Operations
+## Functions
+
+All of these are plain functions from `core/tabs`. Functions marked **MVP** are built in stage 4.
 
 ```ts
-tabs.open({ content, background?, openerId?, profile? })
-tabs.close(ids)            // one undo for the whole batch
-tabs.reopen(id)
-tabs.duplicate(id)
-tabs.navigate(id, url);  tabs.back(id);  tabs.forward(id);  tabs.reload(id)
-tabs.show(id, pane?)
-tabs.sleep(id);  tabs.mute(id, on)
-tabs.forget(ids)           // permanently remove from the closed list
+// Read: from anywhere. While drawing, the view also follows what it read.
+getOpenTabs()              // MVP
+getShownTab()              // MVP: nothing if no tab is open
+getTab(id);  getClosedTabs()
 
-useTab(id);  useTabs(filter?);  useClosedTabs()
+// Change: from clicks, commands and events. Refused while drawing.
+openTab(url, { background?, openerId?, profile? })       // MVP: openTab(url)
+showTab(id, pane?)                                       // MVP: showTab(id)
+closeTab(id)                                             // MVP
+navigateTab(id, url);  reloadTab(id)                     // MVP
+goBackInTab(id);  goForwardInTab(id)                     // MVP
+openModInTab(mod, { view?, props? })
+closeTabs(ids)             // one undo for the whole batch
+reopenTab(id);  duplicateTab(id)
+putTabToSleep(id);  setTabMuted(id, on)
+forgetClosedTabs(ids)      // permanently remove from the closed list
 ```
+
+**A change happens just after the click or event that asked for it finishes**, because it needs the window. Reading tabs later in the same click still shows the old state. An ID for a tab that has gone does nothing.
+
+There is one way to read tabs, so nothing here starts with `use`: the same function works in `render()` and in a click.
 
 There is **no** `move`, `pin`, `group` or `nextTab`. "Next" depends on the list you are looking at, so it is a mod command.
 
@@ -76,14 +97,15 @@ A pane is a place that shows one tab. The core records which panes exist and wha
 ```ts
 interface Pane { id: PaneId; window: WindowId; tabId?: TabId }
 
-panes.create({ window, tabId? });  panes.close(id);  panes.focus(id)
-usePanes(window);  usePane(id);  useActivePane(window)
+getPanes(window);  getPane(id);  getActivePane(window)
+createPane({ window, tabId? });  closePane(id);  focusPane(id)
 ```
 
 - Every window starts with one pane. IDs are unique across windows.
-- The **active pane** is the last one focused in its window, by a click, a shortcut or `panes.focus`.
-- `tabs.show(id)` uses the active pane. If the tab is already visible in that window, that pane is focused instead.
-- `tabs.show(id, pane)` moves the tab there. The pane it left asks `pane.next` what to show.
+- The **active pane** is the last one focused in its window, by a click, a shortcut or `focusPane`.
+- The **shown tab** is the one in the active pane.
+- `showTab(id)` uses the active pane. If the tab is already visible in that window, that pane is focused instead.
+- `showTab(id, pane)` moves the tab there. The pane it left asks `pane.next` what to show.
 - Closing a pane never closes its tab.
 - Not drawing a pane hides its page. It isn't closed or reloaded.
 
@@ -131,8 +153,8 @@ This isn't the fixed `match`/`put` format we rejected. It is normal code in a re
 ## Attaching data to a tab
 
 ```js
-const note = useTabData(tab.id, "note", "");   // while drawing: read and follow
-tabs.setData(tab.id, "note", "read later");    // in a click: change
+const note = getTabData(tab.id, "note", "");   // read, from anywhere
+setTabData(tab.id, "note", "read later");      // in a click: change
 ```
 
 Each mod has a private space on every tab, up to 64 KiB.
@@ -147,7 +169,7 @@ Each mod has a private space on every tab, up to 64 KiB.
 
 ### Private tabs
 
-Mods need the `tabs.private` permission to see private tabs. Without it, `useTabs()` leaves them out and no events arrive. The shipped organizer and tab views have it, because otherwise private tabs would be invisible. The organizer keeps their positions in tab data, which stays in memory, never in its database.
+Mods need the `tabs.private` permission to see private tabs. Without it, `getOpenTabs()` leaves them out and no events arrive. The shipped organizer and tab views have it, because otherwise private tabs would be invisible. The organizer keeps their positions in tab data, which stays in memory, never in its database.
 
 ## Closing and restoring
 

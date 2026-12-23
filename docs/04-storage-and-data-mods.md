@@ -4,6 +4,8 @@ This document covers where data lives and how a mod offers it to others. How cha
 
 Evidence: [research/tabs-data.md](research/tabs-data.md).
 
+> **The names here are not final.** Rust can give mods only plain functions and elements, not objects such as `kv`, `db` or `datamod("bookmarks")`. Before building this, choose between plain functions, as in [`core/tabs`](03-tabs.md#functions), and a small JavaScript layer. Also review whether `use…` is still needed.
+
 ## Two kinds of mod
 
 | | **Data mod** | **View mod** |
@@ -50,7 +52,7 @@ Rule 3 means data mods can't depend on each other in a loop, so there is no load
 | Need | How |
 |---|---|
 | Show bookmarks with their last visit | The view reads `bookmarks` and `history` and joins them |
-| Two views need the same join | Both import a shared helper from `lib/` |
+| Two views need the same join | Each keeps its own copy of the helper, so each can be shared by itself |
 | Archive old tabs, but not pinned ones | Add it to `organizer`, which already knows what is pinned |
 | A mod that truly needs both | Make one data mod that owns both |
 
@@ -97,9 +99,10 @@ Any data mod with a `suggest` query is included, so a new mod joins in without t
 
 ## Writing a data mod
 
+This is `mods/bookmarks/mod.json`. The folder name is the mod's ID.
+
 ```json
 {
-  "id": "bookmarks",
   "type": "data",
   "version": "1.0.0",
   "core": "1",
@@ -174,10 +177,10 @@ Only plain data crosses between mods: text, numbers, lists and objects, never fu
 
 ## Replacing a data mod
 
-Views name `"bookmarks"`, not a folder. Another mod can offer the same name:
+Views name `"bookmarks"`, not a folder. Another mod, here `mods/my-bookmarks/`, can offer the same name in its `mod.json`:
 
 ```json
-{ "id": "my-bookmarks", "type": "data", "provides": "bookmarks", "api": 1 }
+{ "type": "data", "provides": "bookmarks", "api": 1 }
 ```
 
 | Case | What happens |

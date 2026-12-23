@@ -2,7 +2,7 @@
 
 A macOS browser where everything you see is a mod. You ask an AI agent for a change, it edits a mod, and the window updates.
 
-**Status (2026-12-12): plan only.** Nothing has been built or run. The plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-12): stages 0 to 3 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, all in Rust. Mods come next, in stage 4. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## The idea in one picture
 
@@ -70,7 +70,7 @@ Otherwise, it is a mod.
 9. [Reactivity](docs/09-reactivity.md): how a change anywhere reaches the screen
 10. [MVP build plan](docs/10-mvp.md): what to build first, in stages
 
-Short on time? Read 1, 9 and 10.
+Short on time? Read 1, 9 and 10. For the code as it is built, see the [black box map](docs/architecture.html).
 
 The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**. The research notes are kept as written. In particular, they discuss TSX, hooks and `bookmarks@1` interfaces, which we have since dropped, and one wrongly says long-list rows can't have click handlers.
 
