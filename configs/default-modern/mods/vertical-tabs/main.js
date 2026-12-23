@@ -8,11 +8,12 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import {
+  ContextMenu,
   renderBackAndForwardButtons,
   renderDownloadsButton,
   renderReloadButton,
   renderWindowDragArea,
-  RightClickMenu,
+  renderWithRightClickMenu,
 } from "core/component-library";
 import { readFromDataMod } from "core/data";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
@@ -70,7 +71,7 @@ export default class VerticalTabs extends View {
     this.middlePressed = null;
     /** Where it would go. @type {import("./dropping.js").Target | null} */
     this.target = null;
-    this.rightClickMenu = new RightClickMenu();
+    this.contextMenu = new ContextMenu();
     this.renamed = null; // The ID of a folder.
     this.nameField = TextFieldState.new("Name of the folder");
     this.nameField.on("submit", (event, cx) => this.finishRenaming(cx));
@@ -273,7 +274,7 @@ export default class VerticalTabs extends View {
         }))
       .on_mouse_down("right", (event, cx) => this.letGo(cx))
       .child(this.renderWithMenu(item, canArrange, this.renderContent(item, part, content)))
-      .when(this.rightClickMenu.isOpenFor(item.id), (place) =>
+      .when(this.contextMenu.isOpenFor(item.id), (place) =>
         place.child(this.renderMenuMark(item)))
       .when(part === "before", (place) => place.child(renderBefore()))
       .when(part === "after", (place) => place.child(renderAfter()));
@@ -283,7 +284,7 @@ export default class VerticalTabs extends View {
     const theme = getTheme();
     if (part === "inside") return content.bg(theme.accent);
     // A soft tint of the focus colour, while the item's menu is open. Its ring is drawn over it.
-    if (this.rightClickMenu.isOpenFor(item.id)) return content.bg(mix(theme.ring, theme.background, 0.1));
+    if (this.contextMenu.isOpenFor(item.id)) return content.bg(mix(theme.ring, theme.background, 0.1));
     return content;
   }
 
@@ -301,7 +302,7 @@ export default class VerticalTabs extends View {
     if (this.renamed === item.id) return content;
     const width = this.measureMenu();
     const left = (this.width - width) / 2 - this.findDistanceFromLeft(item);
-    return this.rightClickMenu.renderAround(item.id, content, () =>
+    return renderWithRightClickMenu(this.contextMenu, item.id, content, () =>
       item.type === "folder" ? this.listFolderChoices(item) : this.listTabChoices(item, canArrange),
     { width, left });
   }

@@ -2042,7 +2042,7 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_right_click_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
+fn a_context_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let tab = setup.web.open_tabs()[0];
     let row = point(px(60.), px(middle_of_row(0)));
@@ -2082,6 +2082,13 @@ fn a_right_click_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
     choose_with("down escape", cx);
     press_keys("enter", cx);
     assert_eq!(reloads(&setup), 4);
+
+    // A button opens one too.
+    let shown = setup.find_shown_tab(cx).unwrap();
+    let calls = setup.web.calls(shown).len();
+    click_in("panel component-library-panel", 234., 24., cx);
+    press_keys("down enter", cx);
+    assert_eq!(setup.web.calls(shown)[calls..], ["reload"]);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

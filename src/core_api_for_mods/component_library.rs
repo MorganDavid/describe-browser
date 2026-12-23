@@ -19,6 +19,10 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
             include_str!("../../component-library/back-and-forward-buttons.js"),
         ),
         (
+            "context-menu.js",
+            include_str!("../../component-library/context-menu.js"),
+        ),
+        (
             "downloads-button.js",
             include_str!("../../component-library/downloads-button.js"),
         ),
@@ -29,10 +33,6 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
         (
             "reload-button.js",
             include_str!("../../component-library/reload-button.js"),
-        ),
-        (
-            "right-click-menu.js",
-            include_str!("../../component-library/right-click-menu.js"),
         ),
         (
             "window-drag-area.js",
