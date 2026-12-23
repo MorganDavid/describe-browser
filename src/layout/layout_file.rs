@@ -223,6 +223,15 @@ impl LayoutTree {
         path.is_some()
     }
 
+    /// Hides the panel with this mod. Returns whether there is one that doesn't float.
+    pub fn hide_docked_panel(&mut self, mod_id: &str) -> bool {
+        let path = self.find_path_to_docked_panel(mod_id);
+        if let Some(&panel) = path.as_ref().and_then(|path| path.last()) {
+            self.entries[panel].hidden = true;
+        }
+        path.is_some()
+    }
+
     fn show_entries(&mut self, entries: &[EntryIndex]) {
         for &entry in entries {
             self.entries[entry].hidden = false;

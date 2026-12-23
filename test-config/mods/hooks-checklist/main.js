@@ -237,6 +237,18 @@ const STEPS = [
     expected: "The page grows to the top. Then the address bar is back, and you can type in it at once.",
   },
   {
+    id: "a_mod_runs_any_action",
+    title: "Let a mod run any action",
+    todo: "Press “All mods” at the right, and then Escape. Press “Zoom in”, and then Cmd+0. Press “Hide this”, and then choose “Show the Action Buttons” in the menu Mods, twice.",
+    expected: "The list of mods opens. The page grows. The buttons go away, come back, and stay.",
+  },
+  {
+    id: "a_mod_in_a_loop_is_stopped",
+    title: "Stop a mod in a loop",
+    todo: "Press “Loop” at the right. Then press “Zoom in”.",
+    expected: "The window says: loop detected: run-actions-panel is behaving badly and keeps repeating calls. Everything still works, also that panel.",
+  },
+  {
     id: "download_a_file",
     title: "Download a file",
     todo: "On the test page, click “Download a file”, twice. Then open any project on github.com, press “Code” and then “Download ZIP”.",

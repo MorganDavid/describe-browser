@@ -8,6 +8,7 @@
     { "size": 420, "column": [
       { "mod": "theme-toggle-panel", "size": 48 },
       { "mod": "page-text-panel", "size": 48 },
+      { "mod": "run-actions-panel", "size": 48 },
       { "mod": "checklist-panel" },
       { "mod": "hook-log-panel", "size": 240 }
     ] }
@@ -29,7 +30,8 @@
     "mods": [
       { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" },
       { "title": "Show the Search Box…", "action": "pretend-search-box.openFloatingPanel" },
-      { "title": "Show the Theme Switch…", "action": "theme-toggle-panel.openFloatingPanel" }
+      { "title": "Show the Theme Switch…", "action": "theme-toggle-panel.openFloatingPanel" },
+      { "title": "Show the Action Buttons", "action": "run-actions-panel.showPanel" }
     ]
   }
 }

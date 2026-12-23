@@ -1,10 +1,10 @@
 //! Every action there is, by its name: what the browser, data mods and view mods can do
-//! when you ask for it. It knows whether an action needs arguments, and who runs it. It
-//! knows no keys. See docs/15-shortcuts-plan.md.
+//! when you or a view mod ask for it. It knows whether an action needs arguments, and who
+//! runs it. It knows no keys. See docs/15-shortcuts-plan.md.
 
 use crate::{
     browser::{Browser, ZoomChange},
-    causes::Cause,
+    causes::{Asker, Cause},
     data_mods::DataMods,
     layout::WindowLayout,
     mod_finder::{ModFinder, ModKind, NAME_OF_THE_BROWSER},
@@ -14,35 +14,41 @@ use crate::{
 use futures::channel::oneshot;
 use gpui::{AnyWindowHandle, App, Context, Entity, Task, Window};
 use serde_json::Value;
-use std::{fmt, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    fmt,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 /// What the browser can do without any mod, so that you can always close a tab and go
 /// back. Each is about the tab on screen, and does nothing without one.
 const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 7] = [
-    ("closeShownTab", |browser, tab, window, cx| {
-        browser.close(tab, Cause::browser(), window, cx);
+    ("closeShownTab", |browser, tab, cause, window, cx| {
+        browser.close(tab, cause, window, cx);
         Ok(())
     }),
-    ("goBack", |browser, tab, _, cx| {
-        browser.back(tab, Cause::browser(), cx);
+    ("goBack", |browser, tab, cause, _, cx| {
+        browser.back(tab, cause, cx);
         Ok(())
     }),
-    ("goForward", |browser, tab, _, cx| {
-        browser.forward(tab, Cause::browser(), cx);
+    ("goForward", |browser, tab, cause, _, cx| {
+        browser.forward(tab, cause, cx);
         Ok(())
     }),
-    ("reloadPage", |browser, tab, window, cx| {
-        browser.reload(tab, Cause::browser(), window, cx)
+    ("reloadPage", |browser, tab, cause, window, cx| {
+        browser.reload(tab, cause, window, cx)
     }),
-    ("zoomIn", |browser, tab, _, _| {
+    ("zoomIn", |browser, tab, _, _, _| {
         browser.zoom(tab, ZoomChange::In);
         Ok(())
     }),
-    ("zoomOut", |browser, tab, _, _| {
+    ("zoomOut", |browser, tab, _, _, _| {
         browser.zoom(tab, ZoomChange::Out);
         Ok(())
     }),
-    ("resetZoom", |browser, tab, _, _| {
+    ("resetZoom", |browser, tab, _, _, _| {
         browser.zoom(tab, ZoomChange::Reset);
         Ok(())
     }),
@@ -50,12 +56,27 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 7] = [
 
 /// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
 /// can't have it itself, because its own run only while it is on screen.
-pub const OPEN_FLOATING_PANEL: &str = "openFloatingPanel";
-/// The browser gives this one to every view mod in a row or column in `layout.json`, for the
+const OPEN_FLOATING_PANEL: &str = "openFloatingPanel";
+/// The browser gives these to every view mod in a row or column in `layout.json`, for the
 /// same reason.
-pub const SHOW_OR_HIDE_PANEL: &str = "showOrHidePanel";
+const ACTIONS_OF_DOCKED_PANELS: [(&str, ActOnDockedPanel); 3] = [
+    ("showOrHidePanel", WindowLayout::show_or_hide_docked_panel),
+    ("showPanel", WindowLayout::show_docked_panel),
+    ("hidePanel", WindowLayout::hide_docked_panel),
+];
 
-type ActOnTab = fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) -> anyhow::Result<()>;
+/// A mod that asks for more than this in [`TIME_FOR_MOST_ACTIONS`] is in a loop. View mods
+/// can run each other's actions, so nothing else would end one.
+const MOST_ACTIONS_OF_ONE_MOD: usize = 100;
+const TIME_FOR_MOST_ACTIONS: Duration = Duration::from_secs(1);
+/// The mod comes between these two.
+const LOOP_DETECTED: &str = "loop detected: ";
+const REPEATS_CALLS: &str = " is behaving badly and keeps repeating calls";
+
+type ActOnTab =
+    fn(&mut Browser, TabId, Cause, &mut Window, &mut Context<Browser>) -> anyhow::Result<()>;
+/// Returns whether the mod has a docked panel.
+type ActOnDockedPanel = fn(&mut WindowLayout, &str, &mut Context<WindowLayout>) -> bool;
 
 /// How a mod describes one of its actions.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,7 +106,8 @@ enum FoundAction {
 }
 
 pub type LaterOutcome = Task<Outcome>;
-type Outcome = Result<(), WhyItDidNotRun>;
+/// With what an action of a data mod returned, and `Null` for any other.
+type Outcome = Result<Value, WhyItDidNotRun>;
 
 /// Its text is a whole sentence.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +134,12 @@ impl fmt::Display for WhyItDidNotRun {
     }
 }
 
+/// How many actions a mod has asked for since `since`.
+struct AskedLately {
+    since: Instant,
+    count: usize,
+}
+
 #[derive(Clone)]
 pub struct Actions {
     browser: Entity<Browser>,
@@ -120,6 +148,8 @@ pub struct Actions {
     window_layout: Entity<WindowLayout>,
     mod_finder: ModFinder,
     window: AnyWindowHandle,
+    /// By the ID of the mod that asked.
+    asked_lately: Rc<RefCell<BTreeMap<Rc<str>, AskedLately>>>,
 }
 
 impl Actions {
@@ -138,6 +168,7 @@ impl Actions {
             window_layout,
             mod_finder,
             window,
+            asked_lately: Rc::default(),
         }
     }
 
@@ -178,7 +209,7 @@ impl Actions {
                 needs_arguments: false,
             });
         }
-        if action == SHOW_OR_HIDE_PANEL {
+        if find_action_of_docked_panel(action).is_some() {
             let layout = self.window_layout.read(cx);
             if layout.has_docked_panel(mod_id) {
                 return Ok(FoundAction::Exists {
@@ -186,7 +217,7 @@ impl Actions {
                 });
             }
             if layout.can_float(mod_id) {
-                return Err(say_it_only_floats(mod_id));
+                return Err(say_it_only_floats(mod_id, action));
             }
         }
         let offered = match is_data_mod {
@@ -202,8 +233,9 @@ impl Actions {
                 })
             }
         };
-        let kind = self.find_kind(mod_id);
-        if action == OPEN_FLOATING_PANEL && kind == Some(ModKind::View) {
+        // It reads a file, so only if there is something to explain.
+        let find_kind = || self.find_kind(mod_id);
+        if action == OPEN_FLOATING_PANEL && find_kind() == Some(ModKind::View) {
             return Err(say_it_does_not_float(mod_id));
         }
         if let Some(offered) = offered {
@@ -224,7 +256,7 @@ impl Actions {
                 installed.join(", ")
             ));
         }
-        match kind {
+        match find_kind() {
             Some(ModKind::Site) => Err(format!(
                 "\"{mod_id}\" is a site mod, and those have no actions"
             )),
@@ -238,8 +270,16 @@ impl Actions {
     }
 
     /// Runs an action just after what happens now, because that is using the window. Keep
-    /// what this returns, or detach it.
-    pub fn run_action(&self, runs: ActionToRun, cx: &mut App) -> LaterOutcome {
+    /// what this returns, or detach it. `cause` says who asks. A mod is refused if it seems
+    /// to be in a loop, and hears at once if there is no such action.
+    pub fn run_action(&self, runs: ActionToRun, cause: Cause, cx: &mut App) -> LaterOutcome {
+        if let Asker::Mod(asking_mod) = &cause.asker {
+            let may_run = self.count_action_of_mod(asking_mod, cx.background_executor().now());
+            let found = may_run.and_then(|()| self.find_action(&runs.action, cx));
+            if let Err(error) = found {
+                return Task::ready(Err(WhyItDidNotRun::Failed(error)));
+            }
+        }
         let (sender, outcome) = oneshot::channel();
         let ActionToRun {
             action: name,
@@ -252,11 +292,17 @@ impl Actions {
             // Fails only if the window has closed.
             window
                 .update(cx, |_, window, cx| {
-                    // Whatever it does should be about the tab that is really next.
-                    this.browser.update(cx, |browser, cx| {
-                        browser.stop_waiting_for_next_tab(window, cx);
-                    });
-                    this.pass_on(&name, arguments, sender, window, cx);
+                    // Whatever you ask for should be about the tab that is really next. A mod
+                    // may ask at any time, so only what is about the tab on screen matters.
+                    let is_from_mod = matches!(cause.asker, Asker::Mod(_));
+                    let is_about_shown_tab =
+                        split_name(&name).is_ok_and(|(owner, _)| owner == NAME_OF_THE_BROWSER);
+                    if !is_from_mod || is_about_shown_tab {
+                        this.browser.update(cx, |browser, cx| {
+                            browser.stop_waiting_for_next_tab(window, cx);
+                        });
+                    }
+                    this.pass_on(&name, arguments, cause, sender, window, cx);
                 })
                 .ok();
         });
@@ -271,10 +317,28 @@ impl Actions {
         })
     }
 
+    fn count_action_of_mod(&self, asking_mod: &Rc<str>, now: Instant) -> Result<(), String> {
+        let mut asked_lately = self.asked_lately.borrow_mut();
+        let new = || AskedLately {
+            since: now,
+            count: 0,
+        };
+        let asked = asked_lately.entry(asking_mod.clone()).or_insert_with(new);
+        if now.duration_since(asked.since) >= TIME_FOR_MOST_ACTIONS {
+            *asked = new();
+        }
+        if asked.count == MOST_ACTIONS_OF_ONE_MOD {
+            return Err(format!("{LOOP_DETECTED}{asking_mod}{REPEATS_CALLS}"));
+        }
+        asked.count += 1;
+        Ok(())
+    }
+
     fn pass_on(
         &self,
         name: &str,
         arguments: Value,
+        cause: Cause,
         sender: oneshot::Sender<Outcome>,
         window: &mut Window,
         cx: &mut App,
@@ -284,7 +348,8 @@ impl Actions {
             sender.send(outcome).ok();
         };
         let is_closed = split_name(name).is_ok_and(|(mod_id, action)| {
-            let is_about_its_panel = [OPEN_FLOATING_PANEL, SHOW_OR_HIDE_PANEL].contains(&action);
+            let is_about_its_panel =
+                action == OPEN_FLOATING_PANEL || find_action_of_docked_panel(action).is_some();
             !is_about_its_panel && !self.bring_on_screen(mod_id, cx) && {
                 let mut panels = self.window_layout.read(cx).panels();
                 panels.any(|panel| panel.mod_id == mod_id)
@@ -296,26 +361,28 @@ impl Actions {
                 mod_id: mod_id.into(),
             }));
         }
-        let tell = move |outcome: Result<(), String>| {
-            tell_outcome(outcome.map_err(WhyItDidNotRun::Failed));
+        let tell_answer = move |answer: Result<Value, String>| {
+            tell_outcome(answer.map_err(WhyItDidNotRun::Failed));
         };
         let (mod_id, action) = match split_name(name) {
             Ok(parts) => parts,
-            Err(error) => return tell(Err(error)),
+            Err(error) => return tell_answer(Err(error)),
         };
+        // Before any mod, so that none can take its place.
         if mod_id == NAME_OF_THE_BROWSER {
-            return tell(self.run_action_of_browser(action, window, cx));
+            let acted = self.run_action_of_browser(action, cause, window, cx);
+            return tell_answer(acted.map(|()| Value::Null));
         }
         let is_data_mod = {
             let mut installed = self.data_mods.read(cx).installed();
             installed.any(|installed| installed == mod_id)
         };
         if is_data_mod {
-            let when_done = move |answer: Result<Value, String>| tell(answer.map(|_| ()));
             return self.data_mods.update(cx, |data_mods, cx| {
-                data_mods.run_action(mod_id, action, arguments, when_done, cx);
+                data_mods.run_action(mod_id, action, arguments, tell_answer, cx);
             });
         }
+        let tell = move |outcome: Result<(), String>| tell_answer(outcome.map(|()| Value::Null));
         if action == OPEN_FLOATING_PANEL {
             let opened = self.window_layout.update(cx, |layout, cx| {
                 layout.open_floating_panel(mod_id, window, cx)
@@ -328,10 +395,10 @@ impl Actions {
         let say_it_is_nowhere = || {
             format!("{name} can't run, because \"{mod_id}\" isn't on screen. Add it to layout.json")
         };
-        if action == SHOW_OR_HIDE_PANEL {
-            let is_there = self.window_layout.update(cx, |layout, cx| {
-                layout.show_or_hide_docked_panel(mod_id, cx)
-            });
+        if let Some(act) = find_action_of_docked_panel(action) {
+            let is_there = self
+                .window_layout
+                .update(cx, |layout, cx| act(layout, mod_id, cx));
             return tell(match is_there {
                 true => Ok(()),
                 false => Err(say_it_is_nowhere()),
@@ -342,7 +409,9 @@ impl Actions {
         };
         let name = name.to_string();
         let when_done = move |answer: Result<(), String>| {
-            tell(answer.map_err(|error| format!("{name} failed: {error}")));
+            tell(answer.map_err(|error| {
+                find_loop_error(&error).unwrap_or_else(|| format!("{name} failed: {error}"))
+            }));
         };
         self.mod_runtime
             .run_action_of_view(&panel, action, arguments, Box::new(when_done), cx);
@@ -351,6 +420,7 @@ impl Actions {
     fn run_action_of_browser(
         &self,
         action: &str,
+        cause: Cause,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(), String> {
@@ -361,7 +431,7 @@ impl Actions {
         };
         let acted = self.browser.update(cx, |browser, cx| {
             let shown = browser.read_tab_store().shown();
-            shown.map_or(Ok(()), |tab| act(browser, tab, window, cx))
+            shown.map_or(Ok(()), |tab| act(browser, tab, cause, window, cx))
         });
         acted.map_err(|error| format!("{NAME_OF_THE_BROWSER}.{action} failed: {error:#}"))
     }
@@ -380,6 +450,29 @@ impl Actions {
         let mut panels = self.window_layout.read(cx).panels_on_screen().into_iter();
         Some(panels.find(|panel| panel.mod_id == mod_id)?.id.clone())
     }
+}
+
+/// The name of each action that a view mod can't have itself, and which mods the browser
+/// gives it to.
+pub fn list_actions_given_to_panels() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let of_docked =
+        ACTIONS_OF_DOCKED_PANELS.map(|(name, _)| (name, "every mod in a row or column"));
+    [(OPEN_FLOATING_PANEL, "every mod in \"floating\"")]
+        .into_iter()
+        .chain(of_docked)
+}
+
+fn find_action_of_docked_panel(action: &str) -> Option<ActOnDockedPanel> {
+    let mut known = ACTIONS_OF_DOCKED_PANELS.into_iter();
+    Some(known.find(|(known, _)| *known == action)?.1)
+}
+
+/// Each action of a loop fails because the one that it ran did. Without this, each would add
+/// its own words, and the window would list them all.
+fn find_loop_error(error: &str) -> Option<String> {
+    let (_, rest) = error.split_once(LOOP_DETECTED)?;
+    let (asking_mod, _) = rest.split_once(REPEATS_CALLS)?;
+    Some(format!("{LOOP_DETECTED}{asking_mod}{REPEATS_CALLS}"))
 }
 
 /// A mod's folder can have a dot in its name, but the name of a function can't.
@@ -401,9 +494,9 @@ fn say_it_does_not_float(mod_id: &str) -> String {
     )
 }
 
-fn say_it_only_floats(mod_id: &str) -> String {
+fn say_it_only_floats(mod_id: &str, action: &str) -> String {
     format!(
-        "\"{mod_id}\" only floats, and {SHOW_OR_HIDE_PANEL} is for a panel in a row or column. Use \
+        "\"{mod_id}\" only floats, and {action} is for a panel in a row or column. Use \
          {mod_id}.{OPEN_FLOATING_PANEL}, or add {{ \"mod\": \"{mod_id}\", \"size\": 240 }} to a row \
          in layout.json"
     )

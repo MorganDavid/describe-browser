@@ -193,6 +193,14 @@ impl WindowLayout {
         is_there
     }
 
+    /// Hides the docked panel with this mod, if it is on screen. Its view is kept, and so is
+    /// its size. Returns whether there is one.
+    pub fn hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
+        let is_there = self.tree.hide_docked_panel(mod_id);
+        self.draw_after_showing_or_hiding(cx);
+        is_there
+    }
+
     fn draw_after_showing_or_hiding(&mut self, cx: &mut Context<Self>) {
         // The line may be beside something else now.
         self.line_drag = None;
@@ -1400,6 +1408,15 @@ mod tests {
         view.update(cx, |view, cx| assert!(view.show_docked_panel("first", cx)));
         cx.run_until_parked();
         assert!(cx.debug_bounds("panel first").is_some());
+        // And hiding a hidden one.
+        for _ in 0..2 {
+            view.update(cx, |view, cx| assert!(view.hide_docked_panel("first", cx)));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("panel first").is_none());
+        }
+        view.update(cx, |view, cx| {
+            assert!(!view.hide_docked_panel("not there", cx));
+        });
     }
 
     #[gpui::test]

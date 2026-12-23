@@ -70,23 +70,10 @@ fn new_core_data() -> HostModule {
 }
 
 fn add_functions_for_view_mods(module: HostModule, caller: &Caller) -> HostModule {
-    module
-        .function("readFromDataMod", {
-            let caller = caller.clone();
-            move |arguments| read_from_data_mod(&caller, arguments)
-        })
-        .async_function("runDataModAction", {
-            let caller = caller.clone();
-            move |arguments| {
-                let answer = run_data_mod_action(&caller, arguments)?;
-                Ok(async move {
-                    // It is dropped without an answer only if the browser is closing.
-                    let answer = answer.await;
-                    let answer = answer.map_err(|_| HostError::new("the browser is closing"))?;
-                    answer.map(to_host_value).map_err(HostError::new)
-                })
-            }
-        })
+    module.function("readFromDataMod", {
+        let caller = caller.clone();
+        move |arguments| read_from_data_mod(&caller, arguments)
+    })
 }
 
 fn add_functions_for_data_mods(module: HostModule, caller: &Caller) -> HostModule {
@@ -253,7 +240,7 @@ fn read_from_data_mod(caller: &Caller, arguments: &HostArguments) -> HostResult 
         ));
     };
     let (data_mod, query) = (arguments.string(0)?, arguments.string(1)?);
-    let given = read_optional_arguments("readFromDataMod", arguments)?;
+    let given = read_optional_arguments("readFromDataMod", arguments, 2)?;
     let reading = with_data_mods(&caller.data_mods, |data_mods, cx| {
         data_mods.read_query(data_mod, query, given, drawing, cx)
     })??;
@@ -277,28 +264,6 @@ fn read_from_data_mod(caller: &Caller, arguments: &HostArguments) -> HostResult 
         None => plain,
     }
     .into())
-}
-
-type Answer = oneshot::Receiver<Result<Value, String>>;
-
-fn run_data_mod_action(caller: &Caller, arguments: &HostArguments) -> Result<Answer, HostError> {
-    caller.refuse_while_only_reading("runDataModAction")?;
-    let (data_mod, action) = (arguments.string(0)?, arguments.string(1)?);
-    let given = read_optional_arguments("runDataModAction", arguments)?;
-    let (sender, answer) = oneshot::channel();
-    let calling_mod = caller.calling_mod.clone();
-    let when_done = move |result: Result<Value, String>| {
-        // Nothing else would say so if the view doesn't catch it.
-        if let Err(error) = &result {
-            calling_mod.report_failure(error.clone());
-        }
-        // Fails if the view has gone, and then nobody is waiting.
-        sender.send(result).ok();
-    };
-    with_data_mods(&caller.data_mods, |data_mods, cx| {
-        data_mods.run_action(data_mod, action, given, when_done, cx);
-    })?;
-    Ok(answer)
 }
 
 /// The functions that hand a data mod its requests. `only_reads_in` belongs to
@@ -437,8 +402,12 @@ fn read_names(names: &HostValue) -> Vec<String> {
 }
 
 /// The third argument, which is one object with a name for each value.
-fn read_optional_arguments(function: &str, arguments: &HostArguments) -> Result<Value, HostError> {
-    match arguments.get(2) {
+pub(super) fn read_optional_arguments(
+    function: &str,
+    arguments: &HostArguments,
+    index: usize,
+) -> Result<Value, HostError> {
+    match arguments.get(index) {
         None | Some(HostValue::Null) => Ok(Value::Null),
         Some(given @ HostValue::Object(_)) => Ok(to_json(given)),
         Some(other) => Err(HostError::new(format!(
@@ -472,7 +441,7 @@ pub(super) fn to_json(value: &HostValue) -> Value {
     }
 }
 
-fn to_host_value(value: impl std::borrow::Borrow<Value>) -> HostValue {
+pub(super) fn to_host_value(value: impl std::borrow::Borrow<Value>) -> HostValue {
     match value.borrow() {
         Value::Null => HostValue::Null,
         Value::Bool(value) => HostValue::Bool(*value),

@@ -3,14 +3,15 @@
 //! docs/architecture.html.
 
 use crate::{
-    actions::Actions,
+    actions::{ActionToRun, Actions, WhyItDidNotRun},
     browser::{Browser, BrowserEvent, PageEvent, WebEngine},
+    causes::Cause,
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
     core_api_for_mods::{
-        core_api_for_mods, let_data_mods_decide, list_highlight_colors, tell_data_mods,
-        tell_data_mods_that_the_browser_started,
+        WhatModsActOn, core_api_for_mods, let_data_mods_decide, list_highlight_colors,
+        tell_data_mods, tell_data_mods_that_the_browser_started,
     },
     data_mods::{DataModNews, DataMods},
     installed_mods::InstalledMods,
@@ -33,7 +34,7 @@ use crate::{
 };
 use anyhow::Result;
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
-use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Window, prelude::*};
+use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Task, Window, prelude::*};
 use std::{
     cell::OnceCell,
     rc::{Rc, Weak},
@@ -166,15 +167,29 @@ pub fn connect_boxes(
         let (theme, installed_mods) = (theme.clone(), installed_mods.clone());
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
     });
-    let core_api = core_api_for_mods(
-        &browser,
-        &data_mods,
+    // The actions box needs the mods, so it comes later than what they can call.
+    let actions_for_mods: Rc<OnceCell<Weak<Actions>>> = Rc::default();
+    let run_action = {
+        let actions = actions_for_mods.clone();
+        Rc::new(move |runs: ActionToRun, cause: Cause, cx: &mut App| {
+            match actions.get().and_then(Weak::upgrade) {
+                Some(actions) => actions.run_action(runs, cause, cx),
+                None => Task::ready(Err(WhyItDidNotRun::Failed(
+                    "no action can run, because the browser is closing".into(),
+                ))),
+            }
+        })
+    };
+    let core_api = core_api_for_mods(WhatModsActOn {
+        browser: &browser,
+        data_mods: &data_mods,
         storage,
-        &theme,
-        &installed_mods,
-        &window_layout,
-        window.window_handle(),
-    );
+        theme: &theme,
+        installed_mods: &installed_mods,
+        window_layout: &window_layout,
+        run_action,
+        window: window.window_handle(),
+    });
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {
         if let ModEvent::Froze {
@@ -234,14 +249,15 @@ pub fn connect_boxes(
     };
     cx.subscribe(&browser, pass_on_event).detach();
 
-    let actions = Actions::new(
+    let actions = Rc::new(Actions::new(
         browser,
         data_mods.clone(),
         mod_runtime.clone(),
         window_layout.clone(),
         mod_finder.clone(),
         window.window_handle(),
-    );
+    ));
+    actions_for_mods.set(Rc::downgrade(&actions)).ok();
     let menu_bar = MenuBar::new(actions.clone(), problems.clone(), &mod_finder, cx);
     let shortcuts = Shortcuts::new(actions, problems.clone(), cx);
     let told = shortcuts.downgrade();
@@ -416,6 +432,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
     setup.folder.read("setup/types/core.d.ts")
 }
 
+#[cfg(test)]
+mod tests_of_core_actions;
 #[cfg(test)]
 mod tests_of_core_page;
 #[cfg(test)]
@@ -1112,7 +1130,7 @@ export default class TestMod extends View {{
         let types = setup.folder.read("setup/types/core.d.ts");
         assert!(types.contains(r#"declare module "core/tabs""#));
         assert!(types.contains("export function getOpenTabs(): readonly Tab[];"));
-        for function in ["readFromDataMod", "runDataModAction", "newId"] {
+        for function in ["readFromDataMod", "runAction", "newId"] {
             let declared = format!("export function {function}");
             assert!(types.contains(&declared), "{function}");
         }
@@ -1529,7 +1547,7 @@ export default class Field extends View {
     #[gpui::test]
     fn panels_still_work_without_their_data_mod(cx: &mut TestAppContext) {
         for (code, expected) in [
-            (None, "there is no data mod \"bookmarks\""),
+            (None, "there is no mod \"bookmarks\""),
             (Some("export default {"), "no copy of it works"),
         ] {
             let mut cx = cx.new_app();
@@ -1597,7 +1615,8 @@ export default class Field extends View {
         folder.write("setup/layout.json", layout);
         write_mod_of_kind(&folder, "data", "numbers", data_mod);
         let user = test_mod(render, on_click);
-        let import = r#"import { readFromDataMod, runDataModAction } from "core/data";"#;
+        let import = r#"import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";"#;
         write_mod_in(&folder, "user", &format!("{import} {user}"));
         open_in(folder, cx)
     }
@@ -1611,7 +1630,7 @@ export default {
     #[gpui::test]
     fn a_hundred_actions_in_one_click_run_in_order_and_draw_once(cx: &mut TestAppContext) {
         let on_click = r#"if (this.answers) return report([this.renders, this.number, this.answers]);
-            const asked = Array.from({ length: 100 }, () => runDataModAction("numbers", "add", { amount: 1 }));
+            const asked = Array.from({ length: 100 }, () => runAction("numbers.add", { amount: 1 }));
             Promise.all(asked).then((answers) => { this.answers = answers; });"#;
         let render = r#"this.number = readFromDataMod("numbers", "count");"#;
         let (setup, cx) = open_with_data_mod(COUNTER, render, on_click, cx);
@@ -1658,7 +1677,7 @@ const open = () => {
 };
 export default { queries: { open }, actions: { open } };"#;
         let render = r#"this.reading = readFromDataMod("numbers", "open");"#;
-        let on_click = r#"runDataModAction("numbers", "open");"#;
+        let on_click = r#"runAction("numbers.open");"#;
         let (setup, cx) = open_with_data_mod(data_mod, render, on_click, cx);
         let (text, _) = setup.ask_for_problems(cx);
         let expected = "openTab() can't be used in a query. Call it from an action or event.";
@@ -1689,9 +1708,9 @@ export default { queries: { open }, actions: { open } };"#;
         let on_click = r#"if (this.caught) return report(this.caught);
             this.caught = [];
             for (const action of ["fail", "odd", "big", "mispelled"]) {
-              runDataModAction("numbers", action).catch((error) => this.caught.push(error.message));
+              runAction(`numbers.${action}`).catch((error) => this.caught.push(error.message));
             }
-            runDataModAction("numbers", "fail");"#;
+            runAction("numbers.fail");"#;
         let (setup, cx) = open_with_data_mod(data_mod, "", on_click, cx);
         click_in("panel first", 50., 100., cx);
         let (text, exit_code) = setup.ask_for_problems(cx);
@@ -1734,9 +1753,9 @@ export default { queries: { open }, actions: { open } };"#;
                 "readFromDataMod() works only while drawing",
             ),
             (
-                r#"runDataModAction("numbers", "add");"#,
+                r#"runAction("numbers.add");"#,
                 "",
-                "runDataModAction() can't be used while drawing",
+                "runAction() can't be used while drawing",
             ),
             (
                 r#"readFromDataMod("numbers", "count", "text");"#,
@@ -1826,14 +1845,15 @@ export default { queries: { open }, actions: { open } };"#;
     const VIEW_OF_COUNTER: &str = r#"import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import * as core from "core/tabs";
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 export default class Counter extends View {
   render() {
     const { status, data } = readFromDataMod("numbers", "count");
     (this.seen ??= []).push([status, data]);
     return h_flex().size_full()
       .child(div().id("add").w(50).h_full().on_click(() => {
-        runDataModAction("numbers", "add", { amount: 1 }).catch((error) => { this.error = error.message; });
+        runAction("numbers.add", { amount: 1 }).catch((error) => { this.error = error.message; });
       }))
       .child(div().id("report").w(50).h_full().on_click(() => {
         const report = { seen: this.seen, error: this.error ?? null };
@@ -2233,7 +2253,7 @@ export default {
             data_mod,
             r#"this.count = readFromDataMod("numbers", "count").data;"#,
             r#"if (this.count) report(this.count);
-               else for (let i = 0; i < 20; i++) runDataModAction("numbers", "add", { amount: 1 });"#,
+               else for (let i = 0; i < 20; i++) runAction("numbers.add", { amount: 1 });"#,
             cx,
         );
         click_panel(50., cx);
@@ -2479,8 +2499,9 @@ export default {
             r#"import {{ View, div }} from "gpui-kit";
 import {{ h_flex }} from "gpui-base";
 import {{ getOpenTabs, getShownTab, navigateTab, closeTab }} from "core/tabs";
-import {{ readFromDataMod, runDataModAction }} from "core/data";
-const act = (action, options) => runDataModAction("tab-organizer", action, options);
+import {{ runAction }} from "core/actions";
+import {{ readFromDataMod }} from "core/data";
+const act = (action, options) => runAction(`tab-organizer.${{action}}`, options);
 export default class HorizontalTabs extends View {{
   render() {{
     const tabs = getOpenTabs().map((tab) => tab.id);

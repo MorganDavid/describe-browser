@@ -1,6 +1,6 @@
 # 9. Reactivity
 
-> **Stage 1 is built, also for data mods** (13 December 2026). The functions are called `readFromDataMod` and `runDataModAction`, not `useDatamod` and `datamod`. See the [build plan](11-data-mods-plan.md#what-mods-look-like).
+> **Stage 1 is built, also for data mods** (13 December 2026). The functions are called `readFromDataMod` and `runAction`, not `useDatamod` and `datamod`. See the [build plan](11-data-mods-plan.md#what-mods-look-like).
 
 How a change anywhere reaches the screen. One model covers core facts, saved settings and data mods.
 

@@ -5,7 +5,8 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { Button } from "core/ui";
 import { getTheme } from "core/theme";
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 
 const LOOKS = /** @type {const} */ ({
   untried: { icon: "circle", label: "Not tried", color: "muted_foreground" },
@@ -22,9 +23,9 @@ export default class ChecklistPanel extends View {
       .child(v_flex().flex_none().p(12).gap(8)
         .child(div().font_bold().child(`${worked} of ${steps.length} work`))
         .child(h_flex().gap(8)
-          .child(this.renderButton("Open test page", () => runDataModAction("hooks-checklist", "openTestPage")))
-          .child(this.renderButton("Open two tabs", () => runDataModAction("hooks-checklist", "openTwoTabs")))
-          .child(this.renderButton("Start again", () => runDataModAction("hooks-checklist", "startAgain")))))
+          .child(this.renderButton("Open test page", () => runAction("hooks-checklist.openTestPage")))
+          .child(this.renderButton("Open two tabs", () => runAction("hooks-checklist.openTwoTabs")))
+          .child(this.renderButton("Start again", () => runAction("hooks-checklist.startAgain")))))
       .when(Boolean(error), (panel) => panel.child(div().px(12).whitespace_normal().child(error ?? "")))
       .child(v_flex().id("steps").flex_1().min_h_0().overflow_y_scroll().px(12).pb(12).gap(8)
         .child(this.renderShortcuts())
@@ -67,7 +68,7 @@ export default class ChecklistPanel extends View {
       // Nothing tells a mod how the window looks, so a person has to say it.
       .when(!hook && result === null, (step) => step.child(h_flex()
         .child(Button.new(`${id} works`).label("It works")
-          .on_click(() => runDataModAction("hooks-checklist", "tickStep", { id })))));
+          .on_click(() => runAction("hooks-checklist.tickStep", { id })))));
   }
 
   renderLine(label, text) {

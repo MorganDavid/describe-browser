@@ -523,8 +523,8 @@ impl ModFinder {
         Ok(())
     }
 
-    /// Tells editors and `check` which mods there are: what each data mod offers, and
-    /// which are site mods, whose code runs in websites and not with our types. Call this
+    /// Tells editors and `check` which mods there are: what each data mod and view mod
+    /// offers, and which are site mods, whose code runs in websites and not with our types. Call this
     /// again when a mod was added, removed or moved.
     pub fn describe_installed_mods_for_editors(&self) -> Result<()> {
         // Also yours while they are ignored, because `check` still looks at those.
@@ -535,6 +535,10 @@ impl ModFinder {
         write_file_if_different(
             &self.setup_folder.join("types/data-mods.d.ts"),
             &all.describe_data_mods(),
+        )?;
+        write_file_if_different(
+            &self.setup_folder.join("types/actions.d.ts"),
+            &all.describe_actions(),
         )?;
         write_file_if_different(
             &self.setup_folder.join("jsconfig.json"),
@@ -557,30 +561,52 @@ impl ModFinder {
              import \"core/data\";\n\
              declare module \"core/data\" {\n  interface InstalledDataMods {\n",
         );
-        for mod_id in self.list_mods() {
+        for (mod_id, kind, code) in self.list_code_for_editors() {
+            if kind == ModKind::Data {
+                types.push_str(&format!("    {mod_id}: {code};\n"));
+            }
+        }
+        types.push_str("  }\n}\n");
+        types
+    }
+
+    fn describe_actions(&self) -> String {
+        let mut types = String::from(
+            "// Written by change-browse. What every installed mod can do when asked.\n\
+             import \"core/actions\";\n\
+             declare module \"core/actions\" {\n  interface ActionsOfInstalledMods {\n",
+        );
+        for (mod_id, kind, code) in self.list_code_for_editors() {
+            let actions = match kind {
+                ModKind::Data => "ActionsOfDataMod",
+                ModKind::View => "ActionsOfViewMod",
+                ModKind::Site => continue,
+            };
+            types.push_str(&format!("    {mod_id}: {actions}<{code}>;\n"));
+        }
+        types.push_str("  }\n}\n");
+        types
+    }
+
+    /// The ID of each mod whose code we can describe, its kind, and the type of what that
+    /// code exports. The first and the last are ready for TypeScript.
+    fn list_code_for_editors(&self) -> Vec<(String, ModKind, String)> {
+        // A JSON string is a TypeScript string too.
+        let quote = |text: &str| serde_json::Value::from(text).to_string();
+        let describe = |mod_id: String| {
             let copies = self.find_mod_folders(&mod_id).into_iter().flatten();
-            let Some(found_mod) = copies.into_iter().next() else {
-                continue;
-            };
-            let (ModKind::Data, Some(code)) = (found_mod.kind, &found_mod.code) else {
-                continue;
-            };
-            let entry = found_mod.folder.join(&code.entry_file);
+            let found_mod = copies.into_iter().next()?;
+            let entry = found_mod.folder.join(&found_mod.code.as_ref()?.entry_file);
             // Yours relative, so that the folder can be moved.
             let entry = match entry.strip_prefix(&self.setup_folder) {
                 Ok(entry) => Path::new("..").join(entry),
                 Err(_) => entry,
             };
-            // A JSON string is a TypeScript string too.
-            let quote = |text: &str| serde_json::Value::from(text).to_string();
-            types.push_str(&format!(
-                "    {}: typeof import({}).default;\n",
-                quote(&mod_id),
-                quote(&entry.to_string_lossy())
-            ));
-        }
-        types.push_str("  }\n}\n");
-        types
+            let entry = quote(&entry.to_string_lossy());
+            let code = format!("typeof import({entry}).default");
+            Some((quote(&mod_id), found_mod.kind, code))
+        };
+        self.list_mods().into_iter().filter_map(describe).collect()
     }
 }
 
@@ -1187,5 +1213,12 @@ mod tests {
         let yours = r#""yours": typeof import("../mods/yours/main.js").default;"#;
         assert!(types.contains(yours), "{types}");
         assert!(!types.contains("panel"), "{types}");
+        let actions = folder.read("setup/types/actions.d.ts");
+        for expected in [
+            r#""yours": ActionsOfDataMod<typeof import("../mods/yours/main.js").default>;"#,
+            r#""panel": ActionsOfViewMod<typeof import("../mods/panel/main.js").default>;"#,
+        ] {
+            assert!(actions.contains(expected), "{actions}");
+        }
     }
 }

@@ -101,18 +101,19 @@ export default {
 
 ```js
 // In a view mod
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 
 // While drawing. Never waits, and draws again when the result changes.
 const { status, data } = readFromDataMod("bookmarks", "list", { folder: "Work" });
 
 // In a click. A promise, which fails if the action does.
-await runDataModAction("bookmarks", "add", { url, title });
+await runAction("bookmarks.add", { url, title });
 ```
 
 | Rule | Enforced by |
 |---|---|
-| A data mod can't read another data mod | It gets a different `core/data`, without these two functions |
+| A data mod can't read another data mod | It gets a different `core/data`, without `readFromDataMod`, and no `core/actions` |
 | A query can't change tabs | The same refusal as in `render()`. It can't see a change that an `async` query makes after an `await` |
 | A data mod can't draw | Importing `gpui-kit`, `gpui-base` or a similar module is an error with file and line |
 | Arguments are one object | An error with file and line. A field that is `undefined` arrives as `null` |
@@ -121,12 +122,12 @@ await runDataModAction("bookmarks", "add", { url, title });
 
 ### When an action fails
 
-`runDataModAction` returns a promise, and a failed action makes it fail. The view can catch that and show its own message:
+`runAction` returns a promise, and a failed action makes it fail. The view can catch that and show its own message:
 
 ```js
 cx.spawn(async (cx) => {
   try {
-    await runDataModAction("bookmarks", "add", { url, title });
+    await runAction("bookmarks.add", { url, title });
   } catch (error) {
     this.message = `Could not save: ${error.message}`;
     cx.notify();
@@ -344,7 +345,7 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
       "bookmarks": typeof import("../mods/bookmarks/main.js").default;
     }
     ```
-  - `readFromDataMod` and `runDataModAction` take their names, arguments and results from that list.
+  - `readFromDataMod` takes its names, arguments and results from that list. `runAction` has a list of its own, `types/actions.d.ts`, which also has the view mods.
   - A `DataMod` type checks a data mod's shape, such as `querys`. It needs `/** @satisfies {import("core/data").DataMod} */` above `const dataMod = {`. Right above `export default {`, TypeScript ignores it.
   - `check` asks the browser first, and checks the types afterwards. So the types of a mod you just added are there.
   - Mods describe their data and arguments in comments: `/** @type {{ id: string, title: string }[]} */`. Without one, those are `any`.
@@ -518,6 +519,6 @@ Data mods can move to a JavaScript engine of their own, on another thread or in 
 
 | Question | Suggestion |
 |---|---|
-| ~~Is `readFromDataMod` a good name?~~ | Yes, and step 1 uses it. `runDataModAction` too |
+| ~~Is `readFromDataMod` a good name?~~ | Yes, and step 1 uses it. `runDataModAction` became [`runAction`](15-shortcuts-plan.md#actions-from-view-mods), which runs any action |
 | ~~Is `dev.changebrowse.browser` the final bundle ID?~~ | It stays. It doesn't matter for an MVP |
 | ~~Is a 5 second freeze acceptable for an endless loop?~~ | Yes. We keep gpui-shell's limits, because changing them needs a patch |

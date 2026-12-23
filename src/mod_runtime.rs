@@ -9,7 +9,7 @@ mod copy_of_mod;
 mod messages_from_mods;
 
 use crate::{
-    actions::{OPEN_FLOATING_PANEL, OfferedAction, SHOW_OR_HIDE_PANEL},
+    actions::{OfferedAction, list_actions_given_to_panels},
     mod_finder::{FoundMod, ModFailure, ModKind},
 };
 use actions_of_views::{ActionsOfView, WhenDone};
@@ -1012,10 +1012,7 @@ impl ModPanel {
         let mut event = describe_loading(source, problems, is_new_version);
         if let (ModEvent::Loaded { warnings, .. }, Some(shown)) = (&mut event, &self.shown) {
             let offered = shown.actions.offered();
-            for (name, gets_it) in [
-                (OPEN_FLOATING_PANEL, "every mod in \"floating\""),
-                (SHOW_OR_HIDE_PANEL, "every mod in a row or column"),
-            ] {
+            for (name, gets_it) in list_actions_given_to_panels() {
                 if offered.iter().any(|it| it.name == name) {
                     warnings.push(format!(
                         "its action \"{name}\" never runs, because the browser gives {gets_it} \

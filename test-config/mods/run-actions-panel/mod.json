@@ -1,0 +1,7 @@
+{
+  "title": "Run actions",
+  "description": "Buttons that run actions of the browser, of another mod and of their own panel, to try runAction.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

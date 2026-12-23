@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { runDataModAction } from "core/data";
+import { runAction } from "core/actions";
 import { getShownTab, goBackInTab, goForwardInTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, TextField, TextFieldState } from "core/ui";
@@ -46,7 +46,7 @@ export default class AddressBar extends View {
         })
         .child(TextField.new(this.field).h(28)))
       .child(this.renderButton("new-tab", "plus", "New tab", true, (cx) =>
-        this.runAction(cx, "openNewTab", {})))
+        this.run(cx, () => runAction("tab-opener.openNewTab"))))
       .when(this.problem !== "", (bar) => bar.child(
         div().max_w(320).truncate().text_color(getTheme().destructive).child(this.problem)));
   }
@@ -93,13 +93,14 @@ export default class AddressBar extends View {
     const text = this.field.value();
     const tabId = getShownTab()?.id ?? null;
     this.giveKeyboardToPage(cx);
-    this.runAction(cx, "openTypedText", { text, tabId });
+    this.run(cx, () => runAction("tab-opener.openTypedText", { text, tabId }));
   }
 
-  runAction(cx, action, options) {
+  /** Runs an action, and shows why if that fails. */
+  run(cx, act) {
     cx.spawn(async (cx) => {
       try {
-        await runDataModAction("tab-opener", action, options);
+        await act();
         this.problem = "";
       } catch (error) {
         this.problem = error.message;

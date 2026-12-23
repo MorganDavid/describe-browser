@@ -2,7 +2,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { runDataModAction } from "core/data";
+import { runAction } from "core/actions";
 import { closeFloatingPanel } from "core/panel";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
@@ -27,7 +27,7 @@ export default class PretendSearchBox extends View {
     const text = this.field.value();
     cx.spawn(async (cx) => {
       try {
-        await runDataModAction("tab-opener", "openTypedText", { text });
+        await runAction("tab-opener.openTypedText", { text });
         closeFloatingPanel();
       } catch (error) {
         this.problem = error.message;

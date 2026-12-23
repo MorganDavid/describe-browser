@@ -4,14 +4,15 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { Button } from "core/ui";
 import { getTheme } from "core/theme";
-import { readFromDataMod, runDataModAction } from "core/data";
+import { runAction } from "core/actions";
+import { readFromDataMod } from "core/data";
 
 export default class HookLogPanel extends View {
   render() {
     const { data, error } = readFromDataMod("hook-log", "list");
     return v_flex().size_full().p(8).gap(8)
       .child(h_flex().flex_none().child(Button.new("clear").label("Clear")
-        .on_click(() => runDataModAction("hook-log", "clear"))))
+        .on_click(() => runAction("hook-log.clear"))))
       .when(Boolean(error), (panel) => panel.child(div().whitespace_normal().child(error ?? "")))
       .child(v_flex().id("lines").flex_1().min_h_0().overflow_y_scroll().gap(6)
         .children((data ?? []).map((line) => this.renderLine(line))));
