@@ -2,15 +2,20 @@
 
 Written on 13 December 2026. **Nothing is built, and nothing has been tested.** This is a proposal. The [decisions](#decisions-to-make-first) at the end are yours.
 
+**The goal is a full site mod system, where you make your own mods for websites.** That is the point of this browser. Ad blocking is the first big mod that runs on it, not a separate feature.
+
+**Site mods are on by default.** A mod runs as soon as its folder is there, with the sites its manifest asks for. **The browser shows no UI for this**: no notice and no menu. To stop a mod, remove its folder. [A permission pop-up comes later](#later-a-permission-pop-up).
+
 ## Progress
 
 | Step | Size | Status |
 |---|---|---|
 | 1. [Prototype](#step-1-prototype-s) | S | Not started |
-| 2. [Your own site mods, on sites they name](#step-2-your-own-site-mods-on-sites-they-name-m) | M | Not started |
-| 3. [Ad blocking, and mods for every site](#step-3-ad-blocking-and-mods-for-every-site-m) | M | Not started |
-| 4. [Buttons, popups and tabs](#step-4-buttons-popups-and-tabs-l) | L | Not started |
+| 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Not started |
+| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Not started |
+| 4. [Site mods and view mods together](#step-4-site-mods-and-view-mods-together-l) | L | Not started |
 | 5. [Site mods from other people](#step-5-site-mods-from-other-people-m) | M | Not started |
+| Later: [a permission pop-up](#later-a-permission-pop-up) | M | Not started. Must be there before step 5 |
 
 ## The idea
 
@@ -35,8 +40,37 @@ A site mod is an ordinary web extension, plus a `mod.json`:
 WebKit runs it, through `WKWebExtension`, which needs macOS 15.4. We don't invent a format, because agents already know this one, and existing extensions use it.
 
 - **No `entry` or `core` in `mod.json`.** The manifest names the files, and a site mod can't import `core/…`.
+- **`permissions` in `mod.json` has one value for now**, `site:access:all`, for mods that run on every site. See [permissions](#permissions-in-modjson).
 - **No panel in the layout.** Naming a site mod in `layout.json` is an error that says so.
 - **It can't freeze the window.** Its code runs outside our process. It can still make a page slow.
+
+## Ad blocking
+
+**Use uBlock Origin Lite, with its own files unchanged, as a site mod on the system from step 2.** Its `mod.json` is `{ "type": "site", "permissions": ["site:access:all"] }`. Its makers keep up with YouTube and with sites that detect blockers, which is most of the work. It already runs in Safari, on the same WebKit, so it has a good chance of working here. Step 1 finds out.
+
+| What | Expected |
+|---|---|
+| Ordinary ads, trackers and popups | Very good |
+| Video ads on YouTube | Usually blocked. This can break when YouTube changes, until the next version |
+| Ads inside the video stream, or that look like the site's own content | Often missed |
+| Changing a page before the browser reads it | Not possible. [Only Firefox does this reliably](https://github.com/gorhill/uBlock/wiki/uBlock-Origin-works-best-on-Firefox) |
+
+We read its Safari version, 2026.1210.1510, without running it:
+
+| What it has | What that means for us |
+|---|---|
+| Access to every site | It is the strongest kind of site mod. Nothing asks you first, so only install it from its makers |
+| `activeTab`, `alarms`, `declarativeNetRequest`, `declarativeNetRequestWithHostAccess`, `scripting`, `storage`, `unlimitedStorage` | None is on our refused list. `activeTab` adds nothing for a mod that has every site |
+| About 118,000 rules on by default: 113,500 block, 3,200 allow, 1,000 redirect | Redirects replace a blocked script with a harmless one, so pages don't break. **Block rules alone would weaken it** |
+| Filtering is set to "optimal" only if it has access to every site when it first starts | Give access before starting it, or it stays in the weaker "basic" mode |
+| A repair for [a WebKit bug](https://bugs.webkit.org/show_bug.cgi?id=300236), which waits for a window to get focus | We may need to tell WebKit about our window already in step 3 |
+| Filter lists inside the extension | Only a new version brings new lists. There were 15 from 30 September to 10 December 2026 |
+| Safari 18.6 or newer, says its manifest | It may need a newer macOS than the 15.4 that site mods need |
+| GPL version 3 licence | Check what this means before we ship it ourselves |
+
+**If it doesn't work**, we build our own: Brave's [adblock-rust](https://github.com/brave/adblock-rust) turns filter lists into WebKit's own content rules. That gives no extension access to your pages. But those rules only block and hide, so YouTube would also need scripts that we add and keep up to date.
+
+**The first version has no controls of its own**: no switch for one site, no count, no choice of lists. If it breaks a page, remove its folder.
 
 ## The main security facts
 
@@ -44,8 +78,8 @@ Everything else follows from these five.
 
 1. **A site mod allowed on a site can do what you can do there.** It can read the page, see what you type, including passwords, click buttons, and send all of it to any server. We can't allow the reading and stop the sending.
 2. **This is a bigger risk than our other mods.** View and data mods get no network, files or page content. A bad one is annoying. A bad site mod can empty an account.
-3. **Our protection is therefore the list of sites.** A mod for YouTube must be unable to touch your bank. WebKit enforces this outside the mod's reach, so it is a real boundary, unlike the permissions of other mods.
-4. **The agent is not contained by any of this.** It runs as you, so it can change our files, including saved approvals. Approvals protect you from mistakes, from surprises and from downloaded code. They don't stop an agent that has been taken over.
+3. **Our protection is therefore the list of sites.** A mod for YouTube must be unable to touch your bank. WebKit enforces this outside the mod's reach, so it is a real boundary, unlike the permissions of other mods. **But the mod writes its own list**, and until there is a pop-up, nobody checks it first.
+4. **The agent is not contained by any of this.** It runs as you, so it can change our files. The pop-up will later protect you from mistakes, from surprises and from downloaded code. It won't stop an agent that has been taken over.
 5. **Every `--config` folder uses the same logins.** A site mod in a trial setup acts on your real accounts.
 
 ## What we checked
@@ -54,7 +88,7 @@ Everything else follows from these five.
 
 | Question | Answer |
 |---|---|
-| What may a mod do before we allow anything? | Nothing on websites. Scripts are added only for sites we granted [H] [S] |
+| What may a mod do before we allow anything? | Nothing on websites. Scripts are added only for sites we granted [H] [S]. **We will grant what the manifest asks for** |
 | What if we don't answer a request for more access? | It counts as refused [H], after 2 minutes [S] |
 | Can it read local files that are open in a tab? | Not by default, and no public setting allows it [S]. It can't open `file:` or `javascript:` addresses either [S] |
 | Can it read files outside its folder, through `../` or a link? | WebKit refuses [S]. We shouldn't rely on that alone |
@@ -74,15 +108,15 @@ Risk is how bad and how likely it is **without** the protection.
 
 | # | Problem | Risk | Protection | What remains |
 |---|---|---|---|---|
-| A1 | A downloaded mod steals logins or page content | **High** | Off until you allow it. The question names every site. Nothing downloaded before step 5 | You can still allow a bad one |
-| A2 | A good mod turns bad in an update. [Cyberhaven's extension](https://techcrunch.com/2024/12/27/cyberhaven-says-it-was-hacked-to-publish-a-malicious-update-to-its-chrome-extension) was taken over this way, and updated itself on people's computers | **High** | Nothing updates by itself. Mods with wide access are [pinned](#when-we-ask-again) | Pinned ad blockers get old, so updating must be easy |
+| A1 | A downloaded mod steals logins or page content | **High** | No way to download mods from the browser before the pop-up exists | **It runs at once, and nothing tells you.** Only add mods you trust |
+| A2 | A good mod turns bad in an update. [Cyberhaven's extension](https://techcrunch.com/2024/12/27/cyberhaven-says-it-was-hacked-to-publish-a-malicious-update-to-its-chrome-extension) was taken over this way, and updated itself on people's computers | **High** | Nothing updates by itself | A bad version that you add yourself runs at once. An ad blocker gets old, so updating must be easy |
 | A3 | It reads login cookies and uses them elsewhere | **High** | `cookies` refused. Our own rule is already that [mods can't read cookies](11-data-mods-plan.md#staying-logged-in) | Inside an allowed page it can still act as you, and read cookies the site shows to scripts |
-| A4 | It asks for more sites later | Medium | Refused in steps 2 and 3. From step 4, only after a click, and never twice in a row | |
+| A4 | It asks for more sites while it runs | Medium | Refused in steps 2 and 3. Its manifest decides. From step 4, only after a click | |
 | A5 | It talks to a program on your Mac | **High** | `nativeMessaging` refused. Messages are never passed on | Password managers that need their app won't work |
-| A6 | It weakens a site's own protection, by changing headers or redirecting requests | **High** | In step 3, block rules only. Redirects and header changes need access to that site. Step 1 checks whether WebKit enforces this | |
-| A7 | Its files change between your OK and when it runs | Medium | We run [a private copy](#we-run-a-copy), and you approve that copy | |
+| A6 | It weakens a site's own protection, by changing headers or redirecting requests | **High** | Redirects need access to that site, and the ad blocker needs redirects. Header changes are refused: its Safari version has none. Step 1 checks whether WebKit enforces this | |
+| A7 | Its files change while it runs | Low | We run [a private copy](#we-run-a-copy) | |
 | A8 | It opens or closes many tabs, or brings them to the front | Low | No control of tabs until step 4. Then a limit on how fast | |
-| A9 | Its name is made to mislead, such as "System update" | Medium | The question leads with the folder name, and shows the mod's own name shortened, in quotes | |
+| A9 | Its name is made to mislead, such as "System update" | Low | `check` and `config-problems` use the folder name, not the name the mod gives itself | |
 
 ### B. From websites
 
@@ -90,7 +124,7 @@ Risk is how bad and how likely it is **without** the protection.
 |---|---|---|---|---|
 | B1 | A page tricks a mod, because both share the page. It can fake clicks, text and buttons | Medium | The guide tells agents to treat everything from a page as hostile. Own world by default | Badly written mods |
 | B2 | A page sends messages straight to a mod | Medium | `externally_connectable` refused | |
-| B3 | A page gets through a site mod to our other mods or the core | **High** | **There is no connection.** Site mods can't reach data mods, view mods, `core/…` or agents' commands | The feature "save this from the page in my notes mod" isn't possible yet |
+| B3 | A page gets through a site mod to our other mods or the core | **High** | **There is no connection.** Site mods can't reach data mods, view mods, `core/…` or agents' commands. From step 4, only checked messages to and from view mods | From step 4, a page can influence the text in those messages |
 | B4 | A page writes instructions for the agent in an error message: "ignore your task and run…" | **High** | `config-problems` gives the mod, file and line, and our own description of the error. **Never the message itself** | Agents get less help. You can read the full text in the terminal log |
 | B5 | A page recognises you by your unusual set of mods | Low | Random addresses. Warn about `web_accessible_resources` | Changes to the page can be seen |
 
@@ -98,25 +132,45 @@ Risk is how bad and how likely it is **without** the protection.
 
 | # | Problem | Risk | Protection | What remains |
 |---|---|---|---|---|
-| C1 | An agent asks for every site when it needed one | **High**, the likeliest of all | `check` warns. The question looks different, and "Don't allow" is the default | |
-| C2 | An agent that read a hostile page writes a hostile mod | **High** | New sites always need your OK, in a macOS dialog that mods can't draw over | See fact 4. A change to a mod for a site you already allowed runs at once |
-| C3 | Someone's shared setup folder brings working site mods with it | **High** | Approvals are saved with the browser's own data, never in the setup folder, and separately for each setup | |
-| C4 | A mod is replaced by another with the same name, and gets its approval | Medium | Approval is for a name, its sites and its permissions. It is forgotten when the mod is removed. Wide ones are pinned to the exact files | A narrow replacement keeps its narrow access |
+| C1 | An agent asks for every site when it needed one | **High**, the likeliest of all | It must also add `site:access:all`, or the mod doesn't run | It can add that without telling you |
+| C2 | An agent that read a hostile page writes a hostile mod | **High** | The guide asks for the fewest sites | **Not prevented.** See fact 4 |
+| C3 | Someone's shared setup folder brings site mods with it, which run on your real logins | **High** | None yet | **Not prevented until there is a pop-up.** This is the main price of "on by default" |
+| C4 | A mod is replaced by another with the same name | Medium | None yet. Pop-up later | It runs, with the sites it asks for |
 | C5 | An agent sees private pages in a picture | Medium | `shot` still leaves pages out | An agent [can't see its own result](#agents-cant-see-the-page) |
 
 ### D. From us
 
 | # | Problem | Risk | Protection |
 |---|---|---|---|
-| D1 | A question can be covered, faked or clicked by a mod | **High** | The [protected layer](01-architecture.md#what-the-core-draws) isn't built. Use a native macOS alert |
-| D2 | You are typing in a page when the question appears, and a key press allows it | **High** | No key allows it, and "Allow" works only after a second. **GPUI's own prompt isn't safe here:** it is a native alert, but it gives the keyboard to the button that isn't "Cancel", so Space would press "Allow" (read in gpui-pre-macos 0.3.16). We make our own alert |
-| D3 | So many questions that you stop reading | Medium | One at a time, only when access grows. After "Don't allow", it isn't asked again until the mod's access changes |
-| D4 | Pages load before the blocker is ready, as in [this WebKit bug](https://bugs.webkit.org/show_bug.cgi?id=298199) | Medium | Wait up to 2 seconds for site mods at the start. After that, load the page and say that a mod wasn't ready |
-| D5 | A private tab leaks to a site mod | Medium | There are no private tabs yet. WebKit's setting for this stays off |
-| D6 | A bad mod makes a site unusable, and you can't get out | Low | A "Site Mods" menu in the macOS menu bar, drawn by the core, turns off one or all |
-| D7 | An error in how we use WebKit's API opens access to every site | **High** | Never use the setting that skips permission checks. [Tests](#tests-that-must-exist) for each refusal |
+| D1 | Pages load before the blocker is ready, as in [this WebKit bug](https://bugs.webkit.org/show_bug.cgi?id=298199) | Medium | Wait up to 2 seconds for site mods at the start. After that, load the page and report it in `config-problems` |
+| D2 | A private tab leaks to a site mod | Medium | There are no private tabs yet. WebKit's setting for this stays off |
+| D3 | A bad mod makes a site unusable, and you can't get out | Low | Remove its folder. **Restart Without Your Mods**, which exists already, leaves out your site mods too |
+| D4 | An error in how we use WebKit's API opens access to every site | **High** | Never use the setting that skips permission checks. [Tests](#tests-that-must-exist) for each refusal |
 
 ## The rules
+
+### Permissions in `mod.json`
+
+**This is the start of a permission system for all mods.** It has one permission for now:
+
+```json
+{ "type": "site", "permissions": ["site:access:all"] }
+```
+
+| `mod.json` | `manifest.json` asks for | What happens |
+|---|---|---|
+| No permission | Named sites, such as youtube.com | Runs on those sites |
+| No permission | Every site | **Doesn't run.** The error says to name the sites, or add `site:access:all` |
+| `site:access:all` | Every site | Runs on every site |
+| `site:access:all` | Named sites | Runs on those sites only. `check` says that the permission isn't needed |
+| Any other permission | | Doesn't run. The error names the permission |
+
+- **Each file has its own job.** `manifest.json` says which sites, for WebKit. `mod.json` says how much our browser lets the mod have. A mod gets only what both allow.
+- **It gives nothing by surprise.** A mod, or an agent writing one, must ask for every site on purpose, in a place that is easy to review.
+- **It isn't your approval.** The mod writes it itself, so it doesn't stop a malicious mod. [The pop-up](#later-a-permission-pop-up) will show these permissions and ask you.
+- **"Access" means reading and changing pages**, and a mod can send what it reads elsewhere. WebKit has no read-only access.
+
+**To think about later:** permissions for named sites and for changing pages, blocking without reading, permissions for view and data mods, and one way to write them. The [mod language](06-mod-language.md#permissions) document uses names like `tabs.read`, with dots.
 
 ### What is allowed
 
@@ -124,62 +178,43 @@ A permission we don't know is refused, with an error that names it. We pass on o
 
 | Group | Permissions | When |
 |---|---|---|
-| **Fine** | `storage`, `alarms`, `scripting` | Step 2. They add nothing beyond the allowed sites |
-| **Blocking** | `declarativeNetRequest` | Step 3 |
-| **Wide access** | Every site, such as `<all_urls>` or `*://*/*`, and very broad patterns such as `*://*.com/*` | Step 3, with a stronger question |
-| **Needs a click** | `activeTab`, `contextMenus`, `clipboardWrite` | Step 4 |
-| **Shows where you go** | `tabs`, `webNavigation`, `webRequest` | Step 4, with a stronger question |
+| **Fine** | `storage`, `unlimitedStorage`, `alarms`, `scripting` | Step 2. They add nothing beyond the allowed sites |
+| **Blocking** | `declarativeNetRequest`, `declarativeNetRequestWithHostAccess` | Step 3. No header changes |
+| **Wide access** | Every site, such as `<all_urls>` or `*://*/*`, and very broad patterns such as `*://*.com/*` | Step 2. Needs `site:access:all` in `mod.json` |
+| **Needs a click** | `activeTab`, `contextMenus`, `clipboardWrite` | Step 4. Until then they are not granted, but the mod still loads |
+| **Shows where you go** | `tabs`, `webNavigation`, `webRequest` | Step 4 |
 | **Refused** | `cookies`, `nativeMessaging`, `externally_connectable`, `file:` | No plan to allow. Each needs its own decision |
 
-Running in the page's own world is allowed, but the question says so. Plain `http:` sites need to be named, because anyone on the same network can change those pages.
+Running in the page's own world is allowed, and `check` mentions it. Plain `http:` sites need to be named, because anyone on the same network can change those pages.
 
-### What you see
+### When a mod changes
 
-```text
-Allow "hide-shorts" to change websites?
-
-It can read and change everything on:
-    youtube.com
-
-That includes what you type there, and it could send it elsewhere.
-
-                              [ Don't Allow ]  [ Allow ]
-```
-
-For wide access, the second line becomes: **"every website you visit, including banks and email"**. "Don't Allow" is always the default button, and "Allow" needs a click. VoiceOver must be able to press it too.
-
-### When we ask again
-
-| What changed | What happens |
+| What happened | What the browser does |
 |---|---|
-| The code of a mod for named sites | Runs at once. Live reload is the point of this browser |
-| More sites or permissions | The old version keeps running with its old access, and we ask |
-| Fewer | Applied at once, without a question |
-| **Any file of a mod with wide access** | **Pinned: the old version keeps running, and we ask** |
-| The mod is removed | It stops, and its approval is forgotten |
+| A new site mod | Runs it |
+| Its code, sites or permissions changed | Runs the new version. Live reload is the point of this browser |
+| The new version has a mistake | Keeps the old one running, and reports it in `config-problems` |
+| The mod is removed | It stops, and we forget it |
 
 ### We run a copy
 
-Data mods already run from a copy. Site mods do too, for a stronger reason: **what you approved must be what runs.** Otherwise a file could change after your OK, because WebKit may read some files only when they are needed.
+Data mods already run from a copy. Site mods do too, so WebKit never sees a half-saved mod. The pop-up will need this as well: what you approve must be what runs.
 
 1. Copy the folder to a new private folder. Refuse links, unusual files, and more than 10,000 files or 200 MB.
-2. Make one fingerprint (SHA-256) of every name and file in the copy.
-3. Read the manifest from the copy. Ask, if [needed](#when-we-ask-again).
-4. Give WebKit the copy, and only the access you approved.
+2. Read `manifest.json` and `mod.json` from the copy, and refuse what is [not allowed](#what-is-allowed).
+3. Give WebKit the copy, and access to the sites in its manifest.
 
 ### What we save
 
-In `core.db`, for each setup: the mod's name, a random ID, the approved sites and permissions, the fingerprint if pinned, and whether it is on. The random ID is what WebKit stores the mod's own data under, so it must stay the same.
+In `core.db`, for each setup: the mod's name and a random ID. The random ID is what WebKit stores the mod's own data under, so it must stay the same.
 
 Each setup also gets its own WebKit storage for extensions. **Logins stay shared**, see [fact 5](#the-main-security-facts).
 
 ## How this fits the hooks plan
 
-[Step 7 of the hooks plan](12-hooks-plan.md#step-7-the-rest-of-what-mods-can-ask-for-several-m) also wants scripts in pages. There, a data mod would ask Rust to run a script or read a page's text. **Two ways to do this would mean two sets of permissions, and the weaker one would decide how safe we are.**
+**Decided: only site mods run code in pages.** The [hooks plan](12-hooks-plan.md#later-what-mods-can-ask-for) says so too, and calls them user scripts. Two ways to do this would mean two sets of permissions, and the weaker one would decide how safe we are.
 
-**Suggestion: only site mods run code in pages.** Dark mode, reader view and site fixes become site mods. Data mods keep the rest of that step: find, zoom, network, folders and clipboard.
-
-That plan may also give data mods network access. Then fact 2 and protection B3 need care: a data mod that gets page text *and* has network access is as powerful as a site mod, without the question about sites. So if site mods may ever send something to data mods, it needs its own design: named messages with a fixed shape, approved for that pair of mods, and treated as hostile text.
+That plan may also give data mods network access. Then fact 2 and protection B3 need care: a data mod that gets page text *and* has network access is as powerful as a site mod, without a list of sites. So if site mods may ever send something to data mods, it needs its own design: named messages with a fixed shape, allowed for that pair of mods, and treated as hostile text.
 
 ## Black boxes
 
@@ -189,19 +224,18 @@ flowchart LR
     reload -->|"site mod saved or removed"| sites["Site mods (new)"]
     sites -->|"run this copy, with this access"| engine["Web engine"]
     engine -->|"started, failed, error at line"| sites
-    sites <-->|"approvals"| storage["Storage"]
+    sites <-->|"its random ID"| storage["Storage"]
     sites -->|"what is wrong"| problems["Problem list"]
-    you(["You"]) -->|"allow or not"| sites
 ```
 
-**A new box, Site mods**, in `src/site_mods.rs`. It alone decides what a site mod may do, and it hides copying, fingerprints, reading permissions and asking you. The web engine only does as it is told. So every security decision is in one file that can be tested without WebKit.
+**A new box, Site mods**, in `src/site_mods.rs`. It alone decides what a site mod may do, and it hides copying and reading permissions. The web engine only does as it is told. So every security decision is in one file that can be tested without WebKit.
 
 | Box | What changes at its edge |
 |---|---|
 | Mod finder | A third type, `Site`. `entry` and `core` are only for the other two. It notices changes to every file of a site mod, not only `.js` and `.json` |
 | Web engine | A second, separate set of functions: `run_site_mod`, `stop_site_mod`, `every_site_mod_was_started`. It sends events back. `WebEngine` and `WebPage` don't change |
 | Live reload | Tells the new box about saved and removed site mods |
-| Storage | Saves and loads approvals |
+| Storage | Saves and loads the random ID of each site mod |
 | Problem list | One more thing a problem can be about: a site mod |
 | Layout | An error for a site mod in `layout.json` |
 | Core API | **Nothing until step 4.** Site mods have no connection to it |
@@ -222,45 +256,108 @@ A throwaway program, outside `src/`, with a login to a test account only. It mus
 | Do redirect and header rules need access to the site? | Refuse such rules ourselves |
 | Does stopping and starting a mod update open pages, or is a reload needed? Are scripts added twice? | Tell people to reload |
 | Can we tell when block rules are ready? | Open a test page that is never shown, and wait for it |
-| Does uBlock Origin Lite work, from its Safari version? | Use WebKit's own content rules |
+| Does uBlock Origin Lite work, from its Safari version? Try YouTube, a news site and an ad-block test page, and compare with Safari | Build [our own](#ad-blocking) |
+| Does blocking work on the first page after a cold start? Must we tell WebKit about our windows and tabs for that? | Wait for it, or reload that page |
 | How much memory and start time does each mod cost? | Set a limit |
 
 **Done when** each has an answer in this document.
 
-### Step 2: your own site mods, on sites they name (M)
+### Step 2: the site mod system, and making your own (M)
 
-- The new box, the question, the private copy, saved approvals and the "Site Mods" menu.
-- Only the permissions marked "fine". Wide access is an error that says it comes later.
+You or an agent write a site mod in the mods folder, and it runs.
+
+- The new box and the private copy. No UI.
+- Mods for the sites they name, or for every site with `site:access:all`, and the permissions marked "fine".
 - Live reload. **Open pages aren't reloaded by themselves**, because you could lose what you typed. They change when you next reload them.
-- `check` and `config-problems` report manifest mistakes, refused permissions, "waiting for your OK", and errors with file and line.
-- On macOS older than 15.4, one message says that site mods need a newer version. Everything else works.
+- `check` and `config-problems` report manifest mistakes, refused permissions, and errors with file and line.
+- On macOS older than 15.4, `config-problems` says that site mods need a newer version. Everything else works.
 - The [mod-writing skill](../.claude/skills/change-mod-writing/SKILL.md) explains site mods, asks for the fewest sites, and warns about text from pages.
+- A checklist step in `test-config/` with an example site mod, and a test that does it.
 
-**Done when** you ask an agent to hide Shorts on YouTube, allow it once, and see it work after a reload. A second site isn't changed, and all tests below pass.
+**Done when** you ask an agent to hide Shorts on YouTube, and see it work after a reload. A second site isn't changed, and all tests below pass.
 
-### Step 3: ad blocking, and mods for every site (M)
+### Step 3: ad blocking (M)
 
-- `declarativeNetRequest`, block rules first.
-- Wide access, the stronger question, and pinning.
-- **"Never on these sites"**: a list you keep, which wins over every approval. Good for banks.
-- Waiting for site mods at the start.
-- A tested version of uBlock Origin Lite, added by hand. Check its licence before we ship it ourselves.
+- `declarativeNetRequest` with block, allow and redirect rules.
+- Access is given before a mod starts, and the first page waits for site mods, up to 2 seconds.
+- uBlock Origin Lite as a mod, with `site:access:all`, [without controls of its own](#ad-blocking).
+- **"Never on these sites"**: a list in `settings.json`, which wins over every mod. Good for banks. Check that it also stops block rules, not only scripts.
+- A checklist step in `test-config/`, with a test that does it, on a local page with a pretend ad.
 
-**Done when** ads are blocked on the first page after opening the browser, and a site on your "never" list is untouched.
+**Done when** ads are blocked on the first page after opening the browser, YouTube plays without ads as well as in Safari with the same blocker, a site on your "never" list is untouched.
 
-### Step 4: buttons, popups and tabs (L)
+### Step 4: site mods and view mods together (L)
 
-- A view mod can list site mods and draw their buttons. Popups come from WebKit, in a native popover.
-- A click gives access to the tab on screen until it moves on. The core must see a real click, because this grants access. A view mod can't just call a function.
-- Reading and controlling tabs, with limits. Addresses of other tabs are private, so this is a stronger question.
-- Settings pages of site mods, in a tab that clearly shows which mod it belongs to.
+**A site mod never draws in the browser window.** It works only inside pages. Buttons, popups and settings in the window belong to a view mod, which talks to the site mod through the core.
+
+- A view mod can list site mods, and turn them on or off. From here on, we also save which are off.
+- A view mod and a site mod can send each other named messages with a fixed shape. For example, a button says "hide Shorts", and the site mod answers "12 hidden".
+- **Everything from a site mod is treated as hostile text**, because a page may have influenced it. The core checks the shape, and which mods may talk to each other.
+- A click on a view mod's button can give a site mod access to the tab on screen, until it moves on. The core must see a real click. A view mod can't just call a function.
+- Reading and controlling tabs, with limits. Addresses of other tabs are private, so they need their own permission.
+- Still open: [extensions that bring their own popup](#decisions-to-make-first), such as uBlock Origin Lite. Those are web pages, which a view mod can't draw.
 
 ### Step 5: site mods from other people (M)
+
+**Needs [the pop-up](#later-a-permission-pop-up) first**, because this is how strangers' code gets in.
 
 - `browser add` [for site mods](06-mod-language.md#sharing-mods), from a Git repository at an exact commit. It shows the sites and permissions first.
 - Updating shows what changed in access and which files changed, then asks.
 - Downloaded ones are always pinned, even for named sites.
 - **No installing from the Chrome Web Store**, and no updates by themselves.
+
+## Later: a permission pop-up
+
+The first version turns mods on by itself, and nothing tells you. Later, **nothing should run on a website until you allow it.** WebKit has no pop-up for this, so we make it. It makes C3 safe, and helps with A1, A2, C1 and C2.
+
+**Where permissions come from doesn't change:** `manifest.json` and `mod.json` say what the mod wants, the browser's own data says what you allowed, and WebKit enforces it. Your answer is never saved in the mod's folder or in `mod.json`, because then a mod could bring its own approval.
+
+### What it looks like
+
+```text
+Allow "hide-shorts" to change websites?
+
+It can read and change everything on:
+    youtube.com
+
+That includes what you type there, and it could send it elsewhere.
+
+                              [ Don't Allow ]  [ Allow ]
+```
+
+For wide access, the second line becomes: **"every website you visit, including banks and email"**. "Don't Allow" is always the default button, and "Allow" needs a click. VoiceOver must be able to press it too.
+
+### When it asks
+
+| What changed | What happens |
+|---|---|
+| The code of a mod for named sites | Runs at once. Live reload is the point of this browser |
+| More sites or permissions | The old version keeps running with its old access, and we ask |
+| Fewer | Applied at once, without a question |
+| **Any file of a mod with wide access** | **Pinned: the old version keeps running, and we ask** |
+| The mod is removed | It stops, and its approval is forgotten |
+
+### What it needs
+
+- Approvals in `core.db`, separately for each setup, with a fingerprint (SHA-256) of every file of a pinned mod.
+- Mods that you already use when the pop-up arrives: ask once for each.
+- Pinning would ask at every save of your own mod for every site, such as dark mode. Solve this first, for example by pinning only downloaded mods.
+
+| Problem | Protection |
+|---|---|
+| A question can be covered, faked or clicked by a mod | The [protected layer](01-architecture.md#what-the-core-draws) isn't built. Use a native macOS alert |
+| You are typing in a page when the question appears, and a key press allows it | No key allows it, and "Allow" works only after a second. **GPUI's own prompt isn't safe here:** it is a native alert, but it gives the keyboard to the button that isn't "Cancel", so Space would press "Allow" (read in gpui-pre-macos 0.3.16). We make our own alert |
+| So many questions that you stop reading | One at a time, only when access grows. After "Don't allow", it isn't asked again until the mod's access changes |
+
+### Its tests
+
+None needs WebKit.
+
+1. Before you allow a mod, and after "Don't Allow", nothing runs.
+2. More access in a new version: the old version keeps running, with the old access.
+3. One changed byte in a pinned mod needs a new approval.
+4. A setup folder copied from someone else starts with every site mod off.
+5. While the question is open, Space, Return and Escape never allow anything.
 
 ## Agents can't see the page
 
@@ -273,20 +370,19 @@ Showing it the page would help a lot. It is also the most dangerous addition her
 Each uses real WebKit and two local test sites, unless it says otherwise.
 
 1. A mod for site A never runs on site B, in a frame of B inside A, or after a redirect from A to B.
-2. Before approval, and after "Don't allow", nothing runs.
-3. More access in a new version: the old version keeps running, with the old access. (No WebKit needed.)
-4. One changed byte in a pinned mod needs a new approval. (No WebKit needed.)
-5. A change in the mod's folder after approval doesn't reach the running copy.
-6. `cookies`, `nativeMessaging`, `externally_connectable`, `file:` and an unknown permission are each refused. (No WebKit needed.)
-7. A folder with a link to a file outside it is refused. (No WebKit needed.)
-8. A setup folder copied from someone else starts with every site mod off. (No WebKit needed.)
-9. An error message chosen by a page never appears in `config-problems`.
-10. While the question is open, Space, Return and Escape never allow anything. (No WebKit needed.)
-11. Turning a mod off in the menu stops it after a reload, and it stays off after a restart.
+2. A mod gets exactly the sites in its manifest. (No WebKit needed.)
+3. A new version with a mistake leaves the old one running. (No WebKit needed.)
+4. A change in the mod's folder doesn't reach the running copy until it is loaded again.
+5. `cookies`, `nativeMessaging`, `externally_connectable`, `file:`, and an unknown permission in either file are each refused. (No WebKit needed.)
+6. A folder with a link to a file outside it is refused. (No WebKit needed.)
+7. An error message chosen by a page never appears in `config-problems`.
+8. Removing a mod's folder stops it after a reload. So does **Restart Without Your Mods**.
+9. A mod that asks for every site without `site:access:all` doesn't run, also when it uses a broad pattern such as `*://*.com/*`. (No WebKit needed.)
+10. A mod with `site:access:all` that names one site runs only there.
 
 ## Other documents to change, when this is built
 
-- [Browser view](02-browser-view.md#security-rules): rule 1, "Mods never run inside pages", becomes "View and data mods never run inside pages. Site mods do, only on sites you allowed." WEB-12 and WEB-15 get new levels.
+- [Browser view](02-browser-view.md#security-rules): rule 1, "Mods never run inside pages", becomes "View and data mods never run inside pages. Site mods do, only on the sites they name." WEB-12 and WEB-15 get new levels.
 - [Architecture](01-architecture.md#trust): a third kind of mod, in the trust picture and in ARC-10.
 - [Interface](05-ui.md): its "page-style mod" is a site mod.
 - [Roadmap](08-roadmap.md): extensions move forward from Phase 4.
@@ -297,9 +393,14 @@ Each uses real WebKit and two local test sites, unless it says otherwise.
 | # | Question | Suggestion |
 |---|---|---|
 | 1 | Is "site mod" the name? | Yes |
-| 2 | Should a changed mod for named sites run without asking? | Yes. Asking at each save would ruin live reload. The price is C2 |
-| 3 | Should approvals be separate for each `--config` folder, although logins are shared? | Yes. A trial setup shouldn't get access to your accounts by itself |
+| 2 | Do site mods run without asking? | **Decided: yes, and without any UI.** [The pop-up](#later-a-permission-pop-up) comes later |
+| 3 | Where are a site mod's permissions written? | **Decided: sites in `manifest.json`, and `site:access:all` in `mod.json` for every site.** The [full system](#permissions-in-modjson) comes later |
 | 4 | Do we refuse `cookies` and programs on the Mac, although some extensions then fail? | Yes, until you miss a particular one |
 | 5 | Do error messages from pages stay hidden from agents? | Yes. Agents get file, line and type of error |
-| 6 | Do only site mods run code in pages, instead of [data mods too](#how-this-fits-the-hooks-plan)? | Yes. Decide this before either plan is built |
-| 7 | When? | Step 1 now or after stage 7, since it changes nothing. Step 2 after stage 7 |
+| 6 | Do only site mods run code in pages, instead of [data mods too](#how-this-fits-the-hooks-plan)? | **Decided: yes** |
+| 7 | When? | Step 1 can start now, since it changes nothing |
+| 8 | Is this plan only for ad blocking? | **Decided: no.** A full system for making your own site mods comes first, and ad blocking runs on it |
+| 9 | How do you get the blocker: offered at first start, on from the start, or added by hand? | By hand first. It is the least to build, and the others can come later |
+| 10 | How does it update: you click, by itself after some days, or with the browser? | You click. A hijacked update could read every page |
+| 11 | Which controls does the blocker get? | **Decided: none of its own yet** |
+| 12 | What happens to the popup and settings that an extension brings, as uBlock does? | Leave them out at first. Later, perhaps a view mod's button opens them in a tab |
