@@ -14,7 +14,7 @@ use crate::{
     deciding_which_tabs_to_unload::{
         HowShortMemoryIs, ReasonForUnloadingTab, SettingsForUnloadingTabs,
     },
-    tabs::{Live, ShownInTab, Tab, TabId, TabStore},
+    tabs::{Certificate, Live, ShownInTab, Tab, TabId, TabStore},
 };
 use anyhow::Result;
 use futures::{
@@ -142,6 +142,8 @@ pub struct PageState {
     pub live: Live,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    /// Of the website at `url`, never of the one before.
+    pub certificate: Option<Certificate>,
     pub is_using_camera_or_microphone: bool,
 }
 
@@ -469,7 +471,8 @@ impl Browser {
         hidden_tab_kind: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.tabs.update(tab, cx, |tab| tab.hidden_tab_kind = hidden_tab_kind);
+        self.tabs
+            .update(tab, cx, |tab| tab.hidden_tab_kind = hidden_tab_kind);
     }
 
     /// See `Tab::is_left_out_of_tab_lists`.
@@ -782,6 +785,7 @@ impl Browser {
                 tab.url = url.into();
                 tab.title = title;
                 tab.live = Live::Ready;
+                tab.certificate = None;
             });
             self.move_focus_from(&focus_before, window, cx);
             return Ok(());
@@ -993,6 +997,7 @@ impl Browser {
             self.tabs.update(id, cx, |tab| {
                 tab.title = title;
                 tab.live = Live::Ready;
+                tab.certificate = None;
             });
         }
         self.refresh_tab(id, cx);
@@ -1264,6 +1269,7 @@ impl Browser {
             tab.live = state.live;
             tab.can_go_back = state.can_go_back;
             tab.can_go_forward = state.can_go_forward;
+            tab.certificate = state.certificate;
         });
     }
 }

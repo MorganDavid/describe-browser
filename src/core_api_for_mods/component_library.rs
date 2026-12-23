@@ -20,6 +20,10 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
             include_str!("../../component-library/back-and-forward-buttons.js"),
         ),
         (
+            "connection-problem.js",
+            include_str!("../../component-library/connection-problem.js"),
+        ),
+        (
             "context-menu.js",
             include_str!("../../component-library/context-menu.js"),
         ),

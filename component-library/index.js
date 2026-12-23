@@ -2,6 +2,7 @@
 
 export { AddressField } from "./address-field.js";
 export { renderBackAndForwardButtons } from "./back-and-forward-buttons.js";
+export { describeConnectionProblem, renderConnectionProblem } from "./connection-problem.js";
 export { ContextMenu, renderWithRightClickMenu } from "./context-menu.js";
 export { renderCopyButton } from "./copy-button.js";
 export { renderDownloadsButton } from "./downloads-button.js";

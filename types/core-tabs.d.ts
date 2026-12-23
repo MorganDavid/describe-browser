@@ -1,4 +1,22 @@
 declare module "core/tabs" {
+  /** What a website showed to prove who it is. */
+  export interface Certificate {
+    /**
+     * Why it can't be trusted, or `null` if nothing is wrong. The page is then the browser's
+     * warning, or the user went on anyway. `other` breaks another rule of macOS.
+     */
+    readonly problem: null | "expired" | "notYetValid" | "wrongWebsite" | "notTrusted" | "revoked" | "other";
+    /** Who has it, such as `example.com`. */
+    readonly issuedTo: string;
+    /** Who vouches for it, such as `Let's Encrypt`. Can be empty. */
+    readonly issuedBy: string;
+    /** The websites that it is for. They may begin with `*.`. */
+    readonly websites: readonly string[];
+    /** In milliseconds, like `Date.now()`. `null` if it doesn't say. */
+    readonly validFrom: number | null;
+    readonly validUntil: number | null;
+  }
+
   /** A copy of what the browser knows about a tab. Changing it does nothing. */
   export interface Tab {
     /** A GUID. Permanent, and never used for another tab. */
@@ -21,6 +39,12 @@ declare module "core/tabs" {
     readonly canGoBack: boolean;
     /** The same, for `goForwardInTab()`. */
     readonly canGoForward: boolean;
+    /**
+     * The certificate of the website, also if nothing is wrong with it. Missing without one, such
+     * as for `http://` or a mod, until the page begins to arrive, and after a restart until the
+     * tab loads. `renderConnectionProblem` of `core/component-library` shows it if something is wrong.
+     */
+    readonly certificate?: Certificate;
     /** In milliseconds, like `Date.now()`. */
     readonly openedAt: number;
     /** When the tab was last on screen, in milliseconds. Missing if it never was. */

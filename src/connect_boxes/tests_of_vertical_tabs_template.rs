@@ -87,6 +87,12 @@ fn the_address_above_the_tabs_opens_what_you_type(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_address_above_the_tabs_says_when_it_is_not_secure(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    assert_says_when_it_is_not_secure(&setup, cx);
+}
+
+#[gpui::test]
 fn the_buttons_above_the_tabs_work(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
     let tab = setup.web.open_tabs()[0];
@@ -428,12 +434,16 @@ const PAGE_BEHIND_GLANCE: &str = "https://first.example/";
 const GLANCED_LINK: &str = "https://example.com/?glanced";
 
 /// The template with two tabs, the first on screen, as `PAGE_BEHIND_GLANCE`. Returns the first.
-fn open_vertical_tabs_for_glances(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext, TabId) {
+fn open_vertical_tabs_for_glances(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext, TabId) {
     let (setup, cx) = open_vertical_tabs(cx);
     let first = setup.web.open_tabs()[0];
     setup.web.set_url(first, PAGE_BEHIND_GLANCE, cx);
     open_tab_from_search_box("second.example", cx);
-    setup.web.set_url(newest_tab(&setup), "https://second.example/", cx);
+    setup
+        .web
+        .set_url(newest_tab(&setup), "https://second.example/", cx);
     press_keys("ctrl-tab", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(first));
     (setup, cx, first)
@@ -536,7 +546,12 @@ fn a_glance_changes_nothing_in_the_list_until_it_becomes_a_tab(cx: &mut TestAppC
             false => Err("the card draws the page while it rises".to_string()),
         }
     };
-    assert_at_every_step_for(500, "opening", is_list_as_before_and_card_empty_while_rising, cx);
+    assert_at_every_step_for(
+        500,
+        "opening",
+        is_list_as_before_and_card_empty_while_rising,
+        cx,
+    );
     let card = find_page_in_card(glanced, cx).expect("the card should draw the page");
     // In front, so Cmd+R, which this uses, is about it.
     assert_eq!(setup.find_shown_tab(cx), Some(glanced));
@@ -544,7 +559,8 @@ fn a_glance_changes_nothing_in_the_list_until_it_becomes_a_tab(cx: &mut TestAppC
     // The lower button, beside the card.
     click_without_waiting(card.top_right() + point(px(22.), px(48.)), cx);
     // The card draws "no page of tab" for the tab on screen, whose page is in the page area.
-    let no_page_in_card: &'static str = Box::leak(format!("no page of tab {glanced}").into_boxed_str());
+    let no_page_in_card: &'static str =
+        Box::leak(format!("no page of tab {glanced}").into_boxed_str());
     let is_page_drawn_once_and_a_row_selected = |cx: &mut VisualTestContext| -> Result<(), String> {
         if cx.debug_bounds(no_page_in_card).is_some() {
             return Err("the card is over the tab on screen, with an empty box".into());
@@ -604,8 +620,14 @@ fn escape_closes_a_glance_at_every_step(cx: &mut TestAppContext) {
         }
         press_keys("escape", cx);
         wait_until_saves_are_noticed(cx);
-        assert!(!setup.web.is_open(glanced), "after step {steps}, its tab is open");
-        assert!(!is_floating_panel_open(cx), "after step {steps}, the card is open");
+        assert!(
+            !setup.web.is_open(glanced),
+            "after step {steps}, its tab is open"
+        );
+        assert!(
+            !is_floating_panel_open(cx),
+            "after step {steps}, the card is open"
+        );
         assert_eq!(setup.find_shown_tab(cx), Some(first));
         if waited > 400 {
             break;
@@ -624,8 +646,16 @@ fn a_link_in_a_glance_opens_in_the_same_card(cx: &mut TestAppContext) {
     wait_until_saves_are_noticed(cx);
     let glanced = find_new_tab(&setup, &before).unwrap();
     let in_glance = [
-        ("https://example.com/?shift-clicked", Modifiers::shift(), false),
-        ("https://example.com/?for-a-new-tab", Modifiers::default(), true),
+        (
+            "https://example.com/?shift-clicked",
+            Modifiers::shift(),
+            false,
+        ),
+        (
+            "https://example.com/?for-a-new-tab",
+            Modifiers::default(),
+            true,
+        ),
     ];
     for (url, modifiers, wants_new_tab) in in_glance {
         let press = LinkPress {
@@ -684,7 +714,9 @@ fn a_glance_closes_after_glance_was_saved(cx: &mut TestAppContext) {
     let card = find_page_in_card(glanced, cx).unwrap();
     let file = "setup/configs/vertical-tabs/mods/glance/main.js";
     let code = std::fs::read_to_string(setup.folder.path().join(file)).unwrap();
-    setup.folder.write(file, &format!("{code}\n// Saved again.\n"));
+    setup
+        .folder
+        .write(file, &format!("{code}\n// Saved again.\n"));
     wait_until_saves_are_noticed(cx);
     // The upper button, beside the card.
     click(card.top_right() + point(px(22.), px(16.)), cx);
@@ -709,14 +741,23 @@ fn cmd_l_types_an_address_into_a_glance(cx: &mut TestAppContext) {
     // Enter at once opens what the field has: the glance's address.
     press_keys("cmd-l", cx);
     press_keys("enter", cx);
-    assert_eq!(setup.web.calls(glanced).last().unwrap(), &format!("load {GLANCED_LINK}"));
+    assert_eq!(
+        setup.web.calls(glanced).last().unwrap(),
+        &format!("load {GLANCED_LINK}")
+    );
     press_keys("cmd-l", cx);
     cx.simulate_input("typed.example");
     press_keys("enter", cx);
     wait_until_saves_are_noticed(cx);
-    assert_eq!(setup.web.calls(glanced).last().unwrap(), "load https://typed.example");
+    assert_eq!(
+        setup.web.calls(glanced).last().unwrap(),
+        "load https://typed.example"
+    );
     assert_eq!(setup.web.calls(first).len(), calls_of_first);
-    assert!(find_page_in_card(glanced, cx).is_some(), "the glance should stay open");
+    assert!(
+        find_page_in_card(glanced, cx).is_some(),
+        "the glance should stay open"
+    );
     // Keys are about the glance again, so Escape closes it.
     press_keys("escape", cx);
     wait_until_saves_are_noticed(cx);
@@ -724,12 +765,21 @@ fn cmd_l_types_an_address_into_a_glance(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 
     // Without `glance`.
-    std::fs::remove_dir_all(setup.folder.path().join("setup/configs/vertical-tabs/mods/glance")).unwrap();
+    std::fs::remove_dir_all(
+        setup
+            .folder
+            .path()
+            .join("setup/configs/vertical-tabs/mods/glance"),
+    )
+    .unwrap();
     wait_until_saves_are_noticed(cx);
     press_keys("cmd-l", cx);
     cx.simulate_input("other.example");
     press_keys("enter", cx);
-    assert_eq!(setup.web.calls(first).last().unwrap(), "load https://other.example");
+    assert_eq!(
+        setup.web.calls(first).last().unwrap(),
+        "load https://other.example"
+    );
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -816,7 +866,10 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     wait_until_saves_are_noticed(cx);
     assert!(!setup.web.is_open(shown));
     let next = setup.find_shown_tab(cx);
-    assert!(next.is_some() && next != Some(viewed) && next != Some(left_out), "{next:?}");
+    assert!(
+        next.is_some() && next != Some(viewed) && next != Some(left_out),
+        "{next:?}"
+    );
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

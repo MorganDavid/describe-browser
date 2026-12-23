@@ -65,7 +65,7 @@ const MENU_WIDTH = 250;
 const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" }} TabItem
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", certificate: import("core/tabs").Certificate | null }} TabItem
  *   An open tab, all from `tab-organizer`. `title` is the name that the tab was given in a
  *   vertical list, or else the title of its page.
  * @typedef {{ id: string, url: string }} TabOrItem A `Tab` of `core/tabs`, or a `TabItem`.
@@ -253,7 +253,7 @@ export default class HorizontalTabs extends View {
   /** @param {TabItem} tab */
   renderShownTab(tab) {
     const { id, title } = tab;
-    return this.renderBoxAroundAddress(id, getAddress(tab))
+    return this.renderBoxAroundAddress(id, getAddress(tab), tab.certificate)
       .when(!isNewTab(tab), (box) => box.tooltip(title))
       .pr(2).child(this.renderCloseButton(id))
       .on_click(() => {
@@ -264,13 +264,18 @@ export default class HorizontalTabs extends View {
   }
 
   renderAddressWithoutTab() {
-    const address = getAddress(getShownTab());
+    const tab = getShownTab();
+    const address = getAddress(tab);
     return div().w(WIDEST_SHOWN_TAB).min_w(NARROWEST_SHOWN_TAB).flex_shrink(1).on_mouse_down("left", keepPress)
-      .child(this.renderBoxAroundAddress("no-tab", address).on_click(() => this.addressField.startTyping(address)));
+      .child(this.renderBoxAroundAddress("no-tab", address, tab?.certificate ?? null).on_click(() => this.addressField.startTyping(address)));
   }
 
-  /** @param {string} id @param {string} url Nothing for a blank tab. */
-  renderBoxAroundAddress(id, url) {
+  /**
+   * @param {string} id
+   * @param {string} url Nothing for a blank tab.
+   * @param {import("core/tabs").Certificate | null} certificate
+   */
+  renderBoxAroundAddress(id, url, certificate) {
     const theme = getTheme();
     return h_flex().id(id).relative().w_full().min_w_0().h(ITEM_HEIGHT).items_center().px(10).gap(8)
       .rounded(ITEM_ROUNDING).bg(theme.background).shadow_sm()
@@ -278,7 +283,7 @@ export default class HorizontalTabs extends View {
       .child(url === ""
         ? svg("icons/search.svg").flex_none().size(14).text_color(theme.muted_foreground)
         : SiteIcon.new(url).flex_none())
-      .child(this.addressField.render(url))
+      .child(this.addressField.render(url, certificate))
       .when(this.addressField.isTyping, (box) => box.child(this.addressField.renderSuggestions()));
   }
 

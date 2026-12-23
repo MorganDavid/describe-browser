@@ -12,9 +12,9 @@ import { getOpenTabs } from "core/tabs";
 export const PLACE_AFTER_EVERYTHING = "end";
 
 /**
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" }} TabItem
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", certificate: import("core/tabs").Certificate | null }} TabItem
  *   An open tab. `title` is the name that the tab was given in a vertical list, or else the title
- *   of its page, or its address. `live` is as `Tab.live`.
+ *   of its page, or its address. `live` is as `Tab.live`, and `certificate` as `Tab.certificate`, or `null`.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  * @typedef {{ id: string, part: "before" | "after" | "inside" }} Target
@@ -36,6 +36,7 @@ export function arrangeTabsForHorizontalTabs(items) {
     return getOpenTabs().filter((tab) => !tab.isLeftOutOfTabLists).map((tab) => ({
       type: "tab", id: tab.id, folder: null, pinned: false, url: tab.url, title: tab.title || tab.url,
       live: tab.live,
+      certificate: tab.certificate ?? null,
     }));
   }
   /** @type {Item[]} */
@@ -47,7 +48,7 @@ export function arrangeTabsForHorizontalTabs(items) {
     } else if (item.isOpen !== false) {
       arranged.push({
         type: "tab", id: item.id, folder: item.folder ?? null, pinned, url: item.url ?? "",
-        title: item.title || item.url || "", live: item.live ?? "ready",
+        title: item.title || item.url || "", live: item.live ?? "ready", certificate: item.certificate ?? null,
       });
     }
   }

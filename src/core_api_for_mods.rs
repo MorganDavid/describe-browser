@@ -29,7 +29,7 @@ use crate::{
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
     storage::Storage,
-    tabs::{Live, ShownInTab, Tab, TabId, TabStore},
+    tabs::{Certificate, CertificateProblem, Live, ShownInTab, Tab, TabId, TabStore},
     theme::Theme,
 };
 use anyhow::Result;
@@ -643,11 +643,38 @@ fn plain_tab(tab: &Tab) -> HostValue {
         Some(opener) => plain.field("openerId", opener.to_string()),
         None => plain,
     };
+    let plain = match &tab.certificate {
+        Some(certificate) => plain.field("certificate", plain_certificate(certificate)),
+        None => plain,
+    };
     match &tab.hidden_tab_kind {
         Some(hidden_tab_kind) => plain.field("hiddenTabKind", hidden_tab_kind.as_str()),
         None => plain,
     }
     .into()
+}
+
+fn plain_certificate(certificate: &Certificate) -> HostValue {
+    let problem = certificate.problem.map(|problem| match problem {
+        CertificateProblem::Expired => "expired",
+        CertificateProblem::NotYetValid => "notYetValid",
+        CertificateProblem::WrongWebsite => "wrongWebsite",
+        CertificateProblem::NotTrusted => "notTrusted",
+        CertificateProblem::Revoked => "revoked",
+        CertificateProblem::Other => "other",
+    });
+    let websites = certificate.websites.iter();
+    let websites = websites.map(|website| HostValue::from(website.as_str()));
+    let time =
+        |time: Option<SystemTime>| time.map_or(HostValue::Null, |time| milliseconds(time).into());
+    HostObject::new()
+        .field("problem", problem.map_or(HostValue::Null, HostValue::from))
+        .field("issuedTo", certificate.issued_to.as_str())
+        .field("issuedBy", certificate.issued_by.as_str())
+        .field("websites", HostValue::Array(websites.collect()))
+        .field("validFrom", time(certificate.valid_from))
+        .field("validUntil", time(certificate.valid_until))
+        .into()
 }
 
 /// A tab's `hiddenTabKind`: text, or `null` or nothing for none.

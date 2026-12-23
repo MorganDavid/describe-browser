@@ -1,6 +1,7 @@
 //! Does what the downloads box asks, with WebKit. It only reports, and never decides where a
 //! file goes. A download goes on when its page closes.
 
+use super::certificates::AcceptedCertificates;
 use crate::{
     downloads::{ComingFile, FileEvent, FileTransfer},
     tabs::TabId,
@@ -13,8 +14,9 @@ use objc2::{
     runtime::{NSObject, NSObjectProtocol, ProtocolObject},
 };
 use objc2_foundation::{
-    NSData, NSError, NSHTTPURLResponse, NSProgressReporting as _, NSString, NSURL, NSURLResponse,
-    ns_string,
+    NSData, NSError, NSHTTPURLResponse, NSProgressReporting as _, NSString, NSURL,
+    NSURLAuthenticationChallenge, NSURLCredential, NSURLResponse,
+    NSURLSessionAuthChallengeDisposition, ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKDownloadDelegate, WKNavigationResponse, WKNavigationResponsePolicy,
@@ -57,6 +59,7 @@ struct RunningDownload {
 
 pub(super) struct DownloadsState {
     events: UnboundedSender<FileEvent>,
+    accepted_certificates: AcceptedCertificates,
     running: RefCell<Vec<RunningDownload>>,
 }
 
@@ -116,6 +119,22 @@ define_class!(
             }));
         }
 
+        /// If you went on to a website although its certificate isn't trusted, its files come too.
+        #[unsafe(method(download:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn download_didReceiveAuthenticationChallenge_completionHandler(
+            &self,
+            _download: &WKDownload,
+            challenge: &NSURLAuthenticationChallenge,
+            completion_handler: &DynBlock<
+                dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential),
+            >,
+        ) {
+            let accepted = &self.ivars().accepted_certificates;
+            accepted.answer(challenge, &|how, credential| {
+                completion_handler.call((how, credential));
+            });
+        }
+
         #[unsafe(method(downloadDidFinish:))]
         fn downloadDidFinish(&self, download: &WKDownload) {
             if let Some(id) = self.forget(download) {
@@ -142,10 +161,12 @@ define_class!(
 impl Downloads {
     pub fn new(
         events: UnboundedSender<FileEvent>,
+        accepted_certificates: AcceptedCertificates,
         main_thread: MainThreadMarker,
     ) -> Retained<Self> {
         let downloads = Self::alloc(main_thread).set_ivars(DownloadsState {
             events,
+            accepted_certificates,
             running: RefCell::default(),
         });
         // SAFETY: This is NSObject's initializer.

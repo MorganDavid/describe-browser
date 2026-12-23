@@ -10,7 +10,7 @@ use crate::{
     page_questions::PageQuestion,
     site_icons::{IconDownloader, IconLink, PageIconEvent},
     site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
-    tabs::{Live, TabId},
+    tabs::{Certificate, Live, TabId},
 };
 use anyhow::{Result, ensure};
 use futures::{
@@ -134,6 +134,7 @@ struct FakeState {
     is_loading: bool,
     can_go_back: bool,
     can_go_forward: bool,
+    certificate: Option<Certificate>,
     zoom: f64,
     text: String,
     /// Whether it never answers a search, or whether it plays something.
@@ -209,6 +210,7 @@ impl FakeWeb {
             is_loading: self.pages_keep_loading.get(),
             can_go_back: false,
             can_go_forward: false,
+            certificate: None,
             zoom: 1.,
             text: String::new(),
             is_busy: false,
@@ -251,6 +253,21 @@ impl FakeWeb {
 
     pub fn set_url(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
         self.with_page(tab, |page| page.url = url.into());
+        self.send(PageEvent::Changed(tab), cx);
+    }
+
+    /// The page is at another address, and its website showed this certificate, or none.
+    pub fn show_certificate(
+        &self,
+        tab: TabId,
+        url: &str,
+        certificate: Option<Certificate>,
+        cx: &mut VisualTestContext,
+    ) {
+        self.with_page(tab, |page| {
+            page.url = url.into();
+            page.certificate = certificate;
+        });
         self.send(PageEvent::Changed(tab), cx);
     }
 
@@ -588,6 +605,9 @@ impl WebPage for FakePage {
             },
             can_go_back: self.web.with_page(self.tab, |page| page.can_go_back),
             can_go_forward: self.web.with_page(self.tab, |page| page.can_go_forward),
+            certificate: self
+                .web
+                .with_page(self.tab, |page| page.certificate.clone()),
             is_using_camera_or_microphone: self
                 .web
                 .with_page(self.tab, |page| page.is_using_camera_or_microphone),

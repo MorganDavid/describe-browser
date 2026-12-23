@@ -87,6 +87,18 @@ const STEPS = [
     expected: "The page says that the website's address wasn't found, with the address and “NSURLErrorDomain -1003”, light or dark like the browser. The address bar shows the broken address. Try Again shows the same page again, and Back goes to the test page.",
   },
   {
+    id: "an_unsafe_certificate_is_shown",
+    title: "Go on to a website with an expired certificate",
+    todo: "On the test page, click “Link to an expired certificate”. Press “Close Page”. Click the link again, and click the red lock beside the address. Then press “Show Details”, “view the certificate” and “visit this website”. Open the same address in a new tab. Restart the browser, and open it once more.",
+    expected: "A card warns that this connection is not private, light or dark like the browser. “Close Page” closes the tab. Only “Show Details” has the way on, and the certificate, which says how long ago it expired. The red lock says that the connection is not private, that the certificate has expired, and whose it is, and is still there after “visit this website”, when the website shows. The new tab doesn't warn again, but after the restart it does.",
+  },
+  {
+    id: "an_empty_answer_is_explained",
+    title: "See an error that a website doesn't explain",
+    todo: "On the test page, click “Link to an empty answer”. Then press Back.",
+    expected: "The page says that it isn't working, with “HTTP ERROR 500”, and isn't blank. Back goes to the test page.",
+  },
+  {
     id: "a_mod_opens_a_link_in_the_background",
     hook: "link.onPressDecision",
     todo: "On the test page, click “Background link”.",

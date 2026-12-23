@@ -11,7 +11,7 @@ import { TextField, TextFieldState } from "core/ui";
  *
  * It remembers things, so make one in `init()` and keep it:
  * `this.addressField = new AddressField()`. Then draw it with `this.addressField.render()`. It
- * fills the room that is left in a row.
+ * fills the room that is left in a row. `renderConnectionProblem` goes before it.
  */
 export class AddressField {
   constructor() {

@@ -2,9 +2,10 @@
 // then a text field. So the tab can be dragged by its address, and a click always selects all of it.
 // While you type, suggestions are below it. Up and Down choose one, and Enter opens it.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { runAction } from "core/actions";
+import { renderConnectionProblem } from "core/component-library";
 import { getShownTab, navigateTab, openTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
@@ -106,14 +107,17 @@ export class AddressField {
     });
   }
 
-  /** @param {string} url Nothing for a blank tab. */
-  render(url) {
+  /**
+   * @param {string} url Nothing for a blank tab.
+   * @param {import("core/tabs").Certificate | null} certificate
+   */
+  render(url, certificate) {
     if (this.isTyping) return this.renderTextField();
     if (url === "") {
       return div().flex_1().min_w_0().truncate()
         .text_color(getTheme().muted_foreground).child(WHAT_TO_TYPE);
     }
-    return renderAddress(url);
+    return renderAddress(url, certificate);
   }
 
   /** Goes in the box around the address, which must be `.relative()`. */
@@ -133,21 +137,23 @@ export class AddressField {
   }
 }
 
-/** The website stands out, because that is what tells you where you are. */
-function renderAddress(url) {
-  const quiet = getTheme().muted_foreground;
-  const { website, rest, isEncrypted } = splitAddress(url);
+/**
+ * The website stands out, because that is what tells you where you are. Before it is a sign, only if
+ * the connection isn't secure.
+ */
+function renderAddress(url, certificate) {
+  const { website, rest } = splitAddress(url);
   return h_flex().flex_1().min_w_0().items_center()
-    .when(isEncrypted !== null, (row) => row.child(
-      svg(`icons/${isEncrypted ? "lock" : "lock-open"}.svg`).flex_none().size(12).mr(6).text_color(quiet)))
+    // Its icon is in the middle of a wider button, so this makes the room on both sides alike.
+    .children(renderConnectionProblem("connection-problem", { url, certificate })
+      .map((sign) => sign.ml(-4).mr(4)))
     .child(div().min_w_0().truncate().child(website))
-    .child(div().flex_1().min_w_0().truncate().text_color(quiet).child(rest));
+    .child(div().flex_1().min_w_0().truncate().text_color(getTheme().muted_foreground).child(rest));
 }
 
-/** `isEncrypted` is `null` if that says nothing, such as for a mod. */
 function splitAddress(url) {
-  const parts = /^(https?):\/\/(?:[^/?#]*@)?(?:www\.)?([^/?#]+)(.*)$/is.exec(url);
-  if (!parts) return { website: url, rest: "", isEncrypted: null };
-  const [, protocol, website, rest] = parts;
-  return { website, rest: rest === "/" ? "" : rest, isEncrypted: protocol.toLowerCase() === "https" };
+  const parts = /^https?:\/\/(?:[^/?#]*@)?(?:www\.)?([^/?#]+)(.*)$/is.exec(url);
+  if (!parts) return { website: url, rest: "" };
+  const [, website, rest] = parts;
+  return { website, rest: rest === "/" ? "" : rest };
 }

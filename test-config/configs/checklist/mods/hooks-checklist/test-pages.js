@@ -7,6 +7,8 @@ export const LINKS = {
   blocked: "https://example.com/?blocked-link",
   redirected: "https://example.com/?redirected-link",
   broken: "https://this-website-does-not-exist.invalid/",
+  emptyAnswer: "https://httpbin.org/status/500",
+  expiredCertificate: "https://expired.badssl.com/",
   newTab: "https://example.com/?new-tab-link",
 };
 
@@ -20,6 +22,8 @@ export const TEST_PAGE = makePage("Test page", `
   <p>The list on the right says which link to click, and what should happen.</p>
   <p><a href="${LINKS.ordinary}">Ordinary link</a></p>
   <p><a href="${LINKS.broken}">Broken link</a></p>
+  <p><a href="${LINKS.emptyAnswer}">Link to an empty answer</a></p>
+  <p><a href="${LINKS.expiredCertificate}">Link to an expired certificate</a></p>
   <p><a href="${LINKS.background}">Background link</a></p>
   <p><a href="${LINKS.blocked}">Blocked link</a></p>
   <p><a href="${LINKS.redirected}">Redirected link</a></p>

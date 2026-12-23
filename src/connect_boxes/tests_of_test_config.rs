@@ -282,6 +282,27 @@ fn a_page_that_cannot_load_shows_why(cx: &mut TestAppContext) {
     assert!(test_page.contains("this-website-does-not-exist.invalid"));
 }
 
+/// WebKit shows the warning, so tests/site_mods_in_webkit.rs checks that. Here, what the address
+/// bar says about it.
+#[gpui::test]
+fn an_unsafe_certificate_is_shown(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    assert_says_when_it_is_not_secure(&setup, cx);
+}
+
+/// WebKit shows that page, so tests/site_mods_in_webkit.rs checks it.
+#[gpui::test]
+fn an_empty_answer_is_explained(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    let test_page = address_of_newest_tab(&setup);
+    assert!(
+        test_page.contains("httpbin.org%2Fstatus%2F500"),
+        "{test_page}"
+    );
+}
+
 #[gpui::test]
 fn a_mod_opens_a_link_in_the_background(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
@@ -342,7 +363,10 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
     shift_click(cx);
     let glanced = glanced_tab();
     wait(100, cx);
-    assert!(find_card(glanced, cx).is_none(), "the page can't move with the card");
+    assert!(
+        find_card(glanced, cx).is_none(),
+        "the page can't move with the card"
+    );
     wait(300, cx);
     let card = find_card(glanced, cx).expect("the card should be over the page");
     // 90% as wide as the page area, and as high but for a margin, in the middle.
@@ -434,7 +458,10 @@ fn a_link_in_a_glance_opens_in_the_card(cx: &mut TestAppContext) {
     let link = "https://example.com/?in-the-glance";
     shift_click_and_wait(&setup, glanced, link, cx);
     assert_eq!(setup.web.open_tabs(), tabs);
-    assert_eq!(setup.web.calls(glanced).last().unwrap(), &format!("follow {link}"));
+    assert_eq!(
+        setup.web.calls(glanced).last().unwrap(),
+        &format!("follow {link}")
+    );
     let name = format!("page of tab {glanced}");
     assert!(cx.debug_bounds(Box::leak(name.into_boxed_str())).is_some());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -452,7 +479,10 @@ fn an_address_is_typed_into_a_glance(cx: &mut TestAppContext) {
     cx.simulate_input("typed.example");
     press_keys("enter", cx);
     cx.run_until_parked();
-    assert_eq!(setup.web.calls(glanced).last().unwrap(), "load https://typed.example");
+    assert_eq!(
+        setup.web.calls(glanced).last().unwrap(),
+        "load https://typed.example"
+    );
     assert_eq!(setup.web.calls(page).len(), calls_of_page);
     press_keys("escape", cx);
     cx.executor().advance_clock(Duration::from_millis(400));

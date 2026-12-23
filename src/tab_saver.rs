@@ -167,6 +167,7 @@ fn restore_tab(saved: &SavedTab) -> Tab {
         live: Live::NotLoadedYet,
         can_go_back: false,
         can_go_forward: false,
+        certificate: None,
         opened_at: time(saved.opened_at),
         last_viewed_at: saved.last_viewed_at.map(time),
         opener: None,

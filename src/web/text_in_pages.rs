@@ -293,6 +293,17 @@ fn run_in_frame(
     }
 }
 
+/// Whether there is nothing to see, and no script that could still show something. `false` if
+/// nobody can say.
+pub(super) fn ask_whether_page_is_empty(page: &WKWebView, when_done: impl Fn(bool) + 'static) {
+    // WebKit shows plain text in a `<pre>`, also none. Site mods may add styles.
+    const CODE: &str = "String(!document.body || (document.body.textContent.trim() === '' \
+        && document.scripts.length === 0 && !document.body.querySelector(':not(pre, style)')))";
+    run_in_frame(page, None, CODE, move |answer| {
+        when_done(answer.as_deref() == Some("true"));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

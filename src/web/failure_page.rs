@@ -1,6 +1,13 @@
 //! The page that a tab shows when its page couldn't be loaded: what went wrong, the address,
 //! the error's domain and number, and Try Again. It is shown at the failed address, so it runs
 //! as that website. Everything in it is escaped, and it may run only its own one script.
+//!
+//! If the certificate is the problem, it is a warning instead: a card with a button that closes
+//! the page. The way on is a small link behind “Show Details”.
+
+use super::certificates::describe_time_since;
+use crate::tabs::{Certificate, CertificateProblem};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// `NSURLErrorDomain` in Apple's headers.
 pub(super) const CONNECTION_ERRORS: &str = "NSURLErrorDomain";
@@ -9,6 +16,13 @@ pub(super) const WEBKIT_ERRORS: &str = "WebKitErrorDomain";
 /// Not WebKit's: the process of the page ended, more than once.
 pub(super) const PROCESS_ENDED: &str = "WebContentProcessDidTerminate";
 
+/// Not WebKit's: the website answered with an error, and nothing to read. The code is its HTTP
+/// status.
+pub(super) const HTTP_ERROR: &str = "HTTP ERROR";
+
+/// The buttons of the warning lead to addresses like `describe-warning:visit/<secret>`.
+const START_OF_BUTTON: &str = "describe-warning:";
+
 /// What WebKit says about why a page failed.
 pub(super) struct Failure<'a> {
     pub url: &'a str,
@@ -16,6 +30,42 @@ pub(super) struct Failure<'a> {
     pub code: isize,
     /// In words, from macOS.
     pub description: &'a str,
+}
+
+/// A website whose certificate macOS doesn't trust.
+pub(super) struct UnsafeWebsite<'a> {
+    pub host: &'a str,
+    pub certificate: &'a Certificate,
+    pub can_be_accepted: bool,
+    pub domain: &'a str,
+    pub code: isize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WarningButton {
+    ClosePage,
+    VisitWebsite,
+}
+
+/// Any website can lead to such an address, so only one with the right secret counts.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PressedButton {
+    pub button: WarningButton,
+    pub secret: String,
+}
+
+/// `None` if the address is something else. One that is only half right has no secret.
+pub(super) fn read_pressed_button(url: &str) -> Option<PressedButton> {
+    let pressed = url.strip_prefix(START_OF_BUTTON)?;
+    let (button, secret) = pressed.split_once('/').unwrap_or_default();
+    let button = match button {
+        "visit" => WarningButton::VisitWebsite,
+        _ => WarningButton::ClosePage,
+    };
+    Some(PressedButton {
+        button,
+        secret: secret.into(),
+    })
 }
 
 /// Not a failure: something else was loaded instead, or a link opened elsewhere.
@@ -52,15 +102,7 @@ pub(super) fn write_failure_page(failure: &Failure, nonce: &str) -> String {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'">
 <title>{headline}</title>
-<style>
-:root {{ color-scheme: light dark; font: 15px/1.5 -apple-system, system-ui, sans-serif }}
-body {{ max-width: 560px; margin: 18vh auto 0; padding: 0 24px }}
-h1 {{ font-size: 22px; margin: 0 0 8px }}
-p {{ margin: 0 0 12px; color: color-mix(in srgb, CanvasText 75%, Canvas) }}
-.address {{ overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 13px }}
-.error {{ font-size: 12px; color: GrayText }}
-button {{ font: inherit; margin-top: 8px; padding: 4px 16px }}
-</style>
+<style>{STYLE}</style>
 <h1>{headline}</h1>
 <p>{description}</p>
 <p class="address">{url}</p>
@@ -69,6 +111,160 @@ button {{ font: inherit; margin-top: 8px; padding: 4px 16px }}
 <script nonce="{nonce}">document.getElementById("try-again").onclick = () => location.reload();</script>
 "#
     )
+}
+
+const STYLE: &str = "
+:root { color-scheme: light dark; font: 15px/1.5 -apple-system, system-ui, sans-serif }
+body { max-width: 560px; margin: 18vh auto 48px; padding: 0 24px }
+h1 { font-size: 22px; margin: 0 0 8px }
+p { margin: 0 0 12px; color: color-mix(in srgb, CanvasText 75%, Canvas) }
+.address { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 13px }
+.error { font-size: 12px; color: GrayText }
+button { font: inherit; margin-top: 8px; padding: 4px 16px }
+";
+
+const STYLE_OF_WARNING: &str = "
+:root { color-scheme: light dark; font: 14px/1.5 -apple-system, system-ui, sans-serif;
+  background: light-dark(#ececee, #161618); color: light-dark(#2c2c2e, #ececee) }
+body { max-width: 640px; margin: 14vh auto 48px; padding: 0 24px }
+main { overflow: hidden; border-radius: 12px; background: light-dark(#fff, #232326);
+  border: 1px solid light-dark(#0000001a, #ffffff1f); box-shadow: 0 8px 28px light-dark(#0000001f, #00000066) }
+section { padding: 28px 32px }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px }
+svg { flex: none; width: 30px; height: 30px; fill: none; stroke: light-dark(#c62f35, #ff7b7b);
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 }
+p { margin: 0 0 12px }
+p:last-child { margin: 0 }
+p, dd { overflow-wrap: anywhere }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
+.buttons button { font: inherit; padding: 5px 14px; border: 0; border-radius: 7px; color: inherit;
+  background: light-dark(#e6e6e9, #3a3a3e) }
+.buttons button:hover { background: light-dark(#dadade, #47474c) }
+#details { font-size: 13px; color: light-dark(#4a4a4e, #c4c4c8); background: light-dark(#f5f5f6, #1c1c1f);
+  border-top: 1px solid light-dark(#0000001a, #ffffff1f) }
+.link { font: inherit; padding: 0; border: 0; background: none; color: inherit; text-decoration: underline }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px }
+dt { opacity: .7 }
+dd { margin: 0 }
+.error { font-size: 12px; opacity: .7 }
+[hidden] { display: none }
+";
+
+/// A whole HTML page. `nonce` lets its own script run, and nothing else. `secret` is how its
+/// buttons show that this page asks, so nothing else may ever see it. Make new ones each time.
+pub(super) fn write_warning(
+    website: &UnsafeWebsite,
+    now: SystemTime,
+    nonce: &str,
+    secret: &str,
+) -> String {
+    let certificate = website.certificate;
+    let host = escape(website.host);
+    let way_on = match website.can_be_accepted {
+        true => {
+            r#" If you understand the risks involved, you can <button class="link" id="visit">visit this website</button>."#
+        }
+        false => "",
+    };
+    let lines = describe_certificate(certificate, now);
+    let [domain, nonce, secret] = [website.domain, nonce, secret].map(escape);
+    let code = website.code;
+    // The script removes itself, so that the secret isn't in the page. It wants a real click or
+    // key press, and not one that another script made up.
+    format!(
+        r#"<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'">
+<title>This Connection Is Not Private</title>
+<style>{STYLE_OF_WARNING}</style>
+<main>
+<section>
+<header>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V7a5 5 0 0 1 10 0v4M12 21H5a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2M16.5 16.5l5 5M21.5 16.5l-5 5"/></svg>
+<h1>This Connection Is Not Private</h1>
+</header>
+<p>This website may be impersonating “{host}” to steal your personal or financial information. You should close this page.</p>
+<div class="buttons">
+<button id="show-details" aria-expanded="false" aria-controls="details">Show Details</button>
+<button id="close">Close Page</button>
+</div>
+</section>
+<section id="details" hidden>
+<p>Describe warns you when a website has a certificate that is not valid. This may happen if the website is misconfigured or an attacker has compromised your connection.</p>
+<p>To learn more, you can <button class="link" id="view-certificate" aria-expanded="false" aria-controls="certificate">view the certificate</button>.{way_on}</p>
+<dl id="certificate" hidden>{lines}</dl>
+<p class="error">{domain} {code}</p>
+</section>
+</main>
+<script nonce="{nonce}">{{
+  document.currentScript.remove();
+  const find = (id) => document.getElementById(id);
+  const ask = (button) => (event) => {{
+    if (event.isTrusted) location.href = `{START_OF_BUTTON}${{button}}/{secret}`;
+  }};
+  const unfold = (button, id) => {{
+    const isHidden = find(id).toggleAttribute("hidden");
+    button.ariaExpanded = String(!isHidden);
+    return isHidden;
+  }};
+  const writeDate = (time) => new Date(time).toLocaleDateString(undefined, {{ dateStyle: "long" }});
+  find("close").onclick = ask("close");
+  if (find("visit")) find("visit").onclick = ask("visit");
+  for (const date of document.querySelectorAll("[data-time]")) date.textContent = writeDate(Number(date.dataset.time));
+  find("view-certificate").onclick = ({{ currentTarget }}) => unfold(currentTarget, "certificate");
+  find("show-details").onclick = ({{ currentTarget }}) => {{
+    currentTarget.textContent = unfold(currentTarget, "details") ? "Show Details" : "Hide Details";
+  }};
+}}</script>
+"#
+    )
+}
+
+/// Lines for a `<dl>`, without what the certificate leaves out. The script writes the dates, as
+/// the user's language does.
+fn describe_certificate(certificate: &Certificate, now: SystemTime) -> String {
+    let problem = match certificate.problem.unwrap_or(CertificateProblem::Other) {
+        CertificateProblem::Expired => match certificate.valid_until {
+            Some(time) => format!("Expired {}", describe_time_since(time, now)),
+            None => "Expired".into(),
+        },
+        CertificateProblem::NotYetValid => "Not valid yet".into(),
+        CertificateProblem::WrongWebsite => "For another website".into(),
+        CertificateProblem::NotTrusted => "Not trusted".into(),
+        CertificateProblem::Revoked => "Revoked".into(),
+        CertificateProblem::Other => "Not valid".into(),
+    };
+    let date = |time: Option<SystemTime>| {
+        let since_1970 = time?.duration_since(UNIX_EPOCH).ok()?.as_millis();
+        Some(format!(r#"<span data-time="{since_1970}"></span>"#))
+    };
+    let websites: Vec<_> = certificate.websites.iter().take(5).cloned().collect();
+    [
+        ("Problem", Some(problem)),
+        ("Issued to", Some(escape(&certificate.issued_to))),
+        ("Issued by", Some(escape(&certificate.issued_by))),
+        ("Websites", Some(escape(&websites.join(", ")))),
+        ("Valid from", date(certificate.valid_from)),
+        ("Valid until", date(certificate.valid_until)),
+    ]
+    .into_iter()
+    .filter_map(|(name, text)| Some((name, text.filter(|text| !text.is_empty())?)))
+    .map(|(name, text)| format!("<dt>{name}</dt><dd>{text}</dd>"))
+    .collect()
+}
+
+/// In plain words, below what [`explain`] says.
+pub(super) fn describe_http_error(status: isize) -> &'static str {
+    match status {
+        401 => "The website wants you to sign in, in a way that this browser doesn't support.",
+        403 => "The website doesn't let you see this page.",
+        404 | 410 => "The website has nothing at this address.",
+        429 => "The website got too many requests from you. Try again later.",
+        500.. => "The website can't answer this request right now.",
+        _ => "The website refused this request, and didn't say why.",
+    }
 }
 
 /// In plain words. macOS's own description comes below it.
@@ -82,6 +278,11 @@ fn explain(domain: &str, code: isize) -> &'static str {
         (CONNECTION_ERRORS, -1002) => "The browser can't open this kind of address",
         (CONNECTION_ERRORS, -1100) => "This file doesn't exist",
         (CONNECTION_ERRORS, -1206..=-1200) => "The connection to this website isn't safe",
+        (CONNECTION_ERRORS, -1007) => "The website keeps sending you somewhere else",
+        (CONNECTION_ERRORS, -1011 | -1017) => "The website's answer makes no sense",
+        (HTTP_ERROR, 401 | 403) => "You don't have access to this page",
+        (HTTP_ERROR, 404 | 410) => "This page can't be found",
+        (HTTP_ERROR, _) => "This page isn't working",
         (WEBKIT_ERRORS, 103) => "Browsers don't open addresses with this port",
         (PROCESS_ENDED, _) => "This page stopped working",
         _ => "This page couldn't be opened",
@@ -106,6 +307,7 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn a_failure_page_shows_everything_but_runs_nothing_of_it() {
@@ -159,5 +361,88 @@ mod tests {
             explain("SomeOtherDomain", 1),
             "This page couldn't be opened"
         );
+    }
+
+    fn warn_of(problem: CertificateProblem, can_be_accepted: bool) -> String {
+        const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+        let now = SystemTime::UNIX_EPOCH + DAY * 100;
+        let certificate = Certificate {
+            problem: Some(problem),
+            issued_to: "dev.example".into(),
+            issued_by: "Somebody".into(),
+            websites: vec!["*.<b>evil</b>".into()],
+            valid_from: None,
+            valid_until: Some(now - DAY * 8),
+        };
+        let website = UnsafeWebsite {
+            host: "dev.example",
+            certificate: &certificate,
+            can_be_accepted,
+            domain: CONNECTION_ERRORS,
+            code: -1202,
+        };
+        write_warning(&website, now, "n0nce", "s3cret")
+    }
+
+    #[test]
+    fn the_warning_hides_the_way_on_behind_show_details() {
+        let page = warn_of(CertificateProblem::Expired, true);
+        assert!(page.contains("<h1>This Connection Is Not Private</h1>"));
+        assert!(page.contains("<dt>Problem</dt><dd>Expired 8 days ago</dd>"));
+        assert!(page.contains("<dt>Issued by</dt><dd>Somebody</dd>"));
+        assert!(page.contains(r#"<dt>Valid until</dt><dd><span data-time="7948800000">"#));
+        assert!(!page.contains("Valid from"));
+        let (seen, hidden) = page.split_once(r#"<section id="details" hidden>"#).unwrap();
+        assert!(seen.contains("Close Page") && !seen.contains("visit this website"));
+        assert!(hidden.contains("visit this website</button>"));
+        // Only the script has it, and that removes itself.
+        assert_eq!(page.matches("s3cret").count(), 1);
+        assert!(page.contains("document.currentScript.remove()"));
+    }
+
+    #[test]
+    fn the_warning_escapes_what_the_certificate_says() {
+        let page = warn_of(CertificateProblem::WrongWebsite, true);
+        assert!(
+            page.contains("<dt>Websites</dt><dd>*.&lt;b&gt;evil&lt;/b&gt;</dd>")
+                && !page.contains("<b>evil"),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn a_revoked_certificate_has_no_way_on() {
+        let page = warn_of(CertificateProblem::Revoked, false);
+        assert!(!page.contains(r#"id="visit""#));
+    }
+
+    #[test]
+    fn only_the_buttons_of_the_warning_are_understood() {
+        let pressed = |button, secret: &str| {
+            Some(PressedButton {
+                button,
+                secret: secret.into(),
+            })
+        };
+        let read = read_pressed_button;
+        assert_eq!(
+            read("describe-warning:visit/abc"),
+            pressed(WarningButton::VisitWebsite, "abc")
+        );
+        assert_eq!(
+            read("describe-warning:close/abc"),
+            pressed(WarningButton::ClosePage, "abc")
+        );
+        assert_eq!(
+            read("describe-warning:visit"),
+            pressed(WarningButton::ClosePage, "")
+        );
+        assert_eq!(read("https://example.com/describe-warning:visit/abc"), None);
+    }
+
+    #[test]
+    fn an_empty_answer_is_explained() {
+        assert_eq!(explain(HTTP_ERROR, 404), "This page can't be found");
+        assert_eq!(explain(HTTP_ERROR, 500), "This page isn't working");
     }
 }

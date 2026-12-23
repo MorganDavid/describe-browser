@@ -46,10 +46,11 @@
  * - `url`: of its page, or of its pinned page if it is closed.
  * - `title`: its name, or else the title of its page, or its address. Closed: of its pinned page.
  * - `live`: as `Tab.live`, or `null` if it is closed.
+ * - `certificate`: as `Tab.certificate`, or `null` without one.
  * - `hasLeftPinnedPage`: it is open and a pin, on another page than its pinned page. Another `#`
  *   part or a `/` at the end is the same page.
- * @typedef {TabItem & { url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" | null, hasLeftPinnedPage: boolean }} TabItemForViews
- * @typedef {{ id: string, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", isLeftOutOfTabLists: boolean }} OpenTab
+ * @typedef {TabItem & { url: string, title: string, live: "none" | "loading" | "ready" | "unloaded" | null, certificate: import("core/tabs").Certificate | null, hasLeftPinnedPage: boolean }} TabItemForViews
+ * @typedef {{ id: string, url: string, title: string, live: "none" | "loading" | "ready" | "unloaded", isLeftOutOfTabLists: boolean, certificate?: import("core/tabs").Certificate }} OpenTab
  *   What this needs of a `Tab` of `core/tabs`.
  */
 
@@ -152,6 +153,7 @@ export function describeItemsForViews(items, openTabs) {
       url: tab?.url ?? page?.url ?? "",
       title: item.name || (tab ? tab.title || tab.url : page?.title || page?.url || ""),
       live: tab?.live ?? null,
+      certificate: tab?.certificate ?? null,
       hasLeftPinnedPage: tab !== null && page !== null && !isSamePage(tab.url, page.url),
     };
   });
