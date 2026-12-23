@@ -672,7 +672,7 @@ const STEPS = [
     id: "a_new_user_gets_a_config_of_their_own",
     title: "Start as a new user",
     todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Choose “Vertical tabs”. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
-    expected: "The window asks “How should we start?”, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
+    expected: "The window says “This is just the beginning” and asks how to start, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
   },
   {
     id: "an_editor_explains_the_files",

@@ -36,7 +36,7 @@ Either can have `"enabled": false` in its own `mod.json`, which turns it off in 
 **Templates** are whole configs in `templates/`: `vertical-tabs` and `horizontal-tabs`. Each has its code, its links, and every shortcut.
 
 - The browser copies one to make a config, and never changes a config after that.
-- **First start:** a new user sees "How should we start?", with a card and a drawing for each template. The choice is copied to `configs/my-config/`, and the browser opens in the same window. Until then nothing is written, and `check` says that the user has to choose.
+- **First start:** a new user sees "This is just the beginning", with a card and a drawing for each template. The choice is copied to `configs/my-config/`, and the browser opens in the same window. Until then nothing is written, and `check` says that the user has to choose.
 - If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, with an error that says so.
 - `reference/templates/`, `reference/app-mods/` and `reference/app-mod-links/` are for reading and copying. They replace `reference/configs/` and `reference/built-in-mods/`.
 
