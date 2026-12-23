@@ -24,7 +24,7 @@ import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import { closeFloatingPanel } from "core/panel";
-import { getOpenTabs, putTabInFront, showTab } from "core/tabs";
+import { getOpenTabs, getTabInFront, putTabInFront, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { getCornerRadiusOfPages } from "core/window";
 import { IconButton, TabPage } from "core/ui";
@@ -132,10 +132,12 @@ export default class GlanceCard extends View {
     /** Kept for timers, because actions get no `cx`. */
     this.cx = cx;
     /**
-     * Open at first, such as after this file was saved while a glance was open.
+     * Open at first only if the glance is in front already, such as after this file was saved
+     * while a glance was open. Otherwise `playOpening` comes, and the card mustn't show the page
+     * for a frame before it rises.
      * @type {"hidden" | "rising" | "open" | "closing" | "expanding"}
      */
-    this.movement = "open";
+    this.movement = getTabInFront()?.hiddenTabKind === GLANCE_KIND ? "open" : "hidden";
     this.grown = 0;
     /** Whether the page shows although it is still loading. */
     this.hasWaitedForPage = false;
@@ -144,6 +146,10 @@ export default class GlanceCard extends View {
     /** @type {import("gpui-kit").Task[]} */
     this.waiting = [];
     this.ticking = null;
+    // Without a glance there is nothing to show, such as after this file was saved while the card
+    // grew, or when the glance's tab closed before the card opened. An empty card would only be
+    // in the way.
+    if (!findGlanceTabId()) this.later(ONE_FRAME, () => closeFloatingPanel());
   }
 
   /**

@@ -500,7 +500,17 @@ fn a_glance_changes_nothing_in_the_list_until_it_becomes_a_tab(cx: &mut TestAppC
     shift_click_link(&setup, first, GLANCED_LINK, cx);
     let glanced = find_new_tab(&setup, &before).expect("the tab should open with the click");
     setup.web.set_url(glanced, GLANCED_LINK, cx);
-    assert_at_every_step_for(500, "opening", is_list_as_before, cx);
+    // And the card is empty while it rises: a page can't move with it.
+    let clicked_at = cx.executor().now();
+    let is_list_as_before_and_card_empty_while_rising = |cx: &mut VisualTestContext| {
+        is_list_as_before(cx)?;
+        let has_risen = cx.executor().now() - clicked_at >= Duration::from_millis(32 + 240);
+        match has_risen || find_page_in_card(glanced, cx).is_none() {
+            true => Ok(()),
+            false => Err("the card draws the page while it rises".to_string()),
+        }
+    };
+    assert_at_every_step_for(500, "opening", is_list_as_before_and_card_empty_while_rising, cx);
     let card = find_page_in_card(glanced, cx).expect("the card should draw the page");
     // In front, so Cmd+R, which this uses, is about it.
     assert_eq!(setup.find_shown_tab(cx), Some(glanced));
@@ -704,12 +714,23 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     cx: &mut TestAppContext,
 ) {
     // Named before `glance`, so that it is asked first.
-    let opener_of_left_out_tabs = r#"export default { decisions: {
-      "link.onPressDecision"({ url }) {
-        if (url.includes("left-out")) return { where: "backgroundTab", url, newTabIsLeftOutOfTabLists: true };
-        if (url.includes("only-kind")) return { where: "backgroundTab", url, newHiddenTabKind: "only-kind" };
+    let opener_of_left_out_tabs = r#"import { getOpenTabs, setTabIsLeftOutOfTabLists } from "core/tabs";
+    export default {
+      decisions: {
+        "link.onPressDecision"({ url }) {
+          if (url.includes("left-out")) return { where: "backgroundTab", url, newTabIsLeftOutOfTabLists: true };
+          if (url.includes("only-kind")) return { where: "backgroundTab", url, newHiddenTabKind: "only-kind" };
+          if (url.includes("leave-out-viewed")) return { where: "nowhere" };
+        },
       },
-    } };"#;
+      events: {
+        "link.onPress"({ url }) {
+          if (!url.includes("leave-out-viewed")) return;
+          const viewed = getOpenTabs().find((tab) => tab.url.includes("viewed.example"));
+          setTabIsLeftOutOfTabLists(viewed.id, true);
+        },
+      },
+    };"#;
     let folder = TemporaryFolder::new();
     write_config_from_template(&folder, "vertical-tabs");
     write_mod_of_kind(&folder, "data", "a-left-out-tab", opener_of_left_out_tabs);
@@ -752,10 +773,27 @@ fn a_tab_left_out_of_tab_lists_is_skipped_by_the_list_ctrl_tab_and_closing(
     press_keys("ctrl-shift-tab", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(last));
 
-    // The tab after `last` is `first`, and the left-out tab was never viewed.
+    // A tab that was on screen last, and then left out, isn't next when the shown tab closes.
+    open_tab_from_search_box("viewed.example", cx);
+    let viewed = newest_tab(&setup);
+    setup.web.set_url(viewed, "https://viewed.example/", cx);
+    press_keys("ctrl-shift-tab", cx);
+    let shown = setup.find_shown_tab(cx).unwrap();
+    assert_ne!(shown, viewed);
+    let press = LinkPress {
+        url: "https://example.com/?leave-out-viewed".into(),
+        modifiers: Modifiers::default(),
+        mouse_button: Some(MouseButton::Left),
+        wants_new_tab: false,
+    };
+    setup.web.press_link(shown, press, cx);
+    wait_until_saves_are_noticed(cx);
+    assert!(find_site_icon("https://viewed.example/", cx).is_none());
     press_keys("cmd-w", cx);
-    assert_ne!(setup.find_shown_tab(cx), Some(left_out));
-    assert!(setup.web.is_open(left_out));
+    wait_until_saves_are_noticed(cx);
+    assert!(!setup.web.is_open(shown));
+    let next = setup.find_shown_tab(cx);
+    assert!(next.is_some() && next != Some(viewed) && next != Some(left_out), "{next:?}");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
