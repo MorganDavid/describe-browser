@@ -4,7 +4,6 @@
   "cmd-t": null,
   "cmd-l": "horizontal-tabs.focusAddressField",
   "cmd-s": "horizontal-tabs.showOrHidePanel",
-  "cmd-shift-a": "search-box.openFloatingPanel",
   "cmd-y": { "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history" } },
   "cmd-1": { "action": "horizontal-tabs.showTabAtPlace", "arguments": { "place": 1 } },
   "cmd-2": { "action": "horizontal-tabs.showTabAtPlace", "arguments": { "place": 2 } },

@@ -1,12 +1,14 @@
 // The address inside the tab on screen. It is plain text until you click it or press Cmd+L, and only
 // then a text field. So the tab can be dragged by its address, and a click always selects all of it.
+// While you type, suggestions are below it. Up and Down choose one, and Enter opens it.
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { getShownTab, showTab } from "core/tabs";
+import { getShownTab, navigateTab, openTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
+import { SuggestionsBelowAddress } from "./suggestions-below-address.js";
 
 const WHAT_TO_TYPE = "Search or enter address…";
 
@@ -16,16 +18,26 @@ export class AddressField {
   constructor(cx) {
     this.cx = cx;
     this.isTyping = false;
+    /** Whether the text is still the address of the tab, and nothing was typed. */
+    this.isAddressOfTab = false;
     /** Why the typed text couldn't be opened. */
     this.problem = "";
     this.field = TextFieldState.new(WHAT_TO_TYPE);
     this.field.on("blur", () => this.stopTyping());
-    this.field.on("submit", () => this.openTypedText());
+    this.field.on("change", (event, cx) => {
+      this.isAddressOfTab = false;
+      this.suggestions.chooseFirst();
+      cx.notify();
+    });
+    this.field.on("submit", () => this.openChosen());
+    this.suggestions = new SuggestionsBelowAddress((row) => this.openRow(row));
   }
 
   /** Gives it the keyboard, with all of `text` selected, so that typing replaces it. */
   startTyping(text) {
     this.isTyping = true;
+    this.isAddressOfTab = text !== "";
+    this.suggestions.chooseFirst();
     this.problem = "";
     this.field.set_value(text);
     this.field.focus();
@@ -55,8 +67,33 @@ export class AddressField {
     if (tab) showTab(tab.id);
   }
 
-  openTypedText() {
-    const text = this.field.value();
+  openChosen() {
+    const text = this.field.value().trim();
+    // Not from the rows, which may be from before the last letter.
+    if (text !== "" && this.suggestions.chosen === 0) return this.openTypedText(text);
+    const row = this.suggestions.getChosenRow();
+    if (row) this.openRow(row);
+    else this.giveKeyboardToPage();
+  }
+
+  /**
+   * Like everything that you open with the address, a page opens in the tab on screen.
+   * @param {import("./suggestions-below-address.js").SuggestionRow} row
+   */
+  openRow(row) {
+    if (row.type === "typed") return this.openTypedText(row.title);
+    if (row.type === "tab") {
+      this.stopTyping();
+      return showTab(row.id);
+    }
+    const tab = getShownTab();
+    this.giveKeyboardToPage();
+    if (tab) navigateTab(tab.id, row.url);
+    else openTab(row.url);
+  }
+
+  /** @param {string} text */
+  openTypedText(text) {
     const tabId = getShownTab()?.id ?? null;
     this.giveKeyboardToPage();
     this.cx.spawn(async (cx) => {
@@ -79,12 +116,18 @@ export class AddressField {
     return renderAddress(url);
   }
 
+  /** Goes in the box around the address, which must be `.relative()`. */
+  renderSuggestions() {
+    return this.suggestions.render(this.field.value(), this.isAddressOfTab);
+  }
+
   renderTextField() {
     return div().id("address").flex_1().min_w_0()
       // Selecting text must not drag the tab.
       .on_mouse_down("left", (event, cx) => cx.stop_propagation())
-      .on_key_down((event) => {
+      .on_key_down((event, cx) => {
         if (event.keystroke === "escape") this.giveKeyboardToPage();
+        else this.suggestions.moveWithKeys(event.keystroke, cx);
       })
       .child(TextField.new(this.field).plain().accessibility_label("Address").w_full().h(28).px(0));
   }
