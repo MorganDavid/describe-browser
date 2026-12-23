@@ -363,6 +363,34 @@ fn the_arc_template_is_vertical_tabs_in_a_lavender_frame(cx: &mut TestAppContext
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
+/// The line beside the tabs seems to be at the edge of the page, so the frame between them drags
+/// it too. The rest of the frame moves the window, which tests can't do.
+#[gpui::test]
+fn the_frame_beside_the_tabs_resizes_them(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let left = bounds_of("panel frame-left", cx);
+    let tabs = bounds_of(TABS, cx);
+    // 4 pixels past the line, further than its own reach.
+    drag_to(left.center(), left.center() + point(px(30.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(30.));
+    // In the corner, where the top strip is on the same line.
+    let corner = bounds_of("panel frame-top", cx).origin + point(px(4.), px(4.));
+    drag_to(corner, corner + point(px(-20.), px(0.)), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width + px(10.));
+    double_click(bounds_of("panel frame-left", cx).center(), cx);
+    assert_eq!(bounds_of(TABS, cx).size.width, tabs.size.width);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+#[should_panic(expected = "not implemented")]
+fn the_frame_beside_the_tabs_moves_the_window_with_the_tabs_hidden(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_vertical_tabs(cx);
+    press_keys("cmd-s", cx);
+    let left = bounds_of("panel frame-left", cx);
+    drag_to(left.center(), left.center() + point(px(9.), px(9.)), cx);
+}
+
 /// As in Arc. The checklist's own list has the same rows, in tests_of_test_config.rs.
 #[gpui::test]
 fn pins_keep_their_page_and_stay_when_closed(cx: &mut TestAppContext) {
