@@ -167,7 +167,8 @@ function renderCloseButton(row, change) {
  */
 export function listChoicesForTabInVerticalTabs(row, { all, canArrange, change }) {
   const { id } = row;
-  const act = (action, options) => (cx) => change(cx, () => runAction(`tab-organizer.${action}`, options));
+  /** @param {() => Promise<unknown>} run */
+  const act = (run) => (cx) => change(cx, run);
   /** @type {Choice[]} */
   const choices = [];
   if (row.isOpen) {
@@ -175,27 +176,27 @@ export function listChoicesForTabInVerticalTabs(row, { all, canArrange, change }
     choices.push({ label: "Duplicate", icon: "copy", onChoose: () => openTab(row.url, { openerId: id }) });
   }
   if (canArrange && row.hasLeftPinnedPage) {
-    choices.push({ label: "Back to Pinned URL", icon: "undo-2", onChoose: act("goBackToPinnedPage", { id }) });
+    choices.push({ label: "Back to Pinned URL", icon: "undo-2", onChoose: act(() => runAction("tab-organizer.goBackToPinnedPage", { id })) });
     choices.push({
       label: "Replace Pinned URL with Current", icon: "map-pin",
-      onChoose: act("replacePinnedPageWithCurrent", { id }),
+      onChoose: act(() => runAction("tab-organizer.replacePinnedPageWithCurrent", { id })),
     });
   }
   if (canArrange) {
     if (row.section !== "favorites") {
-      choices.push({ label: "Move to Favorites", icon: "star", onChoose: act("setSection", { id, section: "favorites" }) });
+      choices.push({ label: "Move to Favorites", icon: "star", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "favorites" })) });
     }
     if (row.section !== "pinned" || row.folder !== null) {
-      choices.push({ label: "Move to Pinned", icon: "pin", onChoose: act("setSection", { id, section: "pinned" }) });
+      choices.push({ label: "Move to Pinned", icon: "pin", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "pinned" })) });
     }
     if (row.section !== "normal") {
-      choices.push({ label: "Unpin", icon: "pin-off", onChoose: act("setSection", { id, section: "normal" }) });
+      choices.push({ label: "Unpin", icon: "pin-off", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "normal" })) });
     }
   }
   if (row.isOpen) {
     choices.push({ label: "Close", icon: "x", onChoose: () => closeTab(id) });
   } else {
-    choices.push({ label: "Remove", icon: "x", onChoose: act("forgetTab", { id }) });
+    choices.push({ label: "Remove", icon: "x", onChoose: act(() => runAction("tab-organizer.forgetTab", { id })) });
   }
   const others = all.filter((other) => other.type === "tab" && other.id !== id && other.section === "normal");
   if (others.length > 0) {
@@ -214,12 +215,13 @@ export function listChoicesForTabInVerticalTabs(row, { all, canArrange, change }
  * @returns {Choice[]}
  */
 export function listChoicesForFolderInVerticalTabs({ id, section }, { change }) {
-  const act = (action, options) => (cx) => change(cx, () => runAction(`tab-organizer.${action}`, options));
+  /** @param {() => Promise<unknown>} run */
+  const act = (run) => (cx) => change(cx, run);
   return [
     section === "pinned"
-      ? { label: "Unpin, with its tabs", icon: "pin-off", onChoose: act("setSection", { id, section: "normal" }) }
-      : { label: "Move to Pinned, with its tabs", icon: "pin", onChoose: act("setSection", { id, section: "pinned" }) },
-    { label: "Remove, but keep its tabs", icon: "x", onChoose: act("removeFolder", { id }) },
+      ? { label: "Unpin, with its tabs", icon: "pin-off", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "normal" })) }
+      : { label: "Move to Pinned, with its tabs", icon: "pin", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "pinned" })) },
+    { label: "Remove, but keep its tabs", icon: "x", onChoose: act(() => runAction("tab-organizer.removeFolder", { id })) },
   ];
 }
 

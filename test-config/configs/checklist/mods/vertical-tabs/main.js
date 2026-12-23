@@ -50,7 +50,11 @@ export default class VerticalTabs extends View {
     const { status, data } = readFromDataMod("tab-organizer", "items");
     const canArrange = status === "ready";
     this.items = arrangeTabsForVerticalTabs(data).all
-      .map((item) => ({ ...item, favorite: item.section === "favorites" }));
+      .map((item) => ({
+        ...item,
+        folder: item.type === "tab" ? item.folder : null,
+        favorite: item.section === "favorites",
+      }));
     const shownId = getShownTab()?.id;
     const pinned = this.items.filter((item) => item.favorite);
     const others = this.items.filter((item) => !item.favorite && this.isVisible(item, shownId));
@@ -170,12 +174,13 @@ export default class VerticalTabs extends View {
       });
     }
     // Last, so that the others keep their places.
-    const act = (action, options) => (cx) => this.change(cx, () => runAction(`tab-organizer.${action}`, options));
+    /** @param {() => Promise<unknown>} run */
+    const act = (run) => (cx) => this.change(cx, run);
     if (canArrange && section !== "pinned") {
-      choices.push({ label: "Move to Pinned", icon: "pin", onChoose: act("setSection", { id, section: "pinned" }) });
+      choices.push({ label: "Move to Pinned", icon: "pin", onChoose: act(() => runAction("tab-organizer.setSection", { id, section: "pinned" })) });
     }
     if (canArrange && isOpen && hasLeftPinnedPage) {
-      choices.push({ label: "Replace Pinned URL with Current", icon: "map-pin", onChoose: act("replacePinnedPageWithCurrent", { id }) });
+      choices.push({ label: "Replace Pinned URL with Current", icon: "map-pin", onChoose: act(() => runAction("tab-organizer.replacePinnedPageWithCurrent", { id })) });
     }
     return choices;
   }

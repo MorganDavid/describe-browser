@@ -150,8 +150,10 @@ export function changeSection(arrangement, { id, section }) {
   const item = from.find((each) => each.id === id);
   if (item.type === "folder" && section === "favorites") throw new Error("a folder can't be a favorite");
   from.splice(from.indexOf(item), 1);
-  if (section === "normal") arrangement.normal.unshift(item);
-  else arrangement[section].push(item);
+  // Favorites are only tabs, as checked above.
+  const to = /** @type {(Tab | Folder)[]} */ (arrangement[section]);
+  if (section === "normal") to.unshift(item);
+  else to.push(item);
 }
 
 /**
@@ -209,7 +211,7 @@ export function findChanges(arrangement, saved, pinnedPages) {
       && Object.entries(now).every(([name, value]) => isSameValue(before[name], value));
     if (isSame) return [];
     // Another version of this mod may have saved more fields. `pinned` is now `section`.
-    const { pinned, ...kept } = before ?? {};
+    const { pinned, ...kept } = /** @type {Partial<SavedTab>} */ (before ?? {});
     return [/** @type {SavedItem} */ ({ ...kept, ...now })];
   });
 }
