@@ -1,7 +1,8 @@
 //! Menu items and floating panels, from `layout.json` to the browser and mods. Like the
 //! tests beside this, these go all the way round, with only the web engine faked.
 
-use super::tests::*;
+use super::{tests::*, tests_of_test_config::watch_for};
+use crate::temporary_folder::TemporaryFolder;
 use gpui::{
     Action, Modifiers, OwnedMenu, OwnedMenuItem, TestAppContext, VisualTestContext, point, px,
 };
@@ -648,4 +649,46 @@ fn an_invisible_edge_around_a_frameless_mod_is_a_warning(cx: &mut TestAppContext
     assert!(setup.ask_for_problems(cx).0.contains(warning));
     setup.write_mod("asks", &write_box("300"));
     assert!(!setup.ask_for_problems(cx).0.contains(warning));
+}
+
+/// The mouse leaves the list of tabs for the list of downloads, and neither goes.
+#[gpui::test]
+fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut TestAppContext) {
+    const TABS: &str = "panel vertical-tabs";
+    const DOWNLOADS: &str = "floating panel";
+    let folder = TemporaryFolder::new();
+    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    let (setup, cx) = open_in(folder, cx);
+    cx.update(|window, _| window.activate_window());
+    let hover = |at, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        cx.run_until_parked();
+    };
+    let tabs = bounds_of(TABS, cx);
+    let button = tabs.bottom_right() - point(px(24.), px(22.));
+    let on_page = bounds_of("pages", cx).center();
+    click(button, cx);
+    let downloads = bounds_of(DOWNLOADS, cx);
+    press_keys("escape", cx);
+
+    hover(on_page, cx);
+    press_keys("cmd-s", cx);
+    watch_for(1000, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    hover(point(px(2.), px(300.)), cx);
+    watch_for(224, cx);
+    click(button, cx);
+    hover(downloads.center(), cx);
+    watch_for(1000, cx);
+    assert_eq!(bounds_of(TABS, cx), tabs);
+    assert_eq!(bounds_of(DOWNLOADS, cx), downloads);
+
+    hover(on_page, cx);
+    click(on_page, cx);
+    assert!(!is_floating_panel_open(cx));
+    watch_for(256, cx);
+    assert_eq!(bounds_of(TABS, cx), tabs);
+    watch_for(256, cx);
+    assert!(cx.debug_bounds(TABS).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
