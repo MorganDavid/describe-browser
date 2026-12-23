@@ -56,6 +56,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/shortcuts.json`
 - Read first: `reference/schemas/shortcuts.schema.json`, and the file itself
 
+### Clear cookies or website data
+
+- Edit: a mod with a button or menu item that runs `browser.clearCookies` or `browser.clearSiteData`. Neither asks first, so the mod should. `history-page` has both
+- Read first: `reference/api/core-actions.d.ts`
+
 ### Colours, font, text size
 
 - Edit: `configs/<config>/themes/<name>.json`
@@ -186,4 +191,4 @@ Their code is in the config itself, so edit it there. Each is in `mods/` of a te
 - `find-in-page`: in `windows-98`, a copy of the app mod that looks like Windows 98, in the place of its link
 - `downloads-list`: the list of downloads, on Cmd+Shift+J. The app mod `downloads` opens it, so keep its name
 - `tab-opener`: what a new tab shows, and whether typed text is an address or a search. Parts of `core/component-library` use it, so keep its name and its actions
-- `history-page`: all visited pages, by day, in a tab at `mod://history-page`
+- `history-page`: all visited pages, by day, in a tab at `mod://history-page`. Its “Clear…” asks, and then clears history, cookies or all website data

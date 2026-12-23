@@ -14,7 +14,10 @@ declare module "core/actions" {
     showOrHidePanel(): void;
   }
 
-  /** Each is about the tab on screen, and does nothing without one. */
+  /**
+   * Most are about the tab on screen, and do nothing without one. The two that clear are
+   * for every website.
+   */
   interface ActionsOfTheBrowser {
     closeShownTab(): void;
     goBack(): void;
@@ -29,6 +32,17 @@ declare module "core/actions" {
      * of it. Needs macOS 27.
      */
     openNativePasswordManager(): void;
+    /**
+     * Removes all cookies, so the user is logged out everywhere. Other website data stays.
+     * Doesn't ask first: a mod that offers it should. Done when it is gone.
+     */
+    clearCookies(): void;
+    /**
+     * Removes everything that websites keep: cookies, local storage, IndexedDB, caches and
+     * service workers. What site mods keep stays. Doesn't ask first: a mod that offers it
+     * should. Done when it is gone.
+     */
+    clearSiteData(): void;
   }
 
   export type ActionsOfDataMod<DataMod> = DataMod extends { actions: infer Actions } ? Actions : {};
