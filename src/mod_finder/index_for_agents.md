@@ -138,6 +138,12 @@ change-browse writes `reference/` again at every start. Never edit it.
 - `reference/app-mod-links/<name>/`: a link to each app mod, to copy into a config that has none.
 - `reference/templates/`: what new configs begin as. Copy a file from there to get back what it was.
 
+### Why the browser crashed, or what it said
+
+- `~/Library/Logs/change-browse/browser.log`: what the browser said lately, with the time
+- `~/Library/Logs/change-browse/crash-<time>.txt`: one for each crash
+- Read only. The user can attach them to an issue
+
 ### Settings
 
 - `reference/schemas/`: every setting of each JSON file.

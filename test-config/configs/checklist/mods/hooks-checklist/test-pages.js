@@ -33,6 +33,7 @@ export const TEST_PAGE = makePage("Test page", `
   </form>
   <p><button onclick="alert('This is a message.')">Show a message</button>
     <button onclick="this.textContent = confirm('Are you sure?') ? 'You agreed' : 'You canceled'">Ask me</button>
+    <button onclick="const name = prompt('What is your name?', 'Ada'); this.textContent = name === null ? 'You canceled' : 'Hello, ' + name">Type a name</button>
     <button onclick="document.documentElement.requestFullscreen()">Fill the screen</button></p>
   <p>Pretend ad:</p>
   <iframe src="${PRETEND_AD}" width="480" height="160"></iframe>

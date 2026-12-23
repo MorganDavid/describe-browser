@@ -6,7 +6,7 @@ use super::{tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browse
 use crate::{
     browser::{LinkPress, PageEvent},
     fake_web_engine::make_icon_file,
-    page_questions::{Asks, Devices, PageQuestion, WaitingAnswer},
+    page_questions::{Asks, Devices, PageQuestion, TextDialog, WaitingAnswer},
     site_icons::{PageIconEvent, SiteIconNow, look_up_icon},
     styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
@@ -265,6 +265,16 @@ fn a_page_that_fails_is_heard(cx: &mut TestAppContext) {
         .web
         .send(PageEvent::LoadFailed { tab, url, problem }, cx);
     assert_ticked(&[TEST_PAGE, "a_page_that_fails_is_heard"], &setup, cx);
+}
+
+/// WebKit shows that page, so tests/site_mods_in_webkit.rs checks it. Here, only that the test
+/// page has a link that fails.
+#[gpui::test]
+fn a_page_that_cannot_load_shows_why(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_test_page(&setup, cx);
+    let test_page = address_of_newest_tab(&setup);
+    assert!(test_page.contains("this-website-does-not-exist.invalid"));
 }
 
 #[gpui::test]
@@ -2101,6 +2111,43 @@ fn a_website_asks_you_to_agree(cx: &mut TestAppContext) {
     press_in_dialog("Cancel", cx);
     assert_eq!(*second.borrow(), [false]);
     assert!(!cx.has_pending_prompt());
+}
+
+#[gpui::test]
+fn a_website_asks_you_to_type_text(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let typed = [Some("Grace".to_string()), None];
+    setup.typed_texts.borrow_mut().extend(typed.clone());
+    for expected in typed {
+        let (answer, given) = wait_for_answer();
+        let asks = Asks::TypeText {
+            message: "What is your name?".into(),
+            default_text: "Ada".into(),
+            answer,
+        };
+        ask(&setup, "example.com", asks, cx);
+        assert_eq!(*given.borrow(), [expected]);
+    }
+    let dialog = TextDialog {
+        title: "example.com asks".into(),
+        message: "What is your name?".into(),
+        default_text: "Ada".into(),
+    };
+    assert_eq!(*setup.text_dialogs.borrow(), [dialog.clone(), dialog]);
+    assert!(!cx.has_pending_prompt());
+}
+
+/// Which crash is new is tested in src/logging.rs.
+#[gpui::test]
+fn a_crash_is_reported_at_the_next_start(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, _) = open_test_config(&mut first);
+    let notice = "change-browse quit unexpectedly last time. The report is in /a/crash-1.txt.";
+    setup.folder.write(NOTICE_ABOUT_LAST_RUN, notice);
+    let (setup, cx) = open_again(setup, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(text.contains(notice), "{text}");
 }
 
 #[gpui::test]
