@@ -20,11 +20,10 @@ use std::{
 pub const NAME_OF_THE_FILE_OF_PERMISSIONS: &str = "permissions.json";
 /// `true` lets terminals in the layout start your shell.
 const ALLOW_TERMINALS: &str = "allowTerminals";
-/// Said beside each way to allow terminals.
-pub const WHAT_ALLOWING_TERMINALS_MEANS: &str = "A terminal runs your login shell, which can do \
-    anything that you can do in Terminal: read, change and delete your files, and run programs. \
-    So can every program and agent that you start in it. Mods can't read it or type into it. \
-    To turn terminals off again, choose Describe → Allow Terminals.";
+/// Said beside each way to allow terminals: what they are for.
+pub const WHAT_ALLOWING_TERMINALS_MEANS: &str = "Run AI agents like Claude Code, and anything else you'd do in Terminal, right inside Describe.";
+/// In the dialog of Describe → Allow Terminals, after that.
+pub const HOW_TO_TURN_TERMINALS_OFF: &str = "You can turn them off again here at any time.";
 
 /// Beside the file, for agents that come across this folder.
 const NAMES_OF_THE_NOTES_FOR_AGENTS: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];

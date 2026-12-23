@@ -8,7 +8,7 @@ use crate::{
     causes::Cause,
     layout::{MenuItem, MenuItems},
     mod_finder::{ListedConfig, ModFinder},
-    permissions::{Permissions, WHAT_ALLOWING_TERMINALS_MEANS},
+    permissions::{HOW_TO_TURN_TERMINALS_OFF, Permissions, WHAT_ALLOWING_TERMINALS_MEANS},
     problem_list::{About, LoadResult, ProblemList},
 };
 use gpui::{
@@ -360,8 +360,9 @@ impl MenuBar {
             let buttons = [PromptButton::ok("Allow"), PromptButton::cancel("Cancel")];
             let asked = window.update(cx, |_, window, cx| {
                 let title = "Allow terminals?";
-                let message = WHAT_ALLOWING_TERMINALS_MEANS;
-                window.prompt(PromptLevel::Warning, title, Some(message), &buttons, cx)
+                let message =
+                    format!("{WHAT_ALLOWING_TERMINALS_MEANS} {HOW_TO_TURN_TERMINALS_OFF}");
+                window.prompt(PromptLevel::Info, title, Some(&message), &buttons, cx)
             });
             let Ok(answer) = asked else {
                 return; // The window has closed.
