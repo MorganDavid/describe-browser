@@ -32,6 +32,42 @@ pub enum Request {
     ConfigProblems,
     /// What does the window look like?
     Picture,
+    /// From `describe-browser mcp`, with the secret of the terminal it runs in: the tabs that
+    /// the terminal sees, with the tools of those it may use.
+    ListTabs { secret: String },
+    /// Asks the user whether the terminal may use a tab's address, or a pattern. Exactly one.
+    RequestConnection {
+        secret: String,
+        tab: Option<String>,
+        pattern: Option<String>,
+    },
+    /// Calls a tool of a page. The arguments are a JSON object, as text.
+    CallPageTool {
+        secret: String,
+        tab: String,
+        tool: String,
+        arguments: String,
+    },
+}
+
+impl Request {
+    /// Those are answered on a channel of their own, each by itself, because they can wait for
+    /// the user or a page.
+    pub fn is_about_pages(&self) -> bool {
+        match self {
+            Self::ConfigProblems | Self::Picture => false,
+            Self::ListTabs { .. } | Self::RequestConnection { .. } | Self::CallPageTool { .. } => {
+                true
+            }
+        }
+    }
+}
+
+/// What agents ask, in two lines: one at a time about the browser, and each by itself about
+/// pages.
+pub struct QuestionsFromAgents {
+    pub about_the_browser: UnboundedReceiver<Question>,
+    pub about_pages: UnboundedReceiver<Question>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -63,14 +99,14 @@ impl Question {
 }
 
 /// Receives questions about this setup folder for as long as the app runs.
-pub fn listen_for_questions(setup_folder: &Path) -> Result<UnboundedReceiver<Question>> {
+pub fn listen_for_questions(setup_folder: &Path) -> Result<QuestionsFromAgents> {
     // Otherwise its real path isn't known yet.
     fs::create_dir_all(setup_folder)
         .with_context(|| format!("could not create {}", setup_folder.display()))?;
     listen_at(&find_socket(setup_folder)?)
 }
 
-fn listen_at(socket: &Path) -> Result<UnboundedReceiver<Question>> {
+fn listen_at(socket: &Path) -> Result<QuestionsFromAgents> {
     if UnixStream::connect(socket).is_ok() {
         bail!(
             "another browser is open with the same setup folder, so commands such as \
@@ -82,23 +118,35 @@ fn listen_at(socket: &Path) -> Result<UnboundedReceiver<Question>> {
     let listener = UnixListener::bind(socket)
         .with_context(|| format!("could not listen at {}", socket.display()))?;
     fs::set_permissions(socket, Permissions::from_mode(0o600))?;
-    let (questions, receiver) = unbounded();
+    let (about_the_browser, receiver) = unbounded();
+    let (about_pages, receiver_about_pages) = unbounded();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let questions = questions.clone();
+            let questions = (about_the_browser.clone(), about_pages.clone());
             // Each has its own thread, because an answer can take a while.
-            thread::spawn(move || pass_on_question(stream, &questions));
+            thread::spawn(move || pass_on_question(stream, &questions.0, &questions.1));
         }
     });
-    Ok(receiver)
+    Ok(QuestionsFromAgents {
+        about_the_browser: receiver,
+        about_pages: receiver_about_pages,
+    })
 }
 
-fn pass_on_question(mut stream: UnixStream, questions: &UnboundedSender<Question>) -> Result<()> {
+fn pass_on_question(
+    mut stream: UnixStream,
+    about_the_browser: &UnboundedSender<Question>,
+    about_pages: &UnboundedSender<Question>,
+) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line)?;
     let answer = match serde_json::from_str(&line) {
         Ok(request) => {
+            let questions = match Request::is_about_pages(&request) {
+                true => about_pages,
+                false => about_the_browser,
+            };
             let (question, answer) = Question::new(request);
             questions.unbounded_send(question).ok();
             answer.recv().unwrap_or_else(|_| Answer {
@@ -122,11 +170,21 @@ fn pass_on_question(mut stream: UnixStream, questions: &UnboundedSender<Question
 
 /// Asks the browser that is open with this setup folder.
 pub fn ask(setup_folder: &Path, request: &Request) -> Result<Answer> {
-    ask_at(&find_socket(setup_folder)?, request)
+    ask_at(&find_socket(setup_folder)?, request, LONGEST_WAIT, true)
         .with_context(|| format!("setup folder {}", setup_folder.display()))
 }
 
-fn ask_at(socket: &Path, request: &Request) -> Result<Answer> {
+/// The same, quietly, waiting no longer than `longest_wait`.
+pub fn ask_quietly(setup_folder: &Path, request: &Request, longest_wait: Duration) -> Result<Answer> {
+    ask_at(&find_socket(setup_folder)?, request, longest_wait, false)
+}
+
+fn ask_at(
+    socket: &Path,
+    request: &Request,
+    longest_wait: Duration,
+    says_that_it_waits: bool,
+) -> Result<Answer> {
     let mut stream = UnixStream::connect(socket).map_err(|error| match error.kind() {
         ErrorKind::NotFound | ErrorKind::ConnectionRefused => {
             anyhow::anyhow!("the browser isn't running, so nothing was checked in it")
@@ -142,7 +200,7 @@ fn ask_at(socket: &Path, request: &Request) -> Result<Answer> {
     stream.write_all(line.as_bytes())?;
     stream.shutdown(Shutdown::Write)?;
 
-    stream.set_read_timeout(Some(TIME_BEFORE_SAYING_WE_WAIT))?;
+    stream.set_read_timeout(Some(TIME_BEFORE_SAYING_WE_WAIT.min(longest_wait)))?;
     let started = Instant::now();
     let mut has_said_we_wait = false;
     let mut answer = Vec::new();
@@ -152,11 +210,11 @@ fn ask_at(socket: &Path, request: &Request) -> Result<Answer> {
             "the browser stopped answering: {error}"
         );
         ensure!(
-            started.elapsed() < LONGEST_WAIT,
+            started.elapsed() < longest_wait,
             "the browser didn't answer within {} seconds",
-            LONGEST_WAIT.as_secs()
+            longest_wait.as_secs()
         );
-        if !has_said_we_wait {
+        if says_that_it_waits && !has_said_we_wait {
             has_said_we_wait = true;
             eprintln!("The browser is busy, perhaps with a mod that never finishes. Waiting…");
         }
@@ -226,10 +284,10 @@ mod tests {
     fn a_question_reaches_the_browser_and_the_answer_comes_back() {
         let folder = TemporaryFolder::new();
         let socket = folder.path().join("s");
-        let error = ask_at(&socket, &Request::ConfigProblems).unwrap_err();
+        let error = ask_at(&socket, &Request::ConfigProblems, LONGEST_WAIT, true).unwrap_err();
         assert!(error.to_string().contains("isn't running"), "{error}");
 
-        let mut questions = listen_at(&socket).unwrap();
+        let mut questions = listen_at(&socket).unwrap().about_the_browser;
         let mode = fs::metadata(&socket).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         let expected = Answer {
@@ -245,10 +303,43 @@ mod tests {
             // Then it quits while someone is asking.
             drop(block_on(questions.next()));
         });
-        assert_eq!(ask_at(&socket, &Request::ConfigProblems).unwrap(), expected);
-        let answer = ask_at(&socket, &Request::ConfigProblems).unwrap();
+        assert_eq!(ask_at(&socket, &Request::ConfigProblems, LONGEST_WAIT, true).unwrap(), expected);
+        let answer = ask_at(&socket, &Request::ConfigProblems, LONGEST_WAIT, true).unwrap();
         assert_eq!(answer.exit_code, COULD_NOT_TELL);
         browser.join().unwrap();
+    }
+
+    #[test]
+    fn questions_about_pages_have_their_own_line_and_do_not_wait_for_the_others() {
+        let folder = TemporaryFolder::new();
+        let socket = folder.path().join("s");
+        let QuestionsFromAgents {
+            about_the_browser,
+            mut about_pages,
+        } = listen_at(&socket).unwrap();
+        // Nobody answers about the browser, as when a dialog is open there.
+        let _waiting = about_the_browser;
+        let browser = thread::spawn(move || {
+            let question = block_on(about_pages.next()).unwrap();
+            let secret = match &question.request {
+                Request::ListTabs { secret } => secret.clone(),
+                other => panic!("{other:?}"),
+            };
+            question.answer(Answer {
+                text: format!("tabs for {secret}"),
+                exit_code: 0,
+                picture: Vec::new(),
+            });
+        });
+        let request = Request::ListTabs {
+            secret: "s3cret".into(),
+        };
+        let answer = ask_at(&socket, &request, Duration::from_secs(5), false).unwrap();
+        assert_eq!(answer.text, "tabs for s3cret");
+        browser.join().unwrap();
+        let request = Request::ConfigProblems;
+        let error = ask_at(&socket, &request, Duration::from_millis(300), false).unwrap_err();
+        assert!(error.to_string().contains("didn't answer"), "{error}");
     }
 
     #[test]
@@ -257,7 +348,7 @@ mod tests {
         let socket = folder.path().join("s");
         // Left behind by one that has quit.
         drop(UnixListener::bind(&socket).unwrap());
-        let error = ask_at(&socket, &Request::ConfigProblems).unwrap_err();
+        let error = ask_at(&socket, &Request::ConfigProblems, LONGEST_WAIT, true).unwrap_err();
         assert!(error.to_string().contains("isn't running"), "{error}");
         let _first = listen_at(&socket).unwrap();
         assert!(listen_at(&socket).is_err());

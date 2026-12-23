@@ -1,12 +1,15 @@
 //! What a website asks of you: to read a message, to agree, to type something, to choose
 //! files, to say where a download goes, or to let it use your camera and microphone. It shows
 //! the dialogs of the system, one at a time. GPUI has those for every system, except one with
-//! a text field, which [`AskForText`] shows.
+//! a text field, which [`AskForText`] shows. And whether an agent in a terminal may use page
+//! tools on a site, which [`AskAboutConnection`] shows.
 
+mod native_connection_dialog;
 mod native_text_dialog;
 
 use futures::{Stream, StreamExt, channel::oneshot};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
+pub use native_connection_dialog::ask_about_connection_with_appkit;
 pub use native_text_dialog::ask_for_text_with_appkit;
 use std::{path::PathBuf, rc::Rc};
 
@@ -83,6 +86,74 @@ pub struct TextDialog {
 /// Shows the dialog, and gives what you typed, or `None` if you canceled. GPUI's dialogs have
 /// no text field.
 pub type AskForText = Rc<dyn Fn(TextDialog, &mut Window) -> oneshot::Receiver<Option<String>>>;
+
+/// Whether an agent in a terminal may use page tools on a site. Nothing in it comes from the
+/// agent, except the pattern, which was checked: a dialog that shows an agent's words could be
+/// made to lie.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectionDialog {
+    /// As `layout.json` names it.
+    pub terminal_id: String,
+    pub pattern: String,
+    /// Of the tabs that match now: their host and title.
+    pub tabs_that_match: Vec<String>,
+}
+
+/// What the user pressed. Return and Escape are Don't Allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionChoice {
+    AlwaysAllow,
+    AllowForAWhile,
+    DontAllow,
+    DontAskAgain,
+}
+
+pub const ALWAYS_ALLOW: &str = "Always Allow";
+pub const ALLOW_FOR_A_WHILE: &str = "Allow for 5 Minutes";
+pub const DONT_ALLOW: &str = "Don't Allow";
+pub const DONT_ASK_AGAIN: &str = "Don't Ask Again";
+
+/// A connection dialog that is open on the window.
+pub struct OpenConnectionDialog {
+    /// Canceled, or Don't Allow, if the dialog went away without a press.
+    pub choice: oneshot::Receiver<ConnectionChoice>,
+    /// Closes it without a choice, such as when nobody answered in time.
+    pub close: Box<dyn FnOnce()>,
+}
+
+/// Shows the dialog, in front of the window. Tests have a fake one.
+pub type AskAboutConnection = Rc<dyn Fn(ConnectionDialog, &mut Window) -> OpenConnectionDialog>;
+
+/// What the dialog says.
+pub fn describe_connection_dialog(dialog: &ConnectionDialog) -> (String, String) {
+    let title = format!(
+        "The terminal \u{201c}{}\u{201d} wants to use page tools on {}",
+        dialog.terminal_id, dialog.pattern
+    );
+    let tabs = match dialog.tabs_that_match.is_empty() {
+        true => "No open tab matches now.".to_string(),
+        false => {
+            let tabs = dialog.tabs_that_match.iter().take(5);
+            let tabs: Vec<_> = tabs.map(|tab| format!("\u{2022} {}", shorten_line(tab))).collect();
+            let more = dialog.tabs_that_match.len().saturating_sub(5);
+            let more = (more > 0).then(|| format!("\nand {more} more"));
+            format!("Tabs that match now:\n{}{}", tabs.join("\n"), more.unwrap_or_default())
+        }
+    };
+    let message = format!(
+        "An agent in it could read and change what those pages let their tools do, as you.\n\n{tabs}"
+    );
+    (title, message)
+}
+
+fn shorten_line(line: &str) -> String {
+    let line = line.lines().next().unwrap_or_default();
+    let mut short: String = line.chars().take(80).collect();
+    if short.len() < line.len() {
+        short.push('\u{2026}');
+    }
+    short
+}
 
 /// Answers a page exactly once. If this is dropped, the answer is the one that gives the
 /// website nothing: no, or no files.

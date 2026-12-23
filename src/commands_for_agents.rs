@@ -5,7 +5,7 @@
 mod local_socket;
 mod type_checker;
 
-pub use local_socket::{Answer, Question, Request, listen_for_questions};
+pub use local_socket::{Answer, Question, QuestionsFromAgents, Request, listen_for_questions};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{

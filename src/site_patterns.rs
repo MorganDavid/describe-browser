@@ -89,6 +89,27 @@ impl SitePattern {
         }
     }
 
+    /// The pattern of exactly this address, with its query, without its fragment and port.
+    /// Only for `http` and `https`. A `*` in the address stands for any run of characters.
+    pub fn for_exact_address(address: &str) -> Result<Self, String> {
+        let url = Url::parse(address).map_err(|_| "it isn't a whole address".to_string())?;
+        let scheme = match url.scheme() {
+            "http" => Scheme::Http,
+            "https" => Scheme::Https,
+            _ => return Err("only http and https are allowed".into()),
+        };
+        let host = url.host().ok_or("it doesn't name a site")?.to_string();
+        let path = match url.query() {
+            Some(query) => format!("{}?{query}", url.path()),
+            None => url.path().to_string(),
+        };
+        Ok(Self {
+            scheme,
+            host: HostPattern::Only(host),
+            path,
+        })
+    }
+
     /// Whether an address is one of these sites. Only `http` and `https` addresses can be.
     /// The path includes the query, not the fragment, and `*` stands for any run of
     /// characters in it. `*.example.com` also matches `example.com`, as in web extensions.
@@ -282,6 +303,18 @@ mod tests {
         for never in ["mod://tab-page/", "data:text/html,a", "file:///a", "about:blank", "x"] {
             assert!(!matches("<all_urls>", never), "{never}");
         }
+    }
+
+    #[test]
+    fn the_pattern_of_an_address_matches_only_that_address() {
+        let pattern = SitePattern::for_exact_address("http://localhost:3000/pull/42?a=1#b").unwrap();
+        assert_eq!(pattern.write(), "http://localhost/pull/42?a=1");
+        assert!(pattern.matches_address("http://localhost:3000/pull/42?a=1#c"));
+        assert!(!pattern.matches_address("http://localhost:3000/pull/420?a=1"));
+        assert!(!pattern.matches_address("http://localhost:3000/pull/42"));
+        assert_eq!(understand(&pattern.write()), pattern);
+        assert!(SitePattern::for_exact_address("mod://tab-page").is_err());
+        assert!(SitePattern::for_exact_address("nothing").is_err());
     }
 
     #[test]

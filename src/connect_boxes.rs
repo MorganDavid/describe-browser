@@ -27,7 +27,10 @@ use crate::{
     },
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
-    page_questions::{AskForText, PageQuestion, ask_questions_of_pages},
+    page_questions::{AskAboutConnection, AskForText, PageQuestion, ask_questions_of_pages},
+    page_tools_for_terminals::{
+        PageToolRequest, PageToolsForTerminals, WantedConnection, WhatPageToolsNeed,
+    },
     permissions::Permissions,
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
@@ -82,8 +85,12 @@ pub struct OutsideWorld {
     /// The same web engine, for mods that run in pages.
     pub site_mod_engine: Box<dyn SiteModEngine>,
     pub site_mod_events: UnboundedReceiver<SiteModEvent>,
-    /// From agents.
+    /// From agents, one at a time.
     pub questions: UnboundedReceiver<Question>,
+    /// From agents in terminals, about pages. Each is answered by itself.
+    pub questions_about_pages: UnboundedReceiver<Question>,
+    /// Whether a terminal may use page tools on a site.
+    pub ask_about_connection: AskAboutConnection,
     pub mod_finder: ModFinder,
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
@@ -140,6 +147,11 @@ pub fn fill_window(
     let has_chosen = Rc::new(Cell::new(false));
     outside_world.questions =
         answer_until_there_is_a_browser(outside_world.questions, has_chosen.clone(), cx);
+    outside_world.questions_about_pages = answer_until_there_is_a_browser(
+        outside_world.questions_about_pages,
+        has_chosen.clone(),
+        cx,
+    );
     let waiting = Cell::new(Some((outside_world, print_problem)));
     cx.new(|cx: &mut Context<WindowContents>| {
         let contents = cx.entity().downgrade();
@@ -227,6 +239,8 @@ fn connect_boxes(
         site_mod_engine,
         site_mod_events,
         questions,
+        questions_about_pages,
+        ask_about_connection,
         mod_finder,
         storage,
         storage_news,
@@ -374,6 +388,18 @@ fn connect_boxes(
         problems.clone(),
         cx,
     );
+    let page_tools = PageToolsForTerminals::new(
+        WhatPageToolsNeed {
+            permissions: permissions.clone(),
+            terminals: terminals.clone(),
+            browser: browser.clone(),
+            config: mod_finder.choose_config_from_settings().name.clone(),
+            ask_about_connection,
+            window: window.window_handle(),
+        },
+        cx,
+    );
+    answer_questions_about_pages(questions_about_pages, page_tools, cx);
     let (started, shown) = (terminals.downgrade(), terminals.downgrade());
     window_layout.update(cx, |layout, _| {
         layout.get_views_of_terminals_from(
@@ -644,6 +670,70 @@ fn connect_boxes(
     window_layout
 }
 
+/// Until the window closes. Each by itself, because one may wait a minute for the user.
+fn answer_questions_about_pages(
+    mut questions: UnboundedReceiver<Question>,
+    page_tools: Entity<PageToolsForTerminals>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        while let Some(question) = questions.next().await {
+            let answered = match understand_request_about_pages(&question.request) {
+                Ok(request) => {
+                    cx.update(|cx| PageToolsForTerminals::answer(&page_tools, request, cx))
+                }
+                Err(why) => Task::ready(crate::page_tools_for_terminals::AnswerOfPageTools {
+                    text: why.into(),
+                    is_error: true,
+                }),
+            };
+            cx.spawn(async move |_| {
+                let answer = answered.await;
+                question.answer(Answer {
+                    text: answer.text,
+                    exit_code: match answer.is_error {
+                        true => SOMETHING_IS_WRONG,
+                        false => ALL_IS_WELL,
+                    },
+                    picture: Vec::new(),
+                });
+            })
+            .detach();
+        }
+    })
+    .detach();
+}
+
+fn understand_request_about_pages(request: &Request) -> Result<PageToolRequest, &'static str> {
+    Ok(match request.clone() {
+        Request::ListTabs { secret } => PageToolRequest::ListTabs { secret },
+        Request::RequestConnection {
+            secret,
+            tab,
+            pattern,
+        } => {
+            let wanted = match (tab, pattern) {
+                (Some(tab), None) => WantedConnection::Tab(tab),
+                (None, Some(pattern)) => WantedConnection::Pattern(pattern),
+                _ => return Err("Give either a tab or a pattern."),
+            };
+            PageToolRequest::RequestConnection { secret, wanted }
+        }
+        Request::CallPageTool {
+            secret,
+            tab,
+            tool,
+            arguments,
+        } => PageToolRequest::CallPageTool {
+            secret,
+            tab,
+            tool,
+            arguments,
+        },
+        Request::ConfigProblems | Request::Picture => return Err("That isn't about pages."),
+    })
+}
+
 /// Until the window closes.
 async fn answer_questions(
     mut questions: UnboundedReceiver<Question>,
@@ -670,6 +760,13 @@ async fn answer_questions(
                     picture: Vec::new(),
                 }
             }
+            Request::ListTabs { .. }
+            | Request::RequestConnection { .. }
+            | Request::CallPageTool { .. } => Answer {
+                text: "That question is about pages, and goes another way.".into(),
+                exit_code: COULD_NOT_TELL,
+                picture: Vec::new(),
+            },
             Request::Picture => {
                 let picture = window.update(cx, |_, window, cx| {
                     let buttons = window_layout.read_with(cx, |layout, _| {
@@ -914,6 +1011,8 @@ mod tests_of_how_to_modify_browser;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
 #[cfg(test)]
+mod tests_of_page_tools;
+#[cfg(test)]
 mod tests_of_redrawing;
 #[cfg(test)]
 mod tests_of_schemas;
@@ -987,6 +1086,18 @@ mod tests {
         pub(super) asked_to_become_default_browser: Rc<Cell<usize>>,
         /// Stands in for Ghostty and shells.
         pub(super) terminals: FakeTerminals,
+        /// What `describe-browser mcp` asks.
+        pub(super) questions_about_pages: UnboundedSender<Question>,
+        /// Each connection dialog that was shown, in order. A test answers them.
+        pub(super) connection_dialogs: Rc<RefCell<Vec<FakeConnectionDialog>>>,
+    }
+
+    /// A connection dialog of a test, until it answers it.
+    pub(super) struct FakeConnectionDialog {
+        pub(super) dialog: crate::page_questions::ConnectionDialog,
+        /// Closing it answers Don't Allow, as AppKit does.
+        pub(super) answer: Rc<RefCell<Option<futures::channel::oneshot::Sender<crate::page_questions::ConnectionChoice>>>>,
+        pub(super) is_closed: Rc<Cell<bool>>,
     }
 
     /// Opens a browser with the usual mods and layout of tests and, if there is one, your own
@@ -1094,6 +1205,7 @@ mod tests {
             layout::init(cx);
         });
         let (sender, questions) = unbounded();
+        let (sender_about_pages, questions_about_pages) = unbounded();
         let (memory_level_sender, memory_levels) = unbounded();
         let (link_sender, links_from_other_apps) = unbounded();
         let setup = Setup {
@@ -1101,6 +1213,8 @@ mod tests {
             links_from_other_apps: link_sender,
             asked_to_become_default_browser: Rc::default(),
             terminals: FakeTerminals::default(),
+            questions_about_pages: sender_about_pages,
+            connection_dialogs: Rc::default(),
             web,
             questions: sender,
             folder,
@@ -1167,6 +1281,26 @@ mod tests {
             sender.send(typed.borrow_mut().pop_front().flatten()).ok();
             answer
         };
+        let shown_dialogs = setup.connection_dialogs.clone();
+        let ask_about_connection = move |dialog, _: &mut Window| {
+            let (sender, choice) = futures::channel::oneshot::channel();
+            let is_closed = Rc::new(Cell::new(false));
+            let answer = Rc::new(RefCell::new(Some(sender)));
+            shown_dialogs.borrow_mut().push(FakeConnectionDialog {
+                dialog,
+                answer: answer.clone(),
+                is_closed: is_closed.clone(),
+            });
+            let close = Box::new(move || {
+                is_closed.set(true);
+                if let Some(answer) = answer.borrow_mut().take() {
+                    answer
+                        .send(crate::page_questions::ConnectionChoice::DontAllow)
+                        .ok();
+                }
+            });
+            crate::page_questions::OpenConnectionDialog { choice, close }
+        };
         let notice_about_last_run =
             std::fs::read_to_string(setup.folder.path().join(NOTICE_ABOUT_LAST_RUN)).ok();
         let asked = setup.asked_to_become_default_browser.clone();
@@ -1205,6 +1339,8 @@ mod tests {
                 site_mod_engine: Box::new(site_mod_engine),
                 site_mod_events,
                 questions,
+                questions_about_pages,
+                ask_about_connection: Rc::new(ask_about_connection),
                 mod_finder,
                 storage,
                 storage_news,

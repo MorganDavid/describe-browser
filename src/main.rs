@@ -21,6 +21,7 @@ mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
 mod page_questions;
+mod page_tools_for_terminals;
 mod permissions;
 mod problem_list;
 mod reactivity;
@@ -135,8 +136,11 @@ fn main() -> ExitCode {
     };
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
         eprintln!("commands such as `config-problems` can't reach this browser: {error:#}");
-        // One that never has a question.
-        futures::channel::mpsc::unbounded().1
+        // Lines that never have a question.
+        commands_for_agents::QuestionsFromAgents {
+            about_the_browser: futures::channel::mpsc::unbounded().1,
+            about_pages: futures::channel::mpsc::unbounded().1,
+        }
     });
     let application = gpui_platform::application()
         .with_assets(Icons)
@@ -189,7 +193,9 @@ fn main() -> ExitCode {
                 folders_for_downloads,
                 show_file: Box::new(|file, cx| cx.reveal_path(file)),
                 icon_downloader: Rc::new(DownloadWithoutCookies),
-                questions,
+                questions: questions.about_the_browser,
+                questions_about_pages: questions.about_pages,
+                ask_about_connection: Rc::new(page_questions::ask_about_connection_with_appkit),
                 mod_finder,
                 storage,
                 storage_news,
