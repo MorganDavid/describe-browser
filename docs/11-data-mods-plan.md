@@ -202,7 +202,7 @@ Finding a row by ID took the same time in all four.
 | Privacy | The ID shows when something was made. Remember this when sharing or exporting data |
 | Links to tabs | A mod's database can't enforce them, because tabs are in another file. Skip tabs that have gone |
 
-**Names are not IDs.** People and agents type these, so they stay readable: a mod's folder (`vertical-tabs`), a place in `layout.json`, a data mod (`"bookmarks"`), a query, and a list such as `main`. Each mod's database is in a folder named after a GUID, so renaming a mod doesn't lose its data.
+**Names are not IDs.** People and agents type these, so they stay readable: a mod's folder (`vertical-tabs`), a panel in `layout.json`, a data mod (`"bookmarks"`), a query, and a list such as `main`. Each mod's database is in a folder named after a GUID, so renaming a mod doesn't lose its data.
 
 ## Black boxes
 
@@ -213,12 +213,12 @@ Finding a row by ID took the same time in all four.
 | **Tab saver** (new, `src/tab_saver.rs`) | Puts the tabs back at the start, and saves them after each change | Yes |
 | Browser | Tabs can exist without a page, which loads when the tab is shown | Yes |
 | Web engine | Keeps cookies and site data on disk, through WebKit | Yes |
-| Mod runtime | Starts a mod that has no place, and stops it. Says which kind a mod is | Yes |
+| Mod runtime | Starts a mod that has no panel, and stops it. Says which kind a mod is | Yes |
 | Mod finder | Accepts `"type": "data"`, and lists every installed data mod | Yes |
 | Core API | Offers `core/data`, different for each kind of mod | Yes |
 | Change notifier | A key for a query's result | Yes |
 | Live reload | Also watches data mods, and starts a mod that froze again, once | Yes |
-| Problem list | Problems of a data mod, which has no place | Yes |
+| Problem list | Problems of a data mod, which has no panel | Yes |
 
 ## How results are kept
 
@@ -257,7 +257,7 @@ Build `core/data`, the data mods box and the wrapper. Try them with two test mod
 | `bookmarks` | Data | Keeps the bookmarks. In step 1 only in memory |
 | `bookmarks-panel` | View | "Bookmark this page" at the top, and below it every bookmark, with a button to remove it |
 
-**To test sharing, `bookmarks-panel` is in the layout twice, side by side.** Each place runs its own copy, and they know nothing about each other. So a bookmark added in one must appear in the other.
+**To test sharing, `bookmarks-panel` is in the layout twice, side by side.** Each panel runs its own copy, and they know nothing about each other. So a bookmark added in one must appear in the other.
 
 #### Try it yourself
 

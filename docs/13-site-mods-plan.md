@@ -35,7 +35,7 @@ A site mod is an ordinary web extension, plus a `mod.json`:
 WebKit runs it, through `WKWebExtension`, which needs macOS 15.4. We don't invent a format, because agents already know this one, and existing extensions use it.
 
 - **No `entry` or `core` in `mod.json`.** The manifest names the files, and a site mod can't import `core/…`.
-- **No place in the layout.** Naming a site mod in `layout.json` is an error that says so.
+- **No panel in the layout.** Naming a site mod in `layout.json` is an error that says so.
 - **It can't freeze the window.** Its code runs outside our process. It can still make a page slow.
 
 ## The main security facts

@@ -94,9 +94,9 @@ struct FileStamp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ModKind {
-    /// Draws something, in a place in the layout.
+    /// Draws something, in a panel in the layout.
     View,
-    /// Owns data and never draws. It has no place.
+    /// Owns data and never draws. It has no panel.
     Data,
 }
 

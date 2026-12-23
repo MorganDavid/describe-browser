@@ -20,10 +20,10 @@ pub enum About {
     /// result first, like for everything else.
     Storage,
     Layout,
-    /// The data mod with this ID. It has no place, so only the report has these.
+    /// The data mod with this ID. It has no panel, so only the report has these.
     DataMod(String),
-    /// The mod in the place with this ID.
-    Place(String),
+    /// The mod in the panel with this ID.
+    Panel(String),
 }
 
 /// How it went the last time something was loaded.
@@ -272,8 +272,8 @@ impl ProblemList {
                 About::Types | About::Storage => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
-                About::Place(place) if *place == entry.name => place.clone(),
-                About::Place(place) => format!("{} (in the place \"{place}\")", entry.name),
+                About::Panel(panel) if *panel == entry.name => panel.clone(),
+                About::Panel(panel) => format!("{} (in the panel \"{panel}\")", entry.name),
             };
             let running_from = entry.running_from.as_deref().unwrap_or("nothing");
             Some(format!("{name}: {running_from}"))
@@ -293,16 +293,16 @@ impl ProblemList {
         }
     }
 
-    /// Drops everything about places that have gone.
-    pub fn keep_only_places(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
+    /// Drops everything about panels that have gone.
+    pub fn keep_only_panels(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
             About::Types | About::Storage | About::Layout | About::DataMod(_) => true,
-            About::Place(place) => keep(place),
+            About::Panel(panel) => keep(panel),
         });
         cx.notify();
     }
 
-    /// What to show in the window about data mods that froze. They have no place, and
+    /// What to show in the window about data mods that froze. They have no panel, and
     /// the views that use them may not say anything.
     pub fn text_about_frozen_data_mods(&self) -> Option<String> {
         let frozen = self.entries.iter().filter_map(|(about, entry)| {
@@ -345,7 +345,7 @@ mod tests {
     }
 
     fn tabs() -> About {
-        About::Place("tabs".into())
+        About::Panel("tabs".into())
     }
 
     fn failed(problem: &str) -> LoadResult {
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_data_mod_is_in_the_report_whatever_places_there_are(cx: &mut TestAppContext) {
+    fn a_data_mod_is_in_the_report_whatever_panels_there_are(cx: &mut TestAppContext) {
         let (list, _) = new_list(cx);
         list.update(cx, |list, cx| {
             let running = LoadResult {
@@ -452,7 +452,7 @@ mod tests {
             };
             let about = About::DataMod("bookmarks".into());
             list.set_load_result(about.clone(), running, cx);
-            list.keep_only_places(|_| false, cx);
+            list.keep_only_panels(|_| false, cx);
             let report = list.write_report();
             assert!(
                 report
@@ -512,12 +512,12 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_place_that_has_gone_has_no_problems(cx: &mut TestAppContext) {
+    fn a_panel_that_has_gone_has_no_problems(cx: &mut TestAppContext) {
         let (list, _) = new_list(cx);
         list.update(cx, |list, cx| {
             list.set_load_result(tabs(), failed("oh no"), cx);
             list.set_load_result(About::Layout, failed("oh no"), cx);
-            list.keep_only_places(|place| place != "tabs", cx);
+            list.keep_only_panels(|panel| panel != "tabs", cx);
             assert_eq!(list.text_about(&tabs()), None);
             // A late answer from a mod that was stopped.
             list.set_current_problems(tabs(), vec!["can't draw".into()], cx);

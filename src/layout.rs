@@ -1,12 +1,12 @@
 //! Decides where everything in the window sits, and draws it there. It knows
-//! that a mod has a place, but not what the mod is for. See docs/05-ui.md.
+//! that a mod has a panel, but not what the mod is for. See docs/05-ui.md.
 //!
 //! It also has a temporary menu and shortcuts, only for testing the core. Mods
 //! replace them in stage 7.
 
 mod layout_file;
 
-pub use layout_file::{ChosenLayout, Place, choose_layout};
+pub use layout_file::{ChosenLayout, Panel, choose_layout};
 
 use crate::{
     browser::{self, Browser},
@@ -88,7 +88,7 @@ pub struct WindowLayout {
     tree: LayoutTree,
     /// Where `tree` came from. `None` if no file could be used.
     file_in_use: Option<PathBuf>,
-    /// By the ID of each mod's place. Hidden places have one too.
+    /// By the ID of each mod's panel. Hidden panels have one too.
     mod_views: HashMap<String, AnyView>,
     /// How long each entry was when it was last drawn.
     drawn_lengths: Rc<RefCell<HashMap<EntryIndex, Pixels>>>,
@@ -149,9 +149,9 @@ impl WindowLayout {
         this
     }
 
-    /// Every place of the layout on screen, including hidden ones.
-    pub fn places(&self) -> impl Iterator<Item = &Place> {
-        self.tree.places()
+    /// Every panel of the layout on screen, including hidden ones.
+    pub fn panels(&self) -> impl Iterator<Item = &Panel> {
+        self.tree.panels()
     }
 
     /// The file that the layout on screen came from, if any could be used.
@@ -159,18 +159,18 @@ impl WindowLayout {
         self.file_in_use.as_deref()
     }
 
-    /// The places of `layout` that need a view before it can be shown. The others
+    /// The panels of `layout` that need a view before it can be shown. The others
     /// are on screen already, with the same mod.
-    pub fn places_to_fill(&self, layout: &ChosenLayout) -> Vec<Place> {
-        let places = layout.tree.places();
-        places
-            .filter(|place| !self.places().any(|shown| shown == *place))
+    pub fn panels_to_fill(&self, layout: &ChosenLayout) -> Vec<Panel> {
+        let panels = layout.tree.panels();
+        panels
+            .filter(|panel| !self.panels().any(|shown| shown == *panel))
             .cloned()
             .collect()
     }
 
     /// Moves everything to where `layout` says. `new_views` has a view for each of
-    /// [`Self::places_to_fill`], by the place's ID. Views that stay are only
+    /// [`Self::panels_to_fill`], by the panel's ID. Views that stay are only
     /// moved. Sizes changed by dragging go back to what the file says.
     pub fn set_layout(
         &mut self,
@@ -183,7 +183,7 @@ impl WindowLayout {
         self.mod_views.extend(new_views);
         let tree = &self.tree;
         self.mod_views
-            .retain(|id, _| tree.places().any(|place| place.id == *id));
+            .retain(|id, _| tree.panels().any(|panel| panel.id == *id));
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
         cx.notify();
@@ -403,19 +403,19 @@ impl WindowLayout {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
             }
-            Shows::Mod(place) => div()
+            Shows::Mod(panel) => div()
                 .size_full()
                 .flex()
                 .flex_col()
-                .debug_selector(|| format!("place {}", place.id))
+                .debug_selector(|| format!("panel {}", panel.id))
                 .bg(rgb(0xf4f4f5))
                 .on_mouse_down(MouseButton::Right, cx.listener(Self::open_menu))
-                .children(self.render_problems(&About::Place(place.id.clone()), "mod-problems", cx))
+                .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
                 .child(
                     div()
                         .flex_1()
                         .min_h_0()
-                        .children(self.mod_views.get(&place.id).cloned()),
+                        .children(self.mod_views.get(&panel.id).cloned()),
                 )
                 .into_any_element(),
             Shows::Pages => self.render_pages(cx).into_any_element(),
@@ -724,19 +724,19 @@ mod tests {
         (view, web, cx)
     }
 
-    /// Returns how many places needed a new view.
+    /// Returns how many panels needed a new view.
     fn show_layout(
         view: &mut WindowLayout,
         layout: ChosenLayout,
         cx: &mut Context<WindowLayout>,
     ) -> usize {
-        let places = view.places_to_fill(&layout);
-        let views = places
+        let panels = view.panels_to_fill(&layout);
+        let views = panels
             .iter()
-            .map(|place| (place.id.clone(), cx.new(|_| RedrawCounter(0)).into()))
+            .map(|panel| (panel.id.clone(), cx.new(|_| RedrawCounter(0)).into()))
             .collect();
         view.set_layout(layout, views, cx);
-        places.len()
+        panels.len()
     }
 
     fn tab_ids(view: &Entity<WindowLayout>, cx: &mut VisualTestContext) -> Vec<TabId> {
@@ -784,7 +784,7 @@ mod tests {
         right_click(IN_PANEL, cx);
         let menu = cx.debug_bounds("menu").unwrap();
         assert!(
-            menu.right() > bounds_of("place panel", cx).right(),
+            menu.right() > bounds_of("panel panel", cx).right(),
             "the menu should overlap the page"
         );
 
@@ -995,7 +995,7 @@ mod tests {
         assert!(cx.debug_bounds("dragged line").is_none());
         assert_eq!(bounds_of("pages", cx).left(), ON_PAGE.x);
         assert_eq!(bounds_of("pages", cx).right(), before.right());
-        assert_eq!(bounds_of("place panel", cx).right(), ON_PAGE.x);
+        assert_eq!(bounds_of("panel panel", cx).right(), ON_PAGE.x);
         assert!(page_is_focused(&view, cx));
 
         // Moving on without the button changes nothing.
@@ -1012,7 +1012,7 @@ mod tests {
         cx.simulate_mouse_move(IN_PANEL, None, Modifiers::default());
         assert!(cx.debug_bounds("dragged line").is_none());
         release(IN_PANEL, cx);
-        assert_eq!(width_of("place panel", cx), 240.);
+        assert_eq!(width_of("panel panel", cx), 240.);
     }
 
     #[gpui::test]
@@ -1026,13 +1026,13 @@ mod tests {
         for (by, expected) in [(-500., 100.), (500., 300.)] {
             let edge = edge_of("pages", Axis::Horizontal, cx);
             drag(edge, point(px(by), px(0.)), cx);
-            assert_eq!(width_of("place panel", cx), expected);
+            assert_eq!(width_of("panel panel", cx), expected);
         }
         // Neither side of this line says how small it can get.
         for by in [5000., -5000.] {
-            let edge = edge_of("place other", Axis::Horizontal, cx);
+            let edge = edge_of("panel other", Axis::Horizontal, cx);
             drag(edge, point(px(by), px(0.)), cx);
-            let name = if by > 0. { "place other" } else { "pages" };
+            let name = if by > 0. { "panel other" } else { "pages" };
             assert_eq!(width_of(name, cx), f32::from(USUAL_MIN));
         }
     }
@@ -1046,7 +1046,7 @@ mod tests {
             { "mod": "last" }
         ] }"#;
         let (_, _, cx) = open_with_layout(layout, cx);
-        let names = ["place first", "place second", "pages", "place last"];
+        let names = ["panel first", "panel second", "pages", "panel last"];
         let mut expected = names.map(|name| width_of(name, cx));
         for (line, by) in [(1, 30.), (2, -40.), (3, 50.), (1, -60.)] {
             let edge = edge_of(names[line], Axis::Horizontal, cx);
@@ -1075,7 +1075,7 @@ mod tests {
         ] }"#;
         let (_, _, cx) = open_with_layout(layout, cx);
         let [side, top, pages, bottom] =
-            ["place side", "place top", "pages", "place bottom"].map(|name| bounds_of(name, cx));
+            ["panel side", "panel top", "pages", "panel bottom"].map(|name| bounds_of(name, cx));
         assert_eq!(side.size.width, px(200.));
         assert_eq!(top.size.height, px(40.));
         assert_eq!(bottom.size.height, px(100.));
@@ -1091,38 +1091,38 @@ mod tests {
             point(px(0.), px(50.)),
             cx,
         );
-        assert_eq!(height_of("place top", cx), 40.);
+        assert_eq!(height_of("panel top", cx), 40.);
         drag(
-            edge_of("place bottom", Axis::Vertical, cx),
+            edge_of("panel bottom", Axis::Vertical, cx),
             point(px(0.), px(-50.)),
             cx,
         );
-        assert_eq!(height_of("place bottom", cx), 150.);
-        assert_eq!(height_of("place top", cx), 40.);
+        assert_eq!(height_of("panel bottom", cx), 150.);
+        assert_eq!(height_of("panel top", cx), 40.);
         // The outer line still works beside a column.
         let outer_edge = point(side.right(), pages.center().y);
         drag(outer_edge, point(px(25.), px(0.)), cx);
-        assert_eq!(width_of("place side", cx), 225.);
+        assert_eq!(width_of("panel side", cx), 225.);
     }
 
     #[gpui::test]
     fn the_last_one_fills_the_space_when_every_size_is_fixed(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [{ "mod": "a", "size": 100 }, { "pages": true, "size": 100 }] }"#;
         let (_, _, cx) = open_with_layout(layout, cx);
-        assert_eq!(width_of("place a", cx), 100.);
+        assert_eq!(width_of("panel a", cx), 100.);
         assert!(width_of("pages", cx) > 500.);
     }
 
     #[gpui::test]
-    fn a_hidden_place_takes_no_space(cx: &mut TestAppContext) {
+    fn a_hidden_panel_takes_no_space(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [
             { "mod": "hidden", "size": 100, "hidden": true },
             { "mod": "panel", "size": 240 },
             { "pages": true }
         ] }"#;
         let (view, _, cx) = open_with_layout(layout, cx);
-        assert!(cx.debug_bounds("place hidden").is_none());
-        assert_eq!(bounds_of("place panel", cx).left(), px(0.));
+        assert!(cx.debug_bounds("panel hidden").is_none());
+        assert_eq!(bounds_of("panel panel", cx).left(), px(0.));
         // But its mod is kept.
         assert!(view.read_with(cx, |view, _| view.mod_views.contains_key("hidden")));
     }
@@ -1132,7 +1132,7 @@ mod tests {
         let (view, _, cx) = open(cx);
         let edge = edge_of("pages", Axis::Horizontal, cx);
         drag(edge, point(px(50.), px(0.)), cx);
-        assert_eq!(width_of("place panel", cx), 290.);
+        assert_eq!(width_of("panel panel", cx), 290.);
         let view_of = |id: &str, cx: &mut VisualTestContext| {
             view.read_with(cx, |view, _| view.mod_views.get(id).map(AnyView::entity_id))
         };
@@ -1154,21 +1154,21 @@ mod tests {
         assert!(cx.debug_bounds("dragged line").is_none());
         assert_eq!(bounds_of("pages", cx).left(), px(0.));
         assert_eq!(
-            bounds_of("place panel", cx).left(),
+            bounds_of("panel panel", cx).left(),
             bounds_of("pages", cx).right()
         );
-        assert_eq!(height_of("place panel", cx), 100.);
+        assert_eq!(height_of("panel panel", cx), 100.);
         assert_eq!(view_of("panel", cx), panel);
         assert!(page_is_focused(&view, cx));
 
-        // The same place with another mod is a new view. What was dragged is
+        // The same panel with another mod is a new view. What was dragged is
         // forgotten.
         let other_mod =
             r#"{ "row": [{ "mod": "new", "id": "panel", "size": 240 }, { "pages": true }] }"#;
         assert_eq!(change_to(other_mod, cx), 1);
         assert_ne!(view_of("panel", cx), panel);
         assert_eq!(view_of("other", cx), None);
-        assert_eq!(width_of("place panel", cx), 240.);
+        assert_eq!(width_of("panel panel", cx), 240.);
     }
 
     #[gpui::test]

@@ -5,7 +5,7 @@
 
 use crate::{
     data_mods::{DataMods, say_it_froze},
-    layout::{ChosenLayout, Place, WindowLayout, choose_layout},
+    layout::{ChosenLayout, Panel, WindowLayout, choose_layout},
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, Freeze, LoadResult, ProblemList},
@@ -33,7 +33,7 @@ const FREEZES_COUNT_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// A mod that took too long.
 pub struct FrozenMod {
-    /// A place or a data mod.
+    /// A panel or a data mod.
     pub about: About,
     /// Which loading of the mod it was. It may have been replaced since.
     pub version: String,
@@ -91,8 +91,8 @@ impl LiveReload {
         });
         let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
         let layout = choose_layout(this.mod_finder.read_layout_files());
-        let places = this.window_layout.read(cx).places_to_fill(&layout);
-        let in_layout: BTreeSet<_> = places.into_iter().map(|place| place.mod_id).collect();
+        let panels = this.window_layout.read(cx).panels_to_fill(&layout);
+        let in_layout: BTreeSet<_> = panels.into_iter().map(|panel| panel.mod_id).collect();
         // First, so that views find them.
         for mod_id in this.mod_finder.list_mods() {
             this.load_if_data_mod(&mod_id, &in_layout, window, cx);
@@ -125,7 +125,7 @@ impl LiveReload {
         let is_data_mod = is_installed
             && match copies.iter().find_map(|copy| copy.as_ref().ok()) {
                 Some(found_mod) => found_mod.kind == ModKind::Data,
-                // A view mod's problem is told by its place.
+                // A view mod's problem is told by its panel.
                 None => was_data_mod || !in_layout.contains(mod_id),
             };
         if !is_data_mod {
@@ -198,7 +198,7 @@ impl LiveReload {
         let mut details = format!("it froze, so it was stopped: {problem}");
         let mod_id = match &about {
             About::DataMod(mod_id) => Some(mod_id.clone()),
-            About::Place(place_id) => self.find_mod_in(place_id, cx),
+            About::Panel(panel_id) => self.find_mod_in(panel_id, cx),
             About::Types | About::Storage | About::Layout => None,
         };
         if let About::DataMod(mod_id) = &about {
@@ -212,8 +212,8 @@ impl LiveReload {
                 let was_doing = was_doing.join(", ");
                 details.push_str(&format!("\nIt hadn't answered: {was_doing}"));
             }
-        } else if let About::Place(place_id) = &about
-            && self.mod_runtime.is_shown(place_id, cx)
+        } else if let About::Panel(panel_id) = &about
+            && self.mod_runtime.is_shown(panel_id, cx)
         {
             return Ok(()); // It has been replaced already.
         }
@@ -267,9 +267,9 @@ impl LiveReload {
         self.start_again(about, cx)
     }
 
-    fn find_mod_in(&self, place_id: &str, cx: &AsyncApp) -> Option<String> {
-        let mut places = self.places(cx).into_iter();
-        Some(places.find(|place| place.id == place_id)?.mod_id)
+    fn find_mod_in(&self, panel_id: &str, cx: &AsyncApp) -> Option<String> {
+        let mut panels = self.panels(cx).into_iter();
+        Some(panels.find(|panel| panel.id == panel_id)?.mod_id)
     }
 
     /// Counts this freeze too.
@@ -291,14 +291,14 @@ impl LiveReload {
                 self.load_if_data_mod(mod_id, &BTreeSet::new(), window, cx);
                 self.data_mods.read(cx).is_running(mod_id)
             }),
-            About::Place(place_id) => {
-                let Some(mod_id) = self.find_mod_in(place_id, cx) else {
+            About::Panel(panel_id) => {
+                let Some(mod_id) = self.find_mod_in(panel_id, cx) else {
                     return Ok(false);
                 };
                 let copies = self.find_copies_to_try(about, &mod_id);
-                let mods = vec![(place_id.clone(), copies)];
+                let mods = vec![(panel_id.clone(), copies)];
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
-                Ok(self.mod_runtime.is_shown(place_id, cx))
+                Ok(self.mod_runtime.is_shown(panel_id, cx))
             }
             About::Types | About::Storage | About::Layout => Ok(false),
         }
@@ -338,7 +338,7 @@ impl LiveReload {
                 .cloned()
                 .collect()
         };
-        let places_before = self.places(cx);
+        let panels_before = self.panels(cx);
         self.load_changed_data_mods(&have_changed, cx)?;
         if seen.layout != before.layout {
             let files = self.mod_finder.read_layout_files();
@@ -353,14 +353,14 @@ impl LiveReload {
             })?;
         }
         // Those that weren't there before have only just been loaded.
-        let places = self.places(cx).into_iter();
-        let changed = places.filter(|place| places_before.contains(place));
-        let changed = changed.filter(|place| have_changed.contains(&place.mod_id));
+        let panels = self.panels(cx).into_iter();
+        let changed = panels.filter(|panel| panels_before.contains(panel));
+        let changed = changed.filter(|panel| have_changed.contains(&panel.mod_id));
         let changed: Vec<_> = changed
-            .map(|place| {
-                let about = About::Place(place.id.clone());
+            .map(|panel| {
+                let about = About::Panel(panel.id.clone());
                 self.forget_freezes(&about);
-                (place.id, self.mod_finder.find_mod_folders(&place.mod_id))
+                (panel.id, self.mod_finder.find_mod_folders(&panel.mod_id))
             })
             .collect();
         self.loaded.replace(seen);
@@ -376,8 +376,8 @@ impl LiveReload {
         have_changed: &BTreeSet<String>,
         cx: &mut AsyncApp,
     ) -> Result<()> {
-        let places = self.places(cx).into_iter();
-        let in_layout: BTreeSet<_> = places.map(|place| place.mod_id).collect();
+        let panels = self.panels(cx).into_iter();
+        let in_layout: BTreeSet<_> = panels.map(|panel| panel.mod_id).collect();
         for mod_id in have_changed {
             self.forget_freezes(&About::DataMod(mod_id.clone()));
             self.window.update(cx, |_, window, cx| {
@@ -430,15 +430,15 @@ impl LiveReload {
         Ok(())
     }
 
-    fn places(&self, cx: &AsyncApp) -> Vec<Place> {
+    fn panels(&self, cx: &AsyncApp) -> Vec<Panel> {
         self.window_layout
-            .read_with(cx, |layout, _| layout.places().cloned().collect())
+            .read_with(cx, |layout, _| layout.panels().cloned().collect())
     }
 
     /// Those that matter even if their files have gone.
     fn known_mods(&self, cx: &App) -> BTreeSet<String> {
-        let places = self.window_layout.read(cx).places();
-        let in_layout = places.map(|place| place.mod_id.clone());
+        let panels = self.window_layout.read(cx).panels();
+        let in_layout = panels.map(|panel| panel.mod_id.clone());
         let data_mods = self.data_mods.read(cx).installed().cloned();
         in_layout.chain(data_mods).collect()
     }
@@ -471,20 +471,20 @@ impl LiveReload {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let places = self.window_layout.read(cx).places_to_fill(&layout);
-        let mod_ids = places.iter().map(|place| place.mod_id.clone());
+        let panels = self.window_layout.read(cx).panels_to_fill(&layout);
+        let mod_ids = panels.iter().map(|panel| panel.mod_id.clone());
         let seen_now = self.mod_finder.look_at_files(mod_ids).mods;
         // What is on screen already keeps its older note, so that it is loaded
         // again if it changed.
         for (mod_id, stamps) in seen_now {
             seen.mods.entry(mod_id).or_insert(stamps);
         }
-        let new_views = places.into_iter().map(|place| {
-            // This place may have had a mod that froze.
-            self.forget_freezes(&About::Place(place.id.clone()));
-            let copies = self.mod_finder.find_mod_folders(&place.mod_id);
-            let view = self.mod_runtime.start_mod(&place.id, copies, window, cx);
-            (place.id, view)
+        let new_views = panels.into_iter().map(|panel| {
+            // This panel may have had a mod that froze.
+            self.forget_freezes(&About::Panel(panel.id.clone()));
+            let copies = self.mod_finder.find_mod_folders(&panel.mod_id);
+            let view = self.mod_runtime.start_mod(&panel.id, copies, window, cx);
+            (panel.id, view)
         });
         let new_views = new_views.collect();
 
@@ -503,12 +503,12 @@ impl LiveReload {
         self.window_layout.update(cx, |window_layout, cx| {
             window_layout.set_layout(layout, new_views, cx);
         });
-        let place_ids: Vec<_> = {
-            let places = self.window_layout.read(cx).places();
-            places.map(|place| place.id.clone()).collect()
+        let panel_ids: Vec<_> = {
+            let panels = self.window_layout.read(cx).panels();
+            panels.map(|panel| panel.id.clone()).collect()
         };
         let is_there = |about: &About| match about {
-            About::Place(place) => place_ids.contains(place),
+            About::Panel(panel) => panel_ids.contains(panel),
             _ => true,
         };
         self.restarts
@@ -516,7 +516,7 @@ impl LiveReload {
             .retain(|about, _| is_there(about));
         self.use_the_shipped_copy.borrow_mut().retain(is_there);
         self.problems.update(cx, |problems, cx| {
-            problems.keep_only_places(|id| place_ids.iter().any(|place| place == id), cx);
+            problems.keep_only_panels(|id| panel_ids.iter().any(|panel| panel == id), cx);
         });
     }
 

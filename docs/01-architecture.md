@@ -91,7 +91,7 @@ Everything else on screen is a mod. Most of these are exceptions because a websi
 | "This mod is closing many tabs" and similar warnings | A mod can't be the judge of itself |
 | Recovery screen | Must work with every mod off |
 | Error box in place of a failed mod | The mod can't draw it |
-| Lines between places, pane handles and drop previews | They belong to the [layout](05-ui.md#the-layout), and must stay fast |
+| Lines between panels, pane handles and drop previews | They belong to the [layout](05-ui.md#the-layout), and must stay fast |
 | A plain message in an empty or crashed pane | No page or mod is there to draw it |
 
 File pickers are the normal macOS ones.

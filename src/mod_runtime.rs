@@ -1,7 +1,7 @@
 //! Runs mods with gpui-shell, and turns what they describe into views. It knows
 //! nothing about tabs: the functions that mods can call are handed to it.
 //!
-//! A view mod runs once for each place. A data mod runs once, in no place, and
+//! A view mod runs once for each panel. A data mod runs once, in no panel, and
 //! never draws.
 
 mod copy_of_data_mod;
@@ -140,10 +140,10 @@ impl CallingMod {
     }
 }
 
-/// Something about the mod in one place, or about a data mod.
+/// Something about the mod in one panel, or about a data mod.
 pub struct ModNews<'a> {
     /// `None` for a data mod.
-    pub place_id: Option<&'a str>,
+    pub panel_id: Option<&'a str>,
     pub mod_id: &'a str,
     pub event: ModEvent,
 }
@@ -156,7 +156,7 @@ pub enum ModEvent {
         problems: Vec<String>,
         /// What runs because of those problems.
         used_instead: Option<String>,
-        /// Whether the place has something else in it now.
+        /// Whether the panel has something else in it now.
         is_new_version: bool,
         /// The folder of the copy that runs, if any.
         running_from: Option<PathBuf>,
@@ -166,7 +166,7 @@ pub enum ModEvent {
     /// Something else failed, such as a click, or a row of a long list.
     Failed { problem: String },
     /// Its code had to be stopped, because it ran for too long. A view mod is gone by
-    /// now, and its place is empty. A data mod still runs, until it is dropped.
+    /// now, and its panel is empty. A data mod still runs, until it is dropped.
     Froze {
         /// Says which loading of the mod it was.
         version: String,
@@ -196,8 +196,8 @@ pub struct ModRuntime {
     shell_runtime: Rc<ShellRuntime>,
     core_api: CoreApi,
     tell: TellNews,
-    /// Every place that has a mod, by its ID.
-    places: RefCell<HashMap<String, WeakEntity<ModPlace>>>,
+    /// Every panel that has a mod, by its ID.
+    panels: RefCell<HashMap<String, WeakEntity<ModPanel>>>,
     script_views: ScriptViews,
     /// The latest version of each data mod that worked, by the mod's ID.
     data_mods: RefCell<HashMap<String, KnownDataMod>>,
@@ -248,7 +248,7 @@ impl ModRuntime {
             shell_runtime,
             core_api,
             tell: Rc::new(tell),
-            places: RefCell::default(),
+            panels: RefCell::default(),
             script_views: ScriptViews::collect_from_now_on(cx),
             data_mods: RefCell::default(),
             folder_for_copies: folder_for_copies.clone(),
@@ -276,7 +276,7 @@ impl ModRuntime {
     /// but it is empty if no copy works. The mod stops when the view is dropped.
     pub fn start_mod(
         &self,
-        place_id: &str,
+        panel_id: &str,
         copies: Vec<Result<FoundMod, ModFailure>>,
         window: &mut Window,
         cx: &mut App,
@@ -286,9 +286,9 @@ impl ModRuntime {
             Some(Err(failure)) => failure.mod_id.clone(),
             None => String::new(),
         };
-        let (shown, problems) = self.load_first_that_works(Some(place_id), copies, window, cx);
-        let place = cx.new(|_| ModPlace {
-            place_id: place_id.into(),
+        let (shown, problems) = self.load_first_that_works(Some(panel_id), copies, window, cx);
+        let panel = cx.new(|_| ModPanel {
+            panel_id: panel_id.into(),
             mod_id,
             shown,
             trial: None,
@@ -296,15 +296,15 @@ impl ModRuntime {
             script_views: self.script_views.clone(),
             tell: self.tell.clone(),
         });
-        let mut places = self.places.borrow_mut();
-        places.retain(|_, place| place.upgrade().is_some());
-        places.insert(place_id.into(), place.downgrade());
-        drop(places);
-        place.update(cx, |place, cx| place.tell_loaded(problems, true, cx));
-        place.into()
+        let mut panels = self.panels.borrow_mut();
+        panels.retain(|_, panel| panel.upgrade().is_some());
+        panels.insert(panel_id.into(), panel.downgrade());
+        drop(panels);
+        panel.update(cx, |panel, cx| panel.tell_loaded(problems, true, cx));
+        panel.into()
     }
 
-    /// Runs the first copy of a data mod that loads, with no place. `None` if no copy
+    /// Runs the first copy of a data mod that loads, with no panel. `None` if no copy
     /// works. Drop what this returns to stop it.
     ///
     /// If a version of it runs already, that one isn't touched. It can stay, so then
@@ -329,7 +329,7 @@ impl ModRuntime {
         let source = running_mod.as_ref().map(|running_mod| &running_mod.source);
         let event = describe_loading(source.or(old.as_ref()), problems, is_new_version);
         let news = ModNews {
-            place_id: None,
+            panel_id: None,
             mod_id,
             event,
         };
@@ -355,7 +355,7 @@ impl ModRuntime {
         })
     }
 
-    /// Loads mods again: the place of each, and the copies of its mod.
+    /// Loads mods again: the panel of each, and the copies of its mod.
     ///
     /// A new version takes over only after it was loaded, and drawn out of sight.
     /// Until then, and if it fails, the one before it stays. When this returns,
@@ -367,29 +367,29 @@ impl ModRuntime {
         cx: &mut AsyncApp,
     ) -> Result<()> {
         let mut tried = Vec::new();
-        for (place_id, mut copies) in mods {
-            let place = self.places.borrow().get(&place_id).cloned();
-            let Some(place) = place.and_then(|place| place.upgrade()) else {
+        for (panel_id, mut copies) in mods {
+            let panel = self.panels.borrow().get(&panel_id).cloned();
+            let Some(panel) = panel.and_then(|panel| panel.upgrade()) else {
                 continue;
             };
             let problems = window.update(cx, |_, window, cx| {
-                if place.read(cx).has_something_to_show(cx) {
+                if panel.read(cx).has_something_to_show(cx) {
                     // What is there can stay, so there is no need for a fallback.
                     copies.truncate(1);
                 }
                 let (trial, problems) =
-                    self.load_first_that_works(Some(&place_id), copies, window, cx);
-                place.update(cx, |place, cx| {
-                    place.trial = trial;
+                    self.load_first_that_works(Some(&panel_id), copies, window, cx);
+                panel.update(cx, |panel, cx| {
+                    panel.trial = trial;
                     cx.notify();
                 });
                 problems
             })?;
-            tried.push((place, problems));
+            tried.push((panel, problems));
         }
         self.draw_now(window, cx)?;
-        for (place, problems) in tried {
-            place.update(cx, |place, cx| place.finish_trial(problems, cx));
+        for (panel, problems) in tried {
+            panel.update(cx, |panel, cx| panel.finish_trial(problems, cx));
         }
         self.draw_now(window, cx)
     }
@@ -435,32 +435,32 @@ impl ModRuntime {
                 }
             };
             let news = ModNews {
-                place_id: version.place_id.as_deref(),
+                panel_id: version.panel_id.as_deref(),
                 mod_id: &version.mod_id,
                 event,
             };
             (self.tell)(news, cx);
         }
-        let places: Vec<_> = self.places.borrow().values().cloned().collect();
-        let places: Vec<_> = places.iter().filter_map(WeakEntity::upgrade).collect();
+        let panels: Vec<_> = self.panels.borrow().values().cloned().collect();
+        let panels: Vec<_> = panels.iter().filter_map(WeakEntity::upgrade).collect();
         self.versions.borrow_mut().retain(|version| {
             if self.is_running_data_mod(version) {
                 return true;
             }
-            let mut running = places.iter().flat_map(|place| {
-                let place = place.read(cx);
-                place.shown.iter().chain(&place.trial)
+            let mut running = panels.iter().flat_map(|panel| {
+                let panel = panel.read(cx);
+                panel.shown.iter().chain(&panel.trial)
             });
             running.any(|running_mod| running_mod.version == version.name)
         });
     }
 
     fn take_frozen_view_away(&self, version: &Version, cx: &mut App) {
-        let place = version.place_id.as_ref();
-        let place = place.and_then(|place| self.places.borrow().get(place)?.upgrade());
-        if let Some(place) = place {
-            place.update(cx, |place, cx| {
-                place.shown = None;
+        let panel = version.panel_id.as_ref();
+        let panel = panel.and_then(|panel| self.panels.borrow().get(panel)?.upgrade());
+        if let Some(panel) = panel {
+            panel.update(cx, |panel, cx| {
+                panel.shown = None;
                 cx.notify();
             });
         }
@@ -469,38 +469,38 @@ impl ModRuntime {
     /// Whether a failure is about something that runs now. If it is about a version
     /// on trial, this keeps it until the trial ends.
     fn may_tell_failure(&self, version: &Version, problem: &str, cx: &mut App) -> bool {
-        let Some(place_id) = &version.place_id else {
+        let Some(panel_id) = &version.panel_id else {
             return self.is_running_data_mod(version);
         };
-        let place = self.places.borrow().get(place_id).cloned();
-        let Some(place) = place.and_then(|place| place.upgrade()) else {
+        let panel = self.panels.borrow().get(panel_id).cloned();
+        let Some(panel) = panel.and_then(|panel| panel.upgrade()) else {
             return false; // It has been stopped.
         };
-        place.update(cx, |place, _| {
-            if let Some(trial) = &mut place.trial
+        panel.update(cx, |panel, _| {
+            if let Some(trial) = &mut panel.trial
                 && trial.version == version.name
             {
                 trial.other_problems.push(problem.into());
                 return false;
             }
-            let shown = place.shown.as_ref();
+            let shown = panel.shown.as_ref();
             shown.is_some_and(|shown| shown.version == version.name)
         })
     }
 
-    /// Whether a mod runs in this place, rather than having failed or frozen.
-    pub fn is_shown(&self, place_id: &str, cx: &AsyncApp) -> bool {
-        let place = self.places.borrow().get(place_id).cloned();
-        let place = place.and_then(|place| place.upgrade());
-        place.is_some_and(|place| place.read_with(cx, |place, _| place.shown.is_some()))
+    /// Whether a mod runs in this panel, rather than having failed or frozen.
+    pub fn is_shown(&self, panel_id: &str, cx: &AsyncApp) -> bool {
+        let panel = self.panels.borrow().get(panel_id).cloned();
+        let panel = panel.and_then(|panel| panel.upgrade());
+        panel.is_some_and(|panel| panel.read_with(cx, |panel, _| panel.shown.is_some()))
     }
 
     /// Makes every mod describe itself again in the next frame. Calling this
     /// many times before then costs no more than calling it once.
     pub fn redraw_every_mod(&self, cx: &mut App) {
-        let places: Vec<_> = self.places.borrow().values().cloned().collect();
-        for place in places.iter().filter_map(WeakEntity::upgrade) {
-            if let Some(running_mod) = &place.read(cx).shown {
+        let panels: Vec<_> = self.panels.borrow().values().cloned().collect();
+        for panel in panels.iter().filter_map(WeakEntity::upgrade) {
+            if let Some(running_mod) = &panel.read(cx).shown {
                 running_mod.calling_mod.draws_everything_next.set(true);
                 let version = running_mod.version.clone();
                 self.script_views.refresh(&version, cx);
@@ -518,18 +518,18 @@ impl ModRuntime {
         })
     }
 
-    /// Also returns why the copies before it were refused. Without a place, it must be
+    /// Also returns why the copies before it were refused. Without a panel, it must be
     /// a data mod.
     fn load_first_that_works(
         &self,
-        place_id: Option<&str>,
+        panel_id: Option<&str>,
         copies: Vec<Result<FoundMod, ModFailure>>,
         window: &mut Window,
         cx: &mut App,
     ) -> (Option<RunningMod>, Vec<String>) {
         let mut problems = Vec::new();
         for copy in copies {
-            match copy.and_then(|found_mod| self.load_mod(place_id, found_mod, window, cx)) {
+            match copy.and_then(|found_mod| self.load_mod(panel_id, found_mod, window, cx)) {
                 Ok(mut running_mod) => {
                     running_mod.source.is_fallback = !problems.is_empty();
                     return (Some(running_mod), problems);
@@ -542,14 +542,14 @@ impl ModRuntime {
 
     fn load_mod(
         &self,
-        place_id: Option<&str>,
+        panel_id: Option<&str>,
         found_mod: FoundMod,
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RunningMod, ModFailure> {
         let mut version = Version {
             name: format!("{}.invalid", Uuid::now_v7()),
-            place_id: place_id.map(Into::into),
+            panel_id: panel_id.map(Into::into),
             mod_id: found_mod.id.clone(),
             file_names: FileNames::default(),
         };
@@ -584,7 +584,7 @@ impl ModRuntime {
         if found_mod.folder.join(MANIFEST_FILE).exists() {
             bail!("{MANIFEST_FILE} is not supported; a mod can only use its own files");
         }
-        let copy = match (found_mod.kind, &version.place_id) {
+        let copy = match (found_mod.kind, &version.panel_id) {
             (ModKind::View, Some(_)) => None,
             (ModKind::Data, None) => Some(CopyOfDataMod::make(
                 &found_mod.folder,
@@ -685,12 +685,12 @@ fn describe_loading(
     }
 }
 
-/// One loading of a mod, in one place or, for a data mod, in none.
+/// One loading of a mod, in one panel or, for a data mod, in none.
 #[derive(Clone, Default)]
 struct Version {
     /// Different each time something is loaded.
     name: String,
-    place_id: Option<String>,
+    panel_id: Option<String>,
     mod_id: String,
     file_names: FileNames,
 }
@@ -776,8 +776,8 @@ struct RunningMod {
 }
 
 /// The view given to the window: a mod, and perhaps a new version on trial.
-struct ModPlace {
-    place_id: String,
+struct ModPanel {
+    panel_id: String,
     mod_id: String,
     /// `None` if no copy of the mod could be loaded, or it froze.
     shown: Option<RunningMod>,
@@ -788,7 +788,7 @@ struct ModPlace {
     tell: TellNews,
 }
 
-impl ModPlace {
+impl ModPanel {
     fn has_something_to_show(&self, cx: &App) -> bool {
         let shown = self.shown.as_ref();
         shown.is_some_and(|running_mod| running_mod.script_view.read(cx).snapshot().is_some())
@@ -849,7 +849,7 @@ impl ModPlace {
 
     fn tell(&self, event: ModEvent, cx: &mut Context<Self>) {
         let news = ModNews {
-            place_id: Some(&self.place_id),
+            panel_id: Some(&self.panel_id),
             mod_id: &self.mod_id,
             event,
         };
@@ -886,7 +886,7 @@ impl ModPlace {
     }
 }
 
-impl Render for ModPlace {
+impl Render for ModPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.shown.as_ref().map(|running_mod| {
             div()
@@ -902,7 +902,7 @@ impl Render for ModPlace {
                 .child(MarkedAsDrawing {
                     calling_mod: running_mod.calling_mod.clone(),
                     script_view: running_mod.script_view.clone().into_any_element(),
-                    place: cx.weak_entity(),
+                    panel: cx.weak_entity(),
                 })
         });
         let trial = self.trial.as_ref().map(|running_mod| {
@@ -921,7 +921,7 @@ impl Render for ModPlace {
     }
 }
 
-/// Runs all of a mod's drawing code, at the size of its place, but shows nothing.
+/// Runs all of a mod's drawing code, at the size of its panel, but shows nothing.
 struct DrawnOutOfSight {
     calling_mod: CallingMod,
     script_view: AnyElement,
@@ -985,7 +985,7 @@ impl Element for DrawnOutOfSight {
 struct MarkedAsDrawing {
     calling_mod: CallingMod,
     script_view: AnyElement,
-    place: WeakEntity<ModPlace>,
+    panel: WeakEntity<ModPanel>,
 }
 
 impl Element for MarkedAsDrawing {
@@ -1014,9 +1014,9 @@ impl Element for MarkedAsDrawing {
             .calling_mod
             .while_drawing(|| script_view.request_layout(window, cx));
         // GPUI ignores requests to redraw while it is drawing.
-        let place = self.place.clone();
+        let panel = self.panel.clone();
         cx.defer(move |cx| {
-            place.update(cx, ModPlace::tell_how_drawing_went).ok();
+            panel.update(cx, ModPanel::tell_how_drawing_went).ok();
         });
         (layout, ())
     }
@@ -1066,7 +1066,7 @@ mod tests {
         told: Rc<RefCell<Told>>,
     }
 
-    /// The latest that the runtime said about the only place.
+    /// The latest that the runtime said about the only panel.
     #[derive(Default)]
     struct Told {
         loading: Vec<String>,
@@ -1192,12 +1192,12 @@ export default class TestMod extends View {{
             cx: &'a mut TestAppContext,
         ) -> &'a mut VisualTestContext {
             let runtime = self.runtime.clone();
-            let place_id = match &copies[0] {
+            let panel_id = match &copies[0] {
                 Ok(found_mod) => found_mod.id.clone(),
                 Err(failure) => failure.mod_id.clone(),
             };
             let (_, cx) = cx.add_window_view(move |window, cx| TestWindow {
-                mod_view: runtime.start_mod(&place_id, copies, window, cx),
+                mod_view: runtime.start_mod(&panel_id, copies, window, cx),
             });
             cx
         }
@@ -1644,10 +1644,10 @@ export default class Outer extends View {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod("mod", "", "cx.notify();");
         let cx = setup.start(vec![Ok(found_mod)], cx);
-        let place = setup.runtime.places.borrow()["test-mod"].clone();
+        let panel = setup.runtime.panels.borrow()["test-mod"].clone();
         let calling_mod = cx.update(|_, cx| {
-            let place = place.upgrade().unwrap();
-            let shown = place.read(cx).shown.as_ref().unwrap();
+            let panel = panel.upgrade().unwrap();
+            let shown = panel.read(cx).shown.as_ref().unwrap();
             shown.calling_mod.clone()
         });
         assert!(calling_mod.current_drawing().is_none());
@@ -1666,7 +1666,7 @@ export default class Outer extends View {
     }
 
     #[gpui::test]
-    fn a_data_mod_runs_without_a_place_until_it_is_dropped(cx: &mut TestAppContext) {
+    fn a_data_mod_runs_without_a_panel_until_it_is_dropped(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let data_mod = |folder: &str, code: &str| FoundMod {
             kind: ModKind::Data,
@@ -1685,15 +1685,15 @@ export default () => { note(text); console.log(text); };"#,
             .folder
             .write("good/parts/text.js", "export const text = 'started';");
 
-        let in_a_place = setup.start(vec![Ok(good.clone())], cx);
+        let in_a_panel = setup.start(vec![Ok(good.clone())], cx);
         assert!(setup.only_problem().contains("can't be in the layout"));
         let copies = [throws, draws, view, good.clone()].map(Ok).to_vec();
         let start = |window: &mut Window, cx: &mut App| {
             let runtime = &setup.runtime;
             runtime.start_data_mod("test-mod", copies, window, cx)
         };
-        let running = in_a_place.update(start);
-        in_a_place.run_until_parked();
+        let running = in_a_panel.update(start);
+        in_a_panel.run_until_parked();
         assert_eq!(setup.take_notes(), ["test-mod started"]);
         assert_eq!(
             setup.told.borrow().said,
@@ -1719,20 +1719,20 @@ export default () => { note(text); console.log(text); };"#,
             .running_mod
             .script_view
             .downgrade();
-        in_a_place.update(|_, _| drop(running));
-        in_a_place.run_until_parked();
+        in_a_panel.update(|_, _| drop(running));
+        in_a_panel.run_until_parked();
         assert!(script_view.upgrade().is_none());
         assert!(!copied_to.exists());
 
         // When the app quits, nothing is dropped.
-        let running = in_a_place.update(|window, cx| {
+        let running = in_a_panel.update(|window, cx| {
             let runtime = &setup.runtime;
             runtime.start_data_mod("test-mod", vec![Ok(good)], window, cx)
         });
         let copies = setup.runtime.folder_for_copies.path().to_path_buf();
         assert!(copies.exists());
         // The window closes too, so this can't use it.
-        TestAppContext::update(in_a_place, |cx| cx.shutdown());
+        TestAppContext::update(in_a_panel, |cx| cx.shutdown());
         assert!(!copies.exists());
         drop(running);
     }
