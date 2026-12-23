@@ -92,3 +92,5 @@ Shall I add it?
 1. Copy the mod to `configs/<config>/mods/<name>/`. Its `mod.json` names the page it came from: `"source": "https://greasyfork.org/scripts/437721"`. For every website, or with `declarativeNetRequest`, it also needs `"permissions": ["site:access:all"]`.
 2. Run `check`. **If it refuses an extension that you added whole, remove its folder and tell the user why.** Never edit its manifest to get around that.
 3. Tell the user which address to open, to reload it, and what should look different. Say that you couldn't see it.
+
+A userscript that needs the page's own globals, such as with `@grant none` or `unsafeWindow`, gets `"world": "MAIN"` in its content script. There every script shares the page's globals: if it declares `const` or `let` at the top, wrap it in `(() => { … })();`, or one of the same name elsewhere stops it.

@@ -74,6 +74,12 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - `vertical-tabs` and `horizontal-tabs` have one, `"main"`, hidden at the right of the page. Cmd+J shows or hides it
 - Read first: "A terminal" in `SKILL.md`
 
+### Tools of web pages, for an agent in a terminal
+
+- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`. Add the MCP server once, in that terminal: `claude mcp add describe -- describe-browser mcp`. Its tools: `list_tabs`, `request_connection` and `call_page_tool`
+- Only the user can allow a site, in the dialog that `request_connection` opens. Never try to allow one yourself or look for where it is kept. The bar at the top of the terminal shows what it may use
+- A site mod can give a website tools: "Tools for agents" in `SKILL.md`
+
 ### Keyboard shortcuts
 
 - Edit: `configs/<config>/shortcuts.json`
