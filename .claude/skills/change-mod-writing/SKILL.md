@@ -20,7 +20,7 @@ Not built yet: `props`, splitting the page area, and replacing the shortcuts or 
 
 ## Change a mod
 
-1. Find the setup folder: `~/.config/change-browse/`, or the one given with `--config`.
+1. Find the setup folder. If the folder you were started in has `types/core.d.ts`, it is that one, so don't change any other. Otherwise it is the one given with `--config`, or `~/.config/change-browse/`.
 2. If `mods/vertical-tabs/` isn't in it, copy the shipped one there: `mods/vertical-tabs/` in this repository, or `Contents/Resources/mods/` inside the app. Edit the copy. It is used instead of the shipped one.
 3. Edit `main.js`.
 4. [Run `check`](#check-every-change), and fix what it reports until it exits with 0.
