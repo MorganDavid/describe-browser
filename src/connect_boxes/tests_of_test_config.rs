@@ -6,6 +6,10 @@ use super::{
     tests::*,
     tests_of_floating_panels::*,
     tests_of_how_to_modify_browser::*,
+    tests_of_page_tools::{
+        answer_dialog, ask as ask_about_pages, call, list_tabs, request_pattern,
+        secret_of_newest_shell, send,
+    },
     tests_of_shortcuts::*,
     tests_of_terminals::{has_keyboard, is_shown},
     tests_of_vertical_tabs_template::*,
@@ -4578,6 +4582,137 @@ fn type_into_the_terminal(cx: &mut TestAppContext) {
     press_keys("cmd-j", cx);
     assert!(has_keyboard(&shell, cx));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// The tools of `test-config/configs/checklist/mods/page-tools-for-agents/tools.js`. The fake
+/// web engine runs no JavaScript, so it is given them by name; tests/site_mods_in_webkit.rs
+/// runs the mod itself.
+const TOOLS_OF_THE_CHECKLIST: [&str; 3] = [
+    "checklist_say_hello",
+    "checklist_count_words",
+    "checklist_change_heading",
+];
+const EXAMPLE_COM: &str = "https://example.com/*";
+
+/// example.com in a new tab on screen, with the tools that the checklist's site mod gives it.
+fn open_example_com_with_tools(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
+    let running = setup.web.site_mods.running.borrow();
+    let site_mod = &running["page-tools-for-agents"];
+    assert_eq!(site_mod.sites, [EXAMPLE_COM]);
+    drop(running);
+    choose_menu_item("Tabs", "New Tab", cx);
+    let tab = newest_tab(setup);
+    setup.web.set_url(tab, "https://example.com/", cx);
+    setup.web.give_tools(tab, &TOOLS_OF_THE_CHECKLIST);
+    tab
+}
+
+fn names_of_tools(tab: &Value) -> Vec<&str> {
+    let tools = tab["tools"].as_array().map(Vec::as_slice).unwrap_or_default();
+    tools.iter().map(|tool| tool["name"].as_str().unwrap()).collect()
+}
+
+#[gpui::test]
+fn an_agent_asks_for_a_site_and_you_allow_it_for_5_minutes(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    open_example_com_with_tools(&setup, cx);
+    let waiting = send(&setup, request_pattern(&secret, EXAMPLE_COM), cx);
+    let dialog = setup.connection_dialogs.borrow()[0].dialog.clone();
+    assert_eq!(dialog.terminal_id, "main");
+    assert_eq!(dialog.pattern, EXAMPLE_COM);
+    assert!(dialog.tabs_that_match.iter().any(|tab| tab.starts_with("example.com")), "{dialog:?}");
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::AllowForAWhile, cx);
+    let answer = waiting.try_recv().unwrap();
+    assert!(answer.text.starts_with("allowed for 5 minutes, until "), "{}", answer.text);
+    let site = format!("site {EXAMPLE_COM} of terminal main").leak();
+    assert!(bounds_of("terminal main", cx).contains(&bounds_of(site, cx).center()));
+    assert!(cx.debug_bounds(format!("minutes left of {site}").leak()).is_some());
+    cx.executor().advance_clock(Duration::from_secs(5 * 60 + 1));
+    watch_for(100, cx);
+    assert!(cx.debug_bounds(site).is_none());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn an_agent_calls_a_tool_of_an_allowed_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let tab = open_example_com_with_tools(&setup, cx);
+    let waiting = send(&setup, request_pattern(&secret, EXAMPLE_COM), cx);
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::AllowForAWhile, cx);
+    waiting.try_recv().unwrap();
+    let listed = list_tabs(&setup, &secret, cx);
+    assert_eq!(listed[0]["id"], tab.uuid().to_string());
+    assert_eq!(listed[0]["isOnScreen"], true);
+    assert_eq!(names_of_tools(&listed[0]), TOOLS_OF_THE_CHECKLIST);
+    let answer = ask_about_pages(&setup, call(&secret, tab, "checklist_say_hello", r#"{"name":"Claude"}"#), cx);
+    assert_eq!(answer.exit_code, 0, "{}", answer.text);
+
+    let site = format!("site {EXAMPLE_COM} of terminal main");
+    click(bounds_of(format!("remove {site}").leak(), cx).center(), cx);
+    assert!(cx.debug_bounds(site.leak()).is_none());
+    let answer = ask_about_pages(&setup, call(&secret, tab, "checklist_count_words", "{}"), cx);
+    assert_eq!(answer.text, crate::page_tools_for_terminals::MAY_NOT_USE_THE_TAB);
+}
+
+#[gpui::test]
+fn always_allow_stays_after_a_restart_of_the_shell(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    open_example_com_with_tools(&setup, cx);
+    let waiting = send(&setup, request_pattern(&secret, EXAMPLE_COM), cx);
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::AlwaysAllow, cx);
+    waiting.try_recv().unwrap();
+
+    cx.update(|_, cx| setup.terminals.newest().end(cx));
+    watch_for(500, cx);
+    click(bounds_of("terminal main", cx).center(), cx);
+    press_keys("enter", cx);
+    assert_eq!(setup.terminals.count(), 2);
+    let new_secret = secret_of_newest_shell(&setup, cx);
+    assert_ne!(new_secret, secret);
+    let site = format!("site {EXAMPLE_COM} of terminal main").leak();
+    assert!(cx.debug_bounds(site).is_some());
+    assert!(cx.debug_bounds(format!("minutes left of {site}").leak()).is_none());
+    let listed = list_tabs(&setup, &new_secret, cx);
+    assert_eq!(names_of_tools(&listed[0]), TOOLS_OF_THE_CHECKLIST);
+    let shown = setup.connection_dialogs.borrow().len();
+    let answer = ask_about_pages(&setup, request_pattern(&new_secret, EXAMPLE_COM), cx);
+    assert_eq!(answer.text, format!("already allowed: {EXAMPLE_COM}"));
+    assert_eq!(setup.connection_dialogs.borrow().len(), shown);
+}
+
+#[gpui::test]
+fn a_site_that_is_too_wide_is_refused_without_a_dialog(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    for (pattern, why) in [("https://*/*", "every site"), ("https://*.com/*", "many people")] {
+        let answer = ask_about_pages(&setup, request_pattern(&secret, pattern), cx);
+        assert_eq!(answer.exit_code, 1);
+        assert!(answer.text.contains(why), "{}", answer.text);
+    }
+    assert!(setup.connection_dialogs.borrow().is_empty());
+}
+
+#[gpui::test]
+fn after_dont_ask_again_the_agent_is_told_to_have_you_restart_describe(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let tab = open_example_com_with_tools(&setup, cx);
+    let waiting = send(&setup, request_pattern(&secret, EXAMPLE_COM), cx);
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::AlwaysAllow, cx);
+    waiting.try_recv().unwrap();
+    let waiting = send(&setup, request_pattern(&secret, "https://github.com/*"), cx);
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::DontAskAgain, cx);
+    let told = crate::page_tools_for_terminals::RESTART_TO_ASK_AGAIN;
+    assert_eq!(waiting.try_recv().unwrap().text, told);
+    assert!(told.contains("restart Describe"), "{told}");
+    let shown = setup.connection_dialogs.borrow().len();
+    assert_eq!(ask_about_pages(&setup, request_pattern(&secret, "https://github.com/*"), cx).text, told);
+    assert_eq!(setup.connection_dialogs.borrow().len(), shown);
+    let answer = ask_about_pages(&setup, call(&secret, tab, "checklist_count_words", "{}"), cx);
+    assert_eq!(answer.exit_code, 0, "{}", answer.text);
 }
 
 #[gpui::test]

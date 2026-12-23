@@ -349,6 +349,10 @@ impl PlaceOfTerminal {
                 format!("{minutes} min")
             });
             let pattern = site.pattern.clone();
+            let minutes_left = minutes_left.map(|minutes| {
+                let selector = format!("minutes left of site {pattern} of terminal {id}");
+                div().opacity(0.6).debug_selector(|| selector).child(minutes)
+            });
             let cross = div()
                 .id(gpui::SharedString::from(format!("remove site {pattern}")))
                 .debug_selector(|| format!("remove site {pattern} of terminal {id}"))
@@ -367,7 +371,7 @@ impl PlaceOfTerminal {
                 .bg(foreground.opacity(0.08))
                 .debug_selector(|| format!("site {} of terminal {id}", site.pattern))
                 .child(site.pattern)
-                .children(minutes_left.map(|minutes| div().opacity(0.6).child(minutes)))
+                .children(minutes_left)
                 .child(cross)
         }))
     }

@@ -537,6 +537,36 @@ const STEPS = [
     expected: "It goes and comes back, still in /tmp. After `exit` it says that the shell ended, and Enter starts a new one in your home folder.",
   },
   {
+    id: "an_agent_asks_for_a_site_and_you_allow_it_for_5_minutes",
+    title: "Let an agent use a site for 5 minutes",
+    todo: "Open https://example.com/ in a tab. In the terminal at the right, run `claude mcp add describe -- describe-browser mcp` once, and start `claude`. Ask it: “Use request_connection to ask for https://example.com/*”. Press Allow for 5 Minutes in the dialog.",
+    expected: "The dialog names the terminal “main”, the pattern, and example.com among the tabs that match. Return or Escape would have refused. The agent hears “allowed for 5 minutes, until …”, and the bar at the top of the terminal shows https://example.com/* with “5 min”, which counts down. After 5 minutes the site leaves the bar.",
+  },
+  {
+    id: "an_agent_calls_a_tool_of_an_allowed_page",
+    title: "Have an agent call a tool of a page",
+    todo: "With example.com allowed, ask the agent: “List the tabs, then call checklist_say_hello with your name, and checklist_change_heading with ‘Changed by an agent’.” Then press × beside the site in the bar, and ask it to call checklist_count_words.",
+    expected: "list_tabs shows the tab on screen first, and example.com with three tools: checklist_say_hello, checklist_count_words and checklist_change_heading. The hello names the page. The heading of example.com changes. After ×, the site leaves the bar, and the call is refused: the terminal may not use that tab.",
+  },
+  {
+    id: "always_allow_stays_after_a_restart_of_the_shell",
+    title: "Always allow a site, and restart the shell",
+    todo: "Ask the agent to request https://example.com/* again, and press Always Allow. Quit the agent, type `exit` and Enter, and press Enter. Start `claude` again and ask it to list the tabs.",
+    expected: "The bar shows the site without minutes, also in the new shell. The agent sees example.com's tools at once, without a dialog. Asking for the site again answers “already allowed”.",
+  },
+  {
+    id: "a_site_that_is_too_wide_is_refused_without_a_dialog",
+    title: "Refuse a site that is too wide",
+    todo: "Ask the agent to request the pattern https://*/*, and then *.com.",
+    expected: "No dialog opens. The agent hears why each can't be allowed: one names every site, the other the sites of many people.",
+  },
+  {
+    id: "after_dont_ask_again_the_agent_is_told_to_have_you_restart_describe",
+    title: "Don't Ask Again",
+    todo: "Ask the agent to request https://github.com/*. Press Don't Ask Again. Ask it to request the site again. Then restart the browser.",
+    expected: "The agent says that you chose Don't Ask Again, and that you must restart Describe before it can ask. The second request opens no dialog. Sites already allowed still work. After the restart, asking opens the dialog again.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
