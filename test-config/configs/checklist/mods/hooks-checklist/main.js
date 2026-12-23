@@ -546,7 +546,7 @@ const STEPS = [
     id: "an_agent_calls_a_tool_of_an_allowed_page",
     title: "Have an agent call a tool of a page",
     todo: "With example.com allowed, ask the agent: “List the tabs, then call checklist_say_hello with your name, and checklist_change_heading with ‘Changed by an agent’.” Then press × beside the site in the bar, and ask it to call checklist_count_words.",
-    expected: "list_tabs shows the tab on screen first, and example.com with three tools: checklist_say_hello, checklist_count_words and checklist_change_heading. The hello names the page. The heading of example.com changes. After ×, the site leaves the bar, and the call is refused: the terminal may not use that tab.",
+    expected: "list_tabs shows the tab on screen first, and example.com with three tools: checklist_say_hello, checklist_count_words and checklist_change_heading. The hello names the page. The text you gave is the heading at the top of example.com. After ×, the site leaves the bar, and the call is refused: the terminal may not use that tab.",
   },
   {
     id: "always_allow_stays_after_a_restart_of_the_shell",

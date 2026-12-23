@@ -35,7 +35,7 @@
   window.toolManager.registerTool({
     name: "checklist_change_heading",
     naturalLanguageProperties: {
-      description: "Replaces the page's heading with this text, so that you see the call happen.",
+      description: "Replaces the page's heading with this text, or puts one at the top, so that you see the call happen.",
       inputSchema: {
         type: "object",
         properties: { text: { type: "string" } },
@@ -43,8 +43,12 @@
       },
     },
     execute: ({ text }) => {
-      const heading = document.querySelector("h1");
-      if (!heading) throw new Error("The page has no heading.");
+      // example.com has had a heading, and has none now: then it gets one, at the top.
+      let heading = document.querySelector("h1");
+      if (!heading) {
+        heading = document.createElement("h1");
+        document.body.prepend(heading);
+      }
       heading.textContent = text;
       return `The heading is now: ${text}`;
     },
