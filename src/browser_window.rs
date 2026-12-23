@@ -2,7 +2,8 @@
 //! menu.
 //!
 //! The menu and the shortcuts are only for testing the core. Mods replace them
-//! in stage 7, and decide where things go in stage 5.
+//! in stage 7. In stage 5 this grows into the Layout box, which reads where
+//! things go from a file. See docs/05-ui.md.
 
 use crate::{browser::Browser, reactivity::when_something_changes, tabs::TabId};
 use anyhow::Result;

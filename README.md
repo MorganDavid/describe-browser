@@ -1,8 +1,8 @@
 # change-browse
 
-A macOS browser where everything you see is a mod. You ask an AI agent for a change, it edits a mod, and the window updates.
+A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-12): stages 0 to 4 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, and the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js). Mods inside mods come next, in stage 5. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-12): stages 0 to 4 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, and the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js). The layout file, which says where each mod goes, comes next in stage 5. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
@@ -18,16 +18,17 @@ To change the tab list, copy `mods/vertical-tabs` into your `mods` folder, edit 
 ```mermaid
 flowchart TB
     person["You"] -->|"ask for a change"| agent["AI agent in any terminal"]
-    agent -->|"edits files, runs check and shot"| files["Mod files (JavaScript)"]
+    agent -->|"edits files, runs check and shot"| files["Mod files (JavaScript) and layout.json"]
 
     subgraph app["The browser"]
-        mods["Mods: window, tabs, address bar, bookmarks, history"]
+        mods["Mods: tabs, address bar, bookmarks, history"]
         api["Core API: facts, actions, storage, UI elements"]
-        core["Rust core: tabs, pages, storage, mod runtime, safety"]
+        core["Rust core: tabs, pages, layout, storage, mod runtime, safety"]
         mods --> api --> core
     end
 
     files -->|"hot reload"| mods
+    files -->|"hot reload"| core
     core --> gpui["GPUI draws the interface"]
     core --> webkit["WebKit draws web pages"]
 ```
@@ -48,6 +49,7 @@ Only if at least one of these is true:
 - A bad mod could cause lasting harm with it, such as by owning the only copy of your tabs.
 - It must run on every frame, such as dragging or scrolling.
 - It needs a macOS or WebKit API.
+- Mods from different people must be able to rely on it, such as where a mod can go.
 
 Otherwise, it is a mod.
 
@@ -57,6 +59,7 @@ Otherwise, it is a mod.
 |---|---|---|
 | App and core | Rust | [Architecture](docs/01-architecture.md) |
 | Interface drawing | GPUI, with a pinned copy of gpui-kit's JavaScript layer | [Interface](docs/05-ui.md) |
+| Window layout | Core-owned. A file says where each mod and page goes; there is no `window` mod | [The layout](docs/05-ui.md#the-layout) |
 | Web pages | `WKWebView`, called directly from Rust, behind our own adapter | [Browser view](docs/02-browser-view.md) |
 | Menus over pages | GPUI's `NativeView`, which places the page behind the interface | [Browser view](docs/02-browser-view.md) |
 | Tabs | Core owns the facts; mods own order, folders and pins | [Tabs](docs/03-tabs.md) |
@@ -72,7 +75,7 @@ Otherwise, it is a mod.
 2. [Browser view](docs/02-browser-view.md): pages, layering, popups, the engine adapter
 3. [Tabs](docs/03-tabs.md): the tab record, lifecycle, order, restore
 4. [Storage and data mods](docs/04-storage-and-data-mods.md): databases, `useDatamod()`, events, commands
-5. [Interface](docs/05-ui.md): elements, dragging, collapsing, animation
+5. [Interface](docs/05-ui.md): elements, the layout, panes, dragging, collapsing, animation
 6. [Mod language](docs/06-mod-language.md): how mods are written, loaded, checked and reloaded
 7. [Core mods](docs/07-core-mods.md): the first mods and how they fit together
 8. [Roadmap](docs/08-roadmap.md): prototypes, build order, risks, open questions
@@ -81,7 +84,7 @@ Otherwise, it is a mod.
 
 Short on time? Read 1, 9 and 10. For the code as it is built, see the [black box map](docs/architecture.html).
 
-The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**. The research notes are kept as written. In particular, they discuss TSX, hooks and `bookmarks@1` interfaces, which we have since dropped, and one wrongly says long-list rows can't have click handlers.
+The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**. The research notes are kept as written. In particular, they discuss TSX, hooks, `bookmarks@1` interfaces and the window as a mod, which we have since dropped, they call the `tab-organizer` mod `organizer`, and one wrongly says long-list rows can't have click handlers.
 
 ## Words used here
 
@@ -95,6 +98,8 @@ The evidence, with file and line references, is in [docs/research](docs/research
 | **Action** | A change you can ask a data mod to make |
 | **Page** | One live `WKWebView` |
 | **Tab** | The core's lasting record of something you opened. It may or may not have a live page. |
-| **Pane** | The core's record of a place in a window that shows one tab |
+| **Layout** | The core's record of where everything sits, read from `layout.json` |
+| **Place** | A spot in the layout that holds one mod |
+| **Pane** | One part of the `pages` area, showing one tab. You can split, drag and close panes |
 
-Requirements are numbered by document, such as `TAB-3`. **Must** means the first usable version needs it, **Should** means soon after, and **Later** means the design leaves room for it.
+Requirements are numbered by document, such as `TAB-3`. **Must** means the first usable version needs it ([Phase 1](docs/08-roadmap.md#phase-1-smallest-real-browser), which is after the MVP), **Should** means soon after, and **Later** means the design leaves room for it.

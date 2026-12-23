@@ -1,6 +1,6 @@
 # 8. Roadmap
 
-**Start with the [MVP build plan](10-mvp.md).** It covers most of prototypes A and C below in a practical order. This document is the longer view.
+**Start with the [MVP build plan](10-mvp.md).** It covers prototype A and part of C below in a practical order. This document is the longer view.
 
 ## Order
 
@@ -53,24 +53,28 @@ No browser. One data mod, `bookmarks`, and two view mods that read it with `useD
 | 500 rows with changing titles stay smooth | Split busy parts into nested views |
 | An agent writes three small mods correctly from our guide | Improve the guide and examples; then reconsider TSX |
 
-### C. Mods inside mods
+### C. The layout
 
-After A and B. A `window` mod places `vertical-tabs`, `horizontal-tabs` and a page.
+After A. Dragging rows between mods also needs B. The core places `vertical-tabs`, `horizontal-tabs` and two pages from a [layout file](05-ui.md#the-layout).
 
 | Must pass | If it fails |
 |---|---|
-| A nested mod can fail without affecting the others | Must be fixed |
+| A mod can fail without affecting the others | Must be fixed |
+| Two heavy pages resize smoothly while you drag the line between them | Move only the line, and resize once on release |
+| Panes can be dragged and swapped without reloading their pages | Must be fixed |
+| Saving the layout file moves things without reloading pages | Must be fixed |
 | A row drags from one mod to another smoothly, without jumping back on release | Move more of the drag into Rust |
 | The sidebar collapses smoothly beside a page and keeps its state | Collapse without animation |
-| A nested mod can open a menu over the page | Add a special window-level overlay API |
+| Any mod can open a menu over the page | Add a special window-level overlay API |
 
 ## Phase 1: smallest real browser
 
 - Core tab store, saving and restoring
 - Read tracking by source ([stage 2](09-reactivity.md#build-it-in-three-stages)), data mods and their databases
-- `window`, `browser-view`, `organizer`, `vertical-tabs`, a basic `address-bar`
+- The layout, changed live from its file and from mods
+- `tab-organizer`, `vertical-tabs`, `pane-header`, a basic `address-bar`
 - Popups, JavaScript dialogs, file upload, basic downloads, permission prompts
-- Panes: create, split, focus and close
+- Panes: create, split, drag, focus and close
 - Recovery screen and the other core-drawn prompts
 - `check`, `shot`, `fork`, `errors`, `undo`
 
@@ -143,9 +147,9 @@ Numbers are from [Interface](05-ui.md#what-exists-and-what-we-add).
 
 | Phase | Building blocks |
 |---|---|
-| **0** (prototype quality) | 1 `Mod`, 2 `Page`, 3 drag and drop |
-| **1** | 1, 2, 3 and 5 overlays properly; 6 focus and scroll; 7 shortcuts |
-| **2** | 4 layout animation; 8 images from memory |
+| **0** (prototype quality) | 3 drag and drop, 11 the layout |
+| **1** | 3, 11 and 5 overlays properly; 6 focus and scroll; 7 shortcuts |
+| **2** | 1 `Mod`, 2 `Page`; 4 layout animation; 8 images from memory |
 | **3** | 10 scale, rotate and colour animation |
 | **4** | 9 multiple windows |
 
@@ -155,6 +159,7 @@ Numbers are from [Interface](05-ui.md#what-exists-and-what-we-add).
 |---|---|---|
 | **Data mods don't fit gpui-shell** | It has no mods without views, and runs code as the caller | Prototype B; needs a patch |
 | **Agents write the less familiar style badly** | Customising by agent is the whole point | Good guide and examples; TSX later if needed |
+| **Resizing live pages may look rough** | Panes and sidebars are resized often | [Test it](10-mvp.md#part-1-the-two-page-test-s) before building the layout; resize on release if needed |
 | **`NativeView` is three weeks old** | All layering depends on it | Prototype A; pin the version |
 | **gpui-kit changes quickly** | Updates may break us | Pinned copy, few patches, offer them upstream |
 | **One slow mod affects all** | The interface could stutter | Limits; drag and scroll in Rust; pause bad mods |
