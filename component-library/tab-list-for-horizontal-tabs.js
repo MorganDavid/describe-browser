@@ -26,14 +26,14 @@ export const PLACE_AFTER_EVERYTHING = "end";
  * Reshapes the items of `readFromDataMod("tab-organizer", "items")` for a row. It never reads the
  * open tabs: `tab-organizer` already put those in, at the same moment, so the row never shows a
  * tab as both open and closed. Without `tab-organizer` (`items` is `null`), every open tab is
- * there, unpinned.
+ * there, unpinned, but for those with `isLeftOutOfTabLists`, as `tab-organizer` does.
  * @param {readonly any[] | null} items
  * @returns {Item[]}
  */
 export function arrangeTabsForHorizontalTabs(items) {
   if (!items) {
     // Only for a row without `tab-organizer`: the one place where it reads the open tabs.
-    return getOpenTabs().map((tab) => ({
+    return getOpenTabs().filter((tab) => !tab.isLeftOutOfTabLists).map((tab) => ({
       type: "tab", id: tab.id, folder: null, pinned: false, url: tab.url, title: tab.title || tab.url,
       live: tab.live,
     }));
