@@ -355,7 +355,7 @@ A data mod can't read another data mod. It saves with `saveItem()`, not in files
 
 - **Saved items have no indexes yet.** Finding something means reading items with `getAllItems()` and filtering them in JavaScript, which takes about 1 to 2 ms for each 1,000 items. Plan before saving tens of thousands.
 - `getAllItems()` fails if the mod has more than 10,000 items. `getAllItems({ newest: 5000 })` reads only the last ones saved, however many there are.
-- A query that runs at each key the user types, such as for search, shouldn't read everything each time. Read once, keep a copy in the data mod, and change the copy whenever you save. `reference/app-mods/history/main.js` does this.
+- A query that runs at each key the user types, such as for search, shouldn't read everything each time. Read once, in the first query, action or event, because `core/data` doesn't work while the file first runs. Keep a copy in the data mod, and change it whenever you save. `reference/app-mods/history/main.js` does this.
 
 ## Unloaded tabs
 
