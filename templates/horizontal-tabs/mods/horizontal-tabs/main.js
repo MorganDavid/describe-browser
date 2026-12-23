@@ -66,7 +66,8 @@ const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
  * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab }} TabItem
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab, title: string }} TabItem
+ *   `title` is the name that the tab was given in a vertical list, or else the title of its page.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  */
@@ -248,9 +249,9 @@ export default class HorizontalTabs extends View {
   }
 
   /** @param {TabItem} item */
-  renderShownTab({ id, tab }) {
+  renderShownTab({ id, tab, title }) {
     return this.renderBoxAroundAddress(id, getAddress(tab))
-      .when(!isNewTab(tab), (box) => box.tooltip(tab.title || tab.url))
+      .when(!isNewTab(tab), (box) => box.tooltip(title))
       .pr(2).child(this.renderCloseButton(id))
       .on_click(() => {
         // A drag that ends where it began is a click too.
@@ -282,9 +283,8 @@ export default class HorizontalTabs extends View {
    * wide as its icon has none, and can't be closed by accident.
    * @param {TabItem} item
    */
-  renderOtherTab({ id, tab }) {
+  renderOtherTab({ id, tab, title }) {
     const theme = getTheme();
-    const title = tab.title || tab.url;
     return h_flex().id(id).group("tab").w_full().min_w_0().h(ITEM_HEIGHT).items_center().overflow_hidden()
       .rounded(ITEM_ROUNDING).pl(9).gap(8).tooltip(title)
       .hover((box) => box.bg(theme.accent))
@@ -369,7 +369,7 @@ export default class HorizontalTabs extends View {
         ? svg("icons/folder.svg").flex_none().size(15).text_color(theme.muted_foreground)
         : this.renderIconOfTab(held.tab))
       .child(div().flex_1().min_w_0().truncate()
-        .child(held.type === "folder" ? held.name : held.tab.title || held.tab.url));
+        .child(held.type === "folder" ? held.name : held.title));
   }
 
   /** @param {TabItem} item */

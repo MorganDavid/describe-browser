@@ -225,6 +225,12 @@ const STEPS = [
     expected: "The tab moves in below the folder, and is hidden when you click it.",
   },
   {
+    id: "rename_tabs_and_folders",
+    title: "Rename tabs and folders",
+    todo: "Double-click a tab, type a name and press Enter. Right-click it, choose “Move to Pinned”, then click a link on its page. Right-click it, choose “Rename”, type something and press Escape. Double-click a folder, type a name and click the page. Then double-click the tab again, delete its name and press Enter.",
+    expected: "A double-click turns the title into a text field, and moves no row, also after Enter. The name stays after the link, and Escape keeps it. The folder keeps the name you typed, and stays open or closed as it was. With no name, the tab shows the title of its page again.",
+  },
+  {
     id: "reopen_a_closed_tab",
     title: "Reopen a closed tab",
     todo: "Close a tab. Then press the arrow at the bottom of the list.",

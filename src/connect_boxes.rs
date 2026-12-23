@@ -1960,6 +1960,26 @@ export default class Field extends View {
         cx.run_until_parked();
     }
 
+    /// Two presses close together, as GPUI tells of them.
+    pub(super) fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+        for click_count in [1, 2] {
+            cx.simulate_event(gpui::MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+                first_mouse: false,
+            });
+            cx.simulate_event(gpui::MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count,
+            });
+            cx.run_until_parked();
+        }
+    }
+
     /// Something a mod does when it is clicked, that a test can see.
     fn opens(address: &str) -> String {
         test_mod("", &format!("core.openTab('{address}');"))
@@ -3343,7 +3363,8 @@ export default class HorizontalTabs extends View {{
                    await act("removeFolder", { id: gone }); await act("renameFolder", { id: gone, name: "a" });
                    await act("setSection", { id: gone, section: "pinned" });
                    await act("showPin", { id: gone }); await act("goBackToPinnedPage", { id: gone });
-                   await act("replacePinnedPageWithCurrent", { id: gone }); await act("forgetTab", { id: gone });"#,
+                   await act("replacePinnedPageWithCurrent", { id: gone }); await act("forgetTab", { id: gone });
+                   await act("renameTab", { id: gone, name: "a" });"#,
                 "0 3 Home/ Home/2 Home/1",
             ),
         ] {
@@ -3450,7 +3471,7 @@ export default class HorizontalTabs extends View {{
             wait_until_saves_are_noticed(cx);
         };
         let row = middle_of_row;
-        let (rename, remove) = (184., 212.);
+        let remove = 212.;
 
         // Pin and Unpin are in the menu. A pinned tab is a tile at the top.
         choose_in_menu(2, 60., row(2) + 18., cx);
@@ -3468,8 +3489,7 @@ export default class HorizontalTabs extends View {{
         cx.simulate_input("Work");
         press_keys("enter", cx);
         assert_eq!(arrangement(&setup, cx), "Work/ 2 0 1 3");
-        click_at(rename, row(0), cx);
-        click_at(150., row(0), cx);
+        double_click(point(px(150.), px(row(0))), cx);
         cx.simulate_input("ing");
         press_keys("escape", cx);
         assert_eq!(arrangement(&setup, cx), "Work/ 2 0 1 3");

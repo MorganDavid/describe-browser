@@ -35,7 +35,9 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
  * @property {boolean} isOpen
  * @property {Tab | null} tab `null` for a closed pin.
  * @property {string} url Of its page, or of its pinned page if it is closed.
- * @property {string} title The same. Never empty.
+ * @property {string | null} name The one it was given, which `title` is then. `null` if it has none.
+ * @property {string} title Its name, or the title of its page, or of its pinned page if it is
+ *   closed. Never empty.
  * @property {boolean} hasLeftPinnedPage Draw it as "icon / title".
  * @typedef {{ type: "folder", id: string, name: string, section: "pinned" | "normal" }} FolderRow
  * @typedef {TabRow | FolderRow} Row
@@ -48,7 +50,7 @@ const OPACITY_OF_TAB_WITHOUT_PAGE = 0.55;
 
 /**
  * Puts the items of `readFromDataMod("tab-organizer", "items")` with the open tabs. Before that
- * has a result, every open tab is a normal row. A tab that just opened or closed may not be in
+ * has a result, every open tab is a normal row. A tab that was given a name has it as its title. A tab that just opened or closed may not be in
  * both yet.
  * @param {readonly any[] | null} items
  * @param {{ leaveOut?: (tab: Tab) => boolean }} [options] Tabs that the list doesn't show, such
@@ -73,7 +75,7 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
   }
   for (const tab of openTabs.values()) {
     if (leaveOut(tab)) continue;
-    all.push(makeTabRow({ id: tab.id, folder: null, section: "normal", pinnedPage: null }, tab));
+    all.push(makeTabRow({ id: tab.id, folder: null, section: "normal", pinnedPage: null, name: null }, tab));
   }
   return {
     favorites: /** @type {TabRow[]} */ (all.filter((row) => row.section === "favorites")),
@@ -87,10 +89,11 @@ export function arrangeTabsForVerticalTabs(items, { leaveOut = () => false } = {
 function makeTabRow(item, tab) {
   const pinnedPage = item.section === "normal" ? null : item.pinnedPage ?? null;
   const url = tab?.url ?? pinnedPage?.url ?? "";
-  const title = tab ? tab.title || tab.url : pinnedPage?.title || url;
+  const name = item.name || null;
+  const title = name ?? (tab ? tab.title || tab.url : pinnedPage?.title || url);
   return {
     type: "tab", id: item.id, folder: item.folder ?? null, section: item.section, pinnedPage,
-    isOpen: tab !== null, tab, url, title: title || "New tab",
+    isOpen: tab !== null, tab, url, name, title: title || "New tab",
     hasLeftPinnedPage: tab !== null && pinnedPage !== null && !isSamePage(tab.url, pinnedPage.url),
   };
 }

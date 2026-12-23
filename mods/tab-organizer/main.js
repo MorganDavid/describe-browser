@@ -24,11 +24,11 @@ const dataMod = {
     /**
      * Every tab and folder, in order: favorites, then pinned, then normal. The tabs of a folder
      * come straight after it. A closed pin has `isOpen: false`, and its `id` is that of the tab it
-     * had last.
+     * had last. A tab's `name` is the one it was given, or `null`.
      */
     async items() {
       const saved = await getAllItems();
-      return listItems(arrange(saved, getIdsOfOpenTabs()), readPinnedPages(saved));
+      return listItems(arrange(saved, getIdsOfOpenTabs()), readPinnedPages(saved), readNamesOfTabs(saved));
     },
   },
 
@@ -85,6 +85,19 @@ const dataMod = {
       const saved = (await getAllItems()).find((item) => item.type === "tab" && item.tabId === id);
       if (!tab || !saved || !saved.pinnedPage) return;
       await saveItem({ ...saved, pinnedPage: { url: tab.url, title: tab.title } });
+    },
+
+    /**
+     * Gives a tab a name, which lists show instead of the title of its page. It stays when the page
+     * changes, and when a pin is closed and opened again. An empty name takes it away again.
+     * @param {{ id: string, name: string }} options
+     */
+    async renameTab({ id, name }) {
+      const findSaved = (saved) => saved.find((item) => item.type === "tab" && item.tabId === id);
+      // A new tab may not be saved yet.
+      if (!findSaved(await getAllItems())) await changeArrangement(() => {});
+      const saved = findSaved(await getAllItems());
+      if (saved) await saveItem({ ...saved, name: String(name ?? "").trim() || null });
     },
 
     /**
@@ -203,6 +216,19 @@ function readPinnedPages(saved) {
     if (item.type === "tab" && item.pinnedPage) pages.set(item.tabId, item.pinnedPage);
   }
   return pages;
+}
+
+/**
+ * The name of each tab that was given one, by the ID of the tab.
+ * @param {import("./arrangement.js").SavedItem[]} saved
+ */
+function readNamesOfTabs(saved) {
+  /** @type {Map<string, string>} */
+  const names = new Map();
+  for (const item of saved) {
+    if (item.type === "tab" && item.name) names.set(item.tabId, item.name);
+  }
+  return names;
 }
 
 /** @param {number} steps */

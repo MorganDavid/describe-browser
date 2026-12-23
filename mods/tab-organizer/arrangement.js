@@ -15,7 +15,9 @@
  * What is saved for one tab. `position` is compared with that of every other item. A tab in
  * a folder has no `section` of its own: it has that of its folder. Tabs saved before there were
  * sections have `pinned` in its place, which meant `favorites`.
- * @typedef {{ id?: string, type: "tab", tabId: string, folder: string | null, section?: Section | null, pinned?: boolean, pinnedPage?: PinnedPage | null, position: number }} SavedTab
+ * `name` is one that you gave the tab, which lists show instead of the title of its page. It stays
+ * when the page changes, and when a pin is closed and opened again.
+ * @typedef {{ id?: string, type: "tab", tabId: string, folder: string | null, section?: Section | null, pinned?: boolean, pinnedPage?: PinnedPage | null, name?: string | null, position: number }} SavedTab
  * @typedef {{ id?: string, type: "folder", name: string, section?: "pinned" | "normal", position: number }} SavedFolder
  * @typedef {SavedTab | SavedFolder} SavedItem
  */
@@ -32,8 +34,9 @@
  */
 
 /**
- * One tab or folder, as views get it. `pinnedPage` is `null` in the normal section.
- * @typedef {{ type: "tab", id: string, folder: string | null, section: Section, pinnedPage: PinnedPage | null, isOpen: boolean }} TabItem
+ * One tab or folder, as views get it. `pinnedPage` is `null` in the normal section. `name` is
+ * `null` unless the tab was given one.
+ * @typedef {{ type: "tab", id: string, folder: string | null, section: Section, pinnedPage: PinnedPage | null, name: string | null, isOpen: boolean }} TabItem
  * @typedef {{ type: "folder", id: string, name: string, section: "pinned" | "normal" }} FolderItem
  */
 
@@ -98,13 +101,15 @@ export function arrange(saved, openTabs) {
  * Everything in one list, in order. The tabs of a folder come straight after it.
  * @param {Arrangement} arrangement
  * @param {Map<string, PinnedPage>} pinnedPages Of each pin, by the ID of its tab.
+ * @param {Map<string, string>} names Of each tab that was given one, by the ID of its tab.
  * @returns {(TabItem | FolderItem)[]}
  */
-export function listItems(arrangement, pinnedPages = new Map()) {
+export function listItems(arrangement, pinnedPages = new Map(), names = new Map()) {
   /** @returns {TabItem} */
   const listTab = (tab, folder, section) => ({
     type: "tab", id: tab.id, folder, section, isOpen: tab.isOpen,
     pinnedPage: section === "normal" ? null : pinnedPages.get(tab.id) ?? null,
+    name: names.get(tab.id) ?? null,
   });
   return SECTIONS.flatMap((section) => arrangement[section].flatMap((item) =>
     item.type === "tab"

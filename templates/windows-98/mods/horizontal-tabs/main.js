@@ -57,7 +57,8 @@ const keepPress = (_event, cx) => cx.stop_propagation();
 
 /**
  * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab }} TabItem
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab, title: string }} TabItem
+ *   `title` is the name that the tab was given in a vertical list, or else the title of its page.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  */
@@ -230,8 +231,7 @@ export default class HorizontalTabs extends View {
   }
 
   /** @param {TabItem} item */
-  renderShownTab({ id, tab }) {
-    const title = tab.title || tab.url;
+  renderShownTab({ id, tab, title }) {
     return h_flex().id(id).w_full().min_w_0().h(HEIGHT_OF_SHOWN_TAB).items_center().px(9).gap(6)
       .rounded_t(ITEM_ROUNDING).bg(getTheme().surface).shadow(raisedTab()).tooltip(title)
       .child(this.renderIconOfTab(tab))
@@ -245,9 +245,8 @@ export default class HorizontalTabs extends View {
    * wide as its icon has none, and can't be closed by accident.
    * @param {TabItem} item
    */
-  renderOtherTab({ id, tab }) {
+  renderOtherTab({ id, tab, title }) {
     const theme = getTheme();
-    const title = tab.title || tab.url;
     return h_flex().id(id).group("tab").w_full().min_w_0().h(ITEM_HEIGHT).items_center().overflow_hidden()
       .rounded_t(ITEM_ROUNDING).pl(9).gap(6).bg(theme.surface).shadow(raisedTab()).tooltip(title)
       .hover((box) => box.bg(theme.accent))
@@ -333,7 +332,7 @@ export default class HorizontalTabs extends View {
         ? Image.new("windows-98/icons/folder-16.png").size(16)
         : this.renderIconOfTab(held.tab))
       .child(div().flex_1().min_w_0().truncate()
-        .child(held.type === "folder" ? held.name : held.tab.title || held.tab.url));
+        .child(held.type === "folder" ? held.name : held.title));
   }
 
   /** @param {TabItem} item */

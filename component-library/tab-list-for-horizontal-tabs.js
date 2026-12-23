@@ -13,7 +13,8 @@ export const PLACE_AFTER_EVERYTHING = "end";
 
 /**
  * @typedef {import("core/tabs").Tab} Tab
- * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab }} TabItem
+ * @typedef {{ type: "tab", id: string, folder: string | null, pinned: boolean, tab: Tab, title: string }} TabItem
+ *   `title` is the name that the tab was given in a vertical list, or else the title of its page.
  * @typedef {{ type: "folder", id: string, name: string, pinned: boolean }} FolderItem
  * @typedef {TabItem | FolderItem} Item
  * @typedef {{ id: string, part: "before" | "after" | "inside" }} Target
@@ -39,11 +40,11 @@ export function arrangeTabsForHorizontalTabs(items) {
       continue;
     }
     const tab = waiting.get(item.id);
-    if (tab) arranged.push({ type: "tab", id: item.id, folder: item.folder ?? null, pinned, tab });
+    if (tab) arranged.push({ type: "tab", id: item.id, folder: item.folder ?? null, pinned, tab, title: item.name || tab.title || tab.url });
     waiting.delete(item.id);
   }
   for (const tab of waiting.values()) {
-    arranged.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab });
+    arranged.push({ type: "tab", id: tab.id, folder: null, pinned: false, tab, title: tab.title || tab.url });
   }
   return arranged;
 }
