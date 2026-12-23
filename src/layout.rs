@@ -561,7 +561,7 @@ impl WindowLayout {
     }
 
     /// At most half as high as what it is in, so that a mod which still works can
-    /// be used.
+    /// be used. But there is always room for one line, also in a thin bar.
     fn render_problems(
         &self,
         about: &About,
@@ -575,8 +575,10 @@ impl WindowLayout {
                 .debug_selector(|| name.into())
                 .flex_none()
                 .max_h(relative(0.5))
+                .min_h(px(24.))
                 .overflow_y_scroll()
-                .p_2()
+                .px_2()
+                .py_0p5()
                 .text_xs()
                 .text_color(rgb(0x991b1b))
                 .bg(rgb(0xfee2e2))
