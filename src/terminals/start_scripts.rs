@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(one.as_text().len(), 64);
         assert!(one.as_text().bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert!(one != other);
-        assert!(one.is_the_same_as(&one.as_text().to_string()));
+        assert!(one.is_the_same_as(one.as_text()));
         assert!(!one.is_the_same_as(other.as_text()));
         assert!(!one.is_the_same_as(&one.as_text()[..63]));
         assert_eq!(format!("{one:?}"), "Secret(…)");

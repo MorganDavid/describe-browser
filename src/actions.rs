@@ -188,6 +188,7 @@ pub struct Actions {
 }
 
 impl Actions {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         browser: Entity<Browser>,
         data_mods: Entity<DataMods>,
