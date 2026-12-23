@@ -44,6 +44,14 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
             include_str!("../../component-library/search-suggestions.js"),
         ),
         (
+            "tab-list-for-horizontal-tabs.js",
+            include_str!("../../component-library/tab-list-for-horizontal-tabs.js"),
+        ),
+        (
+            "tab-list-for-vertical-tabs.js",
+            include_str!("../../component-library/tab-list-for-vertical-tabs.js"),
+        ),
+        (
             "window-drag-area.js",
             include_str!("../../component-library/window-drag-area.js"),
         ),

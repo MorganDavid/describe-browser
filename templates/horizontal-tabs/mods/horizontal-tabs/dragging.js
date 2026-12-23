@@ -1,12 +1,15 @@
 // What is dragged with the mouse, and where it would go. It draws nothing. Each function says whether
 // something changed that can be seen, so that the bar is only drawn again if it has to be.
 
-import { planDrop } from "./dropping.js";
+import { planDropInHorizontalTabs } from "core/component-library";
 
 /** How far the mouse must go, so that a click with an unsteady hand moves nothing. */
 const PIXELS_BEFORE_DRAGGING = 5;
 
-/** @typedef {import("./dropping.js").Target} Target */
+/**
+ * @typedef {{ id: string, part: "before" | "after" | "inside" }} Target
+ * @typedef {{ type: "tab" | "folder", id: string, folder?: string | null, pinned: boolean }} Item
+ */
 
 export class Dragging {
   constructor() {
@@ -52,8 +55,8 @@ export class Dragging {
 
   /**
    * Over an item, the mouse is before it, behind it, or in it if it is a folder.
-   * @param {import("./dropping.js").Item[]} items
-   * @param {import("./dropping.js").Item} item
+   * @param {Item[]} items
+   * @param {Item} item
    * @param {{ local_position: { x: number }, bounds: { width: number } }} mouse
    * @returns {boolean}
    */
@@ -68,13 +71,13 @@ export class Dragging {
   }
 
   /**
-   * @param {import("./dropping.js").Item[]} items
+   * @param {Item[]} items
    * @param {Target} target Ignored if nothing can go there.
    * @returns {boolean}
    */
   aim(items, target) {
     if (!this.isDragging) return false;
-    const possible = planDrop(items, this.heldId, target) ? target : null;
+    const possible = planDropInHorizontalTabs(items, this.heldId, target) ? target : null;
     if (possible?.id === this.target?.id && possible?.part === this.target?.part) return false;
     this.target = possible;
     return true;

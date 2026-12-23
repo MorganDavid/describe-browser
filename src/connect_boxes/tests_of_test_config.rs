@@ -1121,14 +1121,14 @@ const TABS: &str = "panel vertical-tabs";
 const LAST_BUTTON: f32 = 212.;
 
 /// The tabs and folders in the list, from the top. A tab is named by its place in
-/// `tabs`, with `*` if it is pinned and `/` if it is in a folder.
+/// `tabs`, with `*` if it is a favorite and `/` if it is in a folder.
 fn read_list(tabs: &[TabId], setup: &Setup, cx: &mut VisualTestContext) -> Vec<String> {
     let items = read_from("tab-organizer", "items", setup, cx);
     let describe = |item: &Value| {
         let place = tabs.iter().position(|tab| item["id"] == tab.to_string());
         match place {
             None => item["name"].as_str().unwrap().to_string(),
-            Some(place) if item["pinned"] == true => format!("*{place}"),
+            Some(place) if item["section"] == "favorites" => format!("*{place}"),
             Some(place) if item["folder"].is_null() => place.to_string(),
             Some(place) => format!("/{place}"),
         }
