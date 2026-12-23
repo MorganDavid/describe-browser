@@ -440,6 +440,33 @@ fn choose_themes_in_the_config(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn copy_an_error_for_an_agent(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let settings = "setup/configs/checklist/config.json";
+    let misspelled = r#"{ "name": "Checklist", "theme": { "light": "drak" } }"#;
+    setup.folder.write(settings, misspelled);
+    wait_until_saves_are_noticed(cx);
+    let button = cx.debug_bounds("copy theme-problems for agent").unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .unwrap();
+    assert!(copied.contains("no theme \"drak\""), "{copied}");
+    let setup_folder = setup.folder.path().join("setup");
+    let says_where = format!(
+        "My setup folder is {}. Read AGENTS.md",
+        setup_folder.display()
+    );
+    assert!(copied.contains(&says_where), "{copied}");
+    assert!(
+        copied.contains("Config in use: Checklist (configs/checklist)"),
+        "{copied}"
+    );
+}
+
+#[gpui::test]
 fn the_config_in_use_is_named(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
