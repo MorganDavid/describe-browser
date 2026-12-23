@@ -33,6 +33,7 @@ mod tab_saver;
 mod tabs;
 #[cfg(test)]
 mod temporary_folder;
+mod terminals;
 mod theme;
 mod user_agent;
 mod web;

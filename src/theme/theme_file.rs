@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn three_colours_are_enough() {
         let theme = LoadedTheme::understand("small", SMALLEST).unwrap();
-        assert_eq!(theme.colors.list_with_names().count(), 22);
+        assert_eq!(theme.colors.list_with_names().count(), 38);
         assert_eq!(theme.colors.surface.to_string(), "#0c0d0f");
         assert_eq!(theme.colors.ring, theme.colors.primary);
         assert_eq!(theme.font.family, "Inter");
@@ -92,6 +92,49 @@ mod tests {
         let text = SMALLEST.replace("\"primary\"", "\"border\": \"#FF0000\", \"primary\"");
         let theme = LoadedTheme::understand("red", &text).unwrap();
         assert_eq!(theme.colors.border.to_string(), "#ff0000");
+    }
+
+    #[test]
+    fn terminals_get_colours_for_dark_or_light_unless_the_theme_gives_them() {
+        let dark = LoadedTheme::understand("dark", SMALLEST).unwrap();
+        assert_eq!(dark.colors.terminal_red.to_string(), "#f28b82");
+        assert_eq!(dark.colors.terminal_bright_white.to_string(), "#ffffff");
+        let light = SMALLEST
+            .replace("#17191d", "#ffffff")
+            .replace("#eeeeef", "#1f1d1a");
+        let light = LoadedTheme::understand("light", &light).unwrap();
+        assert_eq!(light.colors.terminal_red.to_string(), "#b3261e");
+        assert_eq!(light.colors.terminal_bright_white.to_string(), "#8a867f");
+        let given = SMALLEST.replace("\"primary\"", "\"terminal_cyan\": \"#00ffff\", \"primary\"");
+        let given = LoadedTheme::understand("given", &given).unwrap();
+        let colors = given.colors.list_terminal_colors();
+        assert_eq!(colors[6].to_string(), "#00ffff");
+        assert_eq!(colors[1], dark.colors.terminal_red);
+    }
+
+    #[test]
+    fn terminal_text_can_be_read_in_the_themes_we_ship() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("themes");
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let theme = LoadedTheme::understand("shipped", &text).unwrap();
+            let colors = theme.colors.list_terminal_colors().into_iter().enumerate();
+            // Black in dark themes is for behind text, and grey "bright white" in light ones
+            // reads only as large text.
+            let meant_for_text = colors.filter(|(number, _)| match theme.colors.is_dark() {
+                true => *number != 0,
+                false => *number != 15,
+            });
+            for (number, color) in meant_for_text {
+                let contrast = color.contrast_with(theme.colors.background);
+                assert!(
+                    contrast >= LEAST_CONTRAST_OF_TEXT,
+                    "{}: terminal colour {number}: {contrast:.1}",
+                    path.display()
+                );
+            }
+        }
     }
 
     #[test]

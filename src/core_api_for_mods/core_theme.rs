@@ -91,6 +91,9 @@ mod tests {
         let mut expected: Vec<_> = colors.as_object().unwrap().keys().cloned().collect();
         expected
             .extend(["highlight", "highlight_strong", "behind_page_web_view", "dimmed"].map(String::from));
+        let terminal = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+        expected.extend(terminal.map(|color| format!("terminal_{color}")));
+        expected.extend(terminal.map(|color| format!("terminal_bright_{color}")));
         expected.sort();
         let types = TYPES_FOR_CORE_THEME
             .split("export interface Theme {")
