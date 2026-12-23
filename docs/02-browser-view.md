@@ -42,7 +42,7 @@ Menus are then ordinary GPUI drawing. GPUI's own example shows a command palette
 
 | Limit | What we do |
 |---|---|
-| A strip may show at the edge for a frame or two while a page resizes | Don't animate page size. Slide panels over the page, then resize once. |
+| A strip may show at the edge for a frame or two while a page resizes | Give the window the theme's background, so the strip isn't black. Don't animate page size. Slide panels over the page, then resize once. |
 | The hole has square corners | Draw a ring in the surrounding colour; patch GPUI later if needed |
 | GPUI can't blur a page | Use a snapshot for frosted effects |
 | VoiceOver can't currently reach pages | Needs a fix in GPUI. **Must be solved before a public release.** |

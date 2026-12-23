@@ -194,7 +194,7 @@ A throwaway test, done first because it could change how the layout is built. Pu
 
 **Done when** each question has an answer, written down in a new note, `docs/research/two-page-test.md`. Splits themselves come after the MVP.
 
-**Result:** live resizing looks bad, so only the line moves and pages resize once, on release. We write our own layout instead of using `DockArea`. See [the test](research/two-page-test.md).
+**Result:** live resizing looks bad, so only the line moves and pages resize once, on release. Since replaced: [everything resizes live](research/live-resize-test.md). We write our own layout instead of using `DockArea`. See [the test](research/two-page-test.md).
 
 #### Part 2: the layout file
 

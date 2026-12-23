@@ -273,6 +273,12 @@ const STEPS = [
     expected: "The pointer doesn't change at the first line, and the address bar keeps its height. The second line moves.",
   },
   {
+    id: "the_panes_follow_the_pointer",
+    title: "Resize the list of tabs",
+    todo: "Slowly drag the line between the list of tabs and the page far to the right, over the page, then back a little, and let go.",
+    expected: "The list of tabs and the page follow the pointer the whole time, and there is no blue line. A heavy page may lag a little, with the window's background colour beside it, never black. Both stay where you let go.",
+  },
+  {
     id: "download_a_file",
     title: "Download a file",
     todo: "On the test page, click “Download a file” and press Save. Then open any project on github.com, press “Code” and then “Download ZIP”, and choose another folder for it.",

@@ -15,7 +15,7 @@ Date: 12 December 2026. Part 1 of [stage 5](../10-mvp.md#part-1-the-two-page-tes
 
 **Decisions**
 
-1. **Resize on release.** While you drag, only the line moves. The pages resize once, when you let go.
+1. **Resize on release.** While you drag, only the line moves. The pages resize once, when you let go. *Replaced on 15 December 2026: everything resizes live. See [the new test](live-resize-test.md).*
 2. **Write our own layout.** Don't use `DockArea`, or gpui-base's resizable panels.
 
 ## What nobody has seen

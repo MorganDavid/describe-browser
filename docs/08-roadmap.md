@@ -59,7 +59,7 @@ After A. Dragging rows between mods also needs B. The core places `vertical-tabs
 | Must pass | If it fails |
 |---|---|
 | A mod can fail without affecting the others | Must be fixed |
-| Two heavy pages resize smoothly while you drag the line between them | Move only the line, and resize once on release |
+| Two heavy pages resize smoothly while you drag the line between them | Resize live. A heavy page lags, with the theme's colour beside it. See [the test](research/live-resize-test.md) |
 | Panes can be dragged and swapped without reloading their pages | Must be fixed |
 | Saving the layout file moves things without reloading pages | Must be fixed |
 | A row drags from one mod to another smoothly, without jumping back on release | Move more of the drag into Rust |
