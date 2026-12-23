@@ -30,6 +30,8 @@ if [ ! -d "$folder" ]; then
   "permissions": ["site:access:all"]
 }
 MOD
-    mv "$work/mod" "$folder"
+    # Tests run this several times at once. Unlike mv, rename() never puts it inside a
+    # folder that another run has just finished, and fails instead, which is fine.
+    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$work/mod" "$folder" || [ -d "$folder" ]
 fi
 echo "$folder"

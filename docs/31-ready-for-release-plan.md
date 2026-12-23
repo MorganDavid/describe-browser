@@ -9,7 +9,7 @@ Two larger parts have plans of their own:
 - [Unloading idle tabs](32-unloading-idle-tabs-plan.md)
 - [Security and isolation of mods](33-mod-security-and-isolation-plan.md)
 
-Later, and not in this plan: passkeys ([plan 29](29-passkeys-plan.md)), the final name and bundle ID, automatic updates, CI and older versions of macOS.
+Later, and not in this plan: passkeys ([plan 29](29-passkeys-plan.md)), the final name and bundle ID, automatic updates, building releases in CI, and older versions of macOS. GitHub already runs the unit tests (`.github/workflows/unit-tests.yml`).
 
 In this document, **tested** means on this Mac, **read** means in Apple's documentation or someone's source, and **inferred** is my own reasoning.
 

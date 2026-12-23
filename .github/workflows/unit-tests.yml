@@ -1,0 +1,26 @@
+# Only the tests that don't open the real browser. tests/site_mods_in_webkit.rs opens it with
+# real WebKit, which needs a logged-in Mac with a screen, so it is run locally: see README.md.
+name: Unit tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit-tests:
+    # Apple Silicon. The browser is built for it, and its pictures need Metal.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      # rustup reads the version from rust-toolchain.toml.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Some tests download uBlock Origin Lite and TypeScript, and check types with Node,
+      # which the runner has.
+      - name: Unit tests
+        run: cargo test --locked --bin change-browse
+      - name: Versions that must move together
+        run: cargo test --locked --test pinned_versions
