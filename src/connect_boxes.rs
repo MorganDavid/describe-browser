@@ -19,7 +19,6 @@ use crate::{
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     notifications::NotificationCenter,
-    permissions::{Permissions, PermissionsChanged},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     storage::Storage,
@@ -49,7 +48,6 @@ pub struct OutsideWorld {
     pub mod_finder: ModFinder,
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
-    pub permissions: Permissions,
     pub notification_center: Rc<dyn NotificationCenter>,
     pub menu_bar: MenuBar,
 }
@@ -72,11 +70,9 @@ pub fn connect_boxes(
         mod_finder,
         storage,
         storage_news,
-        permissions,
         notification_center,
         menu_bar,
     } = outside_world;
-    let permissions = cx.new(|_| permissions);
     let problems = cx.new(|_| ProblemList::new(print_problem));
     list_storage_news(storage_news, &problems, cx);
     if mod_finder.ignores_your_files() {
@@ -136,15 +132,8 @@ pub fn connect_boxes(
         })
     });
 
-    let window_layout = cx.new(|cx| {
-        WindowLayout::new(
-            browser.clone(),
-            problems.clone(),
-            permissions.clone(),
-            window,
-            cx,
-        )
-    });
+    let window_layout =
+        cx.new(|cx| WindowLayout::new(browser.clone(), problems.clone(), window, cx));
     let_data_mods_decide(&browser, &data_mods, cx);
     let core_api = core_api_for_mods(
         &browser,
@@ -202,24 +191,14 @@ pub fn connect_boxes(
         window_layout.clone(),
         data_mods,
         problems.clone(),
-        permissions.clone(),
         move |cx| tell_data_mods_that_the_browser_started(&told, cx),
         window,
         cx,
     );
     live_reload.set(Rc::downgrade(&started)).ok();
-    let told = Rc::downgrade(&started);
-    cx.subscribe(&permissions, move |_, changed: &PermissionsChanged, _| {
-        if let Some(live_reload) = told.upgrade() {
-            live_reload.load_again(&changed.mod_id);
-        }
-    })
-    .detach();
     let window = window.window_handle();
-    cx.spawn(async move |cx| {
-        answer_questions(questions, &started, &problems, &permissions, window, cx).await
-    })
-    .detach();
+    cx.spawn(async move |cx| answer_questions(questions, &started, &problems, window, cx).await)
+        .detach();
     window_layout
 }
 
@@ -268,7 +247,6 @@ async fn answer_questions(
     mut questions: UnboundedReceiver<Question>,
     live_reload: &LiveReload,
     problems: &Entity<ProblemList>,
-    permissions: &Entity<Permissions>,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<()> {
@@ -281,11 +259,8 @@ async fn answer_questions(
                     true => SOMETHING_IS_WRONG,
                     false => ALL_IS_WELL,
                 };
-                let waiting =
-                    permissions.read_with(cx, |permissions, _| permissions.describe_waiting());
-                let parts: Vec<_> = waiting.into_iter().chain([report.text]).collect();
                 Answer {
-                    text: parts.join("\n\n"),
+                    text: report.text,
                     exit_code,
                     picture: Vec::new(),
                 }
@@ -526,12 +501,10 @@ mod tests {
             mod_finder = mod_finder.ignoring_your_files();
         }
         let engine = Box::new(setup.web.clone());
-        let permissions = Permissions::open(&setup.folder.path().join("data"));
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
-                permissions,
                 notification_center: notifications,
                 menu_bar: MenuBar::set_up(&mod_finder, cx),
                 engine,

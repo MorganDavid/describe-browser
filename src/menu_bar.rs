@@ -1,9 +1,7 @@
 //! The menu at the top of the screen: what the browser itself offers, which no mod can
 //! remove, and what mods add.
 
-use crate::{
-    layout::AskAgainWhatModsMayDo, mod_finder::ModFinder, restart::open_again_after_quitting,
-};
+use crate::{mod_finder::ModFinder, restart::open_again_after_quitting};
 use gpui::{Action, App, KeyBinding, Menu, MenuItem, OsAction, actions};
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 
@@ -76,7 +74,6 @@ impl MenuBar {
         };
         let mut menus = vec![
             Menu::new("change-browse").items([
-                MenuItem::action("Ask Again What Mods May Do", AskAgainWhatModsMayDo),
                 restart_item,
                 MenuItem::separator(),
                 MenuItem::action("Quit change-browse", Quit),

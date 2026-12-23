@@ -12,7 +12,6 @@ mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
 mod notifications;
-mod permissions;
 mod problem_list;
 mod reactivity;
 mod restart;
@@ -33,7 +32,6 @@ use gpui::{App, QuitMode, TitlebarOptions, WindowOptions};
 use menu_bar::MenuBar;
 use mod_finder::ModFinder;
 use notifications::MacNotificationCenter;
-use permissions::Permissions;
 use std::{process::ExitCode, rc::Rc};
 use storage::{IsInUse, Storage};
 use web::WebKit;
@@ -92,7 +90,6 @@ fn main() -> ExitCode {
             let window = cx.open_window(options, move |window, cx| {
                 let (sender, page_events) = futures::channel::mpsc::unbounded();
                 let outside_world = OutsideWorld {
-                    permissions: Permissions::open(&data_folder),
                     notification_center: Rc::new(MacNotificationCenter::new()),
                     menu_bar,
                     engine: Box::new(WebKit::new(sender)),

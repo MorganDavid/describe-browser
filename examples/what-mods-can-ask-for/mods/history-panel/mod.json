@@ -1,1 +1,1 @@
-{ "type": "view", "entry": "main.js", "core": "1", "needs": ["files:~/Documents/change-browse"] }
+{ "type": "view", "entry": "main.js", "core": "1", "permissions": ["files:~/Documents/change-browse"] }

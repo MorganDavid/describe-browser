@@ -1,14 +1,14 @@
-//! What mods can ask for beyond tabs, and what they can't without your permission. Like
-//! the tests beside this, these go all the way round.
+//! What mods can ask for beyond tabs, and what they can't if their `mod.json` doesn't
+//! list it. Like the tests beside this, these go all the way round.
 
 use super::tests::*;
 use crate::{notifications::Notification, temporary_folder::TemporaryFolder};
 use gpui::{ClipboardItem, TestAppContext, VisualTestContext};
 
-/// Opens a browser with one view mod of yours that needs this. `on_click` can use
+/// Opens a browser with one view mod of yours with these permissions. `on_click` can use
 /// `report`, and everything that is imported here.
-fn open_with_needs<'a>(
-    needs: &str,
+fn open_with_permissions<'a>(
+    permissions: &str,
     on_click: &str,
     cx: &'a mut TestAppContext,
 ) -> (Setup, &'a mut VisualTestContext) {
@@ -22,24 +22,15 @@ import {{ readFile, writeFile }} from "fs/promises";
         test_mod("", on_click)
     );
     write_mod_in(&folder, "vertical-tabs", &code);
-    set_needs(&folder, "vertical-tabs", "view", needs);
+    set_permissions(&folder, "vertical-tabs", "view", permissions);
     open_in(folder, cx)
 }
 
-fn set_needs(folder: &TemporaryFolder, name: &str, kind: &str, needs: &str) {
-    let description =
-        format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1", "needs": [{needs}] }}"#);
+fn set_permissions(folder: &TemporaryFolder, name: &str, kind: &str, permissions: &str) {
+    let description = format!(
+        r#"{{ "type": "{kind}", "entry": "main.js", "core": "1", "permissions": [{permissions}] }}"#
+    );
     folder.write(&format!("setup/mods/{name}/mod.json"), &description);
-}
-
-fn click_answer(name: &'static str, cx: &mut VisualTestContext) {
-    let button = bounds_of(name, cx);
-    click(button.center(), cx);
-    wait_a_second(cx);
-}
-
-fn is_asked(cx: &mut VisualTestContext) -> bool {
-    cx.debug_bounds("permission-question").is_some()
 }
 
 #[gpui::test]
@@ -48,7 +39,7 @@ fn a_mod_can_search_and_zoom_a_page(cx: &mut TestAppContext) {
         setPageZoom(id, 1.5);
         findInPage(id, "here", { backwards: true }).then(async (found) =>
           report([found, await findInPage(id, "gone"), core.getOpenTabs()[0].zoom]));"#;
-    let (setup, cx) = open_with_needs("", on_click, cx);
+    let (setup, cx) = open_with_permissions("", on_click, cx);
     assert_eq!(
         setup.click_and_get_report(cx),
         serde_json::json!([true, false, 1.5])
@@ -61,7 +52,7 @@ fn a_mod_can_search_and_zoom_a_page(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_zoom_that_makes_no_sense_is_refused(cx: &mut TestAppContext) {
     let on_click = "setPageZoom(core.getOpenTabs()[0].id, 150);";
-    let (setup, cx) = open_with_needs("", on_click, cx);
+    let (setup, cx) = open_with_permissions("", on_click, cx);
     click_panel(100., cx);
     let (text, _) = setup.ask_for_problems(cx);
     assert!(
@@ -73,14 +64,17 @@ fn a_zoom_that_makes_no_sense_is_refused(cx: &mut TestAppContext) {
 #[gpui::test]
 fn nothing_is_possible_without_permission(cx: &mut TestAppContext) {
     for (call, expected) in [
-        ("readClipboard()", "Add \"clipboard:read\" to \"needs\""),
+        (
+            "readClipboard()",
+            "Add \"clipboard:read\" to \"permissions\"",
+        ),
         (
             "writeClipboard('a')",
-            "Add \"clipboard:write\" to \"needs\"",
+            "Add \"clipboard:write\" to \"permissions\"",
         ),
         (
             "showNotification({ title: 'a' })",
-            "Add \"notifications\" to \"needs\"",
+            "Add \"notifications\" to \"permissions\"",
         ),
         ("fetch('https://example.com/')", "example.com"),
         (
@@ -92,8 +86,7 @@ fn nothing_is_possible_without_permission(cx: &mut TestAppContext) {
         let on_click = format!(
             "(async () => {call})().then(() => report('done'), (error) => report(error.message));"
         );
-        let (setup, cx) = open_with_needs("", &on_click, &mut cx);
-        assert!(!is_asked(cx));
+        let (setup, cx) = open_with_permissions("", &on_click, &mut cx);
         let report = setup.click_and_get_report(cx);
         assert!(
             report.as_str().unwrap().contains(expected),
@@ -103,26 +96,14 @@ fn nothing_is_possible_without_permission(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_mod_gets_what_you_allow(cx: &mut TestAppContext) {
+fn a_mod_gets_what_it_lists_and_nobody_is_asked(cx: &mut TestAppContext) {
     let mut first = cx.new_app();
     first.write_to_clipboard(ClipboardItem::new_string("copied".into()));
     let on_click = r#"report(readClipboard());
         writeClipboard("from a mod");
         showNotification({ title: "Hello", text: "you" });"#;
-    let needs = r#""clipboard:read", "clipboard:write", "notifications""#;
-    let (setup, window) = open_with_needs(needs, on_click, &mut first);
-    assert!(is_asked(window));
-    let (text, exit_code) = setup.ask_for_problems(window);
-    assert!(
-        text.contains("vertical-tabs: read what you copied, replace what you"),
-        "{text}"
-    );
-    assert_eq!(exit_code, 0);
-
-    click_panel(200., window); // Nothing is allowed yet.
-    assert!(setup.notifications.borrow().is_empty());
-    click_answer("allow-permission", window);
-    assert!(!is_asked(window));
+    let permissions = r#""clipboard:read", "clipboard:write", "notifications""#;
+    let (setup, window) = open_with_permissions(permissions, on_click, &mut first);
     assert_eq!(setup.click_and_get_report(window), "copied");
     let now = window.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(now.as_deref(), Some("from a mod"));
@@ -131,29 +112,10 @@ fn a_mod_gets_what_you_allow(cx: &mut TestAppContext) {
         text: "you".into(),
     };
     assert_eq!(*setup.notifications.borrow(), [shown]);
-
-    // It is remembered, until it needs more.
-    let (setup, cx) = open_again(setup, cx);
-    assert!(!is_asked(cx));
-    set_needs(
-        &setup.folder,
-        "vertical-tabs",
-        "view",
-        r#""clipboard:read", "network:a.b""#,
-    );
-    wait_a_second(cx);
-    assert!(is_asked(cx));
-    click_answer("put-off-permission", cx);
-    assert!(!is_asked(cx));
-    let (text, _) = setup.ask_for_problems(cx);
-    assert!(
-        text.contains("vertical-tabs: exchange data with a.b"),
-        "{text}"
-    );
 }
 
 #[gpui::test]
-fn files_can_be_used_only_in_the_folder_you_allow(cx: &mut TestAppContext) {
+fn files_can_be_used_only_in_the_folder_that_is_listed(cx: &mut TestAppContext) {
     let allowed = TemporaryFolder::new();
     let path = allowed.path().canonicalize().unwrap();
     let path = path.display();
@@ -166,8 +128,7 @@ fn files_can_be_used_only_in_the_folder_you_allow(cx: &mut TestAppContext) {
           report([text, outside]);
         }})().catch((error) => report(error.message));"#
     );
-    let (setup, cx) = open_with_needs(&format!("\"files:{path}\""), &on_click, cx);
-    click_answer("allow-permission", cx);
+    let (setup, cx) = open_with_permissions(&format!("\"files:{path}\""), &on_click, cx);
     click_panel(100., cx);
     // Files are read on another thread.
     for _ in 0..100 {
@@ -178,19 +139,6 @@ fn files_can_be_used_only_in_the_folder_you_allow(cx: &mut TestAppContext) {
         setup.click_and_get_report(cx),
         serde_json::json!(["hello", "refused"])
     );
-}
-
-#[gpui::test]
-fn a_shipped_mod_needs_no_permission_but_your_copy_does(cx: &mut TestAppContext) {
-    let folder = TemporaryFolder::new();
-    let code = std::fs::read_to_string("mods/history/main.js").unwrap();
-    write_mod_of_kind(&folder, "data", "history", &code);
-    set_needs(&folder, "history", "data", r#""notifications""#);
-    let (setup, cx) = open_in(folder, cx);
-    assert!(is_asked(cx));
-    std::fs::remove_dir_all(setup.folder.path().join("setup/mods/history")).unwrap();
-    wait_a_second(cx);
-    assert!(!is_asked(cx));
 }
 
 /// Opens the setup in `examples/what-mods-can-ask-for`.
@@ -454,7 +402,6 @@ fn the_example_reminder_shows_a_notification(cx: &mut TestAppContext) {
         &folder.path().join("setup/mods/reminders"),
     );
     let (setup, cx) = open_in(folder, cx);
-    click_answer("allow-permission", cx);
     let (_, action) = items_in_menu_of_mods(cx).remove(0);
     cx.update(|window, cx| window.dispatch_action(action, cx));
     let_time_pass(599, cx);
@@ -464,7 +411,7 @@ fn the_example_reminder_shows_a_notification(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_mod_can_fetch_from_the_website_you_allow(cx: &mut TestAppContext) {
+fn a_mod_can_fetch_from_the_website_it_lists(cx: &mut TestAppContext) {
     use std::io::{Read as _, Write as _};
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = server.local_addr().unwrap();
@@ -481,8 +428,7 @@ fn a_mod_can_fetch_from_the_website_you_allow(cx: &mut TestAppContext) {
         r#"(async () => (await (await fetch("http://{address}/")).json()).found)()
           .then(report, (error) => report(error.message));"#
     );
-    let (setup, cx) = open_with_needs(r#""network:127.0.0.1""#, &on_click, cx);
-    click_answer("allow-permission", cx);
+    let (setup, cx) = open_with_permissions(r#""network:127.0.0.1""#, &on_click, cx);
     click_panel(100., cx);
     for _ in 0..200 {
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -492,7 +438,7 @@ fn a_mod_can_fetch_from_the_website_you_allow(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_mod_can_make_the_folder_that_you_allow(cx: &mut TestAppContext) {
+fn a_mod_can_make_the_folder_it_lists(cx: &mut TestAppContext) {
     let parent = TemporaryFolder::new();
     let folder = parent.path().canonicalize().unwrap().join("new/folder");
     let path = folder.display();
@@ -503,8 +449,7 @@ fn a_mod_can_make_the_folder_that_you_allow(cx: &mut TestAppContext) {
           await writeFile("{path}/note.txt", "hello");
         }})().then(() => report("done"), (error) => report(error.message));"#
     );
-    let (setup, cx) = open_with_needs(&format!("\"files:{path}\""), &on_click, cx);
-    click_answer("allow-permission", cx);
+    let (setup, cx) = open_with_permissions(&format!("\"files:{path}\""), &on_click, cx);
     click_panel(100., cx);
     for _ in 0..100 {
         std::thread::sleep(std::time::Duration::from_millis(5));

@@ -2,7 +2,10 @@
 //! of a mod, and the text of `layout.json`. Yours come first. Nothing else knows
 //! where they live, or how `mod.json` is read.
 
-use crate::permissions::Permission;
+mod permission;
+
+pub use permission::Permission;
+
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use std::{
@@ -112,10 +115,8 @@ pub struct FoundMod {
     pub entry_file: String,
     /// The version of the core API it was written for.
     pub core_version: String,
-    /// What it can't do unless you allow it.
-    pub needs: Vec<Permission>,
-    /// Which of those it may do. Empty until someone who knows fills it in.
-    pub may: Vec<Permission>,
+    /// What it may do beyond the browser itself.
+    pub permissions: Vec<Permission>,
 }
 
 /// Why a mod, or one copy of it, can't be used.
@@ -138,7 +139,7 @@ struct ModDescriptionFile {
     entry: String,
     core: String,
     #[serde(default)]
-    needs: Vec<String>,
+    permissions: Vec<String>,
 }
 
 impl ModFinder {
@@ -258,21 +259,20 @@ impl ModFinder {
 
     fn read_mod_description(&self, mod_id: &str, folder: &Path) -> Result<FoundMod> {
         let mut found_mod = read_mod_description(mod_id, folder)?;
-        for need in &found_mod.needs {
-            if let Permission::Files(wanted) = need
+        for permission in &found_mod.permissions {
+            if let Permission::Files(wanted) = permission
                 && overlap(wanted, &self.setup_folder)
             {
                 // It could give itself, or another mod, whatever it likes.
                 bail!(
-                    "{}: no mod can get the folder that your mods are in, but \"needs\" has {}",
+                    "{}: no mod can get the folder that your mods are in, but \"permissions\" has {}",
                     folder.join("mod.json").display(),
                     wanted.display()
                 );
             }
         }
-        // One name is enough, and the question stays short.
-        found_mod.needs.sort();
-        found_mod.needs.dedup();
+        found_mod.permissions.sort();
+        found_mod.permissions.dedup();
         Ok(found_mod)
     }
 
@@ -501,14 +501,14 @@ fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
         );
     }
     let home_folder = std::env::var_os("HOME").unwrap_or_default();
-    let needs = description.needs.iter();
-    let needs: Result<Vec<_>> = needs
-        .map(|need| Permission::understand(need, Path::new(&home_folder)))
+    let permissions = description.permissions.iter();
+    let permissions: Result<Vec<_>> = permissions
+        .map(|text| Permission::understand(text, Path::new(&home_folder)))
         .collect();
-    let needs = needs.with_context(|| format!("{}: \"needs\"", path.display()))?;
+    let permissions =
+        permissions.with_context(|| format!("{}: \"permissions\"", path.display()))?;
     Ok(FoundMod {
-        needs,
-        may: Vec::new(),
+        permissions,
         id: mod_id.into(),
         kind: description.r#type,
         folder: folder.into(),
@@ -529,14 +529,14 @@ mod tests {
     }
 
     #[test]
-    fn a_mod_says_what_it_needs() {
+    fn a_mod_lists_its_permissions() {
         let folder = TemporaryFolder::new();
         let setup = folder.path().join("setup");
-        for (needs, expected) in [
+        for (permissions, expected) in [
             (r#"["notifications", "network:a.b", "network:A.B"]"#, Ok(2)),
             (
                 r#"["everything"]"#,
-                Err("\"everything\" isn't something a mod can need"),
+                Err("\"everything\" isn't a permission"),
             ),
             (
                 &format!(r#"["files:{}"]"#, setup.display()),
@@ -552,17 +552,17 @@ mod tests {
             ),
         ] {
             let description = format!(
-                r#"{{ "type": "view", "entry": "main.js", "core": "1", "needs": {needs} }}"#
+                r#"{{ "type": "view", "entry": "main.js", "core": "1", "permissions": {permissions} }}"#
             );
             folder.write("setup/mods/needy/mod.json", &description);
             let found = finder_in(&folder).find_mod_folders("needy").remove(0);
             match (found, expected) {
-                (Ok(found), Ok(count)) => assert_eq!(found.needs.len(), count),
+                (Ok(found), Ok(count)) => assert_eq!(found.permissions.len(), count),
                 (Err(failure), Err(text)) => {
                     assert!(failure.message.contains(text), "{failure}");
                     assert!(failure.message.contains("mod.json"), "{failure}");
                 }
-                (found, _) => panic!("{needs}: {found:?}"),
+                (found, _) => panic!("{permissions}: {found:?}"),
             }
         }
     }
@@ -578,8 +578,7 @@ mod tests {
             folder: folder.path().join("shipped/mods/tabs"),
             entry_file: "main.js".into(),
             core_version: "1".into(),
-            needs: Vec::new(),
-            may: Vec::new(),
+            permissions: Vec::new(),
         };
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(shipped.clone())]);
 
@@ -593,8 +592,7 @@ mod tests {
             folder: folder.path().join("setup/mods/tabs"),
             entry_file: "src/mine.js".into(),
             core_version: "2".into(),
-            needs: Vec::new(),
-            may: Vec::new(),
+            permissions: Vec::new(),
         };
         assert_eq!(finder.find_mod_folders("tabs"), [Ok(yours), Ok(shipped)]);
     }
