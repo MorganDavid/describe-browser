@@ -1,0 +1,7 @@
+{
+  "title": "Downloads: data",
+  "description": "Asks you where to save each file, and remembers what you downloaded.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

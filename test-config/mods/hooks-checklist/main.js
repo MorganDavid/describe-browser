@@ -6,7 +6,7 @@
 import { getAllItems, saveItem } from "core/data";
 import { getOpenTabs, openTab } from "core/tabs";
 import {
-  BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, LINKS, REDIRECTED_PAGE, TEST_PAGE,
+  BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, FILE_FOR_A_FOLDER, LINKS, REDIRECTED_PAGE, TEST_PAGE,
 } from "./test-pages.js";
 import { SHORTCUTS } from "./shortcuts.js";
 
@@ -257,8 +257,62 @@ const STEPS = [
   {
     id: "download_a_file",
     title: "Download a file",
-    todo: "On the test page, click “Download a file”, twice. Then open any project on github.com, press “Code” and then “Download ZIP”.",
-    expected: "Your Downloads folder has “change-browse test.txt”, “change-browse test 2.txt” and the ZIP. Each page stays as it was.",
+    todo: "On the test page, click “Download a file” and press Save. Then open any project on github.com, press “Code” and then “Download ZIP”, and choose another folder for it.",
+    expected: "Each time, a dialog asks where to save the file, and starts in your Downloads folder. Both files are where you put them, and each page stays as it was.",
+  },
+  {
+    id: "replace_a_file",
+    title: "Replace a file",
+    todo: "Click “Download a file” again, choose the same folder and name as before, and press Replace.",
+    expected: "There is still one file with that name, and it is new.",
+  },
+  {
+    id: "cancel_the_save_dialog",
+    title: "Cancel the save dialog",
+    todo: "Click “Download a file”, and press Cancel.",
+    expected: "No file is saved, and the list of downloads doesn't open.",
+  },
+  {
+    id: "the_list_opens_when_a_download_starts",
+    title: "See a download start",
+    todo: "Close the list of downloads. Download the ZIP of a large project, such as github.com/torvalds/linux, and look at the top right of the page after you press Save.",
+    expected: "The list opens, and says how much has arrived. In Finder, the file ends in “.download”. Close the list, and it stays closed.",
+  },
+  {
+    id: "cancel_a_running_download",
+    title: "Cancel a download",
+    todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
+    expected: "It leaves the list, and no part of the file is where you wanted it.",
+  },
+  {
+    id: "open_the_list_with_its_button",
+    title: "Open the list of downloads",
+    todo: "Close the list, and press the button at the right end of the address bar. Press “Show in Finder” beside a file, and then “Remove from list”.",
+    expected: "The list opens. Finder selects the file. Then it leaves the list, but the file stays.",
+  },
+  {
+    id: "find_a_download_after_a_restart",
+    title: "Find a download after a restart",
+    todo: "Download a file, press Cmd+Q, and run ./open-test-config.sh again. Press Cmd+Shift+J.",
+    expected: "The file is still in the list.",
+  },
+  {
+    id: "a_mod_chooses_the_folder_of_a_file",
+    hook: "download.onStartDecision",
+    todo: "On the test page, click “Download into a folder”, twice.",
+    expected: "Nothing asks you. The folder “change-browse test” in your Downloads folder has the file, and a second one with the number 2.",
+  },
+  {
+    id: "a_finished_download_is_heard",
+    hook: "download.onFinish",
+    todo: "The same click.",
+    expected: "This is ticked when the file is in its place.",
+  },
+  {
+    id: "a_failed_download_is_heard",
+    hook: "download.onFail",
+    todo: "Download the ZIP of a large project, and turn Wi-Fi off before it is done. It can take a minute.",
+    expected: "The list of downloads says that it failed, and why. No part of the file is left.",
   },
   {
     id: "choose_files_for_a_website",
@@ -515,9 +569,21 @@ const dataMod = {
       if (url !== LINKS.broken) return;
       results.a_page_that_fails_is_heard = { worked: true, happened: problem };
     }),
+
+    "download.onFinish": ({ download: { fileName, file } }) => changeState(({ results }) => {
+      results.a_finished_download_is_heard = { worked: true, happened: `“${fileName}” is complete.` };
+      // It has a number if you did this before.
+      if (!fileName.startsWith(FILE_FOR_A_FOLDER.replace(".txt", ""))) return;
+      const worked = file.endsWith(`/Downloads/change-browse test/${fileName}`);
+      results.a_mod_chooses_the_folder_of_a_file = { worked, happened: `It is ${file}` };
+    }),
+
+    "download.onFail": ({ problem }) => changeState(({ results }) => {
+      results.a_failed_download_is_heard = { worked: true, happened: problem };
+    }),
   },
 
-  // Only about the links and the tab of the checklist, so that everything else still
+  // Only about the links, the file and the tab of the checklist, so that everything else still
   // works as usual.
   decisions: {
     "link.onPressDecision"({ url }) {
@@ -530,6 +596,10 @@ const dataMod = {
       const { closingId, chosenId } = await readState();
       const isOpen = getOpenTabs().some(({ id }) => id === chosenId);
       if (closingTab.id === closingId && isOpen) return chosenId;
+    },
+
+    "download.onStartDecision"({ fileName }) {
+      if (fileName === FILE_FOR_A_FOLDER) return { where: "folder", folder: "~/Downloads/change-browse test" };
     },
   },
 };

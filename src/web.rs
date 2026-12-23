@@ -11,6 +11,7 @@ use crate::{
         HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState, TextHighlight,
         TextRange, TextSearch, WebEngine, WebPage,
     },
+    downloads::FileEvent,
     page_questions::PageQuestion,
     site_icons::PageIconEvent,
     site_mods::{SiteModEngine, SiteModEvent},
@@ -32,7 +33,7 @@ use objc2_foundation::{
     NSArray, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
     NSURLConnection, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
-    NSURLRequest, ns_string,
+    NSURLRequest, NSURLRequestCachePolicy, ns_string,
 };
 use objc2_web_kit::{
     WKDownload, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction,
@@ -50,10 +51,14 @@ use std::{
     ffi::c_void,
     ptr::{self, NonNull},
     rc::Rc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 use text_in_pages::{TextInPage, let_text_script_into_pages_of};
 use uuid::Uuid;
+
+/// How long an address that we load may send nothing. The usual minute would also end the
+/// download of a file that comes slowly. WebKit has no such limit for links.
+const LONGEST_SILENCE: Duration = Duration::from_secs(60 * 60);
 
 /// Creates pages that share cookies and site data. WebKit saves those itself, in your
 /// Library folder, under the app's bundle ID. We never read them.
@@ -82,6 +87,7 @@ impl WebKit {
         events: UnboundedSender<PageEvent>,
         icon_events: UnboundedSender<PageIconEvent>,
         questions: UnboundedSender<PageQuestion>,
+        file_events: UnboundedSender<FileEvent>,
         site_mod_events: UnboundedSender<SiteModEvent>,
         id_of_setup: Uuid,
     ) -> Self {
@@ -94,7 +100,7 @@ impl WebKit {
                 events,
                 icon_events,
                 questions,
-                downloads: Downloads::new(main_thread),
+                downloads: Downloads::new(file_events, main_thread),
                 site_mods: SiteModsInWebKit::new(site_mod_events, id_of_setup, main_thread),
             },
             main_thread,
@@ -254,7 +260,11 @@ impl WebPage for WebKitPage {
             .with_context(|| format!("not a valid address: {url}"))?;
         let icon_links = self.observer.icon_links();
         icon_links.tell_that_it_loads(address(&url).unwrap_or_default());
-        let request = NSURLRequest::requestWithURL(&url);
+        let request = NSURLRequest::requestWithURL_cachePolicy_timeoutInterval(
+            &url,
+            NSURLRequestCachePolicy::UseProtocolCachePolicy,
+            LONGEST_SILENCE.as_secs_f64(),
+        );
         let tab = self.tab_for_site_mods.as_ref();
         if !tab.is_some_and(|tab| tab.must_wait_with(&request)) {
             unsafe { self.web_view.loadRequest(&request) };
@@ -717,7 +727,8 @@ impl PageObserver {
     }
 
     fn save(&self, download: &WKDownload, page: &WKWebView) {
-        self.ivars().for_every_page.downloads.take_care_of(download);
+        let downloads = &self.ivars().for_every_page.downloads;
+        downloads.take_care_of(download, self.ivars().tab);
         // SAFETY: We are on the main thread.
         let has_shown_something = unsafe { page.backForwardList().currentItem() }.is_some();
         if !has_shown_something {

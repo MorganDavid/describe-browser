@@ -1,5 +1,6 @@
 declare module "core/data" {
   type Tab = import("core/tabs").Tab;
+  type Download = import("core/downloads").Download;
   /** The name of a mod, `"page"` for a website, or `"browser"` for a shortcut or the browser itself. */
   type Asker = "page" | "browser" | (string & {});
 
@@ -30,5 +31,9 @@ declare module "core/data" {
     "page.onLoad"?(event: { tabId: string, url: string, title: string, milliseconds: number }): void | Promise<void>;
     /** A page couldn't load. `problem` says why, in words for people. */
     "page.onLoadFail"?(event: { tabId: string, url: string, problem: string }): void | Promise<void>;
+    /** A download is complete, and in its place. `bytes` is its size. */
+    "download.onFinish"?(event: { download: Download }): void | Promise<void>;
+    /** A download stopped because of a problem, which `problem` says in words for people. Not if you canceled it. */
+    "download.onFail"?(event: { download: Download, problem: string }): void | Promise<void>;
   }
 }
