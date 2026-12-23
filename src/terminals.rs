@@ -15,6 +15,7 @@ mod start_scripts;
 pub use ghostty_engine::GhosttyEngine;
 
 use crate::{
+    permissions::Permissions,
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     theme::{Color, Theme},
@@ -93,6 +94,8 @@ struct WhatStartsShells {
 pub struct Terminals {
     starts_shells: Rc<WhatStartsShells>,
     theme: Entity<Theme>,
+    /// No shell starts until the user allows terminals.
+    permissions: Entity<Permissions>,
     problems: Entity<ProblemList>,
     /// By the ID of each terminal in the layout.
     places: BTreeMap<String, Entity<PlaceOfTerminal>>,
@@ -107,6 +110,7 @@ impl Terminals {
         folder_of_start_scripts: PathBuf,
         home_folder: PathBuf,
         theme: Entity<Theme>,
+        permissions: Entity<Permissions>,
         problems: Entity<ProblemList>,
         cx: &mut App,
     ) -> Entity<Self> {
@@ -117,6 +121,7 @@ impl Terminals {
                 home_folder,
             }),
             theme,
+            permissions,
             problems,
             places: BTreeMap::new(),
             problems_told: Vec::new(),
@@ -152,9 +157,11 @@ impl Terminals {
             if self.places.contains_key(id) {
                 continue;
             }
-            let starts_shells = self.starts_shells.clone();
-            let place = cx.new(|cx| PlaceOfTerminal::new(id.clone(), starts_shells, colors, cx));
-            place.update(cx, |place, cx| place.start_shell(window, cx));
+            let (starts_shells, permissions) =
+                (self.starts_shells.clone(), self.permissions.clone());
+            let place = cx.new(|cx| {
+                PlaceOfTerminal::new(id.clone(), starts_shells, colors, permissions, window, cx)
+            });
             cx.observe(&place, |this, _, cx| this.tell_what_is_wrong(cx))
                 .detach();
             self.places.insert(id.clone(), place);

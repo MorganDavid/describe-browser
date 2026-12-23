@@ -21,6 +21,7 @@ mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
 mod page_questions;
+mod permissions;
 mod problem_list;
 mod reactivity;
 mod restart;
@@ -120,6 +121,7 @@ fn main() -> ExitCode {
         }
     };
     let folder_of_terminal_start_scripts = data_folder.join("terminal-start-scripts");
+    let folder_of_permissions = data_folder.clone();
     let folders_for_downloads = FoldersForDownloads {
         // `data_folder` has checked that there is one.
         home: std::env::home_dir().unwrap_or_default(),
@@ -200,6 +202,7 @@ fn main() -> ExitCode {
                 terminal_engine: Box::new(terminals::GhosttyEngine),
                 folder_of_terminal_start_scripts,
                 home_folder: std::env::home_dir().unwrap_or_default(),
+                folder_of_permissions,
             };
             let report_problem = |problem: &str| eprintln!("{problem}");
             fill_window(outside_world, report_problem, window, cx)

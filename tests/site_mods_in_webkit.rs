@@ -450,6 +450,11 @@ impl Browser {
         );
         assert!(layout.contains("terminalId"));
         folder.write("setup/configs/test/layout.json", &layout);
+        // As if you had pressed Turn On Terminals.
+        folder.write(
+            &format!("{}/permissions.json", find_data_folder(&folder)),
+            r#"{ "allowTerminals": true }"#,
+        );
         // zsh reads this first, as a login shell too. It says what the shell was given.
         folder.write(
             "home/zsh/.zshenv",
@@ -757,6 +762,18 @@ export default {{
 
 /// WebKit saves everything under this. Another run of these tests, perhaps in another copy
 /// of the repository, must not delete it.
+/// Where the browser keeps the data of this setup folder, as `src/mod_finder.rs` chooses it,
+/// relative to the temporary folder.
+fn find_data_folder(folder: &TemporaryFolder) -> String {
+    fs::create_dir_all(folder.path().join("setup")).unwrap();
+    let setup = folder.path().join("setup").canonicalize().unwrap();
+    let id = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        setup.as_os_str().as_encoded_bytes(),
+    );
+    format!("home/Library/Application Support/com.describebrowser.browser/other-setups/setup-{id}")
+}
+
 fn choose_bundle_id() -> String {
     format!("com.describebrowser.tests-{}", std::process::id())
 }

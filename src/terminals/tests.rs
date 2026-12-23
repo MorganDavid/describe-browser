@@ -10,6 +10,7 @@ struct Host {
     terminals: Entity<Terminals>,
     problems: Entity<ProblemList>,
     theme: Entity<Theme>,
+    permissions: Entity<Permissions>,
     views: HashMap<String, AnyView>,
     ids: Vec<String>,
 }
@@ -20,7 +21,7 @@ impl Render for Host {
         div()
             .size_full()
             .flex()
-            .children(views.map(|view| div().flex_1().h_full().child(view)))
+            .children(views.map(|view| div().flex_1().min_w_0().h_full().child(view)))
     }
 }
 
@@ -87,6 +88,11 @@ impl Setup {
 
 fn open(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
+    folder.write("permissions.json", r#"{ "allowTerminals": true }"#);
+    open_in(folder, cx)
+}
+
+fn open_in(folder: TemporaryFolder, cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let fake = FakeTerminals::default();
     let (engine, scripts) = (fake.engine(), folder.path().join("terminal-start-scripts"));
     let home = folder.path().to_path_buf();
@@ -94,11 +100,21 @@ fn open(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let (host, cx) = cx.add_window_view(|window, cx| {
         let theme = cx.new(|cx| Theme::new(window, cx));
         let problems = cx.new(|_| ProblemList::new("/setup".into(), |_| {}));
-        let terminals = Terminals::new(engine, scripts, home, theme.clone(), problems.clone(), cx);
+        let permissions = Permissions::open(&home, cx);
+        let terminals = Terminals::new(
+            engine,
+            scripts,
+            home,
+            theme.clone(),
+            permissions.clone(),
+            problems.clone(),
+            cx,
+        );
         Host {
             terminals,
             problems,
             theme,
+            permissions,
             views: HashMap::new(),
             ids: Vec::new(),
         }
@@ -294,4 +310,68 @@ fn shift_enter_and_shift_tab_reach_the_shell_without_their_text(cx: &mut TestApp
             "ctrl-r with no text",
         ]
     );
+}
+
+#[gpui::test]
+fn no_shell_starts_until_you_allow_terminals_and_none_runs_once_you_take_it_back(
+    cx: &mut TestAppContext,
+) {
+    let (setup, cx) = open_in(TemporaryFolder::new(), cx);
+    setup.use_layout_with(&["main", "second"], cx);
+    assert_eq!(setup.fake.count(), 0);
+    assert!(
+        cx.debug_bounds(place_of_terminal::TURN_ON_TERMINALS)
+            .is_some()
+    );
+    let scripts = fs::read_dir(setup.folder_of_start_scripts());
+    assert_eq!(scripts.map(|scripts| scripts.count()).unwrap_or(0), 0);
+    // Nothing is wrong.
+    assert!(
+        !setup.report(cx).contains("terminal"),
+        "{}",
+        setup.report(cx)
+    );
+    setup.give_keyboard_to("main", cx).unwrap();
+    assert_eq!(setup.fake.count(), 0);
+
+    let button = cx
+        .debug_bounds(place_of_terminal::TURN_ON_TERMINALS)
+        .unwrap();
+    cx.simulate_click(button.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(setup.fake.count(), 2, "both start");
+    assert!(
+        cx.debug_bounds(place_of_terminal::TURN_ON_TERMINALS)
+            .is_none()
+    );
+    let written = setup.folder.read("permissions.json");
+    assert!(written.contains("\"allowTerminals\": true"), "{written}");
+    let shells = setup.fake.shells.borrow().clone();
+    let with_keyboard = cx.update(|window, cx| {
+        let shells = shells.iter();
+        shells
+            .filter(|shell| shell.state.read(cx).focus_handle(cx).is_focused(window))
+            .count()
+    });
+    assert_eq!(with_keyboard, 1, "the one whose button was pressed");
+
+    let permissions = setup.host.read_with(cx, |host, _| host.permissions.clone());
+    permissions
+        .update(cx, |permissions, cx| {
+            permissions.set_allows_terminals(false, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(setup.fake.count_kept(), 0, "every shell ends at once");
+    assert!(
+        cx.debug_bounds(place_of_terminal::TURN_ON_TERMINALS)
+            .is_some()
+    );
+    permissions
+        .update(cx, |permissions, cx| {
+            permissions.set_allows_terminals(true, cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(setup.fake.count_kept(), 2);
 }

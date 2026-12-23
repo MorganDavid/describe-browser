@@ -5,9 +5,10 @@ use super::{
     ColorsOfTerminal, RunningShell, ShellToStart, WhatStartsShells,
     start_scripts::{FolderOfStartScripts, Secret},
 };
+use crate::permissions::{Permissions, WHAT_ALLOWING_TERMINALS_MEANS};
 use gpui::{
-    Context, FocusHandle, IntoElement, KeyDownEvent, Keystroke, PlatformInput, Render, Task,
-    Window, div, prelude::*,
+    Context, Entity, FocusHandle, IntoElement, KeyDownEvent, Keystroke, PlatformInput, Render,
+    Subscription, Task, Window, div, prelude::*,
 };
 use std::{rc::Rc, time::Duration};
 
@@ -15,6 +16,8 @@ use std::{rc::Rc, time::Duration};
 const TIME_BETWEEN_LOOKS_AT_THE_SHELL: Duration = Duration::from_millis(250);
 
 const SHELL_HAS_ENDED: &str = "The shell ended. Press Enter to start a new one.";
+pub(super) const TERMINALS_ARE_OFF: &str = "Terminals are off";
+pub(super) const TURN_ON_TERMINALS: &str = "Turn On Terminals";
 
 pub struct PlaceOfTerminal {
     /// As in `layout.json`.
@@ -27,6 +30,8 @@ pub struct PlaceOfTerminal {
     is_shown: bool,
     /// While a shell runs.
     _watching_the_shell: Option<Task<()>>,
+    permissions: Entity<Permissions>,
+    _following_permissions: Subscription,
 }
 
 enum StateOfShell {
@@ -36,29 +41,79 @@ enum StateOfShell {
     },
     Ended,
     CouldNotStart(String),
+    /// Until the user allows terminals.
+    NotAllowed,
 }
 
 impl PlaceOfTerminal {
+    /// Starts a shell, if terminals are allowed.
     pub(super) fn new(
         id: String,
         starts_shells: Rc<WhatStartsShells>,
         colors: ColorsOfTerminal,
+        permissions: Entity<Permissions>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self {
+        let follow = |this: &mut Self, _, window: &mut Window, cx: &mut Context<Self>| {
+            this.follow_permissions(window, cx)
+        };
+        let mut this = Self {
             id,
             starts_shells,
             colors,
-            shell: StateOfShell::Ended,
+            shell: StateOfShell::NotAllowed,
             focus: cx.focus_handle(),
             // Until the window draws it.
             is_shown: false,
             _watching_the_shell: None,
+            _following_permissions: cx.observe_in(&permissions, window, follow),
+            permissions,
+        };
+        this.start_shell(window, cx);
+        this
+    }
+
+    /// Taking the permission away ends the shell at once. Giving it starts one.
+    fn follow_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let allows = self.permissions.read(cx).allows_terminals();
+        match (&self.shell, allows) {
+            (StateOfShell::NotAllowed, true) => {
+                let had_keyboard = self.focus.contains_focused(window, cx);
+                self.start_shell(window, cx);
+                if had_keyboard {
+                    self.give_keyboard(window, cx);
+                }
+            }
+            (StateOfShell::NotAllowed, false) | (_, true) => {}
+            (_, false) => {
+                // Dropping it hangs up.
+                self.shell = StateOfShell::NotAllowed;
+                self._watching_the_shell = None;
+                cx.notify();
+            }
         }
     }
 
-    /// With a new secret, and a new start script.
+    fn allow_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let allowed = self.permissions.update(cx, |permissions, cx| {
+            permissions.set_allows_terminals(true, cx)
+        });
+        // The shell has started meanwhile.
+        if let Err(why) = allowed {
+            tracing::warn!("{why}");
+        }
+        window.focus(&self.focus, cx);
+        self.give_keyboard(window, cx);
+    }
+
+    /// With a new secret, and a new start script. Nothing, unless terminals are allowed.
     pub(super) fn start_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.permissions.read(cx).allows_terminals() {
+            self.shell = StateOfShell::NotAllowed;
+            cx.notify();
+            return;
+        }
         self.shell = match self.start_shell_with_new_secret(window, cx) {
             Ok((shell, secret)) => {
                 shell.show_or_hide(self.is_shown, cx);
@@ -157,7 +212,9 @@ impl PlaceOfTerminal {
     pub(super) fn give_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match &self.shell {
             StateOfShell::Running { shell, .. } => shell.give_keyboard(window, cx),
-            StateOfShell::Ended | StateOfShell::CouldNotStart(_) => window.focus(&self.focus, cx),
+            StateOfShell::Ended | StateOfShell::CouldNotStart(_) | StateOfShell::NotAllowed => {
+                window.focus(&self.focus, cx)
+            }
         }
     }
 
@@ -211,10 +268,48 @@ impl PlaceOfTerminal {
     }
 }
 
+impl PlaceOfTerminal {
+    /// Drawn by the browser, so that no mod can draw over it or press it.
+    fn render_question_whether_to_allow_terminals(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let colors = self.colors;
+        let button = div()
+            .id("turn on terminals")
+            .debug_selector(|| TURN_ON_TERMINALS.into())
+            .flex_none()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(gpui::Hsla::from(colors.foreground).opacity(0.5))
+            .hover(|button| button.bg(gpui::Hsla::from(colors.foreground).opacity(0.1)))
+            .cursor_pointer()
+            .child(TURN_ON_TERMINALS)
+            .on_click(cx.listener(|this, _, window, cx| this.allow_terminals(window, cx)));
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_3()
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(TERMINALS_ARE_OFF),
+            )
+            .child(div().opacity(0.8).child(WHAT_ALLOWING_TERMINALS_MEANS))
+            .child(button)
+    }
+}
+
 impl Render for PlaceOfTerminal {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let place = div()
             .size_full()
+            // Long text wraps, and never makes it wider than its place.
+            .min_w_0()
+            .overflow_hidden()
             .bg(self.colors.background)
             .text_color(self.colors.foreground)
             .debug_selector(|| format!("terminal {}", self.id))
@@ -227,6 +322,11 @@ impl Render for PlaceOfTerminal {
                         Self::send_shift_enter_and_shift_tab_without_their_text(event, window, cx)
                     }))
                     .child(shell.view());
+            }
+            StateOfShell::NotAllowed => {
+                return place
+                    .p_4()
+                    .child(self.render_question_whether_to_allow_terminals(cx));
             }
             StateOfShell::Ended => SHELL_HAS_ENDED.to_string(),
             StateOfShell::CouldNotStart(why) => {

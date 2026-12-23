@@ -28,6 +28,7 @@ use crate::{
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{AskForText, PageQuestion, ask_questions_of_pages},
+    permissions::Permissions,
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     shortcuts::{Shortcuts, reserve_shortcuts},
@@ -103,6 +104,8 @@ pub struct OutsideWorld {
     pub folder_of_terminal_start_scripts: PathBuf,
     /// Where shells start.
     pub home_folder: PathBuf,
+    /// The browser's own data folder, where `permissions.json` is.
+    pub folder_of_permissions: PathBuf,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -235,6 +238,7 @@ fn connect_boxes(
         terminal_engine,
         folder_of_terminal_start_scripts,
         home_folder,
+        folder_of_permissions,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -355,11 +359,13 @@ fn connect_boxes(
         let (theme, installed_mods) = (theme.clone(), installed_mods.clone());
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
     });
+    let permissions = Permissions::open(&folder_of_permissions, cx);
     let terminals = Terminals::new(
         terminal_engine,
         folder_of_terminal_start_scripts,
         home_folder,
         theme.clone(),
+        permissions.clone(),
         problems.clone(),
         cx,
     );
@@ -573,6 +579,7 @@ fn connect_boxes(
             open_again_after_quitting,
             show_modify_your_browser_page,
             open_page_to_check_for_updates,
+            permissions,
         },
         window.window_handle(),
         cx,
@@ -1031,6 +1038,9 @@ mod tests {
     /// A browser that opens in a folder with this file gets no config from the tests, as for
     /// someone who opens it for the first time.
     pub(super) const NEW_USER: &str = "new-user";
+    /// A browser that opens in a folder with this file has no permission to run terminals,
+    /// as for someone who never gave it.
+    pub(super) const TERMINALS_NOT_ALLOWED: &str = "terminals-not-allowed";
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
     /// A browser that opens in a folder with this file is told what it says, as logging says
@@ -1162,6 +1172,14 @@ mod tests {
         let terminals = setup.terminals.clone();
         let folder_of_start_scripts = setup.folder.path().join("data/terminal-start-scripts");
         let home_folder = setup.folder.path().join("home");
+        // Tests have them, unless they are about the permission.
+        let folder_of_permissions = setup.folder.path().join("data");
+        let permissions = folder_of_permissions.join("permissions.json");
+        if !setup.folder.path().join(TERMINALS_NOT_ALLOWED).exists() && !permissions.exists() {
+            setup
+                .folder
+                .write("data/permissions.json", r#"{ "allowTerminals": true }"#);
+        }
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
@@ -1187,6 +1205,7 @@ mod tests {
                 terminal_engine: terminals.engine(),
                 folder_of_terminal_start_scripts: folder_of_start_scripts,
                 home_folder,
+                folder_of_permissions,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });

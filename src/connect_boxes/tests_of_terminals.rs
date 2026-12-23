@@ -1,7 +1,9 @@
 //! Terminals in `layout.json`, all the way round, with Ghostty and shells faked. See
 //! plans/39-terminals-plan.md.
 
-use super::{tests::*, tests_of_test_config::watch_for};
+use super::{
+    tests::*, tests_of_floating_panels::choose_menu_item, tests_of_test_config::watch_for,
+};
 use crate::{temporary_folder::TemporaryFolder, terminals::fake_terminal_engine::FakeShell};
 use gpui::{Focusable as _, TestAppContext, VisualTestContext};
 
@@ -310,4 +312,60 @@ fn in_a_terminal_keys_with_cmd_run_their_shortcut_and_the_shell_gets_the_others(
     let before = zooms(cx);
     press_keys("ctrl-r", cx);
     assert!(zooms(cx) > before, "listed, so it zooms");
+}
+
+/// Whether Describe → Allow Terminals has its tick.
+fn is_ticked(cx: &mut VisualTestContext) -> bool {
+    let menu = super::tests_of_floating_panels::find_menu("Describe", cx).unwrap();
+    menu.items.iter().any(|item| {
+        matches!(item, gpui::OwnedMenuItem::Action { name, checked: true, .. }
+            if name.as_str() == "Allow Terminals")
+    })
+}
+
+#[gpui::test]
+fn terminals_are_off_until_you_allow_them_in_the_browser(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write(TERMINALS_NOT_ALLOWED, "");
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    folder.write("setup/configs/test/shortcuts.json", NO_SHORTCUTS);
+    let (setup, cx) = open_in(folder, cx);
+    assert_eq!(setup.terminals.count(), 0);
+    assert!(cx.debug_bounds("Turn On Terminals").is_some());
+    assert!(!is_ticked(cx));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "a config with a terminal is fine: {text}");
+    // For agents that find the folder.
+    let note = setup.folder.read("data/AGENTS.md");
+    assert!(note.contains("Agents must not edit this folder"), "{note}");
+    assert_eq!(setup.folder.read("data/CLAUDE.md"), note);
+
+    // The menu asks first.
+    choose_menu_item("Describe", "Allow Terminals", cx);
+    let (title, _) = cx.pending_prompt().unwrap();
+    assert_eq!(title, "Allow terminals?");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(setup.terminals.count(), 0);
+    choose_menu_item("Describe", "Allow Terminals", cx);
+    cx.simulate_prompt_answer("Allow");
+    cx.run_until_parked();
+    assert_eq!(setup.terminals.count(), 1);
+    assert!(is_ticked(cx));
+    let written = setup.folder.read("data/permissions.json");
+    assert!(written.contains("\"allowTerminals\": true"), "{written}");
+
+    // Off again, at once and without asking.
+    choose_menu_item("Describe", "Allow Terminals", cx);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(setup.terminals.count_kept(), 0);
+    assert!(!is_ticked(cx));
+    assert!(cx.debug_bounds("Turn On Terminals").is_some());
+
+    // The button in the terminal allows them without a dialog: it says what it means.
+    click(bounds_of("Turn On Terminals", cx).center(), cx);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(setup.terminals.count_kept(), 1);
+    assert!(has_keyboard(&setup.terminals.newest(), cx));
+    assert!(is_ticked(cx));
 }
