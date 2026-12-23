@@ -1,6 +1,6 @@
 # Describe
 
-Describe is an open-source macOS WebKit browser you change with any AI agent. Ask Claude Code, Codex or another agent for a feature, such as horizontal tabs, a Windows 98 look or to hide YouTube Shorts. Your agent writes JavaScript mods: the interface ones run in [gpui-shell](https://github.com/longbridge/gpui-kit) and are drawn by [GPUI](https://gpui.rs), and the ones that change websites are web extensions. Web pages, logins and site security stay in a Rust core that your agent can't change.
+[Describe](https://describebrowser.com) is an open-source macOS WebKit browser you change with any AI agent. Ask Claude Code, Codex or another agent for a feature, such as horizontal tabs, a Windows 98 look or to hide YouTube Shorts. Your agent writes JavaScript mods: the interface ones run in [gpui-shell](https://github.com/longbridge/gpui-kit) and are drawn by [GPUI](https://gpui.rs), and the ones that change websites are web extensions. Web pages, logins and site security stay in a Rust core that your agent can't change.
 
 ```sh
 ./run.sh                    # setup folder: ~/.config/describe-browser/
