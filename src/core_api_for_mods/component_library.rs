@@ -1,4 +1,5 @@
-//! `core/component-library`: buttons and such that any view mod can have. It is JavaScript, so
+//! `core/component-library`: buttons and such that any view mod can have, and work that several
+//! of them share but draw in their own way, such as finding suggestions. It is JavaScript, so
 //! that an agent can copy a component into a mod and change it there. So each file only uses
 //! what every mod can, and not the other files.
 
@@ -33,6 +34,10 @@ pub(super) const COMPONENT_LIBRARY: ModuleInJavaScript = ModuleInJavaScript {
         (
             "reload-button.js",
             include_str!("../../component-library/reload-button.js"),
+        ),
+        (
+            "search-suggestions.js",
+            include_str!("../../component-library/search-suggestions.js"),
         ),
         (
             "window-drag-area.js",

@@ -133,7 +133,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. And `renderWindowDragArea`, to move the window.
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `SearchSuggestions`, for a search box. And `renderWindowDragArea`, to move the window.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
@@ -290,6 +290,10 @@ There is no title bar. macOS draws its red, yellow and green buttons over **the 
 ### Ready parts
 
 Import the parts in `core/component-library`, such as `renderReloadButton()`. They work in any view mod, and do everything by themselves. Only if one should look or work differently, copy its file into your mod, and import it from there: `"./reload-button.js"`.
+
+### Suggestions while the user types
+
+`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/configs/default-modern/mods/search-box/main.js` is a complete example.
 
 ## A mod in a tab
 
