@@ -438,7 +438,7 @@ What happens:
 5. While a query runs, the core records which collections it reads. A commit to one of them reruns the query. Equal result: nothing redraws.
 6. Reads are recollected on every render. When nobody reads a query, its cache goes after a short delay.
 
-`status` is `loading`, `ready`, `stale`, `missing` or `error`. During a provider reload, readers keep the last data with `stale`.
+`status` is `loading`, `ready`, `missing` or `error`. During a provider reload, readers keep the last data, and draw again when the new version has answered.
 
 `useX()` here is **not a React hook**: no call-order rule, no state. The agent guide must say this near the top, because models will assume React. gpui-kit warns about the same expectation (`gpui-shell.md:1597-1602`).
 

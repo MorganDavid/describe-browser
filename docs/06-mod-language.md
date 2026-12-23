@@ -75,7 +75,7 @@ flowchart TB
 
 We keep a **pinned copy of upstream gpui-kit** with a short list of patches:
 
-1. Adjustable time and memory limits
+1. An adjustable memory limit
 2. Restarting the JavaScript engine without closing the app
 3. Background tasks that remember which mod owns them
 4. Running data mods with no view, and running queries as the right mod
@@ -210,12 +210,13 @@ stateDiagram-v2
 ```mermaid
 flowchart TB
     a["Load the new code"] -->|"fails"| keep["Old version keeps running"]
-    a -->|"works"| b["Stop the old version; views see stale data"]
+    a -->|"works"| b["Stop the old version"]
     b --> c["Start the new version"]
     c --> d["Rerun the queries views are using"]
+    d --> e["Views draw again with the new results"]
 ```
 
-Requests wait while this happens. Loading changes no saved data, and there is [nothing to migrate](11-data-mods-plan.md#no-migrations), so code that doesn't load does no harm. Code that loads but has a bug can still save wrong data, which is what backups are for.
+The old version gets every request until the new one takes over. Loading changes no saved data, and there is [nothing to migrate](11-data-mods-plan.md#no-migrations), so code that doesn't load does no harm. Code that loads but has a bug can still save wrong data, which is what backups are for.
 
 Reloading a data mod never reloads its views, because they hold only data, not its code. The last good version of every mod is also saved on disk, so a broken edit can't stop the browser from starting.
 
@@ -226,13 +227,13 @@ Reloading a data mod never reloads its views, because they hold only data, not i
 | Mistake in a file | Old version keeps running; the error shows file and line |
 | Error while drawing | That mod shows its last good view and an error |
 | Error in a query | Views get `status: "error"` and the last good data |
-| Endless loop | Stopped, reported, and the mod is paused if it repeats |
+| Endless loop, or no answer | [The mod is started again](11-data-mods-plan.md#a-mod-that-freezes-is-stopped) and reported. The second time, it stays stopped until you save it |
 | Too much memory | The JavaScript engine restarts. Tabs, pages and stored data are unaffected; state on `this` is lost. |
 | Engine crash | Recovery screen after repeated crashes |
 
-The published gpui-shell allows 2 seconds to draw and 5 for an event. Shorter limits need our patched copy.
+We use gpui-shell's own time limits: 2 seconds to draw and 5 for an event. Changing them needs a patch, so we leave them alone (decided on 13 December 2026).
 
-Starting limits, based on Herdr's: 50 ms to draw, 500 ms for an event, 256 MiB for all mods together.
+Starting memory limit, based on Herdr's: 256 MiB for all mods together.
 
 All mods share **one JavaScript engine**, so one mod can slow the others. Since only plain data passes between mods, moving to separate engines later wouldn't change how mods are written.
 

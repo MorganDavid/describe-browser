@@ -1,10 +1,12 @@
 //! Loads the layout and the mods: all of them at the start, and afterwards
-//! whatever you save. It decides when to load and in which order. Whether a new
-//! version is good enough to be shown is up to the boxes it asks.
+//! whatever you save. Data mods only load at the start so far. It decides when to
+//! load and in which order. Whether a new version is good enough to be shown is up
+//! to the boxes it asks.
 
 use crate::{
+    data_mods::DataMods,
     layout::{ChosenLayout, WindowLayout, choose_layout},
-    mod_finder::{FilesSeen, ModFinder},
+    mod_finder::{FilesSeen, ModFinder, ModKind},
     mod_runtime::ModRuntime,
     problem_list::{About, LoadResult, ProblemList},
 };
@@ -26,6 +28,7 @@ pub struct LiveReload {
     mod_finder: ModFinder,
     mod_runtime: Rc<ModRuntime>,
     window_layout: Entity<WindowLayout>,
+    data_mods: Entity<DataMods>,
     problems: Entity<ProblemList>,
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
@@ -39,6 +42,7 @@ impl LiveReload {
         mod_finder: ModFinder,
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
+        data_mods: Entity<DataMods>,
         problems: Entity<ProblemList>,
         window: &mut Window,
         cx: &mut App,
@@ -47,18 +51,42 @@ impl LiveReload {
             mod_finder,
             mod_runtime,
             window_layout,
+            data_mods,
             problems,
             window: window.window_handle(),
             loaded: RefCell::default(),
         });
         let mut seen = this.mod_finder.look_at_files([]);
         let layout = choose_layout(this.mod_finder.read_layout_files());
+        // First, so that views find them.
+        this.start_data_mods(&layout, window, cx);
         this.show_layout(layout, &mut seen, window, cx);
         this.loaded.replace(seen);
 
         let watching = this.clone();
         cx.spawn(async move |cx| watching.watch(cx).await).detach();
         this
+    }
+
+    /// Starts every installed data mod, whether or not a view uses it.
+    fn start_data_mods(&self, layout: &ChosenLayout, window: &mut Window, cx: &mut App) {
+        let places = self.window_layout.read(cx).places_to_fill(layout);
+        for mod_id in self.mod_finder.list_mods() {
+            let copies = self.mod_finder.find_mod_folders(&mod_id);
+            let is_data_mod = match copies.iter().find_map(|copy| copy.as_ref().ok()) {
+                Some(found_mod) => found_mod.kind == ModKind::Data,
+                // Nobody knows what it is. A view mod's problem is told by its place.
+                None => !places.iter().any(|place| place.mod_id == mod_id),
+            };
+            if !is_data_mod {
+                continue;
+            }
+            let running = self.mod_runtime.start_data_mod(&mod_id, copies, window, cx);
+            self.data_mods.update(cx, |data_mods, _| match running {
+                Some(running) => data_mods.set_running(&mod_id, Box::new(running)),
+                None => data_mods.set_broken(&mod_id),
+            });
+        }
     }
 
     async fn watch(&self, cx: &mut AsyncApp) {

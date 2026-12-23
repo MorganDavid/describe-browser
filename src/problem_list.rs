@@ -17,6 +17,8 @@ pub enum About {
     /// the browser works without them.
     Types,
     Layout,
+    /// The data mod with this ID. It has no place, so only the report has these.
+    DataMod(String),
     /// The mod in the place with this ID.
     Place(String),
 }
@@ -62,7 +64,7 @@ struct Entry {
     loading: Vec<String>,
     used_instead: Option<String>,
     warnings: Vec<String>,
-    drawing: Vec<String>,
+    current: Vec<String>,
     other: Vec<String>,
     running_from: Option<String>,
 }
@@ -75,7 +77,7 @@ struct Message {
 
 impl Entry {
     fn problems(&self) -> impl Iterator<Item = &String> {
-        self.loading.iter().chain(&self.drawing).chain(&self.other)
+        self.loading.iter().chain(&self.current).chain(&self.other)
     }
 
     fn with_name(&self, text: &str) -> String {
@@ -118,15 +120,16 @@ impl ProblemList {
         entry.warnings = warnings;
         entry.running_from = running_from;
         if is_new_version {
-            entry.drawing.clear();
+            entry.current.clear();
             entry.other.clear();
         }
         cx.notify();
     }
 
-    /// Replaces what was known about drawing this. Cheap if nothing changed, so
-    /// it can be called after every frame.
-    pub fn set_draw_problems(
+    /// Replaces what is wrong with what this does all the time: drawing, or a data
+    /// mod's queries. Cheap if nothing changed, so it can be called after every
+    /// frame.
+    pub fn set_current_problems(
         &mut self,
         about: About,
         problems: Vec<String>,
@@ -135,9 +138,9 @@ impl ProblemList {
         let Some(entry) = self.entries.get_mut(&about) else {
             return;
         };
-        if entry.drawing != problems {
-            print_new_ones(&self.print, entry, &entry.drawing, &problems);
-            entry.drawing = problems;
+        if entry.current != problems {
+            print_new_ones(&self.print, entry, &entry.current, &problems);
+            entry.current = problems;
             cx.notify();
         }
     }
@@ -198,6 +201,7 @@ impl ProblemList {
             let name = match about {
                 About::Types => return None,
                 About::Layout => "layout".into(),
+                About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
                 About::Place(place) if *place == entry.name => place.clone(),
                 About::Place(place) => format!("{} (in the place \"{place}\")", entry.name),
             };
@@ -222,7 +226,7 @@ impl ProblemList {
     /// Drops everything about places that have gone.
     pub fn keep_only_places(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
-            About::Types | About::Layout => true,
+            About::Types | About::Layout | About::DataMod(_) => true,
             About::Place(place) => keep(place),
         });
         cx.notify();
@@ -300,7 +304,7 @@ mod tests {
         let (list, _) = new_list(cx);
         list.update(cx, |list, cx| {
             list.set_load_result(tabs(), LoadResult::default(), cx);
-            list.set_draw_problems(tabs(), vec!["can't draw".into()], cx);
+            list.set_current_problems(tabs(), vec!["can't draw".into()], cx);
             list.set_load_result(tabs(), failed("can't load"), cx);
             let text = list.text_about(&tabs()).unwrap();
             assert!(text.contains("can't load") && text.contains("can't draw"));
@@ -364,6 +368,34 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_data_mod_is_in_the_report_whatever_places_there_are(cx: &mut TestAppContext) {
+        let (list, _) = new_list(cx);
+        list.update(cx, |list, cx| {
+            let running = LoadResult {
+                name: "bookmarks".into(),
+                running_from: Some("/mods/bookmarks".into()),
+                ..Default::default()
+            };
+            let about = About::DataMod("bookmarks".into());
+            list.set_load_result(about.clone(), running, cx);
+            list.keep_only_places(|_| false, cx);
+            let report = list.write_report();
+            assert!(
+                report
+                    .text
+                    .contains("bookmarks (data mod): /mods/bookmarks")
+            );
+
+            list.set_current_problems(about.clone(), vec!["list() failed".into()], cx);
+            let report = list.write_report();
+            assert!(report.has_errors);
+            assert!(report.text.starts_with("bookmarks: list() failed"));
+            list.set_current_problems(about, Vec::new(), cx);
+            assert!(!list.write_report().has_errors);
+        });
+    }
+
+    #[gpui::test]
     fn a_place_that_has_gone_has_no_problems(cx: &mut TestAppContext) {
         let (list, _) = new_list(cx);
         list.update(cx, |list, cx| {
@@ -372,7 +404,7 @@ mod tests {
             list.keep_only_places(|place| place != "tabs", cx);
             assert_eq!(list.text_about(&tabs()), None);
             // A late answer from a mod that was stopped.
-            list.set_draw_problems(tabs(), vec!["can't draw".into()], cx);
+            list.set_current_problems(tabs(), vec!["can't draw".into()], cx);
             assert_eq!(list.text_about(&tabs()), None);
             assert!(list.text_about(&About::Layout).is_some());
         });

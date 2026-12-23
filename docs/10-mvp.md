@@ -354,7 +354,7 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 
 1. **More for agents:** `check` without a running browser, which loads and draws each mod once. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
 2. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
-3. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. See the [build plan](11-data-mods-plan.md), which also covers saving and `tab-organizer`.
+3. **Data mods (step 1 is built):** one data mod with no view, read by a view that is on screen twice (prototype B). Its data can stay in memory at first. See the [build plan](11-data-mods-plan.md), which also covers saving and `tab-organizer`.
 4. **Saving:** switch WebKit to its normal data store, which [saves logins by itself](11-data-mods-plan.md#staying-logged-in). Then SQLite, for data mods and the tab store. Logins never go in SQLite. Resizing with the pointer also saves to `layout.json`.
 5. **`tab-organizer`**, so order and folders are kept, and `props`, so one mod can show different lists.
 6. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).

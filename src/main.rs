@@ -2,6 +2,7 @@ mod browser;
 mod commands_for_agents;
 mod connect_boxes;
 mod core_api_for_mods;
+mod data_mods;
 #[cfg(test)]
 mod fake_web_engine;
 mod layout;

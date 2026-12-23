@@ -2,7 +2,7 @@
 
 A macOS browser where almost everything around the web page is a mod. You ask an AI agent for a change, it edits a mod or the layout, and the window updates.
 
-**Status (2026-12-12): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+**Status (2026-12-12): stages 0 to 6 of the [MVP](docs/10-mvp.md) are built.** Tabs and live pages work, the tab list is the first JavaScript mod, [`vertical-tabs`](mods/vertical-tabs/main.js), and [`layout.json`](layout.json) says where each mod and the page go. Saving either updates the window at once, and an agent can ask the browser what is wrong. The first step of [data mods](docs/11-data-mods-plan.md) is built too: mods that own data, such as bookmarks, and never draw. Finishing the tabs mod comes next, in stage 7. The rest of the plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
 
 ## Try it
 
@@ -26,6 +26,12 @@ To move things, or to add a mod, put a `layout.json` in your setup folder. This 
 ```
 
 Drag the line between two places to resize them. The new size lasts until you quit or save the layout. See [the layout file](docs/05-ui.md#the-layout-file) for every setting (`props`, `reveal` and a header for `pages` aren't built yet), and [how it works](docs/stage-5-how-it-works.md) for diagrams.
+
+To try a data mod, open the example with two bookmark panels that share one list. Your own setup isn't touched:
+
+```sh
+./run.sh --config examples/bookmarks-test
+```
 
 ### For agents
 
