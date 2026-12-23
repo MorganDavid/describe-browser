@@ -168,7 +168,7 @@ cx.spawn(async (cx) => {
 
 The first three are for a mod that stays stopped. The last three are true for any freeze.
 
-- **You see a short message**, above the view that froze or above each view that uses the data mod: "bookmarks froze, so it was stopped. Ask your agent to run `change-browse config-problems`."
+- **You see a short message**, above the view that froze or above each view that uses the data mod: "Mod frozen: bookmarks stopped responding and was shut down. For details, ask your agent to run `change-browse config-problems`."
 - **The problem list has the details:** which mod, what it was doing (such as "the query `list`"), and the file and line if known. An `await` that never ends has no line.
 - **Queries get the status `error`**, and keep their last result. None needs a rule of its own about when to run again, because a stopped mod runs nothing.
 - **Actions that were asked for fail at once**, with the same error.

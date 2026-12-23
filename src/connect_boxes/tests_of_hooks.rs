@@ -525,7 +525,7 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 0, "{text}");
     assert!(
         text.contains(
-            "\n\nYour configs and settings.json are ignored, and default-modern runs from the app."
+            "\n\nRunning without your mods: the browser is using its built-in default-modern config."
         ),
         "{text}"
     );

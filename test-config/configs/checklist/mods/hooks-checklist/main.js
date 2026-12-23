@@ -240,7 +240,7 @@ const STEPS = [
     id: "a_wrong_shortcut_is_explained",
     title: "Misspell a shortcut",
     todo: "Add \"cmd-3\": \"tab-opener.openNewTap\" to test-config/configs/checklist/shortcuts.json. Then take it out again.",
-    expected: "The top of the window names the key and the actions there are, and Cmd+T still works.",
+    expected: "A bar above the page names the key and the actions there are, and Cmd+T still works.",
   },
   {
     id: "switch_tabs_in_the_order_you_see",
@@ -432,7 +432,7 @@ const STEPS = [
     id: "a_wrong_menu_item_is_explained",
     title: "Misspell a menu item",
     todo: "Change an action in \"menu\" in test-config/configs/checklist/layout.json to \"history.reopenLastTab\", and look in the menu. Then change it back.",
-    expected: "That item is grey, and the top of the window names it and says why. “Restart Without Your Mods” is still in the menu Mods.",
+    expected: "That item is grey, and a bar above the page names it and says why. “Restart Without Your Mods” is still in the menu Mods.",
   },
   {
     id: "open_a_box_over_the_page",
@@ -564,7 +564,7 @@ const STEPS = [
     id: "choosing_another_config_offers_a_restart",
     title: "Choose another config",
     todo: "Set \"config\" in test-config/settings.json to \"checklist-other\". Then set it back to \"checklist\".",
-    expected: "At once, the window says “You chose Checklist Other”, and the menu Mods has “Restart to Use Checklist Other”. When you set it back, both go.",
+    expected: "At once, a blue bar above the page says “Config switch detected: looks like you switched to Checklist Other”. It is only as wide as the page, and no panel moves. And the menu Mods has “Restart to Use Checklist Other”. When you set it back, both go.",
   },
   {
     id: "a_restart_asks_about_downloads",

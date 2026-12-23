@@ -409,7 +409,7 @@ impl SiteMods {
             name: mod_id.into(),
             problems,
             used_instead: Some(match running {
-                Some(_) => "Your change failed, so the previous version is still running.".into(),
+                Some(_) => "The previous version keeps running until this is fixed.".into(),
                 None => "It doesn't run.".into(),
             }),
             warnings: site_mod.list_warnings(),

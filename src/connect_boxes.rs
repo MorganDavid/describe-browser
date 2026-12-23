@@ -71,8 +71,8 @@ pub struct OutsideWorld {
     pub storage_news: UnboundedReceiver<String>,
 }
 
-const YOUR_MODS_ARE_OFF: &str = "Your configs and settings.json are ignored, and default-modern runs from the app. They are still in your \
-     setup folder. To use them, choose \"Restart With Your Mods\" in the menu Mods.";
+const YOUR_MODS_ARE_OFF: &str = "Running without your mods: the browser is using its built-in default-modern config. Your own \
+     files are unchanged. To use them again, choose Mods → Restart With Your Mods.";
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
@@ -1624,10 +1624,15 @@ export default class Field extends View {
         }
         let errors = bounds_of("layout-problems", cx);
         let tabs = bounds_of("panel vertical-tabs", cx);
-        assert_eq!(tabs.top(), errors.bottom());
+        assert_eq!(tabs.top(), px(0.));
         // That of default-modern.
         assert_eq!(tabs.size.width, px(250.));
-        assert_eq!(bounds_of("pages", cx).left(), tabs.right());
+        let pages = bounds_of("pages", cx);
+        assert_eq!(pages.left(), tabs.right());
+        assert_eq!(
+            (errors.left(), errors.bottom()),
+            (pages.left(), pages.top())
+        );
     }
 
     #[gpui::test]
@@ -2102,7 +2107,7 @@ export default class Counter extends View {
             assert_eq!(exit_code, 1);
             assert!(text.contains(expected), "{text}");
             assert!(
-                text.contains("the previous version is still running"),
+                text.contains("The previous version keeps running"),
                 "{text}"
             );
             assert!(!text.contains("numbers (data mod): nothing"), "{text}");
@@ -2141,7 +2146,7 @@ export default class Counter extends View {
 
     #[gpui::test]
     fn a_data_mod_that_freezes_is_started_again_once(cx: &mut TestAppContext) {
-        let froze = "numbers froze, so it was stopped.";
+        let froze = "Mod frozen: numbers stopped responding and was shut down.";
         for (freezes, has_line) in [
             ("while (true) {}", true),
             ("return new Promise(() => {});", false),
@@ -2224,7 +2229,7 @@ export default class Counter extends View {
         assert!(text.contains("numbers/main.js"), "{text}");
         assert!(text.contains("was stopped"), "{text}");
         assert!(
-            text.contains("the previous version is still running"),
+            text.contains("The previous version keeps running"),
             "{text}"
         );
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
@@ -2239,7 +2244,7 @@ export default class Counter extends View {
             "{text}"
         );
         assert!(
-            text.contains("the previous version is still running"),
+            text.contains("The previous version keeps running"),
             "{text}"
         );
     }
@@ -2496,7 +2501,10 @@ export default {
         assert!(cx.debug_bounds("storage-problems").is_some());
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
-        assert!(text.contains("was damaged. There was no backup"), "{text}");
+        assert!(
+            text.contains(". There was no backup, so it starts empty"),
+            "{text}"
+        );
     }
 
     /// Reports the tabs, as mods see them, when the panel is clicked. They are in
@@ -2668,7 +2676,7 @@ export default {
         wait_until_saves_are_noticed(cx);
         assert!(cx.debug_bounds("storage-problems").is_some());
         let (text, _) = setup.ask_for_problems(cx);
-        assert!(text.contains("your tabs could not be saved: "), "{text}");
+        assert!(text.contains("Could not save your tabs: "), "{text}");
 
         setup.storage.fail_every_change(false);
         press_keys("cmd-n", cx);

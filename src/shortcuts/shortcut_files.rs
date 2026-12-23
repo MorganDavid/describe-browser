@@ -87,7 +87,7 @@ pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String>
         understood.lines.remove(&key);
         let written: Vec<_> = written.iter().map(|key| format!("{key:?}")).collect();
         let error = format!(
-            "{} are the same key, so none of them is used",
+            "{} are the same key, so all of them are off. Keep one",
             written.join(" and ")
         );
         understood.errors.push(error);
