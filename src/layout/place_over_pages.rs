@@ -1,4 +1,4 @@
-//! Draws something over the window, or over only the pages in it.
+//! Draws something over the window, or over only one area of it, such as the pages.
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId,
@@ -6,17 +6,17 @@ use gpui::{
 };
 use std::{cell::Cell, panic::Location, rc::Rc};
 
-/// Where the pages are in the window, as they were last drawn. `None` without any.
-pub(super) type AreaOfPages = Rc<Cell<Option<Bounds<Pixels>>>>;
+/// Where something is in the window, as it was last drawn. `None` if it wasn't.
+pub(super) type AreaInWindow = Rc<Cell<Option<Bounds<Pixels>>>>;
 
-/// Gives `contents` exactly the area of the pages. Draw it after them, because only then is
-/// it known where they are now. Without an area, it gets the whole window.
-pub(super) struct PlacedOverPages {
-    pub area: AreaOfPages,
+/// Gives `contents` exactly that area. Draw it after what is there, because only then is it
+/// known where that is now. Without an area, it gets the whole window.
+pub(super) struct PlacedOverArea {
+    pub area: AreaInWindow,
     pub contents: AnyElement,
 }
 
-impl Element for PlacedOverPages {
+impl Element for PlacedOverArea {
     type RequestLayoutState = ();
     type PrepaintState = ();
 

@@ -124,6 +124,38 @@ pub(super) struct Entry {
     pub max: Option<Pixels>,
     pub resizable: bool,
     pub hidden: bool,
+    /// Whether it comes in over the pages when the mouse is at its edge. Only a panel that
+    /// touched one when the file was read.
+    pub shows_at_edge_if_hidden: bool,
+    /// Whether it is drawn although it is hidden, because it is still sliding out. Also what
+    /// is around it and goes with it.
+    pub is_sliding_out: bool,
+    /// While it slides in or out beside other things, how much of `size` it takes now.
+    pub length_while_sliding: Option<Pixels>,
+}
+
+/// A side of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EdgeOfWindow {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl EdgeOfWindow {
+    /// Of a row or column whose first or last entry touches it.
+    pub fn axis(self) -> Axis {
+        match self {
+            Self::Left | Self::Right => Axis::Horizontal,
+            Self::Top | Self::Bottom => Axis::Vertical,
+        }
+    }
+
+    /// Whether the first entry touches it, and not the last.
+    pub fn is_at_start(self) -> bool {
+        matches!(self, Self::Left | Self::Top)
+    }
 }
 
 pub(super) enum Shows {
@@ -175,6 +207,9 @@ impl LayoutTree {
             max: None,
             resizable: true,
             hidden: false,
+            shows_at_edge_if_hidden: false,
+            is_sliding_out: false,
+            length_while_sliding: None,
         };
         Self {
             entries: vec![pages],
@@ -189,76 +224,195 @@ impl LayoutTree {
         visible.filter(|&child| self.takes_space(child)).collect()
     }
 
-    /// A row or column in which everything is hidden takes none either.
+    /// A row or column in which everything is hidden takes none either. One that is sliding
+    /// out still takes some.
     pub fn takes_space(&self, entry: EntryIndex) -> bool {
+        self.entries[entry].is_sliding_out || self.is_shown(entry, |entry| self.takes_space(entry))
+    }
+
+    /// The same, as if everything that slides out had gone already.
+    fn stays_on_screen(&self, entry: EntryIndex) -> bool {
+        self.is_shown(entry, |entry| self.stays_on_screen(entry))
+    }
+
+    fn is_shown(&self, entry: EntryIndex, is_child_shown: impl Fn(EntryIndex) -> bool) -> bool {
         let entry = &self.entries[entry];
         !entry.hidden
             && match &entry.shows {
                 Shows::Mod(_) | Shows::Pages => true,
                 Shows::Split { children, .. } => {
-                    children.iter().any(|&child| self.takes_space(child))
+                    children.iter().any(|&child| is_child_shown(child))
                 }
             }
     }
 
-    /// Hides the panel with this mod, or shows it if it is hidden. Of several, the first in
-    /// the file. Returns whether there is one that doesn't float.
-    pub fn show_or_hide_docked_panel(&mut self, mod_id: &str) -> bool {
-        let Some(path) = self.find_path_to_docked_panel(mod_id) else {
-            return false;
+    /// How long it is drawn along its row or column, if that doesn't depend on the others.
+    pub fn length_now(&self, entry: EntryIndex) -> Option<Pixels> {
+        let entry = &self.entries[entry];
+        entry.length_while_sliding.or(entry.size)
+    }
+
+    /// The side of the window that a panel touches when it is docked. Hidden entries beside it
+    /// aren't in the way. Of several sides, the one across its own row or column wins.
+    pub fn find_edge_that_a_panel_touches(&self, panel: EntryIndex) -> Option<EdgeOfWindow> {
+        use EdgeOfWindow::{Bottom, Left, Right, Top};
+        let path = self.find_path_to(panel)?;
+        let axis_around = |entry: EntryIndex| match &self.entries[entry].shows {
+            Shows::Split { axis, children } => Some((*axis, children)),
+            _ => None,
         };
-        let is_on_screen = path.iter().all(|&entry| !self.entries[entry].hidden);
-        match path.last() {
-            Some(&panel) if is_on_screen => self.entries[panel].hidden = true,
-            _ => self.show_entries(&path),
+        let touches = |edge: EdgeOfWindow| {
+            let mut has_a_row_or_column_across = false;
+            for pair in path.windows(2) {
+                let Some((axis, children)) = axis_around(pair[0]) else {
+                    return false;
+                };
+                if axis != edge.axis() {
+                    continue;
+                }
+                has_a_row_or_column_across = true;
+                let children = children.iter().copied();
+                let place = children.clone().position(|child| child == pair[1]);
+                let is_in_the_way = match edge.is_at_start() {
+                    true => children
+                        .take(place.unwrap_or_default())
+                        .any(|child| self.stays_on_screen(child)),
+                    false => children
+                        .rev()
+                        .take_while(|&child| child != pair[1])
+                        .any(|child| self.stays_on_screen(child)),
+                };
+                if is_in_the_way {
+                    return false;
+                }
+            }
+            has_a_row_or_column_across
+        };
+        let around_it = path.iter().rev().nth(1)?;
+        let (own_axis, _) = axis_around(*around_it)?;
+        let (own, others) = match own_axis {
+            Axis::Horizontal => ([Left, Right], [Top, Bottom]),
+            Axis::Vertical => ([Top, Bottom], [Left, Right]),
+        };
+        // One that is alone in its row or column touches both ends of it, so it isn't at either.
+        let is_alone = own.iter().all(|&edge| touches(edge));
+        let in_order = match is_alone {
+            true => [others, own],
+            false => [own, others],
+        };
+        in_order.into_iter().flatten().find(|&edge| touches(edge))
+    }
+
+    /// Whether everything before it in its row or column is hidden.
+    pub fn is_first_on_screen(&self, entry: EntryIndex) -> bool {
+        let mut splits = self.entries.iter().filter_map(|entry| match &entry.shows {
+            Shows::Split { children, .. } => Some(children),
+            _ => None,
+        });
+        let around_it = splits.find(|children| children.contains(&entry));
+        around_it.is_some_and(|children| {
+            let mut before = children.iter().take_while(|&&child| child != entry);
+            !before.any(|&child| self.stays_on_screen(child))
+        })
+    }
+
+    /// The hidden panels that come in when the mouse is at their edge: for each edge, the
+    /// first in the file.
+    pub fn find_hidden_panels_that_show_at_edges(&self) -> Vec<(EntryIndex, EdgeOfWindow)> {
+        let mut found: Vec<(EntryIndex, EdgeOfWindow)> = Vec::new();
+        // Panels are in the order of the file, because each is added before what is around it.
+        for (index, entry) in self.entries.iter().enumerate() {
+            if entry.shows_at_edge_if_hidden
+                && !self.is_docked_on_screen(index)
+                && let Some(edge) = self.find_edge_that_a_panel_touches(index)
+                && !found.iter().any(|(_, taken)| *taken == edge)
+            {
+                found.push((index, edge));
+            }
         }
-        true
+        found
     }
 
-    /// Shows the panel with this mod, if it is hidden. Returns whether there is one that
-    /// doesn't float.
-    pub fn show_docked_panel(&mut self, mod_id: &str) -> bool {
-        let path = self.find_path_to_docked_panel(mod_id);
-        self.show_entries(path.as_deref().unwrap_or_default());
-        path.is_some()
+    pub fn has_panels_that_show_at_edges(&self) -> bool {
+        let mut entries = self.entries.iter();
+        entries.any(|entry| entry.shows_at_edge_if_hidden)
     }
 
-    /// Hides the panel with this mod. Returns whether there is one that doesn't float.
-    pub fn hide_docked_panel(&mut self, mod_id: &str) -> bool {
-        let path = self.find_path_to_docked_panel(mod_id);
-        if let Some(&panel) = path.as_ref().and_then(|path| path.last()) {
-            self.entries[panel].hidden = true;
+    /// Whether neither it nor anything around it is hidden.
+    pub fn is_docked_on_screen(&self, panel: EntryIndex) -> bool {
+        let path = self.find_path_to(panel).unwrap_or_default();
+        path.iter().all(|&entry| !self.entries[entry].hidden)
+    }
+
+    /// The entry that decides how far a panel reaches from this edge into the window: itself,
+    /// or the row or column that it is in.
+    pub fn find_entry_with_length_from(
+        &self,
+        edge: EdgeOfWindow,
+        panel: EntryIndex,
+    ) -> Option<EntryIndex> {
+        let path = self.find_path_to(panel)?;
+        let mut pairs = path.windows(2).rev();
+        let is_across = |pair: &&[EntryIndex]| matches!(&self.entries[pair[0]].shows, Shows::Split { axis, .. } if *axis == edge.axis());
+        Some(pairs.find(is_across)?[1])
+    }
+
+    /// What goes from the screen with a hidden panel, or comes back with it: the outermost
+    /// entry that has nothing else in it first, and the panel last. Empty if the panel isn't
+    /// hidden, or is alone in the window.
+    pub fn find_what_goes_with(&self, panel: EntryIndex) -> Vec<EntryIndex> {
+        let mut path = self.find_path_to(panel).unwrap_or_default();
+        let outermost = path.iter().position(|&entry| !self.stays_on_screen(entry));
+        match outermost {
+            Some(outermost) if outermost > 0 => path.split_off(outermost),
+            _ => Vec::new(),
         }
-        path.is_some()
     }
 
-    fn show_entries(&mut self, entries: &[EntryIndex]) {
-        for &entry in entries {
+    fn find_path_to(&self, entry: EntryIndex) -> Option<Vec<EntryIndex>> {
+        let mut path = Vec::new();
+        self.add_path_to(&|found| found == entry, self.root, &mut path)
+            .then_some(path)
+    }
+
+    /// The docked panel with this mod, hidden or not. Of several, the first in the file.
+    pub fn find_docked_panel(&self, mod_id: &str) -> Option<EntryIndex> {
+        self.find_path_to_docked_panel(mod_id)?.last().copied()
+    }
+
+    /// Shows a panel, and everything that it is in.
+    pub fn show_panel(&mut self, panel: EntryIndex) {
+        for entry in self.find_path_to(panel).unwrap_or_default() {
             self.entries[entry].hidden = false;
         }
     }
 
+    pub fn hide_panel(&mut self, panel: EntryIndex) {
+        self.entries[panel].hidden = true;
+    }
+
     /// The panel is last, after every row and column that it is in.
     fn find_path_to_docked_panel(&self, mod_id: &str) -> Option<Vec<EntryIndex>> {
+        let has_this_mod = |entry: EntryIndex| matches!(&self.entries[entry].shows, Shows::Mod(panel) if panel.mod_id == mod_id);
         let mut path = Vec::new();
-        self.add_path_to_docked_panel(mod_id, self.root, &mut path)
+        self.add_path_to(&has_this_mod, self.root, &mut path)
             .then_some(path)
     }
 
-    fn add_path_to_docked_panel(
+    fn add_path_to(
         &self,
-        mod_id: &str,
+        is_wanted: &dyn Fn(EntryIndex) -> bool,
         entry: EntryIndex,
         path: &mut Vec<EntryIndex>,
     ) -> bool {
         path.push(entry);
-        let is_found = match &self.entries[entry].shows {
-            Shows::Mod(panel) => panel.mod_id == mod_id,
-            Shows::Pages => false,
-            Shows::Split { children, .. } => children
-                .iter()
-                .any(|&child| self.add_path_to_docked_panel(mod_id, child, path)),
-        };
+        let is_found = is_wanted(entry)
+            || match &self.entries[entry].shows {
+                Shows::Mod(_) | Shows::Pages => false,
+                Shows::Split { children, .. } => children
+                    .iter()
+                    .any(|&child| self.add_path_to(is_wanted, child, path)),
+            };
         if !is_found {
             path.pop();
         }
@@ -301,6 +455,8 @@ struct EntryInFile {
     max: Option<f32>,
     resizable: Option<bool>,
     hidden: Option<bool>,
+    #[serde(rename = "autoShowOnHoverIfHidden")]
+    auto_show_on_hover_if_hidden: Option<bool>,
     /// Only in the first entry, like `menu`.
     floating: Option<Vec<FloatingPanelInFile>>,
     menu: Option<MenusInFile>,
@@ -359,14 +515,25 @@ fn understand_layout(text: &str) -> Result<UnderstoodLayout, String> {
     });
     let floating = floating.collect::<Result<_, _>>()?;
     let menu = menu.map(|menu| reader.read_menus(menu)).transpose()?;
+    let mut tree = LayoutTree {
+        entries: reader.entries,
+        root,
+        floating,
+    };
+    let mut warnings = reader.warnings;
+    for (index, location) in reader.places_that_show_at_edges {
+        if tree.find_edge_that_a_panel_touches(index).is_none() {
+            tree.entries[index].shows_at_edge_if_hidden = false;
+            warnings.push(format!(
+                "{location}: \"autoShowOnHoverIfHidden\" is ignored, because this panel touches no \
+                 side of the window. It must be first or last in its \"row\" or \"column\""
+            ));
+        }
+    }
     Ok(UnderstoodLayout {
-        tree: LayoutTree {
-            entries: reader.entries,
-            root,
-            floating,
-        },
+        tree,
         menu: menu.unwrap_or_default(),
-        warnings: reader.warnings,
+        warnings,
     })
 }
 
@@ -376,6 +543,8 @@ struct LayoutReader {
     warnings: Vec<String>,
     ids: HashSet<String>,
     has_pages: bool,
+    /// The panels with that setting, and where each is in the file.
+    places_that_show_at_edges: Vec<(EntryIndex, String)>,
 }
 
 impl LayoutReader {
@@ -429,6 +598,18 @@ impl LayoutReader {
                 ));
             }
         };
+        let mut shows_at_edge_if_hidden = entry.auto_show_on_hover_if_hidden.unwrap_or(false);
+        if shows_at_edge_if_hidden && !matches!(shows, Shows::Mod(_)) {
+            shows_at_edge_if_hidden = false;
+            self.warnings.push(format!(
+                "{location}: \"autoShowOnHoverIfHidden\" only works for a \"mod\", so it is ignored"
+            ));
+        }
+        if shows_at_edge_if_hidden {
+            let index = self.entries.len();
+            self.places_that_show_at_edges
+                .push((index, location.into()));
+        }
         self.entries.push(Entry {
             shows,
             size,
@@ -437,6 +618,9 @@ impl LayoutReader {
             max,
             resizable: entry.resizable.unwrap_or(true),
             hidden: entry.hidden.unwrap_or(false),
+            shows_at_edge_if_hidden,
+            is_sliding_out: false,
+            length_while_sliding: None,
         });
         Ok(self.entries.len() - 1)
     }
@@ -829,5 +1013,93 @@ mod tests {
         assert_eq!(layout.errors.len(), 2);
         assert!(layout.errors[1].contains("permission denied"));
         assert!(choose_layout(Vec::new()).tree.shows_pages());
+    }
+
+    fn edge_of(mod_id: &str, layout: &str) -> Option<EdgeOfWindow> {
+        let (_, layout) = choose(layout);
+        assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        let tree = layout.tree;
+        tree.find_edge_that_a_panel_touches(tree.find_docked_panel(mod_id).unwrap())
+    }
+
+    #[test]
+    fn a_panel_touches_the_edge_that_nothing_is_before() {
+        use EdgeOfWindow::{Bottom, Left, Right, Top};
+        let in_row =
+            r#"{ "row": [{ "mod": "a" }, { "mod": "b" }, { "pages": true }, { "mod": "c" }] }"#;
+        let in_column =
+            r#"{ "column": [{ "mod": "a" }, { "mod": "b" }, { "pages": true }, { "mod": "c" }] }"#;
+        let nested = r#"{ "row": [
+            { "column": [{ "mod": "a" }, { "mod": "b" }, { "mod": "c" }], "size": 200 },
+            { "column": [{ "mod": "bar", "size": 40 }, { "pages": true }] },
+            { "row": [{ "mod": "inner" }, { "mod": "outer" }] }
+        ] }"#;
+        let behind_hidden = r#"{ "row": [
+            { "mod": "a", "hidden": true },
+            { "column": [{ "mod": "b", "hidden": true }] },
+            { "mod": "c" }, { "pages": true }
+        ] }"#;
+        for (layout, expected) in [
+            (in_row, [("a", Some(Left)), ("b", None), ("c", Some(Right))]),
+            (
+                in_column,
+                [("a", Some(Top)), ("b", None), ("c", Some(Bottom))],
+            ),
+            // The middle one only touches the side of the column.
+            (
+                nested,
+                [("a", Some(Top)), ("b", Some(Left)), ("c", Some(Bottom))],
+            ),
+            (
+                nested,
+                [("bar", Some(Top)), ("inner", None), ("outer", Some(Right))],
+            ),
+            (
+                behind_hidden,
+                [("a", Some(Left)), ("b", Some(Left)), ("c", Some(Left))],
+            ),
+        ] {
+            for (mod_id, edge) in expected {
+                assert_eq!(edge_of(mod_id, layout), edge, "{mod_id} in {layout}");
+            }
+        }
+        assert_eq!(edge_of("a", r#"{ "mod": "a" }"#), None);
+    }
+
+    #[test]
+    fn only_the_first_hidden_panel_at_an_edge_shows_there() {
+        let (_, layout) = choose(
+            r#"{ "row": [
+                { "mod": "a", "hidden": true },
+                { "mod": "b", "hidden": true, "autoShowOnHoverIfHidden": true },
+                { "mod": "c", "hidden": true, "autoShowOnHoverIfHidden": true },
+                { "pages": true },
+                { "mod": "shown", "autoShowOnHoverIfHidden": true },
+                { "mod": "d", "hidden": true, "autoShowOnHoverIfHidden": true }
+            ] }"#,
+        );
+        assert!(layout.warnings.is_empty(), "{:?}", layout.warnings);
+        let tree = layout.tree;
+        let found = tree.find_hidden_panels_that_show_at_edges();
+        let expected = [("b", EdgeOfWindow::Left), ("d", EdgeOfWindow::Right)];
+        let expected = expected.map(|(id, edge)| (tree.find_docked_panel(id).unwrap(), edge));
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_panel_that_touches_no_edge_can_not_show_there() {
+        let (_, layout) = choose(
+            r#"{ "row": [
+                { "mod": "a" },
+                { "mod": "b", "autoShowOnHoverIfHidden": true, "hidden": true },
+                { "pages": true, "autoShowOnHoverIfHidden": true }
+            ] }"#,
+        );
+        let [of_pages, of_panel] = &layout.warnings[..] else {
+            panic!("{:?}", layout.warnings);
+        };
+        assert!(of_pages.contains("entry 3 of the row") && of_pages.contains("only works for"));
+        assert!(of_panel.contains("entry 2 of the row") && of_panel.contains("no side"));
+        assert!(!layout.tree.has_panels_that_show_at_edges());
     }
 }

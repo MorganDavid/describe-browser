@@ -1076,6 +1076,7 @@ fn the_listed_shortcuts_work(cx: &mut TestAppContext) {
     for key in ours.union(&shipped) {
         let mut cx = cx.new_app();
         let (setup, cx) = open_test_config(&mut cx);
+        stop_motion(cx);
         // So that the next tab and the previous one are different.
         open_new_tabs(2, cx);
         press_listed_shortcut(key, &setup, cx);
@@ -1399,6 +1400,7 @@ fn the_list_opens_when_a_download_starts(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_opens_without_the_address_bar(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     press_keys("cmd-shift-b", cx);
     assert!(cx.debug_bounds("panel address-bar").is_none());
     send_file(&setup, "a.txt", cx);
@@ -1932,6 +1934,7 @@ fn only_what_changed_is_redrawn(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     let calls = setup.web.calls(tab).len();
     let (pages, list) = (bounds_of("pages", cx), bounds_of(TABS, cx));
@@ -1963,6 +1966,7 @@ fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
 fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
     const ADDRESS_BAR: &str = "panel address-bar";
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     let pages = bounds_of("pages", cx);
     // The second time, the field has the keyboard when the bar goes away.
@@ -1986,6 +1990,7 @@ const BLANK_PART: Point<Pixels> = point(px(160.), px(20.));
 #[gpui::test]
 fn drag_the_window_by_its_blank_parts(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     // What begins elsewhere doesn't move the window. GPUI's window for tests would panic.
     let address = bounds_of("panel address-bar", cx).center();
     let tab = point(px(60.), px(middle_of_row(0)));
@@ -2046,6 +2051,7 @@ const RUN_ACTIONS_PANEL: &str = "panel run-actions-panel";
 #[gpui::test]
 fn a_mod_runs_any_action(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     click_in(RUN_ACTIONS_PANEL, 155., 24., cx);
     assert!(is_floating_panel_open(cx));

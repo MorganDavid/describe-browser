@@ -106,6 +106,7 @@ fn a_view_hides_itself_and_another_brings_it_back(cx: &mut TestAppContext) {
         r#"await runAction("mine.showPanel"); return runAction("mine.showPanel");"#,
     );
     let (setup, cx) = open_mine(&mine, &[("view", "other", &other)], cx);
+    stop_motion(cx);
     for _ in 0..2 {
         // The view goes on running, so it hears that it worked.
         assert_eq!(click_mine(&setup, cx), ["got null"]);

@@ -71,6 +71,15 @@ pub(super) fn make_room(tree: &LayoutTree) -> HashMap<EntryIndex, Room> {
     rooms
 }
 
+/// For a panel that peeks over the corner, with its height if it is at the top. The same as
+/// when it is docked there.
+pub(super) fn make_room_while_peeking(height: Option<Pixels>) -> Room {
+    match height {
+        Some(height) if height <= HIGHEST_BAR => Room::AtTheLeft(CORNER.width),
+        _ => Room::OnlyForProblems(CORNER.width),
+    }
+}
+
 fn make_room_in(
     tree: &LayoutTree,
     entry: EntryIndex,
@@ -91,7 +100,7 @@ fn make_room_in(
                     let Some(&first) = visible.first() else {
                         return;
                     };
-                    let size = tree.entries[first].size;
+                    let size = tree.length_now(first);
                     // One that is alone gets the whole height, whatever its size.
                     let is_bar = visible.len() > 1
                         && size.is_some_and(|size| size <= HIGHEST_BAR)
@@ -108,7 +117,7 @@ fn make_room_in(
                         make_room_in(tree, child, covered, rooms);
                         // Only a narrow one leaves some of the buttons to the next. One
                         // without a size takes all that is left, which is more than enough.
-                        match tree.entries[child].size {
+                        match tree.length_now(child) {
                             Some(size) if size < covered => covered -= size,
                             _ => break,
                         }
