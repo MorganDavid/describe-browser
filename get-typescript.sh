@@ -1,0 +1,32 @@
+#!/bin/sh
+# Downloads the TypeScript checker that `change-browse check` uses, once, and
+# prints the folder it is in. Mods don't need it to run.
+set -eu
+cd "$(dirname "$0")"
+version=5.9.3
+# From https://registry.npmjs.org/typescript/5.9.3, so that nothing else can be
+# run by mistake. Change it together with the version.
+sha512=jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==
+
+folder="$PWD/target/typescript-$version"
+if [ ! -d "$folder" ]; then
+    mkdir -p target
+    work=$(mktemp -d "$PWD/target/typescript.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    curl --fail --silent --show-error --location --output "$work/package.tgz" \
+        "https://registry.npmjs.org/typescript/-/typescript-$version.tgz"
+    actual=$(openssl dgst -sha512 -binary "$work/package.tgz" | base64 | tr -d '\n')
+    if [ "$actual" != "$sha512" ]; then
+        echo "TypeScript $version isn't the file we expected, so it was thrown away" >&2
+        exit 1
+    fi
+    mkdir "$work/unpacked"
+    tar -xzf "$work/package.tgz" -C "$work/unpacked"
+    # Only the checker. The rest is for editors.
+    mkdir -p "$work/kept/lib"
+    cd "$work/unpacked/package"
+    cp package.json LICENSE.txt ThirdPartyNoticeText.txt "$work/kept/"
+    cp lib/tsc.js lib/_tsc.js lib/lib.*.d.ts lib/lib.d.ts "$work/kept/lib/"
+    mv "$work/kept" "$folder"
+fi
+echo "$folder"

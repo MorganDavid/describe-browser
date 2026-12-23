@@ -12,15 +12,19 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-/// Tells editors and agents how to check mods against the types beside it.
+/// Tells editors and `check` how to check mods against the types beside it.
+/// Plain JavaScript can't say what type `cx` is, so `noImplicitAny` would
+/// complain about every mod. `types` keeps out packages in folders above.
 const EDITOR_SETTINGS: &str = r#"{
   "compilerOptions": {
     "target": "ES2022",
     "module": "ES2022",
     "moduleResolution": "bundler",
     "lib": ["ES2022"],
+    "types": [],
     "checkJs": true,
     "strict": true,
+    "noImplicitAny": false,
     "strictNullChecks": false,
     "noEmit": true
   },
@@ -129,6 +133,11 @@ impl ModFinder {
 
     pub fn setup_folder(&self) -> &Path {
         &self.setup_folder
+    }
+
+    /// Where the checker for types is, if the app came with it.
+    pub fn typescript_folder(&self) -> PathBuf {
+        self.shipped_folder.join("typescript")
     }
 
     /// Every copy of `layout.json`, in the order to try them. You may have none.

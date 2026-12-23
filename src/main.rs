@@ -39,7 +39,11 @@ fn main() -> ExitCode {
         }
     };
     if let Some(command) = command {
-        return ExitCode::from(run_command(command, mod_finder.setup_folder()));
+        return ExitCode::from(run_command(
+            command,
+            mod_finder.setup_folder(),
+            &mod_finder.typescript_folder(),
+        ));
     }
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
         eprintln!("commands such as `errors` can't reach this browser: {error:#}");

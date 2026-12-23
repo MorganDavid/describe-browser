@@ -3,13 +3,18 @@
 //! browser, and hands it the questions. Neither knows the answers.
 
 mod local_socket;
+mod type_checker;
 
 pub use local_socket::{Answer, Question, Request, listen_for_questions};
 
 use anyhow::{Result, bail, ensure};
-use std::{ffi::OsString, path::PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
+use type_checker::{TypeCheck, check_types};
 
-const USAGE: &str = "usage: change-browse [errors] [--config <folder>]";
+const USAGE: &str = "usage: change-browse [errors | check] [--config <folder>]";
 
 /// Nothing is wrong.
 pub const ALL_IS_WELL: u8 = 0;
@@ -30,6 +35,8 @@ pub struct Arguments {
 pub enum Command {
     /// Prints what is wrong now.
     Errors,
+    /// Checks the types in your mods too.
+    Check,
 }
 
 pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Arguments> {
@@ -48,6 +55,7 @@ pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Re
     let command = match words.as_slice() {
         [] => None,
         [word] if word == "errors" => Some(Command::Errors),
+        [word] if word == "check" => Some(Command::Check),
         _ => bail!(USAGE),
     };
     Ok(Arguments {
@@ -56,24 +64,50 @@ pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Re
     })
 }
 
-/// Runs a command, prints its answer and returns the exit code.
-pub fn run_command(command: Command, setup_folder: &std::path::Path) -> u8 {
+/// Runs a command, prints its answer and returns the exit code. TypeScript is
+/// only needed to check types.
+pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Path) -> u8 {
+    let ask_for_errors = || local_socket::ask(setup_folder, &Request::Errors);
     match command {
-        Command::Errors => print_answer(local_socket::ask(setup_folder, &Request::Errors)),
+        Command::Errors => match ask_for_errors() {
+            Ok(answer) => {
+                println!("{}", answer.text);
+                answer.exit_code
+            }
+            Err(error) => {
+                eprintln!("{error:#}");
+                COULD_NOT_TELL
+            }
+        },
+        Command::Check => {
+            let types = check_types(setup_folder, typescript_folder);
+            let (text, exit_code) = combine_checks(types, ask_for_errors());
+            println!("{text}");
+            exit_code
+        }
     }
 }
 
-fn print_answer(answer: Result<Answer>) -> u8 {
-    match answer {
-        Ok(answer) => {
-            println!("{}", answer.text);
-            answer.exit_code
+/// If either half was skipped, nobody knows whether all is well.
+fn combine_checks(types: TypeCheck, in_browser: Result<Answer>) -> (String, u8) {
+    let (types, types_exit_code) = match types {
+        TypeCheck::Mistakes(mistakes) if mistakes.is_empty() => {
+            ("Types: no errors in your mods.".into(), ALL_IS_WELL)
         }
-        Err(error) => {
-            eprintln!("{error:#}");
-            COULD_NOT_TELL
-        }
-    }
+        TypeCheck::Mistakes(mistakes) => (
+            format!("Types: errors in your mods.\n{}", mistakes.join("\n")),
+            SOMETHING_IS_WRONG,
+        ),
+        TypeCheck::Skipped(reason) => (format!("Types: NOT CHECKED: {reason}."), COULD_NOT_TELL),
+    };
+    let (in_browser, browser_exit_code) = match in_browser {
+        Ok(answer) => (answer.text, answer.exit_code),
+        Err(error) => (format!("NOT CHECKED: {error:#}."), COULD_NOT_TELL),
+    };
+    (
+        format!("{types}\n\nIn the browser: {in_browser}"),
+        types_exit_code.max(browser_exit_code),
+    )
 }
 
 #[cfg(test)]
@@ -91,6 +125,7 @@ mod tests {
             assert_eq!(arguments.command, Some(Command::Errors));
             assert_eq!(arguments.setup_folder, Some("a/b".into()));
         }
+        assert_eq!(understand("check").unwrap().command, Some(Command::Check));
         let nothing = Arguments {
             command: None,
             setup_folder: None,
@@ -99,5 +134,31 @@ mod tests {
         for wrong in ["error", "errors now", "--config", "--config a --config b"] {
             assert!(understand(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_check_that_was_skipped_never_looks_like_success() {
+        let answer = |exit_code| {
+            let text = "the answer".into();
+            Ok(Answer { text, exit_code })
+        };
+        let no_mistakes = || TypeCheck::Mistakes(Vec::new());
+        let mistake = || TypeCheck::Mistakes(vec!["a mistake".into()]);
+        let skipped = || TypeCheck::Skipped("no Node".into());
+        assert_eq!(combine_checks(no_mistakes(), answer(0)).1, ALL_IS_WELL);
+        assert_eq!(combine_checks(mistake(), answer(0)).1, SOMETHING_IS_WRONG);
+        assert_eq!(
+            combine_checks(no_mistakes(), answer(1)).1,
+            SOMETHING_IS_WRONG
+        );
+
+        // What could be checked is still there.
+        let (text, exit_code) = combine_checks(skipped(), answer(1));
+        assert_eq!(exit_code, COULD_NOT_TELL);
+        assert!(text.contains("NOT CHECKED: no Node") && text.contains("the answer"));
+        let not_running = Err(anyhow::anyhow!("not running"));
+        let (text, exit_code) = combine_checks(mistake(), not_running);
+        assert_eq!(exit_code, COULD_NOT_TELL);
+        assert!(text.contains("a mistake") && text.contains("NOT CHECKED: not running"));
     }
 }
