@@ -3,21 +3,21 @@
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
-use crate::{browser::WebsiteData, temporary_folder::TemporaryFolder};
+use crate::{browser::WebsiteData, tabs::TabId, temporary_folder::TemporaryFolder};
 use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
 
 pub(super) const SEARCH_BOX: &str = "panel floating search-box";
 
-/// With a page in the first tab, because a new browser has only a blank tab with the search box over it.
+/// With a page in the first tab, because a new browser has no tab, only the search box.
 pub(super) fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
-    let (setup, cx) = open_vertical_tabs_without_page(cx);
-    load_page_in_blank_first_tab(cx);
+    let (setup, cx) = open_vertical_tabs_without_tabs(cx);
+    open_first_tab_from_search_box(cx);
     (setup, cx)
 }
 
-pub(super) fn open_vertical_tabs_without_page(
+pub(super) fn open_vertical_tabs_without_tabs(
     cx: &mut TestAppContext,
 ) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
@@ -25,10 +25,31 @@ pub(super) fn open_vertical_tabs_without_page(
     open_in(folder, cx)
 }
 
-/// What you type in the search box of `mod://new-tab` loads in that tab.
-pub(super) fn load_page_in_blank_first_tab(cx: &mut VisualTestContext) {
+pub(super) fn open_first_tab_from_search_box(cx: &mut VisualTestContext) {
     cx.simulate_input("start.example");
     press_keys("enter", cx);
+}
+
+/// Cmd+T, and New Tab, ask what to open.
+fn open_tab_from_search_box(address: &str, cx: &mut VisualTestContext) {
+    press_keys("cmd-t", cx);
+    cx.simulate_input(address);
+    press_keys("enter", cx);
+}
+
+/// The first tab has a page about apples, and had another one before. A newer tab is on screen.
+fn visit_two_pages_about_apples_in_vertical_tabs(
+    setup: &Setup,
+    cx: &mut VisualTestContext,
+) -> TabId {
+    let tab = setup.web.open_tabs()[0];
+    for url in [VISITED_PAGE, "https://apple.example/open"] {
+        setup.web.set_url(tab, url, cx);
+        setup.web.reach(tab, url, cx);
+    }
+    open_tab_from_search_box("other.example", cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(tab));
+    tab
 }
 
 #[gpui::test]
@@ -96,7 +117,7 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
-    let tab = visit_two_pages_about_apples(&setup, cx);
+    let tab = visit_two_pages_about_apples_in_vertical_tabs(&setup, cx);
     let search = |text: &str, keys: &str, cx: &mut VisualTestContext| {
         press_keys("cmd-t", cx);
         cx.simulate_input(text);
@@ -106,27 +127,30 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
     // What was typed comes first, then the open tab.
     search("apple", "down enter", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tab));
-    // The blank tab of the menu item “New Tab” has no page yet.
-    assert_eq!(setup.web.open_tabs().len(), 1);
+    assert_eq!(setup.web.open_tabs().len(), 2);
     // The tab on screen isn't offered, so now the visited page is next, and also the last one.
     for keys in ["down enter", "up enter"] {
         search("apple", keys, cx);
-        assert_eq!(setup.web.open_tabs().len(), 2);
+        assert_eq!(setup.web.open_tabs().len(), 3);
         let loaded = address_of_newest_tab(&setup);
         assert_eq!(loaded, format!("load {VISITED_PAGE}"));
         press_keys("cmd-w", cx);
         assert_eq!(setup.find_shown_tab(cx), Some(tab));
     }
-    // From another tab, the page of the open tab is below it, to open without switching. In the
-    // blank tab, it opens there.
-    open_new_tabs(1, cx);
+    // From another tab, the page of the open tab is below it, to open without switching.
+    open_tab_from_search_box("third.example", cx);
+    let before = setup.web.open_tabs().len();
     search("apple", "down down enter", cx);
-    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(setup.web.open_tabs().len(), before + 1);
     let loaded = address_of_newest_tab(&setup);
     assert_eq!(loaded, "load https://apple.example/open");
-    // Without any text, the tab that was on screen before is first.
-    search("", "enter", cx);
+    press_keys("cmd-w", cx);
+    press_keys("cmd-w", cx);
     assert_eq!(setup.find_shown_tab(cx), Some(tab));
+    // Without any text, the tab that was on screen before is first.
+    let before = newest_tab(&setup);
+    search("", "enter", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(before));
     search("apple", "enter", cx);
     let loaded = address_of_newest_tab(&setup);
     assert_eq!(loaded, "load https://duckduckgo.com/?q=apple");
@@ -137,9 +161,7 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
 fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppContext) {
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
     let (setup, cx) = open_vertical_tabs(cx);
-    visit_two_pages_about_apples(&setup, cx);
-    // Closes the search box over the blank tab.
-    press_keys("escape", cx);
+    visit_two_pages_about_apples_in_vertical_tabs(&setup, cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_none());
     press_keys("cmd-y", cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_some());
@@ -166,9 +188,7 @@ fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppConte
 fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppContext) {
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
     let (setup, cx) = open_vertical_tabs(cx);
-    visit_two_pages_about_apples(&setup, cx);
-    // Closes the search box over the blank tab.
-    press_keys("escape", cx);
+    visit_two_pages_about_apples_in_vertical_tabs(&setup, cx);
     press_keys("cmd-y", cx);
     let pages = bounds_of("pages", cx);
     let half_width = (f32::from(pages.size.width) - 48.).min(820.) / 2.;

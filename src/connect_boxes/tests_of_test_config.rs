@@ -637,14 +637,13 @@ fn make_a_new_config_from_a_template(cx: &mut TestAppContext) {
     assert!(read_configs_in_menu(cx).contains(&("My config".into(), true)));
 }
 
-/// In vertical-tabs, with the search box over it, also at the start.
+/// In vertical-tabs, the window is empty behind the search box, also at the start.
 #[gpui::test]
-fn a_blank_tab_follows_the_last_tab(cx: &mut TestAppContext) {
-    let (setup, cx) = open_vertical_tabs_without_page(cx);
+fn the_search_box_follows_the_last_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs_without_tabs(cx);
     assert!(cx.debug_bounds(SEARCH_BOX).is_some());
     assert!(setup.web.open_tabs().is_empty());
-    // It loads there, and no other tab opens.
-    load_page_in_blank_first_tab(cx);
+    open_first_tab_from_search_box(cx);
     assert!(!is_floating_panel_open(cx));
     let tab = setup.web.open_tabs()[0];
     assert_eq!(setup.web.open_tabs(), [tab]);
@@ -652,25 +651,16 @@ fn a_blank_tab_follows_the_last_tab(cx: &mut TestAppContext) {
         setup.web.calls(tab).last().unwrap(),
         "load https://start.example"
     );
-    setup.web.set_url(tab, "https://start.example/", cx);
-    setup.web.reach(tab, "https://start.example/", cx);
-    // After the last tab, there is a blank one again.
+    // After the last tab, Escape leaves the window empty.
     press_keys("cmd-w", cx);
     assert!(setup.web.open_tabs().is_empty());
     assert!(cx.debug_bounds(SEARCH_BOX).is_some());
-    // A visited page loads in it too, and Escape leaves it blank.
-    cx.simulate_input("start");
-    press_keys("down enter", cx);
-    let tab = setup.web.open_tabs()[0];
-    assert_eq!(setup.web.open_tabs(), [tab]);
-    assert_eq!(
-        setup.web.calls(tab).last().unwrap(),
-        "load https://start.example/"
-    );
-    press_keys("cmd-w", cx);
     press_keys("escape", cx);
     assert!(!is_floating_panel_open(cx));
     assert!(setup.web.open_tabs().is_empty());
+    // The menu item “New Tab” asks what to open too.
+    choose_menu_item("Tabs", "New Tab", cx);
+    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

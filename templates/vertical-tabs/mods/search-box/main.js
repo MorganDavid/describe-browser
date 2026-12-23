@@ -3,11 +3,9 @@
 // this mod decides how they look. Up and Down choose a row, and Enter opens it.
 
 import { View, div, svg } from "gpui-kit";
-import { runAction } from "core/actions";
 import { h_flex, v_flex } from "gpui-base";
 import { SearchSuggestions } from "core/component-library";
 import { closeFloatingPanel } from "core/panel";
-import { getShownTab, navigateTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { SiteIcon, TextField, TextFieldState } from "core/ui";
 
@@ -16,8 +14,6 @@ const MOST_ROWS = 8;
 /** Each has two rows. So that there is room for your history too. */
 const MOST_TABS = 3;
 const ROW_HEIGHT = 44;
-/** The blank page of the mod `new-tab`. What you choose over it opens in its place. */
-const NEW_TAB_URL = "mod://new-tab";
 
 export default class SearchBox extends View {
   init() {
@@ -108,25 +104,15 @@ export default class SearchBox extends View {
   openChosen(cx) {
     const text = this.field.value().trim();
     // Not from `rows`, which may be from before the last letter.
-    if (text !== "" && this.chosen === 0) return this.closeAfter(() => this.openTypedText(text), cx);
+    if (text !== "" && this.chosen === 0) {
+      return this.closeAfter(() => this.searchSuggestions.openTypedText(text), cx);
+    }
     const row = this.rows[Math.min(this.chosen, this.rows.length - 1)];
     if (row) this.open(row, cx);
   }
 
   open(row, cx) {
-    this.closeAfter(() => {
-      if (row.type === "typed") return this.openTypedText(row.title);
-      const blankTab = findShownNewTab();
-      if (blankTab && row.type !== "tab") return void navigateTab(blankTab.id, row.url);
-      return this.searchSuggestions.openRow(row);
-    }, cx);
-  }
-
-  /** In the blank new tab on screen, or else in a new tab. */
-  async openTypedText(text) {
-    const blankTab = findShownNewTab();
-    if (!blankTab) return this.searchSuggestions.openTypedText(text);
-    await runAction("tab-opener.openTypedText", { text, tabId: blankTab.id });
+    this.closeAfter(() => this.searchSuggestions.openRow(row), cx);
   }
 
   /** Stays open if it fails, and says why. */
@@ -141,9 +127,4 @@ export default class SearchBox extends View {
       }
     });
   }
-}
-
-function findShownNewTab() {
-  const tab = getShownTab();
-  return tab?.url === NEW_TAB_URL ? tab : null;
 }
