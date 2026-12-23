@@ -2,9 +2,11 @@
 // bar. To change the start page or the search engine, copy this folder to
 // `configs/<the config in use>/mods/tab-opener/` in your setup folder, and edit the addresses below.
 
+import { runAction } from "core/actions";
 import { getOpenTabs, navigateTab, openTab, showTab } from "core/tabs";
 
-const START_URL = "https://duckduckgo.com/";
+/** A blank page with the search box over it: the mod `new-tab`. */
+const START_URL = "mod://new-tab";
 /** What you search for replaces `WORDS`. */
 const SEARCH_URL = "https://duckduckgo.com/?q=WORDS";
 
@@ -27,8 +29,13 @@ const dataMod = {
   },
 
   actions: {
-    openNewTab() {
-      openTab(START_URL);
+    /** There is never more than one: if one is open, you go there. */
+    async openNewTab() {
+      const open = getOpenTabs().find((tab) => tab.url === START_URL);
+      if (!open) return void openTab(START_URL);
+      showTab(open.id);
+      // The mod `new-tab` opens it only once, when its tab is first on screen.
+      await runAction("search-box.openFloatingPanel");
     },
 
     /**
@@ -47,13 +54,17 @@ const dataMod = {
   },
 
   events: {
-    "browser.onStart"() {
-      if (getOpenTabs().length === 0) openTab(START_URL);
-    },
+    "browser.onStart": openStartPageWithoutTabs,
+    /** Otherwise the window would be empty. */
+    "tab.onClose": openStartPageWithoutTabs,
   },
 };
 
 export default dataMod;
+
+function openStartPageWithoutTabs() {
+  if (getOpenTabs().length === 0) openTab(START_URL);
+}
 
 /**
  * The complete address for typed text, or `null` if there is nothing to open.
