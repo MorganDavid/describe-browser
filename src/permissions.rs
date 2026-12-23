@@ -11,8 +11,6 @@ use std::{
 };
 
 const FILE_NAME: &str = "permissions.json";
-/// Folders in your home folder that hold what every app knows about you.
-const NEVER_ALLOWED_FOLDERS: [&str; 2] = ["Library", ".ssh"];
 
 /// One thing that a mod can't do unless you allow it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -97,18 +95,29 @@ fn understand_folder(folder: &str, home_folder: &Path) -> Result<PathBuf> {
     );
     // Removes a slash at the end and the like, so that each folder has one name.
     let path: PathBuf = path.components().collect();
-    ensure!(
-        !home_folder.starts_with(&path),
-        "a mod can't get your whole home folder. Choose a folder in it"
-    );
-    if let Ok(inside) = path.strip_prefix(home_folder) {
-        let first = inside.components().next();
-        let is_private = NEVER_ALLOWED_FOLDERS
-            .iter()
-            .any(|name| first.is_some_and(|first| first.as_os_str().eq_ignore_ascii_case(name)));
-        ensure!(!is_private, "a mod can't get this folder");
+    refuse_private_folder(&path, home_folder)?;
+    // Also where it really is: it may be a link, or have other capitals.
+    if let (Ok(path), Ok(home_folder)) = (path.canonicalize(), home_folder.canonicalize()) {
+        refuse_private_folder(&path, &home_folder)?;
     }
     Ok(path)
+}
+
+fn refuse_private_folder(path: &Path, home_folder: &Path) -> Result<()> {
+    ensure!(
+        !home_folder.starts_with(path),
+        "a mod can't get your whole home folder. Choose a folder in it"
+    );
+    let first = path.strip_prefix(home_folder).ok();
+    let first = first.and_then(|inside| inside.components().next());
+    let first = first.map(|name| name.as_os_str().to_string_lossy().to_lowercase());
+    // What apps know about you, and hidden folders, which often hold keys.
+    let is_private = first.is_some_and(|name| name == "library" || name.starts_with('.'));
+    ensure!(
+        !is_private,
+        "a mod can't get this folder, because apps keep settings and passwords there"
+    );
+    Ok(())
 }
 
 /// What a mod still waits for.
@@ -335,11 +344,25 @@ mod tests {
             "files:~/Library/Cookies",
             "files:~/library",
             "files:~/.ssh",
+            "files:~/.aws/keys",
             "clipboard",
             "camera",
         ] {
             assert!(understand(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_link_to_a_private_folder_is_refused() {
+        let home = TemporaryFolder::new();
+        home.write(".ssh/key", "secret");
+        home.write("Real Notes/a", "b");
+        for (link, to) in [("Keys", ".ssh"), ("Notes", "Real Notes")] {
+            let (link, to) = (home.path().join(link), home.path().join(to));
+            std::os::unix::fs::symlink(to, link).unwrap();
+        }
+        assert!(Permission::understand("files:~/Keys", home.path()).is_err());
+        assert!(Permission::understand("files:~/Notes", home.path()).is_ok());
     }
 
     #[gpui::test]

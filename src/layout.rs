@@ -4,8 +4,10 @@
 //! It also has the shortcuts, until mods can have those. See docs/12-hooks-plan.md.
 
 mod layout_file;
+mod requests_for_panels;
 
 pub use layout_file::{ChosenLayout, Panel, choose_layout};
+pub use requests_for_panels::PanelFacts;
 
 use crate::{
     browser::{self, Browser},
@@ -22,6 +24,7 @@ use gpui::{
     SharedString, Window, actions, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, LayoutTree, Shows};
+use requests_for_panels::NextKeyboardOwner;
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -82,6 +85,7 @@ pub struct WindowLayout {
     /// How long each entry was when it was last drawn.
     drawn_lengths: Rc<RefCell<HashMap<EntryIndex, Pixels>>>,
     line_drag: Option<LineDrag>,
+    next_keyboard_owner: Option<NextKeyboardOwner>,
 }
 
 /// The line between two entries that are beside or above each other.
@@ -126,6 +130,7 @@ impl WindowLayout {
             mod_views: HashMap::new(),
             drawn_lengths: Rc::default(),
             line_drag: None,
+            next_keyboard_owner: None,
         };
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
         // shortcuts wouldn't work in a window without tabs.
@@ -169,8 +174,8 @@ impl WindowLayout {
         self.mod_views
             .retain(|id, _| tree.panels().any(|panel| panel.id == *id));
         self.drawn_lengths.borrow_mut().clear();
-        self.line_drag = None;
-        cx.notify();
+        self.next_keyboard_owner = None;
+        self.tell_that_panels_changed(cx);
     }
 
     fn open_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -251,6 +256,7 @@ impl WindowLayout {
         if let Some(LineDrag { line, moved_by, .. }) = self.line_drag.take() {
             if moved_by != px(0.) {
                 self.resize_beside_line(&line, moved_by);
+                self.tell_that_panels_changed(cx);
             }
             cx.notify();
         }
@@ -305,7 +311,8 @@ impl WindowLayout {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
             }
-            Shows::Mod(panel) => div()
+            Shows::Mod(panel) => self
+                .render_panel_that_may_get_keyboard(panel, cx)
                 .size_full()
                 .flex()
                 .flex_col()
@@ -321,6 +328,48 @@ impl WindowLayout {
                 .into_any_element(),
             Shows::Pages => self.render_pages(cx).into_any_element(),
         }
+    }
+
+    fn render_panel_that_may_get_keyboard(&self, panel: &Panel, cx: &mut Context<Self>) -> Div {
+        let next = self.next_keyboard_owner.as_ref();
+        match next.filter(|next| next.panel_id == panel.id) {
+            // Not always, or a click on a tab would take the keyboard from the page.
+            Some(next) => div()
+                .track_focus(&next.focus)
+                .child(self.render_handing_over_keyboard(next, cx)),
+            None => div(),
+        }
+    }
+
+    /// In the middle, a little below the top, over pages too.
+    fn render_floating_panels(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let floating = self.tree.floating_on_screen().into_iter();
+        let render = |(index, size): (EntryIndex, gpui::Size<Pixels>)| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .justify_center()
+                .items_start()
+                .pt(relative(0.1))
+                .child(
+                    div()
+                        .w(size.width)
+                        .h(size.height)
+                        .max_w(relative(0.9))
+                        .max_h(relative(0.8))
+                        .overflow_hidden()
+                        .occlude()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(rgb(0xd4d4d8))
+                        .shadow_lg()
+                        .child(self.render_entry(index, cx)),
+                )
+        };
+        floating.map(render).collect()
     }
 
     fn render_split(
@@ -576,6 +625,7 @@ fn resize_cursor(axis: Axis) -> CursorStyle {
 impl Render for WindowLayout {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entry = self.render_entry(self.tree.root, cx);
+        let floating = self.render_floating_panels(cx);
         let drag_listeners = self.render_drag_listeners(cx);
         let problems = self.problems.read(cx);
         let notice = problems.notice().map(str::to_string);
@@ -631,7 +681,15 @@ impl Render for WindowLayout {
             .children(self.render_problems(&About::Storage, "storage-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
-            .child(div().flex_1().min_h_0().w_full().child(entry))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(entry)
+                    .children(floating),
+            )
             .child(drag_listeners)
     }
 }

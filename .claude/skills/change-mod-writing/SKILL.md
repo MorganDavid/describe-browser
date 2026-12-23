@@ -92,7 +92,7 @@ init(props, cx) {
 | Move, resize, hide or add a panel | `layout.json` |
 | Change what is inside a panel | The mod |
 
-A mod can't choose its own panel. Never set a panel's position or width in its code.
+A mod can't choose where its panel is. It can [show, hide and resize](#panels-corepanels) panels that are in `layout.json`.
 
 ## The layout
 
@@ -118,6 +118,7 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
   ] }
   ```
 
+- `"floating": { "width": 560, "height": 360 }` on a `mod` draws it over the page instead of beside it. With `"hidden": true` it waits until a mod shows it.
 - To use one mod twice, give one of them an `id`.
 - The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
@@ -249,6 +250,46 @@ A tab is `{ id, title, url, live, openedAt, lastViewedAt, openerId }`.
 - Tabs come in the order they were opened.
 - Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
 - An `id` that has gone does nothing. Text that was never an ID, such as a position in the list, is an error.
+
+## Panels: `core/panels`
+
+| Function | Use it |
+|---|---|
+| `getPanels()` | Anywhere. Each is `{ id, mod, isShown, isFloating, size }`. The `id` is the mod's name, unless `layout.json` says otherwise. |
+| `showPanel(id, options)` | In clicks and other events. `{ focus: true }` puts the cursor in its first text field. |
+| `hidePanel(id)` | In clicks and other events. The mod keeps running, with its state. |
+| `resizePanel(id, size)` | In clicks and other events. Pixels along its row or column. |
+
+They last until the browser quits or `layout.json` is saved. `examples/what-mods-can-ask-for` in this repository has a command palette that floats over the page.
+
+## The page: `core/page`
+
+| Function | Use it |
+|---|---|
+| `await findInPage(tabId, text, options)` | In clicks and other events. Shows the next match, and says whether there is one. Options: `backwards`, `caseSensitive`. |
+| `setPageZoom(tabId, zoom)` | In clicks and other events. From 0.25 to 5, and 1 is normal. `tab.zoom` says what it is now. |
+
+Mods can't read or change what is in a page.
+
+## More than the browser itself
+
+Websites, files, the clipboard and notifications need the user's permission. Say what the mod needs in its `mod.json`, and nothing more:
+
+```json
+{ "type": "data", "entry": "main.js", "core": "1",
+  "needs": ["network:api.github.com", "files:~/Documents/Notes", "notifications"] }
+```
+
+| `needs` | Then this works |
+|---|---|
+| `network:<host>` | `await fetch("https://<host>/…", { method, headers, body })`, as in a browser, without its cookies. Only exactly this host. It may take 30 seconds, and a data mod 10 |
+| `files:<folder>` | `import { readFile, writeFile, readdir, mkdir, unlink } from "fs/promises"`, inside this folder. Use full paths: `process.env.HOME` is the home folder. Never the setup folder |
+| `clipboard:read`, `clipboard:write` | `readClipboard()` and `writeClipboard(text)` from `core/clipboard` |
+| `notifications` | `await showNotification({ title, text })` from `core/notifications` |
+
+- **The window asks the user, and only they can allow it.** Until then the mod runs, and these fail with an error. Show that error, and tell the user to click **Allow**. `config-problems` lists what is waiting.
+- The user is asked again if the mod needs more than before.
+- A token or password never goes in a mod's code, because people share those. Ask the user to put it in a file in a folder that the mod may read.
 
 ## Data mods
 

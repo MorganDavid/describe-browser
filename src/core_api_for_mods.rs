@@ -5,6 +5,7 @@
 mod core_data;
 mod core_mac;
 mod core_page;
+mod core_panels;
 mod decisions;
 mod events;
 
@@ -12,6 +13,7 @@ use crate::{
     browser::{Browser, BrowserEvent, NewTab},
     causes::{Cause, Chain},
     data_mods::DataMods,
+    layout::WindowLayout,
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
     notifications::NotificationCenter,
@@ -26,6 +28,7 @@ use core_data::{
 };
 use core_mac::{make_core_clipboard, make_core_notifications};
 use core_page::make_core_page;
+use core_panels::make_core_panels;
 use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
@@ -108,9 +111,10 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   export function reloadTab(id: string): void;
 "#;
 
-/// The functions for mods in `window`. They all act on these three.
+/// The functions for mods in `window`. They all act on these.
 pub fn core_api_for_mods(
     browser: &Entity<Browser>,
+    layout: &Entity<WindowLayout>,
     data_mods: &Entity<DataMods>,
     storage: Storage,
     notification_center: Rc<dyn NotificationCenter>,
@@ -118,9 +122,11 @@ pub fn core_api_for_mods(
 ) -> CoreApi {
     let make_caller = {
         let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
+        let layout = layout.downgrade();
         Rc::new(move |calling_mod| Caller {
             calling_mod,
             browser: browser.clone(),
+            layout: layout.clone(),
             data_mods: data_mods.clone(),
             storage: storage.clone(),
             window,
@@ -132,6 +138,7 @@ pub fn core_api_for_mods(
             make_core_clipboard(caller),
             make_core_notifications(caller, &notification_center),
             make_core_page(caller),
+            make_core_panels(caller),
             make_core_tabs(caller.clone()),
         ]
     });
@@ -302,6 +309,7 @@ enum OnlyReads {
 struct Caller {
     calling_mod: CallingMod,
     browser: WeakEntity<Browser>,
+    layout: WeakEntity<WindowLayout>,
     data_mods: WeakEntity<DataMods>,
     storage: Storage,
     window: AnyWindowHandle,
@@ -312,9 +320,17 @@ struct Caller {
 
 impl Caller {
     fn read_tabs(&self, read: impl FnOnce(&TabStore) -> HostValue) -> HostResult {
+        self.read_facts(&self.browser, |browser| read(browser.read_tab_store()))
+    }
+
+    /// For what changes while the browser runs, so that queries that read it run again.
+    fn read_facts<Owner: 'static>(
+        &self,
+        owner: &WeakEntity<Owner>,
+        read: impl FnOnce(&Owner) -> HostValue,
+    ) -> HostResult {
         with_app(|cx| {
-            let browser = self
-                .browser
+            let owner = owner
                 .upgrade()
                 .ok_or_else(|| HostError::new("the browser is closing"))?;
             if self.calling_mod.kind == ModKind::Data {
@@ -324,7 +340,7 @@ impl Caller {
                 };
                 self.data_mods.update(cx, note).ok();
             }
-            Ok(read(browser.read(cx).read_tab_store()))
+            Ok(read(owner.read(cx)))
         })
     }
 
@@ -380,27 +396,32 @@ impl Caller {
         Ok(Cause::data_mod(id, chain))
     }
 
-    /// Asks the browser for a change. It runs just after the click or event,
-    /// because it needs the window, which is in use until then.
+    /// Asks the browser for a change.
     fn request(
         &self,
         function: &'static str,
         act: impl FnOnce(&mut Browser, Cause, &mut Window, &mut Context<Browser>) -> Result<()>
         + 'static,
     ) -> HostResult {
+        self.request_from(function, &self.browser, act)
+    }
+
+    /// Asks for a change. It runs just after the click or event, because it needs the
+    /// window, which is in use until then.
+    fn request_from<Owner: 'static>(
+        &self,
+        function: &'static str,
+        owner: &WeakEntity<Owner>,
+        act: impl FnOnce(&mut Owner, Cause, &mut Window, &mut Context<Owner>) -> Result<()> + 'static,
+    ) -> HostResult {
         self.refuse_while_only_reading(function)?;
         let cause = self.find_cause(function)?;
-        let Self {
-            calling_mod,
-            browser,
-            window,
-            ..
-        } = self.clone();
+        let (calling_mod, window, owner) = (self.calling_mod.clone(), self.window, owner.clone());
         with_app(|cx| {
             cx.defer(move |cx| {
                 // Either may have gone, if the window is closing.
                 let result = window.update(cx, |_, window, cx| {
-                    browser.update(cx, |browser, cx| act(browser, cause, window, cx))
+                    owner.update(cx, |owner, cx| act(owner, cause, window, cx))
                 });
                 if let Ok(Ok(Err(error))) = result {
                     calling_mod.report_failure(format!("{function}() failed: {error:#}"));
