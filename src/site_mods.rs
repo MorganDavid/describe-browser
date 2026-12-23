@@ -7,7 +7,6 @@
 mod block_rules;
 mod copy_of_site_mod;
 mod errors_of_site_mods;
-mod sites;
 mod sites_to_leave_alone;
 mod what_is_allowed;
 

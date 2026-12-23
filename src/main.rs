@@ -28,6 +28,7 @@ mod restart;
 mod shortcuts;
 mod site_icons;
 mod site_mods;
+mod site_patterns;
 mod storage;
 mod styled_components_for_mods;
 mod tab_saver;

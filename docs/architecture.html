@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black box architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Thirty-three black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Thirty-four black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
 --field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
@@ -56,7 +56,7 @@ li span{display:block;color:var(--muted);font-size:15px}
 <body>
 
 <section class="band field">
-  <h1>Thirty-three black boxes, one loop</h1>
+  <h1>Thirty-four black boxes, one loop</h1>
   <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
   <div class="bar" id="flows"></div>
   <div class="bar">
@@ -65,7 +65,7 @@ li span{display:block;color:var(--muted);font-size:15px}
     <p id="step" aria-live="polite"></p>
   </div>
   <div class="scroll">
-    <svg viewBox="-175 -170 1385 2250" role="group" aria-label="Thirty-three boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads themes, mods and the layout from the mod finder. The theme gives colours to the layout, the core API and the styled components, which mods use. Errors go to the problem list, which the layout and the commands for agents read. Site mods are checked by a box of their own, which tells the web engine what to run in pages. Keys go to the shortcuts box, which asks the actions box to run something in the browser, a data mod or a view mod. The menu bar box asks it for the same. The installed mods box keeps the title of every mod, for the layout and the core API. The site icons box hears from the web engine which icons a page names, keeps them in the storage box, and tells the styled components what to draw. The page questions box hears from the web engine what a website asks, and asks you. The downloads box hears from the web engine that a file is coming. It asks data mods, or you, where it goes, and the core API shows its progress to view mods. The logging box keeps what the browser says, and tells the problem list when it crashed last time. The terminals box starts a shell for each terminal in the layout, which draws it, and the actions box gives it the keyboard. The permissions box says whether the user has allowed terminals, which only the button of a terminal and the menu bar can change.">
+    <svg viewBox="-175 -170 1385 2380" role="group" aria-label="Thirty-four boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads themes, mods and the layout from the mod finder. The theme gives colours to the layout, the core API and the styled components, which mods use. Errors go to the problem list, which the layout and the commands for agents read. Site mods are checked by a box of their own, which tells the web engine what to run in pages. Keys go to the shortcuts box, which asks the actions box to run something in the browser, a data mod or a view mod. The menu bar box asks it for the same. The installed mods box keeps the title of every mod, for the layout and the core API. The site icons box hears from the web engine which icons a page names, keeps them in the storage box, and tells the styled components what to draw. The page questions box hears from the web engine what a website asks, and asks you. The downloads box hears from the web engine that a file is coming. It asks data mods, or you, where it goes, and the core API shows its progress to view mods. The logging box keeps what the browser says, and tells the problem list when it crashed last time. The terminals box starts a shell for each terminal in the layout, which draws it, and the actions box gives it the keyboard. The permissions box says whether the user has allowed terminals, which only the button of a terminal and the menu bar can change. The site patterns box understands patterns of sites, such as https://*.example.com/*, for site mods.">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
         <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
@@ -278,6 +278,11 @@ const boxes = {
     hides:'where the file is, writing it so that it is never half there and only you can read it, keeping what it doesn\'t know, and the AGENTS.md and CLAUDE.md beside it, which tell agents to leave the folder alone.', swap:'one that keeps permissions in the keychain.',
     ins:[['Permissions::open(data folder)','Once, from src/connect_boxes.rs. src/main.rs gives the data folder; tests give a folder of their own, with terminals allowed unless they are about this.'],['set_allows_terminals(yes or no)','Only for what the user chose in what the browser draws: Turn On Terminals in a terminal, and Describe → Allow Terminals. It applies at once; if the file can\'t be written, the error says it won\'t last.']],
     outs:[['allows_terminals()','For the terminals box and the menu bar. Only true allows them.'],['A notification when it changes','The terminals box then ends every shell, or starts them. The menu bar moves its tick.']]},
+  sitepatterns: {x:670,y:2080,name:'Site patterns',short:'Which sites a pattern names',file:'src/site_patterns.rs',
+    job:'Understands a pattern of sites, such as https://*.example.com/*, as web extensions write them, writes it back, and says whether an address matches. A value with no state, for every box that names sites.',
+    hides:'how patterns are written: schemes, * in the path, *. at the start of the host, ports left out, and which are wide, such as *.co.uk.', swap:'a crate that does the same.',
+    ins:[['SitePattern::understand(text)','From the site mods box, for each site in a manifest. The error says why, without the pattern.']],
+    outs:[['matches_address(address)','The scheme, then the host (*.example.com also matches example.com), then the path with its query, where * is any run of characters. Never for anything but http and https.'],['is_wide(), names_scheme(), names_host(), includes_subdomains()','What the pattern names, for rules about which ones are allowed.'],['write(), describe_for_web_engine()','As text, as it was understood, or as WebKit is told.']]},
   logging: {x:10,y:1950,name:'Logging',short:'Logs and crash reports',file:'src/logging.rs',
     job:'Keeps what the browser says, and what happened when it crashed, in ~/Library/Logs/describe-browser/, so that a user can attach them to an issue. It owns that folder.',
     hides:'the file names, turning browser.log over at 5 MB and keeping three, cutting each address down to its website, the pipe that copies the terminal into the log, and the panic hook. In a release build a panic then aborts, so macOS writes its own report too.', swap:'one that also sends reports, if the user agrees.',
@@ -389,6 +394,7 @@ const edges = {
   turnon:['terminals','permissions','M560 2026H670',615,2018,'middle','turn on'],
   allowmenu:['menubar','permissions','M890 1440H1150V1980H890',1145,1700,'end','allow or forbid'],
   tickmenu:['permissions','menubar','M890 2010H1160V1460H890',1155,1760,'end','tick'],
+  patterns:['sitepatterns','sitemods','M670 2110H610V1160H560',615,1270,'start','patterns'],
   terminalproblems:['terminals','problems','M340 2040H-150V230H10',200,2033,'middle','problems'],
   tabstounload:['deciding','browser','M890 1886H1194V610H890',1050,1880,'middle','tabs to unload'],
   event:['engine','browser','M862 750V626',871,733,'start','page events'],

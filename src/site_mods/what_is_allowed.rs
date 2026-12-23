@@ -1,7 +1,8 @@
 //! Decides what a site mod may do, from what its two files ask for. A mod gets only what
 //! both allow, and only what is known here. See plans/13-site-mods-plan.md#the-rules.
 
-use super::{block_rules::FileWithRules, sites::SitePattern};
+use super::block_rules::FileWithRules;
+use crate::site_patterns::SitePattern;
 use serde_json::{Map, Value};
 
 /// In `mod.json`: lets a mod ask for every site in its manifest. It isn't your approval,
