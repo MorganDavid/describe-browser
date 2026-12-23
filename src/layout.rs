@@ -552,6 +552,19 @@ impl WindowLayout {
         window.focus(&focus, cx);
     }
 
+    /// For a press in a docked panel. A text field, row or button prevents the default, because it
+    /// decides itself who has the keyboard.
+    fn stop_typing_after_press_on_blank_part(
+        &mut self,
+        _: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !window.default_prevented() && is_text_field_focused(window) {
+            self.focus_page(window, cx);
+        }
+    }
+
     fn start_dragging_line(&mut self, line: Line, pointer: Point<Pixels>, cx: &mut Context<Self>) {
         self.dock_what_still_slides_in();
         let sizes_at_start = line
@@ -634,6 +647,7 @@ impl WindowLayout {
             }
             Shows::Mod(panel) => self
                 .render_panel(panel, left_of_problems, cx)
+                .on_any_mouse_down(cx.listener(Self::stop_typing_after_press_on_blank_part))
                 .into_any_element(),
             Shows::Pages => self.render_pages_below_messages(cx).into_any_element(),
         };
@@ -654,12 +668,7 @@ impl WindowLayout {
     }
 
     /// A mod, and above it what is wrong with it, with this much room at the left.
-    fn render_panel(
-        &self,
-        panel: &Panel,
-        left_of_problems: Pixels,
-        cx: &App,
-    ) -> impl IntoElement + use<> {
+    fn render_panel(&self, panel: &Panel, left_of_problems: Pixels, cx: &App) -> Div {
         let problems = self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx);
         // GPUI repeats what it drew last until this view asks to be drawn again. It can only
         // do that for a view with a size that doesn't depend on what is in it.
@@ -2239,13 +2248,13 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_keyboard_keeps_a_panel_open_until_escape(cx: &mut TestAppContext) {
+    fn typing_keeps_a_panel_open_until_escape(cx: &mut TestAppContext) {
         let (view, cx) = open_moving(HIDDEN_PANEL_AND_PAGES, cx);
-        let focus = cx.update(|_, cx| cx.focus_handle());
-        let field = focus.clone();
+        let [focus, focus_of_button] = cx.update(|_, cx| [(); 2].map(|()| cx.focus_handle()));
+        let (field, button) = (focus.clone(), focus_of_button.clone());
         view.update(cx, |view, cx| {
             let panel = view.panels().next().unwrap().clone();
-            let with_field = cx.new(|_| HasField(field));
+            let with_field = cx.new(|_| HasFieldAndButton { field, button });
             view.replace_view(&panel, with_field.into(), cx);
         });
         hover(AT_LEFT_EDGE, cx);
@@ -2272,13 +2281,27 @@ mod tests {
         assert!(page_is_focused(&view, cx));
         wait(160, cx);
         assert!(cx.debug_bounds(PEEKING).is_none());
+
+        // You can't type in a button, so that doesn't hold it.
+        hover(AT_LEFT_EDGE, cx);
+        wait(200, cx);
+        cx.update(|window, cx| window.focus(&focus_of_button, cx));
+        cx.run_until_parked();
+        hover(ON_PAGE, cx);
+        wait(480, cx);
+        assert!(cx.debug_bounds(PEEKING).is_none());
     }
 
-    struct HasField(FocusHandle);
+    struct HasFieldAndButton {
+        field: FocusHandle,
+        button: FocusHandle,
+    }
 
-    impl Render for HasField {
+    impl Render for HasFieldAndButton {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(div().size_4().track_focus(&self.0))
+            let field = div().size_4().key_context("Input").track_focus(&self.field);
+            let button = div().size_4().track_focus(&self.button);
+            div().size_full().child(field).child(button)
         }
     }
 

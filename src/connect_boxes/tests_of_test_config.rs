@@ -8,6 +8,7 @@ use crate::{
     fake_web_engine::make_icon_file,
     page_questions::{Asks, Devices, PageQuestion, WaitingAnswer},
     site_icons::{PageIconEvent, SiteIconNow, look_up_icon},
+    styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
@@ -2001,13 +2002,26 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
     let reload = point(list.right() + px(30.), row.y + px(41.));
     click(reload, cx);
     assert_eq!(setup.web.calls(first).last().unwrap(), "reload");
-    // The menu gives the keyboard back to the row, and a click on the page takes it from there.
-    click(pages.center(), cx);
-    watch_for(176, cx);
-    assert!(cx.debug_bounds(TABS).is_none());
+    // The menu gives the keyboard back to the row, and that doesn't hold the panel.
+    for closes_menu_with_escape in [false, true] {
+        if closes_menu_with_escape {
+            hover(3., cx);
+            watch_for(224, cx);
+            right_click(row, cx);
+            watch_for(32, cx);
+            hover(700., cx);
+            watch_for(1000, cx);
+            assert_eq!(bounds_of(TABS, cx), list);
+            press_keys("escape", cx);
+        }
+        hover(700., cx);
+        watch_for(256, cx);
+        assert_eq!(bounds_of(TABS, cx), list);
+        watch_for(256, cx);
+        assert!(cx.debug_bounds(TABS).is_none());
+    }
     hover(3., cx);
     watch_for(224, cx);
-    assert_eq!(bounds_of(TABS, cx), list);
 
     hover(700., cx);
     watch_for(256, cx);
@@ -2024,6 +2038,87 @@ fn a_hidden_list_of_tabs_slides_in_over_the_page(cx: &mut TestAppContext) {
     hover(700., cx);
     watch_for(1000, cx);
     assert_eq!(bounds_of(TABS, cx), list);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_context_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.web.open_tabs()[0];
+    let row = point(px(60.), px(middle_of_row(0)));
+    let choice = |number: f32| point(row.x, row.y + px(41. + 36. * number));
+    let reloads = |setup: &Setup| {
+        let calls = setup.web.calls(tab);
+        calls.iter().filter(|call| *call == "reload").count()
+    };
+    let choose_with = |keys: &str, cx: &mut VisualTestContext| {
+        right_click(row, cx);
+        press_keys(keys, cx);
+        wait_until_saves_are_noticed(cx);
+    };
+    // Nothing is lit up at first, so Enter does nothing, and the menu stays.
+    choose_with("enter", cx);
+    assert_eq!(reloads(&setup), 0);
+    press_keys("down enter", cx);
+    assert_eq!(reloads(&setup), 1);
+    // It has closed, so it hears no more keys.
+    press_keys("down enter", cx);
+    assert_eq!(reloads(&setup), 1);
+    // The choices are Reload, Duplicate, Pin and Close. From the last, it goes on at the first.
+    for keys in ["down down up enter", "up down enter", "down up down enter"] {
+        let before = reloads(&setup);
+        choose_with(keys, cx);
+        assert_eq!(reloads(&setup), before + 1, "{keys}");
+    }
+    assert_eq!(setup.web.open_tabs().len(), 1);
+
+    // The keys go on from where the mouse is.
+    right_click(row, cx);
+    cx.simulate_mouse_move(choice(0.), None, Modifiers::default());
+    press_keys("down enter", cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // Escape chooses nothing.
+    choose_with("down escape", cx);
+    press_keys("enter", cx);
+    assert_eq!(reloads(&setup), 4);
+
+    // A button opens one too.
+    let shown = setup.find_shown_tab(cx).unwrap();
+    let calls = setup.web.calls(shown).len();
+    click_in("panel component-library-panel", 234., 24., cx);
+    press_keys("down enter", cx);
+    assert_eq!(setup.web.calls(shown)[calls..], ["reload"]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// Its menu has the same width below a row and below a tile.
+#[gpui::test]
+fn the_tabs_of_default_modern_have_the_same_menu(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    let (setup, cx) = open_in(folder, cx);
+    let tab = setup.find_shown_tab(cx).unwrap();
+    setup.web.set_url(tab, "https://example.com/first", cx);
+    let icon = "letter of https://example.com/first";
+    let choose_with = |keys: &str, cx: &mut VisualTestContext| {
+        let on_tab = bounds_of(icon, cx).center();
+        right_click(on_tab, cx);
+        press_keys(keys, cx);
+        wait_until_saves_are_noticed(cx);
+    };
+    choose_with("down enter", cx);
+    assert_eq!(setup.web.calls(tab).last().unwrap(), "reload");
+    let in_row = bounds_of(icon, cx);
+    // Pin, and then Reload in the menu of the tile.
+    choose_with("down down down enter", cx);
+    assert_ne!(bounds_of(icon, cx), in_row);
+    let before = setup.web.calls(tab).len();
+    let on_tile = bounds_of(icon, cx).center();
+    right_click(on_tile, cx);
+    let panel = bounds_of(TABS, cx);
+    click(point(panel.center().x, on_tile.y + px(24. + 23.)), cx);
+    assert_eq!(setup.web.calls(tab)[before..], ["reload"]);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -2104,6 +2199,19 @@ fn a_hidden_address_bar_comes_back_when_you_need_it(cx: &mut TestAppContext) {
         let calls = setup.web.calls(tab);
         assert_eq!(calls.last().unwrap(), &format!("load https://{address}"));
     }
+
+    let is_typing =
+        |cx: &mut VisualTestContext| cx.update(|window, _| is_text_field_focused(window));
+    let field = bounds_of(ADDRESS_BAR, cx).center();
+    click(field, cx);
+    cx.simulate_input("unfinished");
+    assert!(is_typing(cx));
+    // Again in the field, so you go on typing.
+    click(field, cx);
+    assert!(is_typing(cx));
+    let tabs = bounds_of(TABS, cx);
+    click(point(tabs.center().x, tabs.bottom() - px(20.)), cx);
+    assert!(!is_typing(cx));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
