@@ -51,6 +51,10 @@ const NAMED_KEYS: [&str; 16] = [
     "f1 to f35",
 ];
 const LAST_FUNCTION_KEY: u8 = 35;
+/// The buttons on the side of a mouse. They are written like a key, but they aren't one
+/// for GPUI.
+pub(super) const MOUSE_BACK: &str = "mouse-back";
+pub(super) const MOUSE_FORWARD: &str = "mouse-forward";
 
 /// Fails only if the text isn't one JSON object.
 pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String> {
@@ -91,6 +95,15 @@ pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String>
 fn understand_key(written: &str) -> Result<String, String> {
     if written.split_whitespace().count() != 1 || written.trim() != written {
         return Err("write one key, without spaces, such as \"cmd-shift-t\"".into());
+    }
+    if [MOUSE_BACK, MOUSE_FORWARD].contains(&written) {
+        return Ok(written.into());
+    }
+    if written.to_ascii_lowercase().contains("mouse") {
+        return Err(format!(
+            "of a mouse, only \"{MOUSE_BACK}\" and \"{MOUSE_FORWARD}\" work, the buttons on its \
+             side, without a key to hold down"
+        ));
     }
     // The key can be a minus itself.
     let (modifiers, key) = match written.strip_suffix("--") {
@@ -238,6 +251,8 @@ mod tests {
             ("cmd-ö", "cmd-ö"),
             ("f5", "f5"),
             ("shift-f12", "shift-f12"),
+            ("mouse-back", "mouse-back"),
+            ("mouse-forward", "mouse-forward"),
         ] {
             assert_eq!(understand_key(written).as_deref(), Ok(expected));
         }
@@ -264,6 +279,14 @@ mod tests {
             ("", "write one key"),
             ("cmd-q", "can't be changed"),
             ("cmd-a", "can't be changed"),
+            (
+                "cmd-mouse-back",
+                "only \"mouse-back\" and \"mouse-forward\" work",
+            ),
+            (
+                "mouse-middle",
+                "only \"mouse-back\" and \"mouse-forward\" work",
+            ),
         ] {
             let error = understand_key(written).unwrap_err();
             assert!(error.contains(expected), "{written}: {error}");

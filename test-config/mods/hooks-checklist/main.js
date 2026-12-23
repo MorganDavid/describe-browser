@@ -189,6 +189,12 @@ const STEPS = [
     expected: "Each does what the list says.",
   },
   {
+    id: "go_back_with_the_side_of_the_mouse",
+    title: "Go back with the side of the mouse",
+    todo: "On the test page, click “Ordinary link”. Press the back button on the side of your mouse with the pointer over the page, then the forward button with the pointer over the list of tabs.",
+    expected: "The first goes back to the test page, and the second to example.com again. Each press moves one page.",
+  },
+  {
     id: "add_a_shortcut_of_your_own",
     title: "Add a shortcut of your own",
     todo: "Add \"cmd-3\": \"tab-opener.openNewTab\" to test-config/shortcuts.json. Click in a page, and press Cmd+3.",

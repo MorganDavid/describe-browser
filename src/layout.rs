@@ -16,9 +16,9 @@ use crate::{
 };
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, EventEmitter,
-    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Render, SharedString, Size, Window, canvas, deferred, div, prelude::*, px, relative,
-    rgb,
+    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    NavigationDirection, Pixels, Point, Render, SharedString, Size, Window, canvas, deferred, div,
+    prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use place_over_pages::{AreaOfPages, PlacedOverPages};
@@ -64,6 +64,8 @@ pub struct WindowLayout {
     /// Those that stay come first, because the other kind is drawn over them.
     open_floating_panels: Vec<OpenFloatingPanel>,
     area_of_pages: AreaOfPages,
+    /// `None` until someone wants those presses.
+    use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
 }
 
 /// A floating panel was open, and isn't any more. Its view has been used, so the next time
@@ -86,6 +88,8 @@ struct OpenFloatingPanel {
     wants_keyboard: bool,
 }
 
+/// Returns whether it used the press. Then nothing else gets it.
+type UseSideButtonOfMouse = Rc<dyn Fn(NavigationDirection, &mut App) -> bool>;
 type ClosePanel = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The line between two entries that are beside or above each other.
@@ -139,11 +143,21 @@ impl WindowLayout {
             line_drag: None,
             open_floating_panels: Vec::new(),
             area_of_pages: Rc::default(),
+            use_side_button_of_mouse: None,
         };
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
         // shortcuts wouldn't work in a window without tabs.
         this.focus_page(window, cx);
         this
+    }
+
+    /// Asks this first about every press of a button on the side of the mouse, wherever the
+    /// pointer is, also over a page. With a key held down, the press is left alone.
+    pub fn when_side_button_of_mouse_is_pressed(
+        &mut self,
+        use_press: impl Fn(NavigationDirection, &mut App) -> bool + 'static,
+    ) {
+        self.use_side_button_of_mouse = Some(Rc::new(use_press));
     }
 
     /// Every panel of the layout on screen, including hidden ones and closed floating ones.
@@ -703,6 +717,28 @@ impl WindowLayout {
         div().absolute().child(listeners).children(shield)
     }
 
+    /// Hears a press before anything under the pointer does.
+    fn render_side_button_listener(&self) -> impl IntoElement + use<> {
+        let use_press = self.use_side_button_of_mouse.clone();
+        let listener = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let Some(use_press) = use_press else { return };
+                window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                    if let MouseButton::Navigate(button) = event.button
+                        && phase.capture()
+                        && !event.modifiers.modified()
+                        && use_press(button, cx)
+                    {
+                        // This also keeps it from the page.
+                        cx.stop_propagation();
+                    }
+                });
+            },
+        );
+        div().absolute().child(listener)
+    }
+
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let browser = self.browser.read(cx);
         let area_of_pages = self.area_of_pages.clone();
@@ -821,6 +857,8 @@ impl Render for WindowLayout {
             .size_full()
             .flex()
             .flex_col()
+            // First, because listeners are asked in the order in which they are drawn.
+            .child(self.render_side_button_listener())
             .bg(background)
             .text_sm()
             .text_color(foreground)

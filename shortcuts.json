@@ -8,6 +8,8 @@
   "cmd-w": "browser.closeShownTab",
   "cmd-[": "browser.goBack",
   "cmd-]": "browser.goForward",
+  "mouse-back": "browser.goBack",
+  "mouse-forward": "browser.goForward",
   "cmd-r": "browser.reloadPage",
   "cmd-=": "browser.zoomIn",
   "cmd-+": "browser.zoomIn",

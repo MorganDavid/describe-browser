@@ -199,6 +199,7 @@ Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.jso
 - Use the longer form if an action must be told something. `check` says when it must.
 - `null` turns a key off, and then the page gets it.
 - A key needs `cmd` or `ctrl`, or is `f1` or higher. Hold down more with `alt` and `shift`: `cmd-alt-left`. Other keys are a character, or `tab`, `enter`, `space`, `escape`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup` or `pagedown`.
+- `mouse-back` and `mouse-forward` are the buttons on the side of a mouse. They go back and forward unless you change them. No key can be held down with them, and no other mouse button works.
 - With Shift, only letters and keys with a name work. For any other, write the character that Shift gives: `cmd-{`, not `cmd-shift-[`.
 - Cmd+Q, and cut, copy, paste and select all can't be changed. Two keys in a row don't work either.
 - A key for a view mod that is in `layout.json` but not on screen, such as Cmd+G while the find box is closed, does nothing. Only the terminal says so.

@@ -1,6 +1,6 @@
-//! Which key runs which action. It is the only box that knows keys: it understands
-//! `shortcuts.json`, yours and the shipped one, and tells GPUI about them. What an action
-//! does is up to the actions box. See docs/15-shortcuts-plan.md.
+//! Which key, or button on the side of a mouse, runs which action. It is the only box that
+//! knows keys: it understands `shortcuts.json`, yours and the shipped one, and tells GPUI
+//! about them. What an action does is up to the actions box. See docs/15-shortcuts-plan.md.
 
 mod shortcut_files;
 
@@ -9,8 +9,11 @@ use crate::{
     mod_finder::{ShortcutFiles, TextFile},
     problem_list::{About, LoadResult, ProblemList},
 };
-use gpui::{Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, NativeView};
-use shortcut_files::{UnderstoodFile, understand_shortcuts};
+use gpui::{
+    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, NativeView,
+    NavigationDirection,
+};
+use shortcut_files::{MOUSE_BACK, MOUSE_FORWARD, UnderstoodFile, understand_shortcuts};
 use std::collections::BTreeMap;
 
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
@@ -104,6 +107,24 @@ impl Shortcuts {
         self.use_what_makes_sense(false, cx);
     }
 
+    /// Call this when a button on the side of the mouse is pressed. Returns whether it has a
+    /// shortcut. If so, nobody else should get the press.
+    pub fn press_side_button_of_mouse(
+        &mut self,
+        button: NavigationDirection,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let name = match button {
+            NavigationDirection::Back => MOUSE_BACK,
+            NavigationDirection::Forward => MOUSE_FORWARD,
+        };
+        let has_shortcut = self.working.contains_key(name);
+        if has_shortcut {
+            self.run(name, cx);
+        }
+        has_shortcut
+    }
+
     /// Your line for a key comes before the shipped one, unless yours is wrong.
     fn use_what_makes_sense(&mut self, is_new_version: bool, cx: &mut Context<Self>) {
         let mut problems = Vec::new();
@@ -167,7 +188,8 @@ impl Shortcuts {
             let others = keymap.bindings().filter(|binding| !is_ours(binding));
             others.cloned().collect()
         };
-        let ours = self.working.keys().filter_map(|key| {
+        let is_key = |name: &&String| ![MOUSE_BACK, MOUSE_FORWARD].contains(&name.as_str());
+        let ours = self.working.keys().filter(is_key).filter_map(|key| {
             let action = Box::new(RunShortcut {
                 owner,
                 key: key.clone(),
