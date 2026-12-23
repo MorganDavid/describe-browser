@@ -13,7 +13,7 @@ use super::{
         WhatIsKnownAboutTheMouse, WhatToDoWithPanelAtEdge,
     },
     place_along,
-    place_over_pages::{AreaInWindow, PlacedOverArea},
+    place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge},
     room_for_window_buttons::{Room, make_room, make_room_while_peeking},
     where_mouse_is::ask_where_mouse_is,
 };
@@ -365,6 +365,7 @@ impl WindowLayout {
             length: self.find_length_at_edge(panel, edge),
             state: StateOfPanelAtEdge::Hidden,
             is_kept_open: false,
+            has_open_child: false,
             must_wait: false,
         };
         self.ask_where_mouse_is_if_outside();
@@ -387,7 +388,7 @@ impl WindowLayout {
     }
 
     /// Does what the rules say now, for every panel that can peek or does.
-    fn look_at_mouse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn look_at_mouse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut panels = self.tree.find_hidden_panels_that_show_at_edges();
         for over_pages in &self.at_edges.over_pages {
             // What an action shows comes whatever the mouse does.
@@ -405,11 +406,9 @@ impl WindowLayout {
         self.at_edges.mouse.is_app_in_front = window.is_window_active();
         let now = cx.background_executor().now();
         let mouse = self.describe_mouse(now);
-        let has_something_else_to_do = self.line_drag.is_some()
-            || self
-                .open_floating_panels
-                .iter()
-                .any(|open| open.blocks_window);
+        let mut open_floating_panels = self.open_floating_panels.iter();
+        let is_window_blocked = open_floating_panels.any(|open| open.blocks_window);
+        let has_something_else_to_do = self.line_drag.is_some() || is_window_blocked;
         let mut next_look: Option<Instant> = None;
         let mut look_by = |time: Instant| {
             next_look = Some(next_look.map_or(time, |earlier| earlier.min(time)));
@@ -433,6 +432,8 @@ impl WindowLayout {
                     || peeking.is_some_and(|peeking| {
                         !peeking.gives_keyboard_back && peeking.focus.contains_focused(window, cx)
                     }),
+                // Nothing behind it can be used, whoever opened it.
+                has_open_child: is_window_blocked,
                 must_wait: has_something_else_to_do
                     || self
                         .at_edges
@@ -716,12 +717,28 @@ impl WindowLayout {
                 None => panel.into_any_element(),
                 Some(place) => PlacedOverArea {
                     area: place.area.clone(),
+                    strips_to_stay_beside: Vec::new(),
                     contents: div().relative().size_full().child(panel).into_any_element(),
                 }
                 .into_any_element(),
             }
         };
         self.at_edges.over_pages.iter().map(draw).collect()
+    }
+
+    /// Where they are drawn, for what should stay beside them.
+    pub(super) fn find_strips_of_panels_over_pages(&self) -> Vec<StripAtEdge> {
+        let over_pages = self.at_edges.over_pages.iter();
+        let strips = over_pages.map(|panel| StripAtEdge {
+            edge: panel.edge,
+            length: self.find_length_at_edge(panel.entry, panel.edge),
+            share_on_screen: panel.slide.share_on_screen(),
+            area: match &panel.docked_place {
+                Some(place) => place.area.clone(),
+                None => AreaInWindow::default(),
+            },
+        });
+        strips.collect()
     }
 
     /// Those in the corner with the buttons of the window.
