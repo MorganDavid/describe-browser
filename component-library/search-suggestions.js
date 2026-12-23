@@ -4,7 +4,8 @@ import { getOpenTabs, getShownTab, openTab, showTab } from "core/tabs";
 
 /**
  * @typedef {object} SuggestionRow
- * @property {"typed" | "tab" | "visit"} type What was typed, an open tab or a visited page.
+ * @property {"typed" | "tab" | "page" | "visit"} type What was typed, an open tab, the page of that tab
+ *   to open once more, or a visited page. After each `tab` comes its `page`, for who doesn't want to switch.
  * @property {string} id
  * @property {string} title
  * @property {string} url Empty for typed text.
@@ -17,12 +18,13 @@ import { getOpenTabs, getShownTab, openTab, showTab } from "core/tabs";
  * nothing, so each mod can show the rows in its own way, and decides which one is chosen.
  *
  * It remembers things, so make one in `init()` and keep it:
- * `this.searchSuggestions = new SearchSuggestions({ mostRows: 6, mostTabs: 4 })`. Call
+ * `this.searchSuggestions = new SearchSuggestions({ mostRows: 8, mostTabs: 3 })`. Call
  * `findRows(text)` in `render()`, and `openRow(row)` in a click.
  */
 export class SearchSuggestions {
-  /** @param {{ mostRows?: number, mostTabs?: number }} [options] Fewer tabs leave room for visited pages. */
-  constructor({ mostRows = 6, mostTabs = 4 } = {}) {
+  /** @param {{ mostRows?: number, mostTabs?: number }} [options] Each tab takes two rows.
+   *   Fewer tabs leave room for visited pages. */
+  constructor({ mostRows = 8, mostTabs = 3 } = {}) {
     this.mostRows = mostRows;
     this.mostTabs = mostTabs;
     /** The last results, to show until those for the new text are there. */
@@ -39,12 +41,12 @@ export class SearchSuggestions {
    */
   findRows(text) {
     const searched = text.trim();
-    const rows = [
-      ...this.findTypedText(searched),
-      ...this.findOpenTabs(searched),
-      ...this.findVisitedPages(searched),
-    ];
-    return rows.slice(0, this.mostRows);
+    const typed = this.findTypedText(searched);
+    // So that both rows of a tab fit.
+    const mostTabs = Math.floor((this.mostRows - typed.length) / 2);
+    const tabs = this.findOpenTabs(searched).slice(0, mostTabs)
+      .flatMap((row) => [row, { ...row, type: /** @type {const} */ ("page") }]);
+    return [...typed, ...tabs, ...this.findVisitedPages(searched)].slice(0, this.mostRows);
   }
 
   /** Not while drawing. Fails if typed text can't be opened. */

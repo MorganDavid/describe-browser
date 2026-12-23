@@ -99,6 +99,16 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
         press_keys("cmd-w", cx);
         assert_eq!(setup.find_shown_tab(cx), Some(tab));
     }
+    // From another tab, the page of the open tab is below it, to open without switching.
+    open_new_tabs(1, cx);
+    let before = setup.web.open_tabs().len();
+    search("apple", "down down enter", cx);
+    assert_eq!(setup.web.open_tabs().len(), before + 1);
+    let loaded = address_of_newest_tab(&setup);
+    assert_eq!(loaded, "load https://apple.example/open");
+    press_keys("cmd-w", cx);
+    press_keys("cmd-w", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
     // Without any text, the tab that was on screen before is first.
     let before = newest_tab(&setup);
     search("", "enter", cx);
