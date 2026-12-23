@@ -107,6 +107,8 @@ struct FakeState {
     url: String,
     title: String,
     is_loading: bool,
+    can_go_back: bool,
+    can_go_forward: bool,
     zoom: f64,
     text: String,
     /// Whether it never answers a search.
@@ -171,6 +173,8 @@ impl FakeWeb {
             url: "https://example.com/".into(),
             title: String::new(),
             is_loading: self.pages_keep_loading.get(),
+            can_go_back: false,
+            can_go_forward: false,
             zoom: 1.,
             text: String::new(),
             is_busy: false,
@@ -199,6 +203,20 @@ impl FakeWeb {
 
     pub fn set_url(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
         self.with_page(tab, |page| page.url = url.into());
+        self.send(PageEvent::Changed(tab), cx);
+    }
+
+    /// Whether the page has somewhere to go back and forward to.
+    pub fn set_ways_to_go(
+        &self,
+        tab: TabId,
+        (back, forward): (bool, bool),
+        cx: &mut VisualTestContext,
+    ) {
+        self.with_page(tab, |page| {
+            page.can_go_back = back;
+            page.can_go_forward = forward;
+        });
         self.send(PageEvent::Changed(tab), cx);
     }
 
@@ -462,6 +480,8 @@ impl WebPage for FakePage {
                 true => Live::Loading,
                 false => Live::Ready,
             },
+            can_go_back: self.web.with_page(self.tab, |page| page.can_go_back),
+            can_go_forward: self.web.with_page(self.tab, |page| page.can_go_forward),
         }
     }
     fn load(&self, url: &str) -> Result<()> {

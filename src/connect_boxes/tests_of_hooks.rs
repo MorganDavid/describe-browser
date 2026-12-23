@@ -604,6 +604,7 @@ fn the_address_bar_gives_the_keyboard_back_to_the_page(cx: &mut TestAppContext) 
 fn the_address_bar_has_buttons(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_data_mods(&[], cx);
     let tab = setup.web.open_tabs()[0];
+    setup.web.set_ways_to_go(tab, (true, true), cx);
     let bar = "panel address-bar";
     for x in [22., 54., 86.] {
         click_in(bar, x, 22., cx);

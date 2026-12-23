@@ -250,11 +250,13 @@ impl Drop for WebKitPage {
 }
 
 /// The properties behind [`PageState`].
-fn observed_keys() -> [&'static NSString; 3] {
+fn observed_keys() -> [&'static NSString; 5] {
     [
         ns_string!("URL"),
         ns_string!("title"),
         ns_string!("loading"),
+        ns_string!("canGoBack"),
+        ns_string!("canGoForward"),
     ]
 }
 
@@ -266,12 +268,16 @@ impl WebPage for WebKitPage {
     }
 
     fn state(&self) -> PageState {
+        let (can_go_back, can_go_forward) =
+            unsafe { (self.web_view.canGoBack(), self.web_view.canGoForward()) };
         let waits = self.tab_for_site_mods.as_ref();
         if let Some(url) = waits.and_then(TabOfPage::waits_with) {
             return PageState {
                 url: address(&url),
                 title: String::new(),
                 live: Live::Loading,
+                can_go_back,
+                can_go_forward,
             };
         }
         unsafe {
@@ -287,6 +293,8 @@ impl WebPage for WebKitPage {
                 } else {
                     Live::Ready
                 },
+                can_go_back,
+                can_go_forward,
             }
         }
     }

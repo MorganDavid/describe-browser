@@ -160,6 +160,8 @@ fn restore_tab(saved: &SavedTab) -> Tab {
         url: saved.url.clone(),
         title: saved.title.clone(),
         live: Live::NotLoadedYet,
+        can_go_back: false,
+        can_go_forward: false,
         opened_at: time(saved.opened_at),
         last_viewed_at: saved.last_viewed_at.map(time),
         opener: None,
