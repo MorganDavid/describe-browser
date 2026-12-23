@@ -268,19 +268,19 @@ fn the_start_page_is_one_line_in_a_mod(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
-    // The label is there as soon as the tab is: no frame draws the tab without it.
+    // The hiddenTabKind is there as soon as the tab is: no frame draws the tab without it.
     let code = test_mod(
-        r#"const unlabelled = core.getOpenTabs().filter((tab) => tab.url.includes("behind") && !tab.label);
-           this.sawItWithoutLabel ||= unlabelled.length > 0;"#,
+        r#"const withoutKind = core.getOpenTabs().filter((tab) => tab.url.includes("behind") && !tab.hiddenTabKind);
+           this.sawItWithoutKind ||= withoutKind.length > 0;"#,
         r#"const [first] = core.getOpenTabs();
-           if (this.labelRemoved) return report(core.getOpenTabs().at(-1).label ?? "none");
+           if (this.kindRemoved) return report(core.getOpenTabs().at(-1).hiddenTabKind ?? "none");
            if (this.opened) {
-             report([this.opened, core.getOpenTabs().at(-1), this.sawItWithoutLabel]);
-             core.setTabLabel(this.opened, null);
-             this.labelRemoved = true;
+             report([this.opened, core.getOpenTabs().at(-1), this.sawItWithoutKind]);
+             core.setHiddenTabKind(this.opened, null);
+             this.kindRemoved = true;
              return;
            }
-           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id, label: "glance" });"#,
+           this.opened = core.openTab("https://behind.example/", { show: false, openerId: first.id, hiddenTabKind: "glance" });"#,
     );
     let mut first_app = cx.new_app();
     let (setup, window) = open_with(None, &[("vertical-tabs", &code)], &mut first_app);
@@ -293,7 +293,7 @@ fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
     assert_eq!(report[0], opened.to_string());
     assert_eq!(report[1]["id"], opened.to_string());
     assert_eq!(report[1]["openerId"], first.to_string());
-    assert_eq!(report[1]["label"], "glance");
+    assert_eq!(report[1]["hiddenTabKind"], "glance");
     assert_eq!(report[2], false);
     assert!(report[1].get("lastViewedAt").is_none());
     assert_eq!(setup.click_and_get_report(window), "none");
@@ -351,7 +351,7 @@ fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
     for (request, expected) in [
         (
             "openTab(url, { shown: false })",
-            "openTab() has no option \"shown\". It has: show, openerId, label",
+            "openTab() has no option \"shown\". It has: show, openerId, hiddenTabKind",
         ),
         (
             "openTab(url, { show: 0 })",
@@ -362,8 +362,8 @@ fn options_that_make_no_sense_are_refused(cx: &mut TestAppContext) {
             "needs the `id` of a tab, but got \"first\"",
         ),
         (
-            "openTab(url, { label: 1 })",
-            "openTab() takes a label as text, or null for none, but got a number",
+            "openTab(url, { hiddenTabKind: 1 })",
+            "openTab() takes a hiddenTabKind as text, or null for none, but got a number",
         ),
         (
             "openTab(url, false)",

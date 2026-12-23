@@ -131,7 +131,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - A favorite or pinned tab keeps its pinned page, and stays in the list, closed, when its tab closes
 - A tab can be given a name, with `tab-organizer.renameTab`, which lists show instead of the title of its page. In a vertical list, double-click a tab or folder, or choose Rename in its menu. A pin keeps its name when its page changes and when it closes
 - A tab in a folder has the section of its folder
-- `readFromDataMod("tab-organizer", "items")` has all that a list draws of each tab: `url`, `title`, `live`, `label`, `isOpen`, `pinnedPage` and `hasLeftPinnedPage`, from one moment. A list draws only that, and never joins it with `getOpenTabs()`, or a tab looks wrong for a moment
+- `readFromDataMod("tab-organizer", "items")` has all that a list draws of each tab: `url`, `title`, `live`, `hiddenTabKind`, `isOpen`, `pinnedPage` and `hasLeftPinnedPage`, from one moment. A list draws only that, and never joins it with `getOpenTabs()`, or a tab looks wrong for a moment
 - Edit how a list shows and changes them: `configs/<config>/mods/vertical-tabs/main.js` or `horizontal-tabs/main.js`
 - Edit what is remembered: `tab-organizer`, as in "Where new tabs go in the list"
 - Read first:
@@ -143,7 +143,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: a view mod that draws `TabPage` from `core/ui`, and a data mod that decides when. In `vertical-tabs`, Glance is these two: `glance` and `glance-card`. For a box over the page, put the view mod in `floating` in `layout.json` with `"position": "fullPage"`
 - Shortcuts such as Cmd+R act on the tab in front: `getTabInFront()` in `core/tabs`
-- To keep such a tab out of the tab list, give it a `label` in `openTab()`, and leave those out in the list's `main.js`, with the `label` of its row
+- To keep such a tab out of the tab list, give it a `hiddenTabKind` in `openTab()`, and leave those out in the list's `main.js`, with the `hiddenTabKind` of its row
 - Read first: "A tab's page in a mod" in `SKILL.md`, and `reference/api/core-tabs.d.ts`
 
 ### Where links open, which tab is next after closing one, where downloads go

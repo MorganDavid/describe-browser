@@ -310,8 +310,8 @@ pub struct NewTab {
     pub opener: Option<TabId>,
     /// Otherwise it loads in the background, and what is on screen stays.
     pub show: bool,
-    /// See `Tab::label`.
-    pub label: Option<String>,
+    /// See `Tab::hidden_tab_kind`.
+    pub hidden_tab_kind: Option<String>,
 }
 
 impl NewTab {
@@ -322,7 +322,7 @@ impl NewTab {
             url: url.into(),
             opener: None,
             show: true,
-            label: None,
+            hidden_tab_kind: None,
         }
     }
 }
@@ -455,9 +455,14 @@ impl Browser {
 
     /// What to call the tabs that show mods, by the IDs of the mods. Call this again when
     /// any of them changes.
-    /// See `Tab::label`. `None` removes it.
-    pub fn set_label(&mut self, tab: TabId, label: Option<String>, cx: &mut Context<Self>) {
-        self.tabs.update(tab, cx, |tab| tab.label = label);
+    /// See `Tab::hidden_tab_kind`. `None` removes it.
+    pub fn set_hidden_tab_kind(
+        &mut self,
+        tab: TabId,
+        hidden_tab_kind: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tabs.update(tab, cx, |tab| tab.hidden_tab_kind = hidden_tab_kind);
     }
 
     pub fn set_titles_of_mods(&mut self, titles: HashMap<String, String>, cx: &mut Context<Self>) {
@@ -949,14 +954,14 @@ impl Browser {
             url,
             opener,
             show,
-            label,
+            hidden_tab_kind,
         } = new_tab;
         self.note_who_sent_it(id, cause.clone(), cx);
         let title = match ShownInTab::at_address(&url) {
             ShownInTab::Mod(mod_id) => Some(self.title_of_mod(mod_id)),
             ShownInTab::WebPage => None,
         };
-        self.tabs.add(id, url, opener, label, cx);
+        self.tabs.add(id, url, opener, hidden_tab_kind, cx);
         if let Some(title) = title {
             self.tabs.update(id, cx, |tab| {
                 tab.title = title;
@@ -1049,7 +1054,7 @@ impl Browser {
                     url,
                     opener: Some(opener),
                     show: true,
-                    label: None,
+                    hidden_tab_kind: None,
                 };
                 match self.put_in_window(id, page, None, window, cx) {
                     Ok(()) => {

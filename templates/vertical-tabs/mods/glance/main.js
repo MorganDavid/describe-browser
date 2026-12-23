@@ -7,7 +7,7 @@
 // Shift and not Alt: WebKit downloads a link that is Alt-clicked before any mod is asked.
 
 import { runAction } from "core/actions";
-import { closeTab, getOpenTabs, openTab, setTabLabel, showTab } from "core/tabs";
+import { closeTab, getOpenTabs, openTab, setHiddenTabKind, showTab } from "core/tabs";
 
 /**
  * The glance that is open, or `null`. Only in memory: after a restart its tab is an
@@ -17,8 +17,8 @@ import { closeTab, getOpenTabs, openTab, setTabLabel, showTab } from "core/tabs"
  */
 let openGlance = null;
 
-/** The label of a glance's tab, which lists of tabs leave out. The card removes it when it grows into the tab. */
-const GLANCE_LABEL = "glance";
+/** The hiddenTabKind of a glance's tab, which lists of tabs leave out. The card removes it when it grows into the tab. */
+const GLANCE_KIND = "glance";
 
 /**
  * Shift-click on any link, or a plain click on one that would open a new tab. Cmd-click and
@@ -45,7 +45,7 @@ async function closeCard() {
 async function openGlanceAt(url, openerTabId) {
   // Also one that this mod forgot, such as when it reloaded.
   for (const tab of getOpenTabs()) {
-    if (tab.label === GLANCE_LABEL) closeTab(tab.id);
+    if (tab.hiddenTabKind === GLANCE_KIND) closeTab(tab.id);
   }
   openGlance = { url, glanceTabId: null, openerTabId };
   await runAction("glance-card.openFloatingPanel");
@@ -60,11 +60,11 @@ async function openGlanceAt(url, openerTabId) {
 function openGlancedPage() {
   if (!openGlance) return null;
   if (openGlance.glanceTabId) return openGlance.glanceTabId;
-  // With its label from the start, so that a list of tabs never shows it.
+  // With its hiddenTabKind from the start, so that a list of tabs never shows it.
   const glanceTabId = openTab(openGlance.url, {
     show: false,
     openerId: openGlance.openerTabId,
-    label: GLANCE_LABEL,
+    hiddenTabKind: GLANCE_KIND,
   });
   openGlance = { ...openGlance, glanceTabId };
   return glanceTabId;
@@ -92,7 +92,7 @@ async function expandGlanceIntoTabAtOnce() {
   const glanceTabId = openGlancedPage();
   if (!glanceTabId) return;
   openGlance = null;
-  setTabLabel(glanceTabId, null);
+  setHiddenTabKind(glanceTabId, null);
   await showTab(glanceTabId);
   await runAction("glance-card.closeCardAtOnce");
 }

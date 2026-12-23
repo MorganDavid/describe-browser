@@ -65,9 +65,9 @@ pub struct Tab {
     /// The tab that this one was opened from. It may have closed since. Not saved, so
     /// `None` after a restart.
     pub opener: Option<TabId>,
-    /// A word that the mod that opened it chose, such as "glance", for other mods to read.
-    /// The browser doesn't look at it. Not saved, so `None` after a restart.
-    pub label: Option<String>,
+    /// A kind that a mod gave the tab, such as "glance", for other mods to read. Users never
+    /// see it. The browser doesn't look at it. Not saved, so `None` after a restart.
+    pub hidden_tab_kind: Option<String>,
 }
 
 /// What a tab has in it, which follows from its address.
@@ -144,7 +144,7 @@ impl TabStore {
         id: TabId,
         url: String,
         opener: Option<TabId>,
-        label: Option<String>,
+        hidden_tab_kind: Option<String>,
         cx: &mut App,
     ) {
         self.tabs.push(Tab {
@@ -157,7 +157,7 @@ impl TabStore {
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,
-            label,
+            hidden_tab_kind,
         });
         publish(Key::Tab(id), cx);
         publish(Key::Tabs, cx);

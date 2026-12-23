@@ -114,7 +114,7 @@ export default class VerticalTabs extends View {
     const { status, data } = readFromDataMod("tab-organizer", "items");
     const canArrange = status === "ready";
     // A glance isn't in the list: the tab that it came from stays selected.
-    const sections = arrangeTabsForVerticalTabs(data, { leaveOut: (row) => row.label === "glance" });
+    const sections = arrangeTabsForVerticalTabs(data, { leaveOut: (row) => row.hiddenTabKind === "glance" });
     this.items = sections.all;
     const shownId = getShownTab()?.id;
     const isVisible = (item) => this.isVisible(item, shownId);
