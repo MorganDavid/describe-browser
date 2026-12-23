@@ -43,6 +43,26 @@ pub(super) fn take_messages() -> Vec<Message> {
     MESSAGES.take()
 }
 
+/// Adds a failure that gpui-shell doesn't know about. `capabilities` tell whose it
+/// is.
+pub(super) fn add_failure(text: String, capabilities: Capabilities) {
+    keep(Message {
+        level: Level::ERROR,
+        is_from_console: false,
+        text,
+        capabilities,
+    });
+}
+
+fn keep(message: Message) {
+    MESSAGES.with_borrow_mut(|messages| messages.push(message));
+    WAKE.with_borrow(|wake| {
+        if let Some(wake) = wake {
+            wake.unbounded_send(()).ok();
+        }
+    });
+}
+
 struct MessageKeeper;
 
 impl Subscriber for MessageKeeper {
@@ -55,18 +75,11 @@ impl Subscriber for MessageKeeper {
     fn event(&self, event: &Event<'_>) {
         let mut text = MessageText(String::new());
         event.record(&mut text);
-        MESSAGES.with_borrow_mut(|messages| {
-            messages.push(Message {
-                level: *event.metadata().level(),
-                is_from_console: event.metadata().target() == "gpui_shell::script",
-                text: text.0,
-                capabilities: gpui_shell::current_capabilities(),
-            });
-        });
-        WAKE.with_borrow(|wake| {
-            if let Some(wake) = wake {
-                wake.unbounded_send(()).ok();
-            }
+        keep(Message {
+            level: *event.metadata().level(),
+            is_from_console: event.metadata().target() == "gpui_shell::script",
+            text: text.0,
+            capabilities: gpui_shell::current_capabilities(),
         });
     }
 

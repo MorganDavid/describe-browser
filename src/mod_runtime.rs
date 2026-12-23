@@ -23,6 +23,7 @@ use std::{
     path::PathBuf,
     rc::Rc,
 };
+use uuid::Uuid;
 
 /// What mods can import besides gpui-shell's own modules.
 pub struct CoreApi {
@@ -35,16 +36,27 @@ pub struct CoreApi {
 /// The mod that a set of core functions belongs to.
 #[derive(Clone)]
 pub struct CallingMod {
+    #[cfg_attr(not(test), expect(dead_code, reason = "data mods will need it"))]
     pub id: Rc<str>,
     is_drawing: Rc<Cell<bool>>,
+    /// Tells which version of the mod this is. See [`Version::capabilities`].
+    capabilities: Capabilities,
 }
 
 impl CallingMod {
-    pub fn new(id: &str) -> Self {
+    fn new(id: &str, version: &Version) -> Self {
         Self {
             id: id.into(),
             is_drawing: Rc::default(),
+            capabilities: version.capabilities(),
         }
+    }
+
+    /// For when something the mod asked for fails after its call has returned, so
+    /// that it is too late for an error in JavaScript. It is told like a failed
+    /// click.
+    pub fn report_failure(&self, problem: String) {
+        messages_from_mods::add_failure(problem, self.capabilities.clone());
     }
 
     /// Whether the mod is describing itself, and so mustn't change anything.
@@ -110,7 +122,6 @@ pub struct ModRuntime {
     /// Every place that has a mod, by its ID.
     places: RefCell<HashMap<String, WeakEntity<ModPlace>>>,
     script_views: ScriptViews,
-    next_version_number: Cell<u64>,
     /// Those that may have left messages to collect.
     versions: RefCell<Vec<Version>>,
 }
@@ -131,7 +142,6 @@ impl ModRuntime {
             tell: Rc::new(tell),
             places: RefCell::default(),
             script_views: ScriptViews::collect_from_now_on(cx),
-            next_version_number: Cell::new(1),
             versions: RefCell::default(),
         });
         let mut messages = messages_from_mods::listen();
@@ -295,7 +305,9 @@ impl ModRuntime {
 
     /// TypeScript declarations for everything a mod can import.
     pub fn type_declarations(&self) -> Result<String> {
-        self.with_policy_for(&Version::default(), CallingMod::new("types"), || {
+        let version = Version::default();
+        let calling_mod = CallingMod::new("types", &version);
+        self.with_policy_for(&version, calling_mod, || {
             Ok(self.shell_runtime.type_declarations())
         })
     }
@@ -328,14 +340,12 @@ impl ModRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<RunningMod, ModFailure> {
-        let calling_mod = CallingMod::new(&found_mod.id);
-        let number = self.next_version_number.get();
-        self.next_version_number.set(number + 1);
         let version = Version {
-            name: format!("version-{number}.invalid"),
+            name: format!("{}.invalid", Uuid::now_v7()),
             place_id: place_id.into(),
             mod_id: found_mod.id.clone(),
         };
+        let calling_mod = CallingMod::new(&found_mod.id, &version);
         self.versions.borrow_mut().push(version.clone());
         let loaded = self.load_script_view(&found_mod, &version, calling_mod.clone(), window, cx);
         match loaded {

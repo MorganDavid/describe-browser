@@ -28,8 +28,8 @@ const TIME_BEFORE_SAYING_WE_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Request {
-    /// What is wrong now?
-    Errors,
+    /// What is wrong now with the mods, the layout and the types?
+    ConfigProblems,
     /// What does the window look like?
     Picture,
 }
@@ -74,7 +74,7 @@ fn listen_at(socket: &Path) -> Result<UnboundedReceiver<Question>> {
     if UnixStream::connect(socket).is_ok() {
         bail!(
             "another browser is open with the same setup folder, so commands such as \
-             `errors` will ask that one"
+             `config-problems` will ask that one"
         );
     }
     // Left behind by a browser that has quit.
@@ -226,7 +226,7 @@ mod tests {
     fn a_question_reaches_the_browser_and_the_answer_comes_back() {
         let folder = TemporaryFolder::new();
         let socket = folder.path().join("s");
-        let error = ask_at(&socket, &Request::Errors).unwrap_err();
+        let error = ask_at(&socket, &Request::ConfigProblems).unwrap_err();
         assert!(error.to_string().contains("isn't running"), "{error}");
 
         let mut questions = listen_at(&socket).unwrap();
@@ -240,13 +240,13 @@ mod tests {
         let given = expected.clone();
         let browser = thread::spawn(move || {
             let question = block_on(questions.next()).unwrap();
-            assert_eq!(question.request, Request::Errors);
+            assert_eq!(question.request, Request::ConfigProblems);
             question.answer(given);
             // Then it quits while someone is asking.
             drop(block_on(questions.next()));
         });
-        assert_eq!(ask_at(&socket, &Request::Errors).unwrap(), expected);
-        let answer = ask_at(&socket, &Request::Errors).unwrap();
+        assert_eq!(ask_at(&socket, &Request::ConfigProblems).unwrap(), expected);
+        let answer = ask_at(&socket, &Request::ConfigProblems).unwrap();
         assert_eq!(answer.exit_code, COULD_NOT_TELL);
         browser.join().unwrap();
     }
@@ -257,7 +257,7 @@ mod tests {
         let socket = folder.path().join("s");
         // Left behind by one that has quit.
         drop(UnixListener::bind(&socket).unwrap());
-        let error = ask_at(&socket, &Request::Errors).unwrap_err();
+        let error = ask_at(&socket, &Request::ConfigProblems).unwrap_err();
         assert!(error.to_string().contains("isn't running"), "{error}");
         let _first = listen_at(&socket).unwrap();
         assert!(listen_at(&socket).is_err());

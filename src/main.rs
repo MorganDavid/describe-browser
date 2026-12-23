@@ -47,7 +47,7 @@ fn main() -> ExitCode {
         ));
     }
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
-        eprintln!("commands such as `errors` can't reach this browser: {error:#}");
+        eprintln!("commands such as `config-problems` can't reach this browser: {error:#}");
         // One that never has a question.
         futures::channel::mpsc::unbounded().1
     });

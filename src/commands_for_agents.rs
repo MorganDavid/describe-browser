@@ -1,4 +1,4 @@
-//! What an agent can run in a terminal, such as `change-browse errors`. One half
+//! What an agent can run in a terminal, such as `change-browse config-problems`. One half
 //! runs there and asks the browser that is open. The other half is in that
 //! browser, and hands it the questions. Neither knows the answers.
 
@@ -14,7 +14,8 @@ use std::{
 };
 use type_checker::{TypeCheck, check_types};
 
-const USAGE: &str = "usage: change-browse [errors | check | shot [file.png]] [--config <folder>]";
+const USAGE: &str =
+    "usage: change-browse [config-problems | check | shot [file.png]] [--config <folder>]";
 
 /// Nothing is wrong.
 pub const ALL_IS_WELL: u8 = 0;
@@ -33,8 +34,8 @@ pub struct Arguments {
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
-    /// Prints what is wrong now.
-    Errors,
+    /// Prints what is wrong now with the mods, the layout and the types.
+    ConfigProblems,
     /// Checks the types in your mods too.
     Check,
     /// Saves a picture of the window in this file, or else a temporary one.
@@ -56,7 +57,7 @@ pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Re
     }
     let command = match words.as_slice() {
         [] => None,
-        [word] if word == "errors" => Some(Command::Errors),
+        [word] if word == "config-problems" => Some(Command::ConfigProblems),
         [word] if word == "check" => Some(Command::Check),
         [word] if word == "shot" => Some(Command::Shot(None)),
         [word, file] if word == "shot" && is_png(Path::new(file)) => {
@@ -78,9 +79,9 @@ fn is_png(file: &Path) -> bool {
 /// Runs a command, prints its answer and returns the exit code. TypeScript is
 /// only needed to check types.
 pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Path) -> u8 {
-    let ask_for_errors = || local_socket::ask(setup_folder, &Request::Errors);
+    let ask_for_problems = || local_socket::ask(setup_folder, &Request::ConfigProblems);
     match command {
-        Command::Errors => match ask_for_errors() {
+        Command::ConfigProblems => match ask_for_problems() {
             Ok(answer) => {
                 println!("{}", answer.text);
                 answer.exit_code
@@ -92,7 +93,7 @@ pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Pa
         },
         Command::Check => {
             let types = check_types(setup_folder, typescript_folder);
-            let (text, exit_code) = combine_checks(types, ask_for_errors());
+            let (text, exit_code) = combine_checks(types, ask_for_problems());
             println!("{text}");
             exit_code
         }
@@ -155,9 +156,12 @@ mod tests {
 
     #[test]
     fn the_folder_can_come_before_or_after_the_command() {
-        for line in ["errors --config a/b", "--config a/b errors"] {
+        for line in [
+            "config-problems --config a/b",
+            "--config a/b config-problems",
+        ] {
             let arguments = understand(line).unwrap();
-            assert_eq!(arguments.command, Some(Command::Errors));
+            assert_eq!(arguments.command, Some(Command::ConfigProblems));
             assert_eq!(arguments.setup_folder, Some("a/b".into()));
         }
         assert_eq!(understand("check").unwrap().command, Some(Command::Check));
@@ -171,8 +175,8 @@ mod tests {
         };
         assert_eq!(understand("").unwrap(), nothing);
         for wrong in [
-            "error",
-            "errors now",
+            "errors",
+            "config-problems now",
             "shot a.txt",
             "--config",
             "--config a --config b",

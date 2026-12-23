@@ -12,13 +12,18 @@ use gpui_shell::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
+use url::Url;
 
 const CORE_API_VERSION: &str = "1";
+
+/// What WebKit can load by itself. With anything else it does nothing, and doesn't
+/// say so.
+const SCHEMES_OF_PAGES: [&str; 6] = ["https", "http", "file", "about", "data", "blob"];
 
 const TYPES_FOR_CORE_TABS: &str = r#"
   /** A copy of what the browser knows about a tab. Changing it does nothing. */
   export interface Tab {
-    /** Permanent, and never used for another tab. */
+    /** A GUID. Permanent, and never used for another tab. */
     readonly id: string;
     /** Empty until the page has one. */
     readonly title: string;
@@ -39,9 +44,10 @@ const TYPES_FOR_CORE_TABS: &str = r#"
 
   // These work in clicks and other events, but not while drawing. The change
   // happens just after the event, so reading tabs before then shows the old
-  // state. An ID of a tab that has gone does nothing.
+  // state. An ID of a tab that has gone does nothing. Text that isn't an ID, or
+  // isn't a full address, is an error.
 
-  /** Opens a tab and shows it. `url` is a full address, such as "https://example.com". */
+  /** Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com". */
   export function openTab(url: string): void;
   export function showTab(id: string): void;
   /** If the tab is on screen, the most recently viewed one is shown next. */
@@ -92,7 +98,7 @@ fn make_core_tabs(caller: Caller) -> HostModule {
         .function("openTab", {
             let caller = caller.clone();
             move |arguments| {
-                let url = arguments.string(0)?.to_string();
+                let url = read_address("openTab", arguments, 0)?;
                 caller.request("openTab", move |browser, window, cx| {
                     browser.open(&url, window, cx)
                 })
@@ -115,13 +121,10 @@ fn make_core_tabs(caller: Caller) -> HostModule {
         .function("navigateTab", {
             let caller = caller.clone();
             move |arguments| {
-                let id = arguments.string(0)?.to_string();
-                let url = arguments.string(1)?.to_string();
+                let tab = read_tab_id("navigateTab", arguments, 0)?;
+                let url = read_address("navigateTab", arguments, 1)?;
                 caller.request("navigateTab", move |browser, _, _| {
-                    match find_tab(browser, &id) {
-                        Some(tab) => browser.navigate(tab, &url),
-                        None => Ok(()),
-                    }
+                    browser.navigate(tab, &url)
                 })
             }
         })
@@ -188,7 +191,7 @@ impl Caller {
                     browser.update(cx, |browser, cx| act(browser, window, cx))
                 });
                 if let Ok(Ok(Err(error))) = result {
-                    eprintln!("{}: {function}() failed: {error:#}", calling_mod.id);
+                    calling_mod.report_failure(format!("{function}() failed: {error:#}"));
                 }
             });
             Ok(HostValue::Null)
@@ -203,12 +206,9 @@ impl Caller {
     ) -> impl Fn(&HostArguments) -> HostResult + 'static {
         let caller = self.clone();
         move |arguments| {
-            let id = arguments.string(0)?.to_string();
+            let tab = read_tab_id(function, arguments, 0)?;
             caller.request(function, move |browser, window, cx| {
-                match find_tab(browser, &id) {
-                    Some(tab) => act(browser, tab, window, cx),
-                    None => Ok(()),
-                }
+                act(browser, tab, window, cx)
             })
         }
     }
@@ -218,15 +218,33 @@ fn with_app(act: impl FnOnce(&mut App) -> HostResult) -> HostResult {
     with_current_app(act).unwrap_or_else(|| Err(HostError::new("the browser is busy")))
 }
 
-/// JavaScript gets IDs as text, so nobody is tempted to calculate with them.
-fn text_id(tab: TabId) -> String {
-    tab.as_number().to_string()
+/// These two refuse nonsense at once, while the file and line that asked are still
+/// known. Whether the tab is still open is up to the browser.
+fn read_tab_id(
+    function: &str,
+    arguments: &HostArguments,
+    index: usize,
+) -> Result<TabId, HostError> {
+    let text = arguments.string(index)?;
+    TabId::from_text(text).ok_or_else(|| {
+        HostError::new(format!(
+            "{function}() needs the `id` of a tab, but got {text:?}"
+        ))
+    })
 }
 
-fn find_tab(browser: &Browser, text: &str) -> Option<TabId> {
-    let tabs = browser.read_tab_store().tabs();
-    let tab = tabs.iter().find(|tab| text_id(tab.id) == text)?;
-    Some(tab.id)
+fn read_address(
+    function: &str,
+    arguments: &HostArguments,
+    index: usize,
+) -> Result<String, HostError> {
+    let text = arguments.string(index)?;
+    match Url::parse(text) {
+        Ok(url) if SCHEMES_OF_PAGES.contains(&url.scheme()) => Ok(text.into()),
+        _ => Err(HostError::new(format!(
+            "{function}() needs a full address, such as \"https://example.com\", but got {text:?}"
+        ))),
+    }
 }
 
 fn plain_tab(tab: &Tab) -> HostValue {
@@ -235,7 +253,7 @@ fn plain_tab(tab: &Tab) -> HostValue {
         Live::Ready => "ready",
     };
     let plain = HostObject::new()
-        .field("id", text_id(tab.id))
+        .field("id", tab.id.to_string())
         .field("title", tab.title.as_str())
         .field("url", tab.url.as_str())
         .field("live", live)
