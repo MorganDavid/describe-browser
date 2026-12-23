@@ -821,7 +821,9 @@ mod tests {
     }
 
     fn values(storage: &Storage, mod_id: &str) -> Vec<Value> {
-        let items = block_on(storage.get_all_items(mod_id, None)).unwrap().unwrap();
+        let items = block_on(storage.get_all_items(mod_id, None))
+            .unwrap()
+            .unwrap();
         items.into_iter().map(|item| item.fields.into()).collect()
     }
 
@@ -965,7 +967,13 @@ mod tests {
         let (storage, _) = open(&folder);
         let [first, second, third] = ["a", "b", "c"]
             .map(|text| save(&storage, "notes", None, json!({ "text": text })).unwrap());
-        save(&storage, "notes", Some(first.id), json!({ "text": "a again" })).unwrap();
+        save(
+            &storage,
+            "notes",
+            Some(first.id),
+            json!({ "text": "a again" }),
+        )
+        .unwrap();
         block_on(storage.delete_items("notes", vec![third.id]))
             .unwrap()
             .unwrap();

@@ -423,6 +423,12 @@ const STEPS = [
     expected: "The page opens in one tab, and the second time that tab is shown. The docs open in a tab of their own. What you paste in Terminal opens the agent in the folder of this test config.",
   },
   {
+    id: "check_for_updates_opens_the_website",
+    title: "Check for updates",
+    todo: "Choose Describe → Check for Updates…, and then choose it again.",
+    expected: "describebrowser.com opens in a new tab each time, and is shown.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",

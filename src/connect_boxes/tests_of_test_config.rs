@@ -1783,6 +1783,20 @@ fn the_page_about_modifying_the_browser_opens_from_the_menu(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn check_for_updates_opens_the_website(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    for opened in 1..=2 {
+        let tabs = setup.web.open_tabs().len();
+        choose_menu_item("Describe", "Check for Updates…", cx);
+        assert_eq!(setup.web.open_tabs().len(), tabs + 1, "time {opened}");
+        let calls = setup.web.calls(newest_tab(&setup));
+        let website = "https://describebrowser.com";
+        assert!(calls.iter().any(|call| call.contains(website)), "{calls:?}");
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn back_and_forward_fade_when_there_is_nowhere_to_go(cx: &mut TestAppContext) {
     const BACK: f32 = 22.;
     const FORWARD: f32 = 54.;

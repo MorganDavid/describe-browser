@@ -136,7 +136,10 @@ fn a_view_waits_until_website_data_is_cleared(cx: &mut TestAppContext) {
         r#"await runAction("browser.clearCookies"); await runAction("browser.clearSiteData"); return "cleared";"#,
     );
     let other = view_that_runs(OTHER, "");
-    let others = [("view", "other", other.as_str()), ("view", "floats", other.as_str())];
+    let others = [
+        ("view", "other", other.as_str()),
+        ("view", "floats", other.as_str()),
+    ];
     let (setup, cx) = open_mine(&mine, &others, cx);
     let website_data = setup.web.website_data.clone();
     assert_eq!(click_mine(&setup, cx), Vec::<String>::new());

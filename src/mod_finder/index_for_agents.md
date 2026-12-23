@@ -45,6 +45,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: `configs/<config>/layout.json`. Never delete it: without one, only the page shows
 - Read first: `reference/schemas/layout.schema.json`, and the file itself
+- The menu Describe, with Check for Updates… and Quit, is fixed: no mod or layout can change it
 
 ### Show a hidden panel when the mouse is at its edge
 

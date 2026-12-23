@@ -4,7 +4,7 @@
 
 use crate::{
     actions::{ActionToRun, Actions, WhyItDidNotRun},
-    browser::{Browser, BrowserEvent, PageEvent, WebEngine},
+    browser::{Browser, BrowserEvent, NewTab, PageEvent, WebEngine},
     causes::Cause,
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
@@ -22,7 +22,8 @@ use crate::{
     layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
     menu_bar::{
-        MenuBar, OpenAgainAfterQuitting, ShowHowToModifyBrowser, WhatFixedItemsCall, show_only_quit,
+        MenuBar, OpenAgainAfterQuitting, OpenPageToCheckForUpdates, ShowHowToModifyBrowser,
+        WhatFixedItemsCall, show_only_quit,
     },
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
@@ -55,6 +56,9 @@ use std::{
 
 /// The built-in mod that explains how to modify the browser.
 const HOW_TO_MODIFY_BROWSER: &str = "mod://how-to-modify-browser";
+/// Where a newer version of the browser can be downloaded. Describe → Check for Updates…
+/// opens it.
+pub(crate) const PAGE_TO_CHECK_FOR_UPDATES: &str = "https://describebrowser.com";
 const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 
 /// What a browser needs from outside. Tests have their own.
@@ -464,6 +468,8 @@ fn connect_boxes(
     cx.subscribe(&downloads, pass_on_download).detach();
 
     let show_how_to_modify_browser = show_tab_from_menu(HOW_TO_MODIFY_BROWSER, &browser, window);
+    let open_page_to_check_for_updates =
+        open_new_tab_from_menu(PAGE_TO_CHECK_FOR_UPDATES, &browser, window);
     let browser_for_live_reload = browser.clone();
     let actions = Rc::new(Actions::new(
         browser,
@@ -485,6 +491,7 @@ fn connect_boxes(
             count_running_downloads,
             open_again_after_quitting,
             show_how_to_modify_browser,
+            open_page_to_check_for_updates,
         },
         window.window_handle(),
         cx,
@@ -613,6 +620,32 @@ fn show_tab_from_menu(
             };
             // Fails only if the window has closed, because a mod always opens.
             window.update(cx, show).ok();
+        });
+    })
+}
+
+/// Opens a new tab every time, even if one is at that address already.
+fn open_new_tab_from_menu(
+    address: &'static str,
+    browser: &Entity<Browser>,
+    window: &Window,
+) -> OpenPageToCheckForUpdates {
+    let (browser, window) = (browser.downgrade(), window.window_handle());
+    Box::new(move |cx| {
+        let browser = browser.clone();
+        // The window may be busy while a menu item is chosen.
+        cx.defer(move |cx| {
+            let open = |_, window: &mut Window, cx: &mut App| {
+                let open = |browser: &mut Browser, cx: &mut Context<Browser>| {
+                    let new_tab = NewTab::with_url(address);
+                    browser.open(new_tab, Cause::browser(), window, cx)
+                };
+                browser.update(cx, open)
+            };
+            // Otherwise the window has closed, and with it the browser.
+            if let Ok(Ok(Err(error))) = window.update(cx, open) {
+                eprintln!("could not open {address}: {error:#}");
+            }
         });
     })
 }
@@ -2739,7 +2772,19 @@ export default {{
             ];"#;
         let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
         click_add(cx);
-        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36, ["c"], ["changed", "c"]]);
+        let expected = serde_json::json!([
+            2,
+            true,
+            "changed",
+            null,
+            true,
+            null,
+            "c",
+            0,
+            36,
+            ["c"],
+            ["changed", "c"]
+        ]);
         assert_eq!(last_seen(&setup, cx)[1], expected);
     }
 
