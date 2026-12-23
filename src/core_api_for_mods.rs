@@ -1,0 +1,253 @@
+//! The only door between JavaScript and the browser: the functions that mods
+//! import from `core/tabs`. Only plain data goes through. See docs/03-tabs.md.
+
+use crate::{
+    browser::Browser,
+    mod_runtime::{CallingMod, CoreApi},
+    tabs::{Live, Tab, TabId, TabStore},
+};
+use anyhow::Result;
+use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
+use gpui_shell::{
+    HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
+};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const CORE_API_VERSION: &str = "1";
+
+const TYPES_FOR_CORE_TABS: &str = r#"
+  /** A copy of what the browser knows about a tab. Changing it does nothing. */
+  export interface Tab {
+    /** Permanent, and never used for another tab. */
+    readonly id: string;
+    /** Empty until the page has one. */
+    readonly title: string;
+    readonly url: string;
+    readonly live: "loading" | "ready";
+    /** In milliseconds, like `Date.now()`. */
+    readonly openedAt: number;
+    /** When the tab was last on screen, in milliseconds. Missing if it never was. */
+    readonly lastViewedAt?: number;
+  }
+
+  // These work anywhere. Your view draws again by itself when tabs change.
+
+  /** Every open tab, in the order they were opened. */
+  export function getOpenTabs(): readonly Tab[];
+  /** The tab on screen, or `null` if none is open. */
+  export function getShownTab(): Tab | null;
+
+  // These work in clicks and other events, but not while drawing. The change
+  // happens just after the event, so reading tabs before then shows the old
+  // state. An ID of a tab that has gone does nothing.
+
+  /** Opens a tab and shows it. `url` is a full address, such as "https://example.com". */
+  export function openTab(url: string): void;
+  export function showTab(id: string): void;
+  /** If the tab is on screen, the most recently viewed one is shown next. */
+  export function closeTab(id: string): void;
+  /** Loads a full address in a tab. */
+  export function navigateTab(id: string, url: string): void;
+  export function goBackInTab(id: string): void;
+  export function goForwardInTab(id: string): void;
+  export function reloadTab(id: string): void;
+"#;
+
+/// The functions for mods in `window`. They all act on `browser`.
+pub fn core_api_for_mods(browser: &Entity<Browser>, window: AnyWindowHandle) -> CoreApi {
+    let browser = browser.downgrade();
+    CoreApi {
+        version: CORE_API_VERSION,
+        make_modules_for: Box::new(move |calling_mod| {
+            vec![make_core_tabs(Caller {
+                calling_mod,
+                browser: browser.clone(),
+                window,
+            })]
+        }),
+    }
+}
+
+fn make_core_tabs(caller: Caller) -> HostModule {
+    HostModule::new("core/tabs")
+        .declarations(TYPES_FOR_CORE_TABS)
+        .function("getOpenTabs", {
+            let caller = caller.clone();
+            move |_| {
+                caller.read_tabs(|tabs| {
+                    let tabs: Vec<_> = tabs.tabs().iter().map(plain_tab).collect();
+                    tabs.into()
+                })
+            }
+        })
+        .function("getShownTab", {
+            let caller = caller.clone();
+            move |_| {
+                caller.read_tabs(|tabs| {
+                    let shown = tabs.shown().and_then(|tab| tabs.tab(tab));
+                    shown.map(plain_tab).into()
+                })
+            }
+        })
+        .function("openTab", {
+            let caller = caller.clone();
+            move |arguments| {
+                let url = arguments.string(0)?.to_string();
+                caller.request("openTab", move |browser, window, cx| {
+                    browser.open(&url, window, cx)
+                })
+            }
+        })
+        .function(
+            "showTab",
+            caller.request_for_tab("showTab", |browser, tab, window, cx| {
+                browser.show(tab, window, cx);
+                Ok(())
+            }),
+        )
+        .function(
+            "closeTab",
+            caller.request_for_tab("closeTab", |browser, tab, window, cx| {
+                browser.close(tab, window, cx);
+                Ok(())
+            }),
+        )
+        .function("navigateTab", {
+            let caller = caller.clone();
+            move |arguments| {
+                let id = arguments.string(0)?.to_string();
+                let url = arguments.string(1)?.to_string();
+                caller.request("navigateTab", move |browser, _, _| {
+                    match find_tab(browser, &id) {
+                        Some(tab) => browser.navigate(tab, &url),
+                        None => Ok(()),
+                    }
+                })
+            }
+        })
+        .function(
+            "goBackInTab",
+            caller.request_for_tab("goBackInTab", |browser, tab, _, _| {
+                browser.back(tab);
+                Ok(())
+            }),
+        )
+        .function(
+            "goForwardInTab",
+            caller.request_for_tab("goForwardInTab", |browser, tab, _, _| {
+                browser.forward(tab);
+                Ok(())
+            }),
+        )
+        .function(
+            "reloadTab",
+            caller.request_for_tab("reloadTab", |browser, tab, _, _| browser.reload(tab)),
+        )
+}
+
+/// A mod, and what its calls act on.
+#[derive(Clone)]
+struct Caller {
+    calling_mod: CallingMod,
+    browser: WeakEntity<Browser>,
+    window: AnyWindowHandle,
+}
+
+impl Caller {
+    fn read_tabs(&self, read: impl FnOnce(&TabStore) -> HostValue) -> HostResult {
+        with_app(|cx| {
+            let browser = self
+                .browser
+                .upgrade()
+                .ok_or_else(|| HostError::new("the browser is closing"))?;
+            Ok(read(browser.read(cx).read_tab_store()))
+        })
+    }
+
+    /// Asks the browser for a change. It runs just after the click or event,
+    /// because it needs the window, which is in use until then.
+    fn request(
+        &self,
+        function: &'static str,
+        act: impl FnOnce(&mut Browser, &mut Window, &mut Context<Browser>) -> Result<()> + 'static,
+    ) -> HostResult {
+        if self.calling_mod.is_drawing() {
+            return Err(HostError::new(format!(
+                "{function}() can't be used while drawing. Call it from a click or another event."
+            )));
+        }
+        let Self {
+            calling_mod,
+            browser,
+            window,
+        } = self.clone();
+        with_app(|cx| {
+            cx.defer(move |cx| {
+                // Either may have gone, if the window is closing.
+                let result = window.update(cx, |_, window, cx| {
+                    browser.update(cx, |browser, cx| act(browser, window, cx))
+                });
+                if let Ok(Ok(Err(error))) = result {
+                    eprintln!("{}: {function}() failed: {error:#}", calling_mod.id);
+                }
+            });
+            Ok(HostValue::Null)
+        })
+    }
+
+    /// A function whose only argument is a tab's ID.
+    fn request_for_tab(
+        &self,
+        function: &'static str,
+        act: fn(&mut Browser, TabId, &mut Window, &mut Context<Browser>) -> Result<()>,
+    ) -> impl Fn(&HostArguments) -> HostResult + 'static {
+        let caller = self.clone();
+        move |arguments| {
+            let id = arguments.string(0)?.to_string();
+            caller.request(function, move |browser, window, cx| {
+                match find_tab(browser, &id) {
+                    Some(tab) => act(browser, tab, window, cx),
+                    None => Ok(()),
+                }
+            })
+        }
+    }
+}
+
+fn with_app(act: impl FnOnce(&mut App) -> HostResult) -> HostResult {
+    with_current_app(act).unwrap_or_else(|| Err(HostError::new("the browser is busy")))
+}
+
+/// JavaScript gets IDs as text, so nobody is tempted to calculate with them.
+fn text_id(tab: TabId) -> String {
+    tab.as_number().to_string()
+}
+
+fn find_tab(browser: &Browser, text: &str) -> Option<TabId> {
+    let tabs = browser.read_tab_store().tabs();
+    let tab = tabs.iter().find(|tab| text_id(tab.id) == text)?;
+    Some(tab.id)
+}
+
+fn plain_tab(tab: &Tab) -> HostValue {
+    let live = match tab.live {
+        Live::Loading => "loading",
+        Live::Ready => "ready",
+    };
+    let plain = HostObject::new()
+        .field("id", text_id(tab.id))
+        .field("title", tab.title.as_str())
+        .field("url", tab.url.as_str())
+        .field("live", live)
+        .field("openedAt", milliseconds(tab.opened_at));
+    match tab.last_viewed_at {
+        Some(time) => plain.field("lastViewedAt", milliseconds(time)),
+        None => plain,
+    }
+    .into()
+}
+
+fn milliseconds(time: SystemTime) -> f64 {
+    let since_1970 = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    since_1970.as_millis() as f64
+}

@@ -1,17 +1,13 @@
-//! The window: a left panel, the page that is showing, and a temporary menu.
+//! The window: a mod on the left, the page that is showing, and a temporary
+//! menu.
 //!
-//! The panel, the menu and the shortcuts are only for testing the core. Mods
-//! replace them in stages 4 to 7.
+//! The menu and the shortcuts are only for testing the core. Mods replace them
+//! in stage 7, and decide where things go in stage 5.
 
-use crate::{
-    browser::{Browser, PageEvent, WebEngine},
-    reactivity::when_something_changes,
-    tabs::{Live, TabId},
-};
+use crate::{browser::Browser, reactivity::when_something_changes, tabs::TabId};
 use anyhow::Result;
-use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    Action, App, Context, Entity, FontWeight, KeyBinding, MouseButton, MouseDownEvent, NativeView,
+    Action, AnyView, App, Context, Entity, KeyBinding, MouseButton, MouseDownEvent, NativeView,
     Pixels, Point, Render, Subscription, Window, actions, anchored, deferred, div, prelude::*, px,
     rgb,
 };
@@ -56,8 +52,9 @@ pub fn init(cx: &mut App) {
     when_something_changes(|_, cx| cx.refresh_windows(), cx);
 }
 
-/// Pages see keys first, so without this a page could keep our shortcuts.
-fn reserve_shortcuts(view: &NativeView) {
+/// For [`Browser::new`]. Pages see keys first, so without this a page could keep
+/// our shortcuts.
+pub fn reserve_shortcuts(view: &NativeView) {
     view.reserve_action::<NewTab>();
     view.reserve_action::<CloseTab>();
     view.reserve_action::<NextTab>();
@@ -69,6 +66,7 @@ fn reserve_shortcuts(view: &NativeView) {
 
 pub struct BrowserWindow {
     browser: Entity<Browser>,
+    left_mod: AnyView,
     menu: Option<OpenMenu>,
 }
 
@@ -79,15 +77,16 @@ struct OpenMenu {
 }
 
 impl BrowserWindow {
+    /// Opens the first tab too.
     pub fn new(
-        engine: Box<dyn WebEngine>,
-        events: UnboundedReceiver<PageEvent>,
+        browser: Entity<Browser>,
+        left_mod: AnyView,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
         let mut this = Self {
             browser,
+            left_mod,
             menu: None,
         };
         this.open_tab(window, cx);
@@ -207,41 +206,20 @@ impl BrowserWindow {
     }
 
     fn render_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let browser = self.browser.read(cx);
-        let shown = browser.read_tab_store().shown();
-        let titles = browser.read_tab_store().tabs().iter().map(|tab| {
-            let name = if tab.title.is_empty() {
-                &tab.url
-            } else {
-                &tab.title
-            };
-            let loading = if tab.live == Live::Loading {
-                " …"
-            } else {
-                ""
-            };
-            div()
-                .truncate()
-                .when(shown == Some(tab.id), |row| {
-                    row.font_weight(FontWeight::BOLD)
-                })
-                .child(format!("{name}{loading}"))
-        });
         div()
             .id("panel")
             .flex_none()
             .w(PANEL_WIDTH)
             .h_full()
-            .p_4()
             .flex()
             .flex_col()
-            .gap_1()
             .bg(rgb(0xf4f4f5))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::open_menu))
-            .children(titles)
+            .child(div().flex_1().min_h_0().child(self.left_mod.clone()))
             .child(
                 div()
-                    .mt_4()
+                    .flex_none()
+                    .p_4()
                     .text_xs()
                     .text_color(rgb(0x71717a))
                     .children(HELP),
@@ -301,118 +279,24 @@ fn report(result: Result<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browser::{PageState, WebPage};
-    use futures::channel::mpsc::{UnboundedSender, unbounded};
+    use crate::{browser::PageEvent, fake_web_engine::FakeWeb};
     use gpui::{Focusable, Modifiers, TestAppContext, VisualTestContext, point};
-    use std::{cell::RefCell, collections::HashMap, ffi::c_void, ptr::NonNull, rc::Rc};
 
     const IN_PANEL: Point<Pixels> = point(px(100.), px(100.));
     const ON_PAGE: Point<Pixels> = point(px(700.), px(400.));
-
-    /// Stands in for WebKit, which tests can't use off the main thread.
-    #[derive(Clone)]
-    struct FakeWeb {
-        events: UnboundedSender<PageEvent>,
-        /// The open pages, with what each was asked to do.
-        pages: Rc<RefCell<HashMap<TabId, FakeState>>>,
-    }
-
-    #[derive(Default)]
-    struct FakeState {
-        title: String,
-        calls: Vec<String>,
-    }
-
-    struct FakePage {
-        tab: TabId,
-        web: FakeWeb,
-    }
-
-    impl FakeWeb {
-        fn page(&self, tab: TabId) -> Box<dyn WebPage> {
-            self.pages.borrow_mut().insert(tab, FakeState::default());
-            Box::new(FakePage {
-                tab,
-                web: self.clone(),
-            })
-        }
-
-        fn send(&self, event: PageEvent, cx: &mut VisualTestContext) {
-            self.events.unbounded_send(event).unwrap();
-            cx.run_until_parked();
-        }
-
-        fn set_title(&self, tab: TabId, title: &str, cx: &mut VisualTestContext) {
-            self.pages.borrow_mut().get_mut(&tab).unwrap().title = title.into();
-            self.send(PageEvent::Changed(tab), cx);
-        }
-
-        fn calls(&self, tab: TabId) -> Vec<String> {
-            self.pages.borrow()[&tab].calls.clone()
-        }
-    }
-
-    impl WebEngine for FakeWeb {
-        fn open_page(&self, tab: TabId, url: &str) -> Result<Box<dyn WebPage>> {
-            let page = self.page(tab);
-            page.load(url)?;
-            Ok(page)
-        }
-    }
-
-    impl FakePage {
-        fn call(&self, call: String) {
-            let mut pages = self.web.pages.borrow_mut();
-            pages.get_mut(&self.tab).unwrap().calls.push(call);
-        }
-    }
-
-    impl WebPage for FakePage {
-        fn native_view(&self) -> NonNull<c_void> {
-            // Test windows never read the pointer.
-            NonNull::dangling()
-        }
-        fn state(&self) -> PageState {
-            PageState {
-                url: Some("https://example.com/".into()),
-                title: self.web.pages.borrow()[&self.tab].title.clone(),
-                live: Live::Ready,
-            }
-        }
-        fn load(&self, url: &str) -> Result<()> {
-            self.call(format!("load {url}"));
-            Ok(())
-        }
-        fn back(&self) {
-            self.call("back".into());
-        }
-        fn forward(&self) {
-            self.call("forward".into());
-        }
-        fn reload(&self) {
-            self.call("reload".into());
-        }
-    }
-
-    impl Drop for FakePage {
-        fn drop(&mut self) {
-            self.web.pages.borrow_mut().remove(&self.tab);
-        }
-    }
 
     fn open(cx: &mut TestAppContext) -> (Entity<BrowserWindow>, FakeWeb, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_shell::init(cx);
             init(cx);
         });
-        let (sender, events) = unbounded();
-        let web = FakeWeb {
-            events: sender,
-            pages: Rc::default(),
-        };
+        let (web, events) = FakeWeb::new();
         let engine = Box::new(web.clone());
-        let (view, cx) =
-            cx.add_window_view(|window, cx| BrowserWindow::new(engine, events, window, cx));
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
+            let left_mod = cx.new(|_| RedrawCounter(0)).into();
+            BrowserWindow::new(browser, left_mod, window, cx)
+        });
         cx.run_until_parked();
         (view, web, cx)
     }
@@ -549,15 +433,16 @@ mod tests {
         cx.simulate_keystrokes("cmd-w");
         assert_eq!(shown(&view, cx), Some(tabs[2]));
         assert!(page_is_focused(&view, cx));
-        assert!(!web.pages.borrow().contains_key(&tabs[0]));
+        assert!(!web.is_open(tabs[0]));
     }
 
     #[gpui::test]
     fn shortcuts_still_work_after_the_last_tab_closes(cx: &mut TestAppContext) {
         let (view, web, cx) = open(cx);
+        let tab = shown(&view, cx).unwrap();
         cx.simulate_keystrokes("cmd-w");
         assert_eq!(shown(&view, cx), None);
-        assert!(web.pages.borrow().is_empty());
+        assert!(!web.is_open(tab));
 
         // With nothing open, these do nothing.
         cx.simulate_keystrokes("cmd-w cmd-r ctrl-tab");
