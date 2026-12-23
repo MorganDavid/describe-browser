@@ -96,6 +96,8 @@ struct ForEveryPage {
     pages: Rc<RefCell<Vec<Weak<WKWebView>>>>,
     /// Whether websites are told that you like them dark.
     is_dark: Rc<Cell<bool>>,
+    /// How round the corners of pages are, in points.
+    corner_radius: Rc<Cell<f64>>,
 }
 
 impl WebKit {
@@ -122,6 +124,7 @@ impl WebKit {
                 native_password_manager: NativePasswordManager::new(main_thread),
                 pages: Rc::default(),
                 is_dark: Rc::default(),
+                corner_radius: Rc::default(),
             },
             main_thread,
         }
@@ -201,6 +204,22 @@ impl WebEngine for WebKit {
         }
     }
 
+    fn set_corner_radius_of_pages(&self, radius: f64) {
+        let ForEveryPage {
+            pages,
+            corner_radius: current,
+            ..
+        } = &self.for_every_page;
+        if current.replace(radius) == radius {
+            return;
+        }
+        // Not while the list is borrowed, because WebKit may call us.
+        let open: Vec<_> = pages.borrow().iter().filter_map(Weak::load).collect();
+        for page in open {
+            round_corners_of_page(&page, radius);
+        }
+    }
+
     fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
         // SAFETY: We are on the main thread, and WebKit calls the block there once.
         unsafe {
@@ -224,6 +243,25 @@ impl WebEngine for WebKit {
 }
 
 /// Otherwise a page follows macOS, which may differ from the browser around it.
+/// With its Core Animation layer, as macOS rounds its own views, so that the corners are cut
+/// off: what is behind the page shows there. 0 makes them square.
+fn round_corners_of_page(page: &WKWebView, radius: f64) {
+    // SAFETY: An NSView's `layer` is a `CALayer`, which has these setters. Pages are made and
+    // changed on the main thread. GPUI decides the view's frame, whether it is hidden and its
+    // order, but leaves its layer alone.
+    unsafe {
+        let _: () = msg_send![page, setWantsLayer: true];
+        let layer: *mut AnyObject = msg_send![page, layer];
+        let Some(layer) = layer.as_ref() else {
+            return;
+        };
+        let _: () = msg_send![layer, setCornerRadius: radius];
+        let _: () = msg_send![layer, setMasksToBounds: radius > 0.];
+        // kCACornerCurveContinuous: the smooth corners of macOS, not a quarter of a circle.
+        let _: () = msg_send![layer, setCornerCurve: ns_string!("continuous")];
+    }
+}
+
 fn make_dark_or_light(page: &WKWebView, is_dark: bool) {
     // SAFETY: AppKit has had both since macOS 10.14.
     let name = unsafe {
@@ -253,6 +291,7 @@ impl WebKitPage {
     ) -> Self {
         let site_mods = for_every_page.site_mods.clone();
         let (pages, is_dark) = (for_every_page.pages.clone(), for_every_page.is_dark.get());
+        let corner_radius = for_every_page.corner_radius.get();
         let observer = PageObserver::new(tab, for_every_page, main_thread);
         // SAFETY: We are on the main thread, and `drop` removes the observer
         // before either object goes away.
@@ -280,6 +319,7 @@ impl WebKitPage {
         };
         // Before it loads, because websites choose how they look then.
         make_dark_or_light(&web_view, is_dark);
+        round_corners_of_page(&web_view, corner_radius);
         pages.borrow_mut().push(Weak::from_retained(&web_view));
         Self {
             tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),

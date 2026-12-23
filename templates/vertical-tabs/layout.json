@@ -2,7 +2,15 @@
   "$schema": "../../reference/schemas/layout.schema.json",
   "row": [
     { "mod": "vertical-tabs", "size": 250, "min": 230, "max": 453, "autoShowOnHoverIfHidden": true },
-    { "pages": true }
+    { "column": [
+      { "mod": "frame-around-page", "id": "frame-top", "size": 8, "min": 0, "resizable": false },
+      { "row": [
+        { "mod": "frame-around-page", "id": "frame-left", "size": 8, "min": 0, "resizable": false },
+        { "pages": true, "cornerRadius": 10 },
+        { "mod": "frame-around-page", "id": "frame-right", "size": 8, "min": 0, "resizable": false }
+      ] },
+      { "mod": "frame-around-page", "id": "frame-bottom", "size": 8, "min": 0, "resizable": false }
+    ] }
   ],
   "floating": [
     { "mod": "search-box", "position": "center", "frameless": true },

@@ -549,6 +549,11 @@ impl WindowLayout {
             .collect()
     }
 
+    /// How round `layout.json` makes the corners of the page. 0 for square.
+    pub fn corner_radius_of_pages(&self) -> Pixels {
+        self.tree.corner_radius_of_pages
+    }
+
     /// Moves everything to where `layout` says. `new_views` has a view for each of
     /// [`Self::panels_to_fill`], by the panel's ID. Views that stay are only
     /// moved. Sizes changed by dragging go back to what the file says.
@@ -1161,9 +1166,9 @@ impl WindowLayout {
 
     /// The page or the mod of the tab on screen.
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // A page that resizes shows this beside it until it has drawn its new size. Black
-        // otherwise.
-        let behind_pages = self.theme.read(cx).colors().background;
+        // Shows in the page's rounded corners, and beside a page that resizes until it has drawn
+        // its new size. Black otherwise. Mods can't draw there: the page is over them.
+        let behind_pages = self.theme.read(cx).colors().behind_page_web_view;
         let browser = self.browser.read(cx);
         let views = [browser.shown_view(), browser.leaving_view()];
         for view in views.into_iter().flatten() {
