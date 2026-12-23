@@ -94,9 +94,8 @@ pub type AskForText = Rc<dyn Fn(TextDialog, &mut Window) -> oneshot::Receiver<Op
 pub struct ConnectionDialog {
     /// As `layout.json` names it.
     pub terminal_id: String,
+    /// Checked already: one website, and no spaces or control characters.
     pub pattern: String,
-    /// Of the tabs that match now: their host and title.
-    pub tabs_that_match: Vec<String>,
 }
 
 /// What the user pressed. Return and Escape are Don't Allow.
@@ -126,33 +125,12 @@ pub type AskAboutConnection = Rc<dyn Fn(ConnectionDialog, &mut Window) -> OpenCo
 
 /// What the dialog says.
 pub fn describe_connection_dialog(dialog: &ConnectionDialog) -> (String, String) {
-    let title = format!(
-        "The terminal \u{201c}{}\u{201d} wants to use page tools on {}",
-        dialog.terminal_id, dialog.pattern
-    );
-    let tabs = match dialog.tabs_that_match.is_empty() {
-        true => "No open tab matches now.".to_string(),
-        false => {
-            let tabs = dialog.tabs_that_match.iter().take(5);
-            let tabs: Vec<_> = tabs.map(|tab| format!("\u{2022} {}", shorten_line(tab))).collect();
-            let more = dialog.tabs_that_match.len().saturating_sub(5);
-            let more = (more > 0).then(|| format!("\nand {more} more"));
-            format!("Tabs that match now:\n{}{}", tabs.join("\n"), more.unwrap_or_default())
-        }
-    };
+    let title = "An agent wants access to a page".to_string();
     let message = format!(
-        "An agent in it could read and change what those pages let their tools do, as you.\n\n{tabs}"
+        "The agent will be able to read and write to the page, as you.\n\nPattern: {}",
+        dialog.pattern
     );
     (title, message)
-}
-
-fn shorten_line(line: &str) -> String {
-    let line = line.lines().next().unwrap_or_default();
-    let mut short: String = line.chars().take(80).collect();
-    if short.len() < line.len() {
-        short.push('\u{2026}');
-    }
-    short
 }
 
 /// Answers a page exactly once. If this is dropped, the answer is the one that gives the
@@ -313,6 +291,20 @@ fn shorten(message: &str) -> String {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn the_connection_dialog_names_only_the_checked_pattern() {
+        let dialog = ConnectionDialog {
+            terminal_id: "main".into(),
+            pattern: "https://example.com/*".into(),
+        };
+        let (title, message) = describe_connection_dialog(&dialog);
+        assert_eq!(title, "An agent wants access to a page");
+        assert_eq!(
+            message,
+            "The agent will be able to read and write to the page, as you.\n\nPattern: https://example.com/*"
+        );
+    }
 
     #[test]
     fn an_answer_that_never_comes_is_no() {

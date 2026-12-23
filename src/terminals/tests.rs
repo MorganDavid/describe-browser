@@ -390,9 +390,8 @@ fn allow(setup: &Setup, site: &str, how_long: crate::permissions::HowLong, cx: &
     };
     let pattern = Permissions::check_pattern_for_terminal(site).unwrap();
     permissions.update(cx, |permissions, cx| {
-        permissions
-            .allow_site_for_terminal(&terminal, &pattern, how_long, cx)
-            .unwrap();
+        let allowed = permissions.allow_site_for_terminal(&terminal, &pattern, how_long, cx);
+        assert_eq!(allowed.problem_writing_it, None);
     });
     cx.run_until_parked();
 }
@@ -424,9 +423,10 @@ fn the_bar_shows_the_sites_of_the_terminal_and_the_cross_removes_them(cx: &mut T
     allow(&setup, "http://localhost/*", HowLong::ForAWhile, cx);
     assert_eq!(text_of_bar(cx), ["https://github.com/*", "http://localhost/*"]);
     assert!(cx.debug_bounds("site https://github.com/* of terminal second").is_none());
-    // The shell has less room, and is still below the bar.
-    let shell = cx.debug_bounds("fake shell").unwrap();
-    assert!(shell.top() >= cx.debug_bounds("sites of terminal main").unwrap().bottom());
+    // The bar was blank and as high, so the shell doesn't move.
+    let bar_with_sites = cx.debug_bounds("sites of terminal main").unwrap();
+    assert_eq!(bar_with_sites.size.height, bar.size.height);
+    assert_eq!(cx.debug_bounds("fake shell").unwrap().top(), shell.top());
 
     // It goes from the bar when its 5 minutes are over.
     cx.executor().advance_clock(Duration::from_secs(4 * 60 + 30));

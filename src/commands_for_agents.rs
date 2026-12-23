@@ -130,7 +130,7 @@ pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Pa
             let ask = |request: &Request, longest_wait| {
                 local_socket::ask_quietly(setup_folder, request, longest_wait)
             };
-            let (input, output) = (std::io::stdin().lock(), std::io::stdout().lock());
+            let (input, output) = (std::io::stdin().lock(), std::io::stdout());
             match mcp_server::serve_mcp(input, output, secret.as_deref(), &ask) {
                 Ok(()) => ALL_IS_WELL,
                 Err(error) => {

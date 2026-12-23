@@ -723,11 +723,17 @@ impl WebPage for FakePage {
         });
         receiver
     }
-    fn ask_for_tools_of_page(&self) -> LaterToolsOfPage {
+    fn ask_for_tools_of_page(&self, checked_address: &str) -> LaterToolsOfPage {
         let (sender, receiver) = oneshot::channel();
-        self.web.with_page(self.tab, |page| match page.is_busy {
-            true => std::mem::forget(sender),
-            false => drop(sender.send(Ok(page.tools.clone()))),
+        self.web.with_page(self.tab, |page| {
+            let answer = match page.url == checked_address {
+                true => Ok(page.tools.clone()),
+                false => Err("the tab is going to another address".into()),
+            };
+            match page.is_busy {
+                true => std::mem::forget(sender),
+                false => drop(sender.send(answer)),
+            }
         });
         receiver
     }

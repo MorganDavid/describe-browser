@@ -115,8 +115,9 @@ pub trait WebPage {
     /// Sound that scripts make themselves isn't seen. Canceled if the page closes first.
     fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool>;
     /// The tools that the page's top frame offers to agents now, with a description and an
-    /// input schema. Gives up after [`LONGEST_WAIT_FOR_A_PAGE_TOOL`].
-    fn ask_for_tools_of_page(&self) -> LaterToolsOfPage;
+    /// input schema, only if the page is at `checked_address`. Gives up after
+    /// [`LONGEST_WAIT_FOR_A_PAGE_TOOL`].
+    fn ask_for_tools_of_page(&self, checked_address: &str) -> LaterToolsOfPage;
     /// Calls a tool of the top frame, only if the page is at `checked_address` at that
     /// moment. The arguments are JSON text. Gives up after [`LONGEST_WAIT_FOR_A_PAGE_TOOL`],
     /// and tells the tool so.
@@ -925,14 +926,19 @@ impl Browser {
         self.pages.contains_key(&tab)
     }
 
-    /// A tab without a live page has none.
-    pub fn ask_for_tools_of_page(&self, tab: TabId, cx: &Context<Self>) -> LaterToolsOfPage {
+    /// A tab without a live page has none. Only if its page is at `checked_address`.
+    pub fn ask_for_tools_of_page(
+        &self,
+        tab: TabId,
+        checked_address: &str,
+        cx: &Context<Self>,
+    ) -> LaterToolsOfPage {
         let Some(live) = self.pages.get(&tab) else {
             let (sender, receiver) = oneshot::channel();
             sender.send(Err("the tab isn't loaded".into())).ok();
             return receiver;
         };
-        let asked = live.page.ask_for_tools_of_page();
+        let asked = live.page.ask_for_tools_of_page(checked_address);
         give_up_on_a_busy_page(asked, cx)
     }
 

@@ -4621,7 +4621,6 @@ fn an_agent_asks_for_a_site_and_you_allow_it_for_5_minutes(cx: &mut TestAppConte
     let dialog = setup.connection_dialogs.borrow()[0].dialog.clone();
     assert_eq!(dialog.terminal_id, "main");
     assert_eq!(dialog.pattern, EXAMPLE_COM);
-    assert!(dialog.tabs_that_match.iter().any(|tab| tab.starts_with("example.com")), "{dialog:?}");
     answer_dialog(&setup, crate::page_questions::ConnectionChoice::AllowForAWhile, cx);
     let answer = waiting.try_recv().unwrap();
     assert!(answer.text.starts_with("allowed for 5 minutes, until "), "{}", answer.text);

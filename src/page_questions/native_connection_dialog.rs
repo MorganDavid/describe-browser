@@ -79,11 +79,10 @@ pub fn ask_about_connection_with_appkit(
     let escape = EscapeMeansDontAllow::listen(&alert, main_thread);
     alert.beginSheetModalForWindow_completionHandler(&appkit_window, Some(&when_answered));
     let sheet = alert.window();
+    // Through the window that it was given to, which knows it also before it is shown.
     let close = Box::new(move || {
         let _ = &escape;
-        if let Some(parent) = sheet.sheetParent() {
-            parent.endSheet_returnCode(&sheet, CLOSED_WITHOUT_A_CHOICE);
-        }
+        appkit_window.endSheet_returnCode(&sheet, CLOSED_WITHOUT_A_CHOICE);
     });
     OpenConnectionDialog { choice, close }
 }

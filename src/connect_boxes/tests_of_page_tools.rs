@@ -9,7 +9,7 @@ use crate::{
     commands_for_agents::{Answer, Question, Request},
     page_questions::ConnectionChoice,
     page_tools_for_terminals::{
-        MAY_NOT_USE_THE_TAB, NO_ANSWER_IN_TIME, NO_SUCH_TAB, NOT_IN_A_TERMINAL, QUESTION_IS_OPEN,
+        MAY_NOT_USE_THE_TAB, NO_ANSWER_IN_TIME, NO_SUCH_TAB, NOT_IN_A_TERMINAL, WAITED_TOO_LONG_FOR_THE_USER,
         RESTART_TO_ASK_AGAIN, SHELL_HAS_ENDED, TERMINALS_ARE_OFF, TIME_RAN_OUT,
     },
     tabs::TabId,
@@ -269,8 +269,6 @@ fn each_answer_of_the_dialog_gives_its_words_and_its_entry(cx: &mut TestAppConte
     let dialog = setup.connection_dialogs.borrow()[0].dialog.clone();
     assert_eq!(dialog.terminal_id, "main");
     assert_eq!(dialog.pattern, "http://localhost/pull/42");
-    assert_eq!(dialog.tabs_that_match.len(), 1, "{dialog:?}");
-    assert!(dialog.tabs_that_match[0].starts_with("localhost:3000"), "{dialog:?}");
     answer_dialog(&setup, ConnectionChoice::AllowForAWhile, cx);
     let answer = waiting.try_recv().unwrap();
     assert!(answer.text.starts_with("allowed for 5 minutes, until "), "{}", answer.text);
@@ -340,9 +338,6 @@ fn nobody_answering_for_60_seconds_closes_the_dialog_and_allows_nothing(cx: &mut
     let (setup, cx) = open_with_a_terminal(cx);
     let secret = secret_of_newest_shell(&setup, cx);
     let waiting = send(&setup, request_pattern(&secret, "https://github.com/*"), cx);
-    // One question at a time for each terminal.
-    let answer = ask(&setup, request_pattern(&secret, "https://example.com/*"), cx);
-    assert_eq!((answer.text.as_str(), answer.exit_code), (QUESTION_IS_OPEN, 1));
     assert_eq!(setup.connection_dialogs.borrow().len(), 1);
     cx.executor().advance_clock(Duration::from_secs(59));
     cx.run_until_parked();
@@ -375,18 +370,15 @@ fn after_dont_ask_again_every_terminal_is_told_to_have_you_restart_describe(cx: 
     answer_dialog(&setup, ConnectionChoice::AlwaysAllow, cx);
     waiting.try_recv().unwrap();
 
-    // The other terminal's question waits behind this one.
+    // The other terminal's question waits behind this one, and hears it too.
     let first = send(&setup, request_pattern(&secrets[0], "https://github.com/*"), cx);
     let second = send(&setup, request_pattern(&secrets[1], "https://github.com/*"), cx);
     let dialogs = setup.connection_dialogs.borrow().len();
-    let sender = setup.connection_dialogs.borrow()[dialogs - 2].answer.borrow_mut().take().unwrap();
-    sender.send(ConnectionChoice::DontAskAgain).unwrap();
-    cx.run_until_parked();
+    answer_dialog(&setup, ConnectionChoice::DontAskAgain, cx);
     for waiting in [first, second] {
         let answer = waiting.try_recv().unwrap();
         assert_eq!((answer.text.as_str(), answer.exit_code), (RESTART_TO_ASK_AGAIN, 1));
     }
-    assert!(setup.connection_dialogs.borrow()[dialogs - 1].is_closed.get());
     for secret in &secrets {
         let answer = ask(&setup, request_pattern(secret, "https://example.com/*"), cx);
         assert_eq!(answer.text, RESTART_TO_ASK_AGAIN);
@@ -413,4 +405,89 @@ fn a_site_allowed_for_5_minutes_stops_working_when_they_are_over(cx: &mut TestAp
     let answer = ask(&setup, call(&secret, tab, "tool", "{}"), cx);
     assert_eq!((answer.text.as_str(), answer.exit_code), (TIME_RAN_OUT, 1));
     assert!(cx.debug_bounds("site https://allowed.example/* of terminal main").is_none());
+}
+
+#[gpui::test]
+fn a_tab_past_a_certificate_warning_is_not_used_although_its_site_is_allowed(
+    cx: &mut TestAppContext,
+) {
+    let (setup, cx) = open_with_a_terminal(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let tab = open_tabs_at(&setup, &["https://allowed.example/"], cx)[0];
+    setup.web.give_tools(tab, &["tool"]);
+    let waiting = send(&setup, request_pattern(&secret, "https://allowed.example/*"), cx);
+    answer_dialog(&setup, ConnectionChoice::AlwaysAllow, cx);
+    waiting.try_recv().unwrap();
+    let untrusted = describe_certificate_with(Some(crate::tabs::CertificateProblem::Expired));
+    setup.web.show_certificate(tab, "https://allowed.example/", Some(untrusted), cx);
+    setup.web.give_tools(tab, &["tool"]);
+    let answer = ask(&setup, call(&secret, tab, "tool", "{}"), cx);
+    assert_eq!(
+        (answer.text.as_str(), answer.exit_code),
+        (crate::page_tools_for_terminals::CERTIFICATE_CAN_NOT_BE_TRUSTED, 1)
+    );
+    let listed = list_tabs(&setup, &secret, cx);
+    let listed_tab = listed.iter().find(|listed| listed["id"] == id(tab)).unwrap();
+    assert_eq!(listed_tab["mayUse"], false);
+    assert!(listed_tab.get("tools").is_none());
+    assert_eq!(listed_tab["url"], "https://allowed.example/");
+
+    let trusted = describe_certificate_with(None);
+    setup.web.show_certificate(tab, "https://allowed.example/", Some(trusted), cx);
+    setup.web.give_tools(tab, &["tool"]);
+    assert_eq!(ask(&setup, call(&secret, tab, "tool", "{}"), cx).exit_code, 0);
+}
+
+#[gpui::test]
+fn a_question_waits_for_the_one_on_screen_and_then_gets_its_own_60_seconds(
+    cx: &mut TestAppContext,
+) {
+    let (setup, cx) = open_with_layout_and_shortcuts(TWO_TERMINALS, SHORTCUTS_OF_TERMINALS, cx);
+    let secrets: Vec<String> = setup
+        .terminals
+        .shells
+        .borrow()
+        .iter()
+        .map(|shell| cx.update(|_, cx| shell.read(cx).secret.clone()))
+        .collect();
+    let first = send(&setup, request_pattern(&secrets[0], "https://github.com/*"), cx);
+    let second = send(&setup, request_pattern(&secrets[1], "https://example.com/*"), cx);
+    // Only one dialog, so that macOS never queues one out of sight.
+    assert_eq!(setup.connection_dialogs.borrow().len(), 1);
+    cx.executor().advance_clock(Duration::from_secs(50));
+    cx.run_until_parked();
+    answer_dialog(&setup, ConnectionChoice::AlwaysAllow, cx);
+    assert_eq!(first.try_recv().unwrap().text, "always allowed: https://github.com/*");
+    let dialogs = setup.connection_dialogs.borrow();
+    assert_eq!(dialogs.len(), 2);
+    assert_eq!(dialogs[1].dialog.terminal_id, "other");
+    assert_eq!(dialogs[1].dialog.pattern, "https://example.com/*");
+    drop(dialogs);
+    // Its 60 seconds began when it was shown.
+    cx.executor().advance_clock(Duration::from_secs(59));
+    cx.run_until_parked();
+    assert!(second.try_recv().is_err());
+    answer_dialog(&setup, ConnectionChoice::AllowForAWhile, cx);
+    let answer = second.try_recv().unwrap();
+    assert!(answer.text.starts_with("allowed for 5 minutes"), "{}", answer.text);
+
+    // Behind 5 questions that nobody answers, one gives up after 4 minutes in line.
+    let ahead: Vec<_> = (0..5)
+        .map(|number| send(&setup, request_pattern(&secrets[0], &format!("https://site{number}.example/*")), cx))
+        .collect();
+    let behind = send(&setup, request_pattern(&secrets[1], "https://behind.example/*"), cx);
+    for _ in 0..4 {
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+    }
+    let answer = behind.try_recv().unwrap();
+    assert_eq!((answer.text.as_str(), answer.exit_code), (WAITED_TOO_LONG_FOR_THE_USER, 1));
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    for waiting in ahead {
+        assert_eq!(waiting.try_recv().unwrap().text, NO_ANSWER_IN_TIME);
+    }
+    let shown = setup.connection_dialogs.borrow();
+    assert!(shown.iter().all(|dialog| dialog.dialog.pattern != "https://behind.example/*"));
+    assert!(shown.iter().all(|dialog| dialog.is_closed.get() || dialog.answer.borrow().is_none()));
 }

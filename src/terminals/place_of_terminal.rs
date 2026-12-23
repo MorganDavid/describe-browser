@@ -20,7 +20,6 @@ const TIME_BETWEEN_LOOKS_AT_THE_SHELL: Duration = Duration::from_millis(250);
 const SHELL_HAS_ENDED: &str = "The shell ended. Press Enter to start a new one.";
 pub(super) const TERMINALS_ARE_OFF: &str = "Terminals are off";
 pub(super) const TURN_ON_TERMINALS: &str = "Turn On Terminals";
-pub(super) const NO_SITES: &str = "No sites. An agent in this terminal can ask for one.";
 /// A minute and a bit, so that the bar is drawn just after the number has changed.
 const A_LITTLE_LATER: Duration = Duration::from_millis(50);
 const A_MINUTE: Duration = Duration::from_secs(60);
@@ -340,7 +339,8 @@ impl PlaceOfTerminal {
             .border_color(foreground.opacity(0.15))
             .debug_selector(|| format!("sites of terminal {}", self.id));
         if sites.is_empty() {
-            return bar.child(div().opacity(0.6).child(NO_SITES));
+            // Blank, as high as a line, so that the shell doesn't move when a site comes.
+            return bar.child("\u{a0}");
         }
         let id = self.id.clone();
         bar.children(sites.into_iter().map(|site| {

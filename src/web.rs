@@ -523,8 +523,8 @@ impl WebPage for WebKitPage {
         receiver
     }
 
-    fn ask_for_tools_of_page(&self) -> LaterToolsOfPage {
-        tools_of_pages::ask_for_tools(&self.web_view)
+    fn ask_for_tools_of_page(&self, checked_address: &str) -> LaterToolsOfPage {
+        tools_of_pages::ask_for_tools(&self.web_view, checked_address)
     }
 
     fn call_tool_of_page(

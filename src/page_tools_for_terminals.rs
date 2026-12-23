@@ -16,19 +16,22 @@ use crate::{
     page_questions::{AskAboutConnection, ConnectionChoice, ConnectionDialog},
     permissions::{HowLong, MayTerminalUseAddress, Permissions, TerminalOfConfig},
     site_patterns::SitePattern,
-    tabs::{ShownInTab, Tab, TabId},
+    tabs::{ShownInTab, TabId},
     terminals::Terminals,
 };
 use futures::{FutureExt as _, future::join_all, select_biased};
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use serde_json::{Value, json};
+use futures::channel::oneshot;
 use std::{
-    collections::BTreeMap,
+    collections::VecDeque,
     time::{Duration, SystemTime},
 };
 
 /// How long a question waits for you. Then the dialog closes, and nothing is allowed.
 pub const LONGEST_WAIT_FOR_THE_USER: Duration = Duration::from_secs(60);
+/// How long a question waits behind the questions of other agents, before its own 60 seconds.
+pub const LONGEST_WAIT_BEHIND_OTHER_QUESTIONS: Duration = Duration::from_secs(4 * 60);
 /// The tabs you looked at most recently, which the agent sees also if it may not use them.
 const RECENT_TABS: usize = 5;
 
@@ -38,11 +41,13 @@ pub const TERMINALS_ARE_OFF: &str =
 pub const SHELL_HAS_ENDED: &str = "This terminal's shell has ended or was restarted. Start the agent again in the terminal.";
 pub const MAY_NOT_USE_THE_TAB: &str =
     "This terminal may not use that tab. Ask with request_connection.";
+pub const CERTIFICATE_CAN_NOT_BE_TRUSTED: &str =
+    "That tab's certificate can't be trusted, so it may not be the website it says. Its tools can't be used.";
 pub const TIME_RAN_OUT: &str = "The 5 minutes the user allowed for this site have run out. Ask again with request_connection.";
 pub const NO_SUCH_TAB: &str = "There is no tab with that ID.";
 pub const RESTART_TO_ASK_AGAIN: &str = "The user chose Don't Ask Again for connection requests. Tell them: to let me ask for access to a site again, restart Describe.";
 pub const NO_ANSWER_IN_TIME: &str = "The user did not respond within 60 seconds.";
-pub const QUESTION_IS_OPEN: &str = "A question to the user is already open.";
+pub const WAITED_TOO_LONG_FOR_THE_USER: &str = "The user was answering other questions about sites, and didn't get to this one in time. Ask again later.";
 
 /// What an agent asks, with the secret of its terminal's shell.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,8 +114,13 @@ pub struct PageToolsForTerminals {
     needs: WhatPageToolsNeed,
     /// For the whole browser, until it starts again. Nothing else turns it off.
     is_dont_ask_again_on: bool,
-    /// By terminal ID: how to close the question that is open for it.
-    open_questions: BTreeMap<String, Box<dyn FnOnce()>>,
+    /// How to close the question that is on screen. Only one at a time: macOS would queue a
+    /// second sheet out of sight, where it can't be closed and its 60 seconds would run.
+    open_question: Option<Box<dyn FnOnce()>>,
+    /// Whether a question has the dialog now, or is about to show it.
+    is_dialog_taken: bool,
+    /// The questions that wait for the dialog, oldest first. Each is told when it is its turn.
+    waiting_for_the_dialog: VecDeque<oneshot::Sender<()>>,
 }
 
 impl PageToolsForTerminals {
@@ -118,8 +128,32 @@ impl PageToolsForTerminals {
         cx.new(|_| Self {
             needs,
             is_dont_ask_again_on: false,
-            open_questions: BTreeMap::new(),
+            open_question: None,
+            is_dialog_taken: false,
+            waiting_for_the_dialog: VecDeque::new(),
         })
+    }
+
+    /// `None` if the dialog is free: then it is this question's now. Otherwise a receiver that
+    /// hears when it is, or is canceled if the user chose Don't Ask Again meanwhile.
+    fn take_the_dialog_or_wait(&mut self) -> Option<oneshot::Receiver<()>> {
+        if !self.is_dialog_taken {
+            self.is_dialog_taken = true;
+            return None;
+        }
+        let (turn, receiver) = oneshot::channel();
+        self.waiting_for_the_dialog.push_back(turn);
+        Some(receiver)
+    }
+
+    /// To the oldest question that still waits. One that gave up has dropped its receiver.
+    fn pass_the_dialog_on(&mut self) {
+        while let Some(next) = self.waiting_for_the_dialog.pop_front() {
+            if next.send(()).is_ok() {
+                return;
+            }
+        }
+        self.is_dialog_taken = false;
     }
 
     /// Each request is answered by itself, so an open dialog or a slow tool holds up nothing.
@@ -208,7 +242,7 @@ async fn list_tabs(
             let mut listed = Vec::new();
             for (place, tab) in tabs.into_iter().enumerate() {
                 let may = permissions.terminal_may_use_address(terminal, &tab.url, cx);
-                let may_use = may == MayTerminalUseAddress::Yes;
+                let may_use = may == MayTerminalUseAddress::Yes && !has_untrusted_certificate(tab);
                 if place >= RECENT_TABS && !may_use {
                     continue;
                 }
@@ -231,7 +265,11 @@ async fn list_tabs(
                 .filter(|tab| tab.may_use && tab.is_loaded)
                 .map(|tab| {
                     let id = tab.id;
-                    let asked = browser.update(cx, |browser, cx| browser.ask_for_tools_of_page(id, cx));
+                    // Not cut: only tabs it may use are asked.
+                    let checked_address = tab.url.clone();
+                    let asked = browser.update(cx, |browser, cx| {
+                        browser.ask_for_tools_of_page(id, &checked_address, cx)
+                    });
                     (id, asked)
                 })
                 .collect();
@@ -255,6 +293,7 @@ async fn list_tabs(
                 tab.is_some_and(|tab| {
                     permissions.terminal_may_use_address(terminal, &tab.url, cx)
                         == MayTerminalUseAddress::Yes
+                        && !has_untrusted_certificate(tab)
                 })
             });
             still.collect::<Vec<_>>()
@@ -301,8 +340,37 @@ async fn request_connection(
     wanted: WantedConnection,
     cx: &mut AsyncApp,
 ) -> Option<AnswerOfPageTools> {
+    // A pattern that can't be allowed is refused at once, without waiting.
     let asked = this
-        .update(cx, |this, cx| prepare_question(this, terminal, wanted, cx))
+        .update(cx, |this, cx| prepare_question(this, terminal, wanted.clone(), cx))
+        .ok()?;
+    if let Err(answer) = asked {
+        return Some(answer);
+    }
+    let turn = this.update(cx, |this, _| this.take_the_dialog_or_wait()).ok()?;
+    if let Some(turn) = turn {
+        let mut turn = turn.fuse();
+        let mut too_late = cx
+            .background_executor()
+            .timer(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS)
+            .fuse();
+        let has_the_dialog = select_biased! {
+            turn = turn => turn.is_ok(),
+            _ = too_late => return Some(AnswerOfPageTools::failed(WAITED_TOO_LONG_FOR_THE_USER)),
+        };
+        if !has_the_dialog {
+            return Some(AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN));
+        }
+    }
+    // Much may have changed while it waited, such as the user allowing the site.
+    let asked = this
+        .update(cx, |this, cx| {
+            let asked = prepare_question(this, terminal, wanted, cx);
+            if asked.is_err() {
+                this.pass_the_dialog_on();
+            }
+            asked
+        })
         .ok()?;
     let (pattern, shown_pattern, dialog) = match asked {
         Ok(asked) => asked,
@@ -312,13 +380,14 @@ async fn request_connection(
         .read_with(cx, |this, _| (this.needs.ask_about_connection.clone(), this.needs.window))
         .ok()?;
     let (ask_about_connection, window) = ask;
-    let open = window
-        .update(cx, |_, window, _| ask_about_connection(dialog, window))
-        .ok()?;
+    let Ok(open) = window.update(cx, |_, window, _| ask_about_connection(dialog, window)) else {
+        this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
+        return None;
+    };
     let mut choice = open.choice.fuse();
     let close = open.close;
     this.update(cx, |this, _| {
-        this.open_questions.insert(terminal.terminal_id.clone(), close);
+        this.open_question = Some(close);
     })
     .ok()?;
     let mut too_late = cx
@@ -332,7 +401,7 @@ async fn request_connection(
     let host = describe_host(&shown_pattern);
     let answer = this
         .update(cx, |this, cx| {
-            let close = this.open_questions.remove(&terminal.terminal_id);
+            let close = this.open_question.take();
             let log = |what: &str| {
                 tracing::info!(
                     "page tools: terminal \"{}\" asked for {host}, {what}",
@@ -346,11 +415,6 @@ async fn request_connection(
                 log("no answer in time");
                 return AnswerOfPageTools::failed(NO_ANSWER_IN_TIME);
             };
-            if this.is_dont_ask_again_on && choice == ConnectionChoice::DontAllow {
-                // Closed because the user chose Don't Ask Again in another dialog.
-                log("closed by don't ask again");
-                return AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN);
-            }
             let how_long = match choice {
                 ConnectionChoice::AlwaysAllow => HowLong::Always,
                 ConnectionChoice::AllowForAWhile => HowLong::ForAWhile,
@@ -362,28 +426,21 @@ async fn request_connection(
                 }
                 ConnectionChoice::DontAskAgain => {
                     this.is_dont_ask_again_on = true;
+                    // Every question that waits hears it at once.
+                    this.waiting_for_the_dialog.clear();
                     tracing::info!(
                         "page tools: the user chose Don't Ask Again, so no terminal can ask until the browser restarts"
                     );
-                    for (_, close) in std::mem::take(&mut this.open_questions) {
-                        close();
-                    }
                     return AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN);
                 }
             };
             let allowed = this.needs.permissions.update(cx, |permissions, cx| {
                 permissions.allow_site_for_terminal(terminal, &pattern, how_long, cx)
             });
-            let until = match allowed {
-                Ok(until) => until,
-                Err(why) => {
-                    tracing::warn!("{why}");
-                    // It applies anyway, until the browser quits.
-                    (how_long == HowLong::ForAWhile)
-                        .then(|| SystemTime::now() + crate::permissions::A_WHILE)
-                }
-            };
-            match until {
+            if let Some(why) = &allowed.problem_writing_it {
+                tracing::warn!("{why}");
+            }
+            match allowed.until {
                 None => {
                     log("always allowed");
                     AnswerOfPageTools::worked(format!("always allowed: {shown_pattern}"))
@@ -398,6 +455,7 @@ async fn request_connection(
             }
         })
         .ok()?;
+    this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
     Some(answer)
 }
 
@@ -449,18 +507,9 @@ fn prepare_question(
     if permissions.is_site_always_allowed(terminal, &pattern) {
         return Err(AnswerOfPageTools::worked(format!("already allowed: {shown_pattern}")));
     }
-    if this.open_questions.contains_key(&terminal.terminal_id) {
-        return Err(AnswerOfPageTools::failed(QUESTION_IS_OPEN));
-    }
-    let tabs = browser.read_tab_store().tabs().iter();
-    let matching = tabs.filter(|tab| pattern.matches_address(&tab.url));
-    let tabs_that_match = matching
-        .map(|tab: &Tab| format!("{} \u{2014} {}", describe_host(&tab.url), tab.title))
-        .collect();
     let dialog = ConnectionDialog {
         terminal_id: terminal.terminal_id.clone(),
         pattern: shown_pattern.clone(),
-        tabs_that_match,
     };
     Ok((pattern, shown_pattern, dialog))
 }
@@ -484,6 +533,10 @@ async fn call_page_tool(
                 return Err(AnswerOfPageTools::failed(NO_SUCH_TAB));
             };
             let address = tab.url.clone();
+            if has_untrusted_certificate(tab) {
+                log_call(terminal, tool, &address, "refused: its certificate can't be trusted");
+                return Err(AnswerOfPageTools::failed(CERTIFICATE_CAN_NOT_BE_TRUSTED));
+            }
             let permissions = this.needs.permissions.read(cx);
             match permissions.terminal_may_use_address(terminal, &address, cx) {
                 MayTerminalUseAddress::Yes => {}
@@ -531,6 +584,11 @@ async fn call_page_tool(
         Ok(text) => AnswerOfPageTools::worked(text),
         Err(problem) => AnswerOfPageTools::failed(problem),
     })
+}
+
+/// You went on past the warning: the page may not be the website's, whatever its address says.
+fn has_untrusted_certificate(tab: &crate::tabs::Tab) -> bool {
+    tab.certificate.as_ref().is_some_and(|certificate| certificate.problem.is_some())
 }
 
 /// Never the arguments, the result or the whole address.

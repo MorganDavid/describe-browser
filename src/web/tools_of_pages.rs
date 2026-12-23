@@ -20,8 +20,11 @@ use std::cell::Cell;
 
 const SCRIPT: &str = include_str!("tools_of_page.js");
 
-/// Returns JSON text, or nothing if the page has no tools, such as one that isn't secure.
-const LIST: &str = "return globalThis.__describePageTools?.listTools() ?? null;";
+/// Returns JSON text, or nothing if the page has no tools, such as one that isn't secure. Only
+/// at the checked address: while a tab loads another, `WKWebView.URL` is already the new one,
+/// and the old page must not show its tools as the new one's.
+const LIST: &str = "if (location.href !== address) return 'MOVED'; \
+     return globalThis.__describePageTools?.listTools() ?? null;";
 /// The address is checked in the page, at the moment of the call, because the page may have
 /// moved on since Rust checked it. A page can't change what `location.href` says.
 const CALL: &str = "if (location.href !== address) return 'MOVED'; \
@@ -46,9 +49,9 @@ pub(super) fn let_tools_script_into_pages_of(
     }
 }
 
-pub(super) fn ask_for_tools(page: &WKWebView) -> LaterToolsOfPage {
+pub(super) fn ask_for_tools(page: &WKWebView, checked_address: &str) -> LaterToolsOfPage {
     let (sender, receiver) = oneshot::channel();
-    call_in_page_world(page, LIST, &[], move |answer| {
+    call_in_page_world(page, LIST, &[("address", checked_address)], move |answer| {
         sender.send(understand_list(answer)).ok();
     });
     receiver
@@ -86,6 +89,9 @@ enum AnswerOfPage {
 
 fn understand_list(answer: AnswerOfPage) -> Result<Vec<ToolOfPage>, String> {
     let text = match answer {
+        AnswerOfPage::Text(text) if text == "MOVED" => {
+            return Err("the tab is going to another address".into());
+        }
         AnswerOfPage::Text(text) => text,
         AnswerOfPage::Nothing => return Ok(Vec::new()),
         AnswerOfPage::Failed => return Err("the page couldn't be asked for its tools".into()),
@@ -224,6 +230,7 @@ mod tests {
         let names: Vec<_> = tools.iter().map(|tool| &*tool.name).collect();
         assert_eq!(names, ["ok"]);
         assert_eq!(understand_list(AnswerOfPage::Nothing), Ok(Vec::new()));
+        assert!(understand_list(text("MOVED")).unwrap_err().contains("another address"));
         assert!(understand_list(AnswerOfPage::Failed).is_err());
         assert!(understand_list(text("{}")).is_err());
         let long = format!("[\"{}\"]", "x".repeat(LONGEST_ANSWER_OF_A_PAGE_TOOL));

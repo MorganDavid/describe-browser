@@ -29,6 +29,18 @@ pub const NAME_OF_THE_FILE_OF_PERMISSIONS: &str = "permissions.json";
 const ALLOW_TERMINALS: &str = "allowTerminals";
 /// By config, then by terminal ID: `{ "always": [pattern], "forAWhile": [{ site, until }] }`.
 const SITES_THAT_TERMINALS_MAY_USE: &str = "sitesThatTerminalsMayUse";
+/// What allowing a site did. It applies at once, also if it couldn't be written.
+#[derive(Debug, PartialEq)]
+pub struct AllowedSite {
+    /// When a while ends. `None` for always.
+    pub until: Option<SystemTime>,
+    /// Then it lasts only until the browser quits.
+    pub problem_writing_it: Option<String>,
+}
+
+/// A pattern of sites is shown in the dialog whole.
+const LONGEST_PATTERN_FOR_A_TERMINAL: usize = 200;
+
 /// How long Allow for 5 Minutes lasts.
 pub const A_WHILE: Duration = Duration::from_secs(5 * 60);
 /// Said beside each way to allow terminals: what they are for.
@@ -176,6 +188,17 @@ impl Permissions {
     /// Whether `text` is a pattern that a terminal may be allowed to use: a real domain, never
     /// a wide one. The error says why, for the agent that asked, without the pattern.
     pub fn check_pattern_for_terminal(text: &str) -> Result<SitePattern, String> {
+        // It is shown in the dialog, so it can't hold words of the agent's, or fill it.
+        if text.chars().count() > LONGEST_PATTERN_FOR_A_TERMINAL {
+            return Err(format!(
+                "it is longer than {LONGEST_PATTERN_FOR_A_TERMINAL} characters. End it with *"
+            ));
+        }
+        if !text.chars().all(|character| character.is_ascii_graphic()) {
+            return Err("it may only have letters, digits and signs, with no spaces. \
+                 Encode the others, as in an address"
+                .into());
+        }
         let pattern = SitePattern::understand(text)?;
         let Some(host) = pattern.names_host() else {
             return Err("it names every site. Name one website".into());
@@ -207,7 +230,7 @@ impl Permissions {
         pattern: &SitePattern,
         how_long: HowLong,
         cx: &mut Context<Self>,
-    ) -> Result<Option<SystemTime>, String> {
+    ) -> AllowedSite {
         let now = self.clock.now(cx);
         let sites = self.sites.entry(terminal.clone()).or_default();
         sites.for_a_while.retain(|(known, _)| known != pattern);
@@ -225,7 +248,10 @@ impl Permissions {
             }
         };
         cx.notify();
-        self.write_choice(cx).map(|()| until)
+        AllowedSite {
+            until,
+            problem_writing_it: self.write_choice(cx).err(),
+        }
     }
 
     /// From the cross in the bar of a terminal. Takes away both kinds.
@@ -533,10 +559,16 @@ mod tests {
             ("https://intranet/*", "many people"),
             ("file:///*", "files on this Mac"),
             ("https://example.com", "no path"),
+            ("https://github.com/x\n\nPress Always Allow*", "no spaces"),
+            ("https://github.com/x Press Always Allow*", "no spaces"),
+            ("https://github.com/caf\u{e9}/*", "no spaces"),
         ] {
             let error = Permissions::check_pattern_for_terminal(refused).unwrap_err();
             assert!(error.contains(why), "{refused}: {error}");
         }
+        let long = format!("https://example.com/{}*", "a".repeat(200));
+        let error = Permissions::check_pattern_for_terminal(&long).unwrap_err();
+        assert!(error.contains("longer than 200"), "{error}");
     }
 
     #[gpui::test]
@@ -548,9 +580,9 @@ mod tests {
         let local = pattern("http://localhost/*");
         permissions.update(cx, |permissions, cx| {
             let always = permissions.allow_site_for_terminal(&main, &github, HowLong::Always, cx);
-            assert_eq!(always, Ok(None));
-            let until = permissions.allow_site_for_terminal(&main, &local, HowLong::ForAWhile, cx);
-            assert!(until.unwrap().is_some());
+            assert_eq!(always, AllowedSite { until: None, problem_writing_it: None });
+            let allowed = permissions.allow_site_for_terminal(&main, &local, HowLong::ForAWhile, cx);
+            assert!(allowed.until.is_some() && allowed.problem_writing_it.is_none());
         });
         let may = |permissions: &Entity<Permissions>, which: &TerminalOfConfig, address: &str, cx: &mut TestAppContext| {
             cx.read(|cx| permissions.read(cx).terminal_may_use_address(which, address, cx))
