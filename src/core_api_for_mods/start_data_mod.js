@@ -2,7 +2,7 @@
 // The mod's author never sees this. `src/core_api_for_mods/core_data.rs` is the
 // other side of it.
 
-import * as dataModFile from "ENTRY_OF_THE_DATA_MOD";
+import * as dataModFile from "ENTRY_OF_THE_MOD";
 import {
   answerWithError,
   answerWithResult,
@@ -20,6 +20,8 @@ export default class DataModStarter {
     const { queries, actions, events, decisions } = functions;
     offerFunctions(
       Object.keys(queries), Object.keys(actions), Object.keys(events), Object.keys(decisions),
+      // Those whose first argument has no default value.
+      Object.keys(actions).filter((name) => actions[name].length > 0),
     );
     serveRequests(functions);
   }

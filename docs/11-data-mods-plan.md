@@ -472,7 +472,7 @@ Order, folders and pins, used by `vertical-tabs`. This is the real test, because
 - **Without it, `vertical-tabs` is a plain list**, and clicking still works. The same goes for when it fails or is slow.
 - **Dragging has no picture of the tab under the mouse.** gpui-shell has no drag and drop for mods, so `vertical-tabs` builds it from mouse events, with a line that shows where the tab would go. Dragging from one mod to another isn't possible.
 - **Places of closed tabs are kept**, for the newest 500. If the tabs can't be read one day, their arrangement isn't lost.
-- **Not built:** lists, names for tabs, folders in folders, and next and previous in this order. The shortcuts still follow the order in which tabs were opened.
+- **Not built:** lists, names for tabs, and folders in folders. Next and previous in this order came with the [shortcuts](15-shortcuts-plan.md).
 
 **Done when** order, folders and pins are still there after a restart, and a small horizontal test view shows the same list beside `vertical-tabs`, with no change to `tab-organizer`. A move in either shows in both.
 

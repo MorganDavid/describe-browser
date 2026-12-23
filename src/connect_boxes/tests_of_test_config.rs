@@ -10,7 +10,7 @@ use crate::{
 };
 use gpui::{Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px};
 use serde_json::Value;
-use std::{fs, path::Path, time::Duration};
+use std::{collections::BTreeSet, fs, path::Path, time::Duration};
 
 const CHECKLIST: &str = "panel checklist-panel";
 
@@ -24,6 +24,7 @@ fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) 
         folder.write(&format!("setup/{relative}"), &contents);
     };
     copy(&config.join("layout.json"));
+    copy(&config.join("shortcuts.json"));
     for mod_folder in fs::read_dir(config.join("mods")).unwrap() {
         let mod_folder = mod_folder.unwrap().path();
         if mod_folder.is_dir() {
@@ -140,7 +141,7 @@ fn a_shown_tab_is_heard(cx: &mut TestAppContext) {
 fn a_closed_tab_is_heard(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let before = setup.web.open_tabs();
-    cx.simulate_keystrokes("cmd-t cmd-w");
+    press_keys("cmd-t cmd-w", cx);
     cx.run_until_parked();
     assert_eq!(setup.web.open_tabs(), before);
     assert_ticked(&["a_closed_tab_is_heard"], &setup, cx);
@@ -234,7 +235,7 @@ fn a_mod_chooses_the_next_tab(cx: &mut TestAppContext) {
         panic!("two tabs should have opened");
     };
     assert_eq!(setup.find_shown_tab(cx), Some(closing));
-    cx.simulate_keystrokes("cmd-w");
+    press_keys("cmd-w", cx);
     cx.run_until_parked();
     assert!(!setup.web.is_open(closing));
     assert_eq!(setup.find_shown_tab(cx), Some(chosen));
@@ -315,7 +316,7 @@ fn save_a_theme_of_your_own(cx: &mut TestAppContext) {
 
     // What was typed is still there.
     cx.simulate_input("way");
-    cx.simulate_keystrokes("enter");
+    press_keys("enter", cx);
     wait_a_second(cx);
     let tab = newest_tab(&setup);
     let last_call = setup.web.calls(tab).pop().unwrap();
@@ -398,7 +399,7 @@ fn open_a_tab_from_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn close_a_tab_in_the_list(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    cx.simulate_keystrokes("cmd-t");
+    press_keys("cmd-t", cx);
     let shown = setup.find_shown_tab(cx).unwrap();
     click_in(TABS, LAST_BUTTON, middle_of_row(0), cx);
     assert_eq!(setup.web.open_tabs(), [shown]);
@@ -408,7 +409,7 @@ fn close_a_tab_in_the_list(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    cx.simulate_keystrokes("cmd-t cmd-t");
+    press_keys("cmd-t cmd-t", cx);
     let tabs = setup.web.open_tabs();
     let pin = 2;
     choose_in_menu(pin, 60., middle_of_row(0) + 18., cx);
@@ -425,15 +426,15 @@ fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
 #[gpui::test]
 fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    cx.simulate_keystrokes("cmd-t");
+    press_keys("cmd-t", cx);
     let tabs = setup.web.open_tabs();
     let bottom_bar = middle_of_bottom_bar(cx);
     click_in(TABS, 28., bottom_bar, cx);
     wait_a_second(cx);
     click_in(TABS, 100., middle_of_row(0), cx);
-    cx.simulate_keystrokes("cmd-a");
+    press_keys("cmd-a", cx);
     cx.simulate_input("Work");
-    cx.simulate_keystrokes("enter");
+    press_keys("enter", cx);
     let (folder, first_tab) = (middle_of_row(0), middle_of_row(1));
     drag_to(
         point(px(60.), px(first_tab)),
@@ -450,7 +451,7 @@ fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reopen_a_closed_tab(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    cx.simulate_keystrokes("cmd-t cmd-w");
+    press_keys("cmd-t cmd-w", cx);
     wait_a_second(cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
     let bottom_bar = middle_of_bottom_bar(cx);
@@ -472,10 +473,196 @@ fn a_site_mod_hides_and_shows_a_heading(cx: &mut TestAppContext) {
     assert!(site_mod.permissions.is_empty());
 }
 
+/// The keys in a `shortcuts.json`, also those that are turned off.
+fn read_keys(file: &str) -> BTreeSet<String> {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+    let shortcuts: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    shortcuts.as_object().unwrap().keys().cloned().collect()
+}
+
+/// Presses a key of the list, and looks whether it does what the list says.
+fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
+    let shown = setup.find_shown_tab(cx).unwrap();
+    let before = setup.web.open_tabs();
+    let calls_before = setup.web.calls(shown).len();
+    press_keys(key, cx);
+    let after = setup.web.open_tabs();
+    let opened = || {
+        assert_eq!(after.len(), before.len() + 1, "{key}");
+        address_of_newest_tab(setup)
+    };
+    let asked_of_page = || setup.web.calls(shown)[calls_before..].to_vec();
+    let place_of = |tab| before.iter().position(|open| *open == tab).unwrap();
+    match key {
+        "cmd-1" => assert_eq!(opened(), "load https://example.com"),
+        "cmd-2" => assert!(opened().contains("Ordinary%20link")),
+        "cmd-]" => assert!(asked_of_page().is_empty()),
+        "cmd-t" => assert_eq!(opened(), "load https://duckduckgo.com/"),
+        "cmd-w" => {
+            assert!(!after.contains(&shown));
+            assert_eq!(after.len(), before.len() - 1);
+        }
+        "cmd-shift-t" => {
+            press_keys("cmd-w", cx);
+            let left = setup.web.open_tabs().len();
+            press_keys(key, cx);
+            assert_eq!(setup.web.open_tabs().len(), left + 1);
+        }
+        "ctrl-tab" | "ctrl-shift-tab" => {
+            let steps = if key == "ctrl-tab" {
+                1
+            } else {
+                before.len() - 1
+            };
+            let expected = before[(place_of(shown) + steps) % before.len()];
+            assert_eq!(setup.find_shown_tab(cx), Some(expected), "{key}");
+        }
+        "cmd-l" => {
+            cx.simulate_input("typed.example");
+            press_keys("enter", cx);
+            assert_eq!(
+                asked_of_page().last().unwrap(),
+                "load https://typed.example"
+            );
+        }
+        "cmd-r" => assert_eq!(asked_of_page(), ["reload"]),
+        "cmd-[" => assert_eq!(asked_of_page(), ["back"]),
+        _ => panic!("{key} is in the list, but this test doesn't know what it should do"),
+    }
+}
+
+#[gpui::test]
+fn the_listed_shortcuts_work(cx: &mut TestAppContext) {
+    let ours = read_keys("test-config/shortcuts.json");
+    let shipped = read_keys("shortcuts.json");
+    for key in ours.union(&shipped) {
+        let mut cx = cx.new_app();
+        let (setup, cx) = open_test_config(&mut cx);
+        // So that the next tab and the previous one are different.
+        press_keys("cmd-t cmd-t", cx);
+        press_listed_shortcut(key, &setup, cx);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+    }
+
+    // The list on screen has exactly these keys.
+    let (setup, cx) = open_test_config(cx);
+    let listed = read_from("hooks-checklist", "shortcuts", &setup, cx);
+    let keys_of = |group: usize| -> BTreeSet<String> {
+        let shortcuts = listed[group]["shortcuts"].as_array().unwrap().iter();
+        let keys = shortcuts.map(|shortcut| shortcut["key"].as_str().unwrap().to_string());
+        keys.collect()
+    };
+    assert_eq!(keys_of(0), ours);
+    // Those that the test config changes are only in its own list.
+    assert_eq!(keys_of(1), shipped.difference(&ours).cloned().collect());
+}
+
+/// Returns what was in the file before.
+fn add_shortcut(setup: &Setup, line: &str) -> String {
+    let before = setup.folder.read("setup/shortcuts.json");
+    let after = before.replacen('{', &format!("{{ {line},"), 1);
+    setup.folder.write("setup/shortcuts.json", &after);
+    before
+}
+
+#[gpui::test]
+fn add_a_shortcut_of_your_own(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_keys("cmd-3", cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    add_shortcut(&setup, r#""cmd-3": "tab-opener.openNewTab""#);
+    wait_a_second(cx);
+    press_keys("cmd-3", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // The shipped ones still work.
+    press_keys("cmd-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 3);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn turn_a_shortcut_off(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(setup.find_shown_tab(cx).is_some());
+    let before = add_shortcut(&setup, r#""cmd-r": null"#);
+    wait_a_second(cx);
+    assert!(setup.find_shown_tab(cx).is_none(), "it still reloads");
+    setup.folder.write("setup/shortcuts.json", &before);
+    wait_a_second(cx);
+    assert!(setup.find_shown_tab(cx).is_some());
+}
+
+#[gpui::test]
+fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(cx.debug_bounds("shortcuts-problems").is_none());
+    let before = add_shortcut(&setup, r#""cmd-3": "tab-opener.openNewTap""#);
+    wait_a_second(cx);
+    assert!(cx.debug_bounds("shortcuts-problems").is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    for expected in [
+        "setup/shortcuts.json: \"cmd-3\": ",
+        "has no action \"openNewTap\". It has: openNewTab, openTypedText",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+    press_keys("cmd-t", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    setup.folder.write("setup/shortcuts.json", &before);
+    wait_a_second(cx);
+    assert!(cx.debug_bounds("shortcuts-problems").is_none());
+}
+
+#[gpui::test]
+fn switch_tabs_in_the_order_you_see(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_keys("cmd-t cmd-t", cx);
+    wait_a_second(cx);
+    let tabs = setup.web.open_tabs();
+    let (first, below_second) = (middle_of_row(0), middle_of_row(1) + 7.);
+    drag_to(
+        point(px(60.), px(first)),
+        point(px(60.), px(below_second)),
+        cx,
+    );
+    wait_a_second(cx);
+    // The list is 1, 0, 2 now.
+    for (key, expected) in [
+        ("cmd-3", tabs[2]), // Nothing.
+        ("ctrl-tab", tabs[1]),
+        ("ctrl-tab", tabs[0]),
+        ("ctrl-tab", tabs[2]),
+        ("ctrl-shift-tab", tabs[0]),
+        ("ctrl-shift-tab", tabs[1]),
+        ("ctrl-shift-tab", tabs[2]),
+    ] {
+        press_keys(key, cx);
+        assert_eq!(setup.find_shown_tab(cx), Some(expected), "{key}");
+    }
+}
+
+#[gpui::test]
+fn jump_to_the_address_bar(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = setup.web.open_tabs()[0];
+    // Twice, because the second time the field has the keyboard already.
+    for (keys, address) in [
+        ("cmd-l", "first.example"),
+        ("cmd-l cmd-l", "second.example"),
+    ] {
+        press_keys(keys, cx);
+        cx.simulate_input(address);
+        press_keys("enter", cx);
+        let calls = setup.web.calls(tab);
+        assert_eq!(calls.last().unwrap(), &format!("load https://{address}"));
+    }
+}
+
 #[gpui::test]
 fn the_log_lists_what_happened(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    cx.simulate_keystrokes("cmd-t cmd-w");
+    press_keys("cmd-t cmd-w", cx);
     cx.run_until_parked();
     let lines = read_from("hook-log", "list", &setup, cx);
     let names = lines.as_array().unwrap().iter().rev();

@@ -211,7 +211,7 @@ impl Browser {
         let contents = folder.path().join("change-browse.app/Contents");
         fs::create_dir_all(contents.join("MacOS")).unwrap();
         fs::create_dir_all(contents.join("Resources")).unwrap();
-        for name in ["mods", "themes", "layout.json"] {
+        for name in ["mods", "themes", "layout.json", "shortcuts.json"] {
             let resource = contents.join("Resources").join(name);
             std::os::unix::fs::symlink(repository.join(name), resource).unwrap();
         }
@@ -624,7 +624,8 @@ fn a_site_mod_hides_and_shows_a_heading() {
         "mods/hide-heading/content.js",
         &format!("{code}\n// Saved."),
     );
-    assert_eq!(browser.ask_for_problems().1, 0);
+    let (text, exit_code) = browser.ask_for_problems();
+    assert_eq!(exit_code, 0, "{text}");
     assert_eq!(browser.click(button)["isHidden"], true);
     assert_eq!(browser.click(button)["isHidden"], false);
 

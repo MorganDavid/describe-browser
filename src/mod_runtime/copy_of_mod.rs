@@ -1,4 +1,4 @@
-//! A data mod runs from a copy of its folder, because something must hand its
+//! A mod runs from a copy of its folder, because something must hand its
 //! functions their requests. gpui-shell has no way to call them from Rust, and
 //! refuses files from outside a mod's folder. So the code that does that is put in
 //! the copy. Errors must still name the mod's own files.
@@ -13,7 +13,7 @@ use std::{
 use uuid::Uuid;
 
 /// Where the start code imports the mod from.
-const ENTRY_IN_START_CODE: &str = "ENTRY_OF_THE_DATA_MOD";
+const ENTRY_IN_START_CODE: &str = "ENTRY_OF_THE_MOD";
 /// The only files that a mod can import.
 const CODE_FILE_TYPES: [&str; 2] = ["js", "mjs"];
 /// Copying happens while the window waits, so a mod can't be endless.
@@ -35,7 +35,7 @@ pub(super) struct FolderForCopies(PathBuf);
 
 impl FolderForCopies {
     pub fn new() -> Self {
-        let name = format!("change-browse-data-mods-{}", Uuid::now_v7());
+        let name = format!("change-browse-mods-{}", Uuid::now_v7());
         Self(std::env::temp_dir().join(name))
     }
 
@@ -57,18 +57,20 @@ impl Drop for FolderForCopies {
 }
 
 /// Deleted when this is dropped. Until then the mod can import more of its files.
-pub(super) struct CopyOfDataMod {
+pub(super) struct CopyOfMod {
     folder: PathBuf,
     start_file: String,
     names: FileNames,
 }
 
-impl CopyOfDataMod {
-    /// `start_code` imports the mod from [`ENTRY_IN_START_CODE`].
+impl CopyOfMod {
+    /// `start_code` imports the mod from [`ENTRY_IN_START_CODE`]. If the mod doesn't
+    /// `may_draw`, importing something that draws is refused.
     pub fn make(
         mod_folder: &Path,
         entry_file: &str,
         start_code: &str,
+        may_draw: bool,
         folder_for_copies: &FolderForCopies,
     ) -> Result<Self> {
         ensure!(
@@ -100,6 +102,7 @@ impl CopyOfDataMod {
             original: mod_folder.canonicalize()?,
             copy: &copy.folder,
             shown_as: mod_folder,
+            may_draw,
             files: 0,
         };
         copying.copy_folder(Path::new(""), 0)?;
@@ -122,7 +125,7 @@ impl CopyOfDataMod {
     }
 }
 
-impl Drop for CopyOfDataMod {
+impl Drop for CopyOfMod {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.folder).ok();
     }
@@ -177,6 +180,7 @@ struct Copying<'a> {
     copy: &'a Path,
     /// What to call `original` in errors.
     shown_as: &'a Path,
+    may_draw: bool,
     files: usize,
 }
 
@@ -211,12 +215,14 @@ impl Copying<'_> {
         self.files += 1;
         ensure!(
             self.files <= MOST_FILES,
-            "a data mod can have at most {MOST_FILES} files of code"
+            "a mod can have at most {MOST_FILES} files of code"
         );
         let shown = self.shown_as.join(path);
         let code = fs::read(self.original.join(path))
             .with_context(|| format!("could not read {}", shown.display()))?;
-        if let Some((line, module)) = find_import_that_draws(&String::from_utf8_lossy(&code)) {
+        if !self.may_draw
+            && let Some((line, module)) = find_import_that_draws(&String::from_utf8_lossy(&code))
+        {
             anyhow::bail!(
                 "{}:{line}: a data mod can't import \"{module}\", because it never draws. \
                  Only a view mod can",
@@ -228,7 +234,7 @@ impl Copying<'_> {
     }
 
     /// A link inside the mod still leads to the same file. One that leads outside
-    /// is kept as it is, so that importing it is refused, as in a view mod.
+    /// is kept as it is, so that importing it is refused.
     fn copy_link(&self, path: &Path) -> Result<()> {
         let Ok(target) = self.original.join(path).canonicalize() else {
             return Ok(()); // It leads nowhere, so nothing can import it.
@@ -280,7 +286,7 @@ mod tests {
     use super::*;
     use crate::temporary_folder::TemporaryFolder;
 
-    const START_CODE: &str = "import * as file from \"ENTRY_OF_THE_DATA_MOD\";";
+    const START_CODE: &str = "import * as file from \"ENTRY_OF_THE_MOD\";";
 
     #[test]
     fn a_copy_has_the_code_and_goes_away() {
@@ -296,7 +302,7 @@ mod tests {
 
         let copies = FolderForCopies::new();
         let mod_folder = folder.path().join("mod");
-        let make = || CopyOfDataMod::make(&mod_folder, "src/main.js", START_CODE, &copies);
+        let make = || CopyOfMod::make(&mod_folder, "src/main.js", START_CODE, false, &copies);
         let copy = make().unwrap();
         let read = |file: &str| fs::read_to_string(copy.folder().join(file)).unwrap();
         assert_eq!(read("src/main.js"), "main");
@@ -324,7 +330,7 @@ mod tests {
         folder.write("mod/main.js", "");
         let copies = FolderForCopies::new();
         let mod_folder = folder.path().join("mod");
-        let copy = CopyOfDataMod::make(&mod_folder, "main.js", START_CODE, &copies).unwrap();
+        let copy = CopyOfMod::make(&mod_folder, "main.js", START_CODE, false, &copies).unwrap();
         let in_copy = |file: &str| copy.folder().join(file).display().to_string();
         let text = format!(
             "oh no\n    at add ({}?v=12:5:1)\n    at run ({}:9:1)",

@@ -60,6 +60,10 @@ pub(super) fn describe_state_of_text_field() -> StateDescriptor {
                 Ok(ComponentDataValue::Null)
             },
         ),
+        describe_state_method("focus", "(): void", |state, _, window, cx| {
+            state.update(cx, |state, cx| state.focus(window, cx));
+            Ok(ComponentDataValue::Null)
+        }),
         describe_state_method("select_all", "(): void", |state, _, _, cx| {
             state.update(cx, |state, cx| {
                 // In UTF-8, unlike in JavaScript.
@@ -74,7 +78,7 @@ pub(super) fn describe_state_of_text_field() -> StateDescriptor {
         "The text in a `TextField`. Make it in `init()` and keep it on `this`: \
          `this.name = TextFieldState.new(\"Name\")`, with the text to show while it is empty. \
          `value()` reads the text. `set_value()` changes it, sends no event, and also works in \
-         `render()`. `select_all()` selects everything.",
+         `render()`. `focus()` gives it the keyboard. `select_all()` selects everything.",
     )
 }
 

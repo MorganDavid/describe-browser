@@ -9,6 +9,15 @@ import { getTheme } from "core/theme";
 import { IconButton, TextField, TextFieldState } from "core/ui";
 
 export default class AddressBar extends View {
+  /** What others can ask for, such as `shortcuts.json`. */
+  actions = {
+    focusAddressField: () => {
+      this.field.focus();
+      this.hasSelectedEverything = true;
+      this.field.select_all();
+    },
+  };
+
   init() {
     this.problem = "";
     this.isTyping = false;

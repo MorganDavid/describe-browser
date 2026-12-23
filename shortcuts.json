@@ -1,0 +1,11 @@
+{
+  "cmd-t": "tab-opener.openNewTab",
+  "ctrl-tab": "tab-organizer.showNextTab",
+  "ctrl-shift-tab": "tab-organizer.showPreviousTab",
+  "cmd-w": "browser.closeShownTab",
+  "cmd-[": "browser.goBack",
+  "cmd-]": "browser.goForward",
+  "cmd-r": "browser.reloadPage",
+  "cmd-shift-t": "history.reopenLastClosedTab",
+  "cmd-l": "address-bar.focusAddressField"
+}

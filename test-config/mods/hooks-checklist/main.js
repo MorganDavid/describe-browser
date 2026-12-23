@@ -8,6 +8,7 @@ import { getOpenTabs, openTab } from "core/tabs";
 import {
   BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, LINKS, REDIRECTED_PAGE, TEST_PAGE,
 } from "./test-pages.js";
+import { SHORTCUTS } from "./shortcuts.js";
 
 /** @typedef {{ worked: boolean, happened: string }} Result */
 /**
@@ -145,6 +146,42 @@ const STEPS = [
     todo: "On the test page, click “Ordinary link”. Press “Hide the heading” at the bottom right of example.com, twice.",
     expected: "The heading “Example Domain” goes away, and comes back. Other websites don't have the button.",
   },
+  {
+    id: "the_listed_shortcuts_work",
+    title: "Press the listed shortcuts",
+    todo: "Click in a page, and press each key in the list of shortcuts above.",
+    expected: "Each does what the list says.",
+  },
+  {
+    id: "add_a_shortcut_of_your_own",
+    title: "Add a shortcut of your own",
+    todo: "Add \"cmd-3\": \"tab-opener.openNewTab\" to test-config/shortcuts.json. Click in a page, and press Cmd+3.",
+    expected: "A new tab opens, without starting the browser again.",
+  },
+  {
+    id: "turn_a_shortcut_off",
+    title: "Turn a shortcut off",
+    todo: "Add \"cmd-r\": null to test-config/shortcuts.json, and press Cmd+R. Then take it out again.",
+    expected: "The page doesn't reload. Without that line, it does again.",
+  },
+  {
+    id: "a_wrong_shortcut_is_explained",
+    title: "Misspell a shortcut",
+    todo: "Add \"cmd-3\": \"tab-opener.openNewTap\" to test-config/shortcuts.json. Then take it out again.",
+    expected: "The top of the window names the key and the actions there are, and Cmd+T still works.",
+  },
+  {
+    id: "switch_tabs_in_the_order_you_see",
+    title: "Switch tabs in the order you see",
+    todo: "Open a few tabs, and drag one to another place in the list. Press Ctrl+Tab a few times.",
+    expected: "Tabs come on screen in the order of the list, and after the last comes the first.",
+  },
+  {
+    id: "jump_to_the_address_bar",
+    title: "Jump to the address bar",
+    todo: "Click in a page, press Cmd+L and type an address.",
+    expected: "The whole address was selected, so what you type replaces it.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */
@@ -158,6 +195,9 @@ const LINK_STEPS = [
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
   queries: {
+    /** Which keys come from which file, and what each should do. */
+    shortcuts: () => SHORTCUTS,
+
     /** A step without a `result` hasn't been tried. */
     async steps() {
       const { results } = await readState();
