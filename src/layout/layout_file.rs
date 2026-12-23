@@ -160,7 +160,7 @@ pub(super) struct Entry {
 
 /// A side of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EdgeOfWindow {
+pub enum EdgeOfWindow {
     Left,
     Right,
     Top,
@@ -180,6 +180,15 @@ impl EdgeOfWindow {
     pub fn is_at_start(self) -> bool {
         matches!(self, Self::Left | Self::Top)
     }
+}
+
+/// The line between two entries of a row or column, which is along an edge of something in one
+/// of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct LineAlongEdge {
+    pub split: EntryIndex,
+    pub before: EntryIndex,
+    pub after: EntryIndex,
 }
 
 /// What a panel sees at one of its edges.
@@ -450,6 +459,44 @@ impl LayoutTree {
             };
             if let Some(&next) = next {
                 return Some(self.describe_side_of(next, edge, include_hidden));
+            }
+        }
+        None
+    }
+
+    /// The line that one edge of an entry lies on, as on screen: the row or column that has
+    /// the line, and the two entries in it on either side. The entry itself, or a row or column
+    /// that it is at the edge of, is one of them. `None` where it is at the edge of the window,
+    /// or if it isn't on screen.
+    pub fn find_line_along_edge(
+        &self,
+        entry: EntryIndex,
+        edge: EdgeOfWindow,
+    ) -> Option<LineAlongEdge> {
+        let path = self.find_path_to(entry)?;
+        if !path.iter().all(|&on_path| self.takes_space(on_path)) {
+            return None;
+        }
+        for pair in path.windows(2).rev() {
+            let Shows::Split { axis, children } = &self.entries[pair[0]].shows else {
+                continue;
+            };
+            if *axis != edge.axis() {
+                continue;
+            }
+            let visible = self.visible_among(children);
+            let place = visible.iter().position(|&child| child == pair[1])?;
+            let beside = match edge.is_at_start() {
+                true => place.checked_sub(1),
+                false => Some(place + 1).filter(|&next| next < visible.len()),
+            };
+            if let Some(beside) = beside {
+                let (before, after) = (place.min(beside), place.max(beside));
+                return Some(LineAlongEdge {
+                    split: pair[0],
+                    before: visible[before],
+                    after: visible[after],
+                });
             }
         }
         None

@@ -10,7 +10,9 @@ mod strip_that_moves_window;
 mod system_traffic_light_buttons;
 mod where_mouse_is;
 
-pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, WhatIsBeside, choose_layout};
+pub use layout_file::{
+    ChosenLayout, EdgeOfWindow, MenuItem, MenuItems, Panel, WhatIsBeside, choose_layout,
+};
 
 /// Where a panel is. A docked one has what is beside it at each edge: `None` at the edge of the
 /// window.
@@ -21,9 +23,21 @@ pub enum PositionOfPanel {
         right: Option<WhatIsBeside>,
         top: Option<WhatIsBeside>,
         bottom: Option<WhatIsBeside>,
+        can_drag: EdgesThatCanBeDragged,
     },
     Floating,
     InTab,
+}
+
+/// Whether each edge of a docked panel is on a line that the user can drag, as on screen. A mod
+/// can then make its own part of the panel a handle for it, with
+/// [`WindowLayout::start_dragging_edge_of_panel`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EdgesThatCanBeDragged {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
 }
 pub use strip_that_moves_window::render_strip_that_moves_window;
 pub use system_traffic_light_buttons::describe_title_bar;
@@ -44,7 +58,7 @@ use gpui::{
     NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement, Window,
     canvas, deferred, div, prelude::*, px, relative, rgb,
 };
-use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
+use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
@@ -641,17 +655,78 @@ impl WindowLayout {
         {
             return Some(PositionOfPanel::Floating);
         }
-        let tree = &self.tree;
-        let entry = (0..tree.entries.len()).find(
-            |&entry| matches!(&tree.entries[entry].shows, Shows::Mod(panel) if is_it(panel)),
-        )?;
-        let beside = |edge| tree.find_what_is_beside(entry, edge, include_hidden);
+        let entry = self.find_entry_of_docked_panel(panel_id)?;
+        let beside = |edge| self.tree.find_what_is_beside(entry, edge, include_hidden);
+        let can_drag = |edge| {
+            self.find_line_that_can_be_dragged_along(entry, edge)
+                .is_some()
+        };
         Some(PositionOfPanel::Docked {
             left: beside(EdgeOfWindow::Left),
             right: beside(EdgeOfWindow::Right),
             top: beside(EdgeOfWindow::Top),
             bottom: beside(EdgeOfWindow::Bottom),
+            can_drag: EdgesThatCanBeDragged {
+                left: can_drag(EdgeOfWindow::Left),
+                right: can_drag(EdgeOfWindow::Right),
+                top: can_drag(EdgeOfWindow::Top),
+                bottom: can_drag(EdgeOfWindow::Bottom),
+            },
         })
+    }
+
+    fn find_entry_of_docked_panel(&self, panel_id: &str) -> Option<EntryIndex> {
+        let entries = &self.tree.entries;
+        (0..entries.len()).find(
+            |&entry| matches!(&entries[entry].shows, Shows::Mod(panel) if panel.id == panel_id),
+        )
+    }
+
+    /// The line on screen that an edge of the entry lies on, if the user can drag it there.
+    fn find_line_that_can_be_dragged_along(
+        &self,
+        entry: EntryIndex,
+        edge: EdgeOfWindow,
+    ) -> Option<Line> {
+        let found = self.tree.find_line_along_edge(entry, edge)?;
+        let Shows::Split { children, .. } = &self.tree.entries[found.split].shows else {
+            return None;
+        };
+        let line = Line {
+            axis: edge.axis(),
+            before: found.before,
+            after: found.after,
+            all: self.tree.visible_among(children),
+        };
+        self.can_drag(&line).then_some(line)
+    }
+
+    fn can_drag(&self, line: &Line) -> bool {
+        let entries = &self.tree.entries;
+        entries[line.before].resizable && entries[line.after].resizable
+    }
+
+    /// Does what a press on the line along this edge of a docked panel does: starts dragging
+    /// it, or puts back the sizes from the file on the second press of a double-click. For a
+    /// mod that makes its own part of the panel a handle for the line. Nothing happens if the
+    /// line can't be dragged there.
+    pub fn start_dragging_edge_of_panel(
+        &mut self,
+        panel_id: &str,
+        edge: EdgeOfWindow,
+        pointer: Point<Pixels>,
+        click_count: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let entry = self.find_entry_of_docked_panel(panel_id);
+        let line = entry.and_then(|entry| self.find_line_that_can_be_dragged_along(entry, edge));
+        let Some(line) = line else {
+            return;
+        };
+        match click_count {
+            2 => self.put_back_sizes_from_file_beside(&line, cx),
+            _ => self.start_dragging_line(line, pointer, cx),
+        }
     }
 
     /// Gives the keyboard to the page.
@@ -1036,9 +1111,7 @@ impl WindowLayout {
         line: Line,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let entries = &self.tree.entries;
-        let can_drag = entries[line.before].resizable && entries[line.after].resizable;
-        if !can_drag {
+        if !self.can_drag(&line) {
             return None;
         }
         let axis = line.axis;
@@ -1812,6 +1885,96 @@ mod tests {
         // Moving on without the button changes nothing.
         cx.simulate_mouse_move(IN_PANEL, None, Modifiers::default());
         assert_eq!(bounds_of("pages", cx).left(), ON_PAGE.x);
+    }
+
+    /// A frame around the page, as in the Arc template. Each strip of it can be a handle for the
+    /// line beside the tabs, which is on its left edge.
+    const TABS_BESIDE_A_FRAME: &str = r#"{ "row": [
+        { "mod": "tabs", "size": 240 },
+        { "column": [
+            { "mod": "top", "size": 8, "resizable": false },
+            { "row": [{ "mod": "left", "size": 8, "resizable": false }, { "pages": true }] }
+        ] }
+    ] }"#;
+
+    fn can_drag_edges_of(
+        panel_id: &str,
+        view: &Entity<WindowLayout>,
+        cx: &mut VisualTestContext,
+    ) -> EdgesThatCanBeDragged {
+        let position = view.read_with(cx, |layout, _| {
+            layout.find_position_of_panel(panel_id, false)
+        });
+        match position {
+            Some(PositionOfPanel::Docked { can_drag, .. }) => can_drag,
+            other => panic!("{panel_id} is not docked: {other:?}"),
+        }
+    }
+
+    fn press_on_edge_of_panel(
+        panel_id: &'static str,
+        edge: EdgeOfWindow,
+        click_count: usize,
+        view: &Entity<WindowLayout>,
+        cx: &mut VisualTestContext,
+    ) -> Point<Pixels> {
+        let pointer = bounds_of(panel_id, cx).center();
+        let id = panel_id.trim_start_matches("panel ");
+        view.update(cx, |layout, cx| {
+            layout.start_dragging_edge_of_panel(id, edge, pointer, click_count, cx)
+        });
+        pointer
+    }
+
+    #[gpui::test]
+    fn a_mod_drags_the_line_along_an_edge_of_its_panel_from_inside_it(cx: &mut TestAppContext) {
+        let (view, _, cx) = open_with_layout(TABS_BESIDE_A_FRAME, cx);
+        let only_left = EdgesThatCanBeDragged {
+            left: true,
+            ..Default::default()
+        };
+        assert_eq!(can_drag_edges_of("left", &view, cx), only_left);
+        // Its bottom edge is a line too, but the strip itself can't be resized.
+        assert_eq!(can_drag_edges_of("top", &view, cx), only_left);
+        let only_right = EdgesThatCanBeDragged {
+            right: true,
+            ..Default::default()
+        };
+        assert_eq!(can_drag_edges_of("tabs", &view, cx), only_right);
+
+        // From the middle of the strip, 4 pixels from the line, which moves as far as the pointer.
+        let pointer = press_on_edge_of_panel("panel left", EdgeOfWindow::Left, 1, &view, cx);
+        move_to(pointer + point(px(30.), px(0.)), cx);
+        release(pointer + point(px(30.), px(0.)), cx);
+        assert_eq!(width_of("panel tabs", cx), 270.);
+        assert_eq!(bounds_of("panel left", cx).left(), px(270.));
+
+        // An edge that can't be dragged does nothing.
+        let pointer = press_on_edge_of_panel("panel left", EdgeOfWindow::Right, 1, &view, cx);
+        move_to(pointer + point(px(30.), px(0.)), cx);
+        release(pointer + point(px(30.), px(0.)), cx);
+        assert_eq!(width_of("panel tabs", cx), 270.);
+
+        // A double-click puts back the size from the file, as on the line.
+        press_on_edge_of_panel("panel top", EdgeOfWindow::Left, 1, &view, cx);
+        press_on_edge_of_panel("panel top", EdgeOfWindow::Left, 2, &view, cx);
+        release(point(px(0.), px(0.)), cx);
+        assert_eq!(width_of("panel tabs", cx), 240.);
+    }
+
+    #[gpui::test]
+    fn no_edge_can_be_dragged_beside_a_hidden_panel(cx: &mut TestAppContext) {
+        let layout =
+            TABS_BESIDE_A_FRAME.replace(r#""size": 240"#, r#""size": 240, "hidden": true"#);
+        let (view, _, cx) = open_with_layout(&layout, cx);
+        assert_eq!(
+            can_drag_edges_of("left", &view, cx),
+            EdgesThatCanBeDragged::default()
+        );
+        let pointer = press_on_edge_of_panel("panel left", EdgeOfWindow::Left, 1, &view, cx);
+        move_to(pointer + point(px(30.), px(0.)), cx);
+        release(pointer + point(px(30.), px(0.)), cx);
+        assert_eq!(bounds_of("panel left", cx).left(), px(0.));
     }
 
     #[gpui::test]
