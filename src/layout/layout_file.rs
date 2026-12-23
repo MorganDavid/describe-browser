@@ -785,13 +785,14 @@ impl LayoutReader {
                 }
             }
         }
-        let is_frameless = fills_pages || panel.frameless.unwrap_or(false);
+        // One at `pages` has no frame either, but the layout gives it its size, the page area.
+        let is_frameless = !fills_pages && panel.frameless.unwrap_or(false);
         let size = match is_frameless {
+            false if fills_pages => None,
             false => Some(size(
                 read("width", panel.width)?,
                 read("height", panel.height)?,
             )),
-            true if fills_pages => None,
             true => {
                 for (name, length) in [("width", panel.width), ("height", panel.height)] {
                     if length.is_some() {
@@ -1074,7 +1075,8 @@ mod tests {
         };
         for panel in [a, b] {
             assert_eq!(panel.position, FloatingPosition::Pages);
-            assert!(panel.panel.is_frameless && panel.size.is_none());
+            // The layout gives it the page area, so the mod doesn't decide its size.
+            assert!(!panel.panel.is_frameless && panel.size.is_none());
         }
         assert!(!a.closes_on_click_outside && b.closes_on_click_outside);
         assert_eq!(layout.warnings.len(), 2, "{:?}", layout.warnings);

@@ -37,12 +37,12 @@ async function openGlanceAt(url, openerTabId) {
   putTabInFront(glanceTabId);
 }
 
+/** Also closes the card when the glance was forgotten, such as after this mod reloaded. */
 async function closeGlance() {
-  if (!openGlance) return;
-  const { glanceTabId } = openGlance;
+  const glanceTabId = openGlance?.glanceTabId;
   openGlance = null;
   await closeCard();
-  closeTab(glanceTabId);
+  if (glanceTabId) closeTab(glanceTabId);
 }
 
 async function expandGlanceIntoTab() {
