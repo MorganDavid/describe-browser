@@ -34,12 +34,17 @@ declare module "core/data" {
      * Mods can't unload a tab, or keep one loaded. `settings.json` says when it happens.
      */
     "tab.onUnload"?(event: { tabId: string, because: "notShownForAWhile" | "memoryIsShort" | "tooManyLoaded" }): void | Promise<void>;
-    /** A link was clicked. `url` and `where` are what was decided. With `nowhere`, `url` is the link's own. */
+    /**
+     * A link was clicked. `url` and `where` are what was decided. With `nowhere`, `url` is the
+     * link's own. `defaultWhere` is where the website meant it to open: `newTab` for a link
+     * with `target="_blank"`.
+     */
     "link.onPress"?(event: {
       tabId: string,
       url: string,
       modifiers: ModifierKey[],
       mouseButton: "left" | "middle",
+      defaultWhere: "here" | "newTab",
       where: LinkPlace | "nowhere",
     }): void | Promise<void>;
     /**

@@ -44,9 +44,7 @@ impl Decider for DataModsDecide {
             // Such as `mailto:`. No mod could send it anywhere else.
             return None;
         }
-        let question = describe_link_press(tab, press)
-            .field("defaultWhere", plain_place(press.default_place()))
-            .into();
+        let question = describe_link_press(tab, press).into();
         let understand = |answer: &Value, _: &App| understand_link_decision(answer);
         self.ask(LINK_PRESSED, &question, understand, cx)
     }
@@ -118,7 +116,8 @@ impl DataModsDecide {
     }
 }
 
-/// The fields that the question and the event share, without where it opens.
+/// The fields that the question and the event share, without where it opens. `defaultWhere`
+/// is where the website meant it to open.
 pub(super) fn describe_link_press(tab: TabId, press: &LinkPress) -> HostObject {
     let Modifiers {
         control,
@@ -147,6 +146,7 @@ pub(super) fn describe_link_press(tab: TabId, press: &LinkPress) -> HostObject {
                 _ => "left",
             },
         )
+        .field("defaultWhere", plain_place(press.default_place()))
 }
 
 pub(super) fn plain_place(place: LinkPlace) -> &'static str {

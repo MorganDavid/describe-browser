@@ -449,7 +449,7 @@ The mod starts again after a restart, so put what should stay in a data mod. `re
 - **Open the tab with `openTab(url, { show: false })`** in an action or event, never in `init()`: a floating panel's mod starts with the browser.
 - **Its corners are square**, also with `.rounded()`. Only the page in the page area has round corners.
 - **Something that covers the page area**, such as a dimmed layer, needs the page area's corners, or it covers them: `.rounded(getCornerRadiusOfPages())` from `core/window`.
-- **The page is on top of what is drawn before it.** It can't fade or turn. What is drawn after it covers it. To make it appear calmly, move or fade an empty box in the colour of the theme, and draw the page once the box is still. The `glance-card` mod in the browser's test config does this.
+- **The page is on top of what is drawn before it.** It can't fade or turn. What is drawn after it covers it. To make it appear calmly, move or fade an empty box in the colour of the theme, and draw the page once the box is still. The `glance-card` mod in `reference/templates/vertical-tabs/` does this.
 - **Open its tab once you know its size**, such as when the box is still. A page chooses its layout when it loads, at the size of the page area, and changes it when it is drawn narrower.
 - **The tab on screen** is in the page area, so its `TabPage` is an empty box.
 - **An unloaded tab has no page.** Then it is an empty box until `loadTab(id)` or `putTabInFront(id)`. A page that is drawn isn't unloaded.

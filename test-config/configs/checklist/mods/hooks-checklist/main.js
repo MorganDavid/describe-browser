@@ -111,6 +111,12 @@ const STEPS = [
     expected: "The test page is dimmed, and example.com is in a card over it, a little narrower than the page. Cmd+R reloads the card, not the test page. Escape closes it, and the test page is back. The tabs slide in over the card, which doesn't move or change size. The lower button makes it an ordinary tab, on screen.",
   },
   {
+    id: "a_link_for_a_new_tab_is_glanced_at",
+    title: "Glance at a link for a new tab",
+    todo: "On the test page, click “Link for a new tab”, without a key. Press Escape. Then hold Cmd and click it.",
+    expected: "example.com is in a card over the test page. Escape closes it. With Cmd, it opens as a tab in the background, and the test page stays on screen.",
+  },
+  {
     id: "a_mod_chooses_the_next_tab",
     hook: "tab.onCloseDecision",
     todo: "Press “Open two tabs”, above. Then press Cmd+W.",
@@ -762,7 +768,7 @@ const STEPS = [
     id: "make_a_new_config_from_a_template",
     title: "Make a new config from a template",
     todo: "Choose Mods → New Config from Template → Horizontal tabs…, read what it says, and press Create. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
-    expected: "The menu also has Windows 98, and not Arc style. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
+    expected: "The menu also has Windows 98. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
   },
   {
     id: "the_search_box_follows_the_last_tab",

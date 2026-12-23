@@ -1,7 +1,0 @@
-{
-  "$schema": "../../reference/schemas/config.schema.json",
-  "name": "Arc style",
-  "description": "Like Arc: favorites and pinned tabs that stay when closed, in a coloured frame around the page. Shift-click a link to glance at it in a card over the page.",
-  "theme": { "light": "arc", "dark": "arc" },
-  "inNewConfigFromTemplateMenu": false
-}

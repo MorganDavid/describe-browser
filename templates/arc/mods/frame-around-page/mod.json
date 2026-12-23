@@ -1,8 +1,0 @@
-{
-  "$schema": "../../../../reference/schemas/mod.schema.json",
-  "title": "Frame around the page",
-  "description": "A strip of colour beside the page, which moves the window when you drag it. With the tabs hidden, it is what you can hold the window by.",
-  "type": "view",
-  "entry": "main.js",
-  "core": "1"
-}

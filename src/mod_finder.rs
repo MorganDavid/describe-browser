@@ -73,7 +73,7 @@ const MOST_WATCHED_FILES_OF_ANY_TYPE: usize = 10_000;
 const DEEPEST_WATCHED_FOLDER: usize = 8;
 
 /// What a new config can be copied from. A copy of each is in `reference/templates/`.
-const TEMPLATES: [&str; 4] = ["vertical-tabs", "horizontal-tabs", "windows-98", "arc"];
+const TEMPLATES: [&str; 3] = ["vertical-tabs", "horizontal-tabs", "windows-98"];
 /// The templates that a new user chooses from, on the first start screen. The others are only
 /// in the menu, for people who know the browser already.
 const TEMPLATES_FOR_NEW_USERS: [&str; 2] = ["vertical-tabs", "horizontal-tabs"];
@@ -1910,7 +1910,7 @@ mod tests {
             r#"{ "name": "Listed" }"#,
         );
         folder.write(
-            "shipped/templates/arc/config.json",
+            "shipped/templates/windows-98/config.json",
             r#"{ "name": "Not listed", "inNewConfigFromTemplateMenu": false }"#,
         );
         let finder = finder_in(&folder);
@@ -1920,11 +1920,11 @@ mod tests {
             .map(|t| t.name)
             .collect();
         assert!(listed.contains(&"vertical-tabs".to_string()), "{listed:?}");
-        assert!(!listed.contains(&"arc".to_string()), "{listed:?}");
+        assert!(!listed.contains(&"windows-98".to_string()), "{listed:?}");
         finder.write_reference_folder(&[], &[]).unwrap();
         let copy = folder
             .path()
-            .join("setup/reference/templates/arc/config.json");
+            .join("setup/reference/templates/windows-98/config.json");
         assert!(copy.exists());
     }
 
