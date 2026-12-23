@@ -2,7 +2,7 @@
 //! `shortcuts.json`, `config.json` and themes. A mod may be a link to one in the app, which also
 //! has shortcuts, themes and the templates that new configs are copied from. Also reads
 //! `settings.json`, at the top of the setup folder. Nothing else knows where they live, or how
-//! `mod.json` is read. See docs/22-configs-plan.md.
+//! `mod.json` is read. See plans/22-configs-plan.md.
 
 mod configs_from_templates;
 mod reference_folder;
@@ -43,7 +43,7 @@ const EDITOR_SETTINGS: &str = r#"{
   "include": ["reference/api"]
 }
 "#;
-const GIT_IGNORE: &str = "# change-browse writes these again at every start.\n\
+const GIT_IGNORE: &str = "# Describe writes these again at every start.\n\
                           /jsconfig.json\n/AGENTS.md\n/CLAUDE.md\n/SKILL.md\n";
 
 /// Inside the program, so that the guide is always about this version of it.
@@ -54,14 +54,14 @@ const INSTRUCTIONS_FOR_AGENTS: &str = include_str!("mod_finder/index_for_agents.
 const INSTRUCTIONS_FOR_CLAUDE: &str = "@AGENTS.md\n@AGENTS.user.md\n";
 /// Only a start. The file is the user's.
 const PLACE_FOR_INSTRUCTIONS_OF_THE_USER: &str = "\
-<!-- Optional. Write your own instructions for agents here. change-browse never changes this file. -->
+<!-- Optional. Write your own instructions for agents here. Describe never changes this file. -->
 ";
 
 /// In your home folder.
-const USUAL_SETUP_FOLDER: &str = ".config/change-browse";
+const USUAL_SETUP_FOLDER: &str = ".config/describe-browser";
 /// The same as in macos/Info.plist. Your data is kept under this name, so changing it
 /// loses everything.
-const BUNDLE_ID: &str = "dev.changebrowse.browser";
+const BUNDLE_ID: &str = "com.describebrowser.browser";
 
 /// The files whose changes matter to a running mod.
 const WATCHED_FILE_TYPES: [&str; 3] = ["js", "mjs", "json"];
@@ -905,7 +905,7 @@ impl ModFinder {
 
     fn describe_data_mods(&self) -> String {
         let mut types = String::from(
-            "// Written by change-browse. Every installed data mod, and what it offers.\n\
+            "// Written by Describe. Every installed data mod, and what it offers.\n\
              import \"core/data\";\n\
              declare module \"core/data\" {\n  interface InstalledDataMods {\n",
         );
@@ -920,7 +920,7 @@ impl ModFinder {
 
     fn describe_actions(&self) -> String {
         let mut types = String::from(
-            "// Written by change-browse. What every installed mod can do when asked.\n\
+            "// Written by Describe. What every installed mod can do when asked.\n\
              import \"core/actions\";\n\
              declare module \"core/actions\" {\n  interface ActionsOfInstalledMods {\n",
         );
@@ -1588,7 +1588,7 @@ mod tests {
         let choose = |chosen| choose_setup_folder(chosen, Some("/Users/someone".into()));
         assert_eq!(
             choose(None).unwrap(),
-            Path::new("/Users/someone/.config/change-browse")
+            Path::new("/Users/someone/.config/describe-browser")
         );
         assert_eq!(choose(Some(folder.path().into())).unwrap(), folder.path());
         assert!(choose(Some("/no/such/folder".into())).is_err());
@@ -1597,14 +1597,14 @@ mod tests {
     #[test]
     fn every_setup_has_data_of_its_own() {
         let folder = TemporaryFolder::new();
-        for path in [".config/change-browse/x", "other/x"] {
+        for path in [".config/describe-browser/x", "other/x"] {
             folder.write(path, "");
         }
         let home = folder.path();
         let choose = |setup: &str| choose_data_folder(home, &home.join(setup));
-        let usual = home.join("Library/Application Support/dev.changebrowse.browser");
-        assert_eq!(choose(".config/change-browse"), usual);
-        assert_eq!(choose("other/../.config/change-browse/"), usual);
+        let usual = home.join("Library/Application Support/com.describebrowser.browser");
+        assert_eq!(choose(".config/describe-browser"), usual);
+        assert_eq!(choose("other/../.config/describe-browser/"), usual);
         let other = choose("other");
         assert!(other.starts_with(usual.join("other-setups")));
         let name = other.file_name().unwrap().to_string_lossy();

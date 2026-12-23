@@ -1489,7 +1489,7 @@ fn read_ended_downloads(setup: &Setup, cx: &mut VisualTestContext) -> Vec<Value>
 fn download_a_file(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     press_open_test_page(&setup, cx);
-    assert!(address_of_newest_tab(&setup).contains("download%3D%22change-browse%20test.txt%22"));
+    assert!(address_of_newest_tab(&setup).contains("download%3D%22Describe%20test.txt%22"));
     let elsewhere = setup.folder.path().join("home/Documents");
     fs::create_dir_all(&elsewhere).unwrap();
     for (folder, name) in [("home/Downloads", "a.txt"), ("home/Documents", "b.txt")] {
@@ -1972,13 +1972,13 @@ fn find_a_download_after_a_restart(cx: &mut TestAppContext) {
     assert_eq!(ended[0]["fileName"], "a.txt");
 }
 
-const FILE_FOR_A_FOLDER: &str = "change-browse folder test.txt";
+const FILE_FOR_A_FOLDER: &str = "Describe folder test.txt";
 
 #[gpui::test]
 fn a_mod_chooses_the_folder_of_a_file(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     press_open_test_page(&setup, cx);
-    assert!(address_of_newest_tab(&setup).contains("change-browse%20folder%20test.txt"));
+    assert!(address_of_newest_tab(&setup).contains("Describe%20folder%20test.txt"));
     for contents in ["first", "second"] {
         let id = send_file(&setup, FILE_FOR_A_FOLDER, cx);
         assert!(!cx.did_prompt_for_new_path());
@@ -1986,9 +1986,9 @@ fn a_mod_chooses_the_folder_of_a_file(cx: &mut TestAppContext) {
         setup.web.files.finish(id, contents, cx);
         wait_until_saves_are_noticed(cx);
     }
-    let folder = "home/Downloads/change-browse test";
+    let folder = "home/Downloads/Describe test";
     for (name, contents) in [("", "first"), (" 2", "second")] {
-        let file = format!("{folder}/change-browse folder test{name}.txt");
+        let file = format!("{folder}/Describe folder test{name}.txt");
         assert_eq!(setup.folder.read(&file), contents);
     }
     let steps = [
@@ -2142,7 +2142,7 @@ fn a_website_asks_you_to_type_text(cx: &mut TestAppContext) {
 fn a_crash_is_reported_at_the_next_start(cx: &mut TestAppContext) {
     let mut first = cx.new_app();
     let (setup, _) = open_test_config(&mut first);
-    let notice = "change-browse quit unexpectedly last time. The report is in /a/crash-1.txt.";
+    let notice = "Describe quit unexpectedly last time. The report is in /a/crash-1.txt.";
     setup.folder.write(NOTICE_ABOUT_LAST_RUN, notice);
     let (setup, cx) = open_again(setup, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
@@ -2183,6 +2183,14 @@ fn a_page_fills_the_screen(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     press_open_test_page(&setup, cx);
     assert!(address_of_newest_tab(&setup).contains("requestFullscreen"));
+
+    // That WebKit says so is only tried by hand, because it needs a click in the floating video.
+    let video_tab = newest_tab(&setup);
+    open_new_tabs(1, cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(video_tab));
+    let returns = PageEvent::VideoReturnsFromPictureInPicture(video_tab);
+    setup.web.send(returns, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(video_tab));
 }
 
 #[gpui::test]
@@ -3653,12 +3661,12 @@ fn an_agent_looks_for_a_site_mod_and_asks(cx: &mut TestAppContext) {
 fn the_app_has_its_own_icon(cx: &mut TestAppContext) {
     open_test_config(cx);
     let details = include_str!("../../macos/Info.plist");
-    let name = "change-browse.icns";
+    let name = "describe-browser.icns";
     let names_it = format!("<key>CFBundleIconFile</key>\n    <string>{name}</string>");
     assert!(details.contains(&names_it));
     let copies_it = format!("cp macos/{name} \"$app/Contents/Resources/{name}\"");
     assert!(include_str!("../../make-app.sh").contains(&copies_it));
-    assert!(include_bytes!("../../macos/change-browse.icns").starts_with(b"icns"));
+    assert!(include_bytes!("../../macos/describe-browser.icns").starts_with(b"icns"));
 }
 
 #[gpui::test]

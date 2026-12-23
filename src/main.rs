@@ -139,7 +139,7 @@ fn main() -> ExitCode {
             layout::init(cx);
 
             let options = WindowOptions {
-                titlebar: Some(layout::describe_title_bar("change-browse")),
+                titlebar: Some(layout::describe_title_bar("Describe")),
                 // Otherwise macOS moves the window when you drag something at the top, such as
                 // to select text in the address bar.
                 app_owns_titlebar_drag: true,

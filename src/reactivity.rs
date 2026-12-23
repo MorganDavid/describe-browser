@@ -3,7 +3,7 @@
 //! key. This file doesn't know who listens or what they do about a change.
 //!
 //! Every listener hears about every change. One that only cares about what some
-//! code read can find that out with [`note_what_is_read`]. See docs/09-reactivity.md.
+//! code read can find that out with [`note_what_is_read`]. See plans/09-reactivity.md.
 
 use crate::tabs::TabId;
 use gpui::{App, Global};

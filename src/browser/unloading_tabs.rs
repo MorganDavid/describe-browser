@@ -1,6 +1,6 @@
 //! Unloads the pages of tabs, when the box `deciding_which_tabs_to_unload` says so. This
 //! code doesn't decide: it owns the timer and the memory level, collects the facts, and does
-//! what it is told. See docs/32-unloading-idle-tabs-plan.md.
+//! what it is told. See plans/32-unloading-idle-tabs-plan.md.
 
 use super::{BrowserEvent, Happened};
 use crate::{

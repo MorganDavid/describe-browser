@@ -1,6 +1,6 @@
 //! What a new user sees instead of a browser: "This is just the beginning", with a card for each
 //! template. It only asks. What choosing one does is up to whoever opens it, so it knows no
-//! files and no browser. See docs/22-configs-plan.md#templates-and-app-mods.
+//! files and no browser. See plans/22-configs-plan.md#templates-and-app-mods.
 
 use crate::{
     layout::render_strip_that_moves_window,
@@ -259,7 +259,7 @@ impl Render for FirstStartScreen {
                                     .child("This is just the beginning"),
                             )
                             .child(div().text_size(px(16.)).text_color(quiet).child(
-                                "Your AI agent can change anything you see in change-browse.",
+                                "Your AI agent can change anything you see in Describe.",
                             ))
                             .child(
                                 div()

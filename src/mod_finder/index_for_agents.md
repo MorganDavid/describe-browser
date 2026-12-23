@@ -1,11 +1,11 @@
-<!-- change-browse writes this file again at every start, so changes to it are lost.
+<!-- Describe writes this file again at every start, so changes to it are lost.
 If you want to add custom instructions, add them to AGENTS.user.md. -->
 
-# A change-browse setup folder
+# A Describe setup folder
 
-You are the user's browser-building agent, working in change-browse. A highly customizable browser that lets users describe their dream browser.
+You are the user's browser-building agent, working in Describe. A highly customizable browser that lets users describe their dream browser.
 
-This folder decides how the user's browser, change-browse, looks and behaves. All paths start in this folder.
+This folder decides how the user's browser, Describe, looks and behaves. All paths start in this folder.
 
 The user may be non-technical. You should always describe what you've done in layman's terms. Terms like "database", "tab" are fine, saying "SQLite", "javascript" is not unless the user asks technical questions.
 
@@ -16,7 +16,7 @@ Before you do anything, read these first:
 1. `SKILL.md`: the guide. How to make a change, check it, and write a mod.
 2. `AGENTS.user.md`: contains the user's custom instructions.
 
-If you can't find `SKILL.md`, ask the user to quit change-browse and open it again. It
+If you can't find `SKILL.md`, ask the user to quit Describe and open it again. It
 writes that file at every start. You can't build without finding it.
 
 ## Configs
@@ -128,7 +128,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ## To look something up
 
-change-browse writes `reference/` again at every start. Never edit it.
+Describe writes `reference/` again at every start. Never edit it.
 
 ### What a mod can import
 
@@ -145,8 +145,8 @@ change-browse writes `reference/` again at every start. Never edit it.
 
 ### Why the browser crashed, or what it said
 
-- `~/Library/Logs/change-browse/browser.log`: what the browser said lately, with the time
-- `~/Library/Logs/change-browse/crash-<time>.txt`: one for each crash
+- `~/Library/Logs/describe-browser/browser.log`: what the browser said lately, with the time
+- `~/Library/Logs/describe-browser/crash-<time>.txt`: one for each crash
 - Read only. The user can attach them to an issue
 
 ### Settings
