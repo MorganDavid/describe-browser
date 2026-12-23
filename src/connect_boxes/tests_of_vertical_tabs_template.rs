@@ -8,7 +8,7 @@ use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
 
-const SEARCH_BOX: &str = "panel floating search-box";
+pub(super) const SEARCH_BOX: &str = "panel floating search-box";
 
 /// With a page in the first tab, because a new browser has only a blank tab with the search box over it.
 pub(super) fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
@@ -17,7 +17,9 @@ pub(super) fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut Visual
     (setup, cx)
 }
 
-fn open_vertical_tabs_without_page(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+pub(super) fn open_vertical_tabs_without_page(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
     write_config_from_template(&folder, "vertical-tabs");
     open_in(folder, cx)
@@ -27,44 +29,6 @@ fn open_vertical_tabs_without_page(cx: &mut TestAppContext) -> (Setup, &mut Visu
 pub(super) fn load_page_in_blank_first_tab(cx: &mut VisualTestContext) {
     cx.simulate_input("start.example");
     press_keys("enter", cx);
-}
-
-#[gpui::test]
-fn a_blank_tab_with_the_search_box_is_there_at_the_start_and_after_the_last_tab(
-    cx: &mut TestAppContext,
-) {
-    let (setup, cx) = open_vertical_tabs_without_page(cx);
-    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
-    assert!(setup.web.open_tabs().is_empty());
-    // It loads there, and no other tab opens.
-    load_page_in_blank_first_tab(cx);
-    assert!(!is_floating_panel_open(cx));
-    let tab = setup.web.open_tabs()[0];
-    assert_eq!(setup.web.open_tabs(), [tab]);
-    assert_eq!(
-        setup.web.calls(tab).last().unwrap(),
-        "load https://start.example"
-    );
-    setup.web.set_url(tab, "https://start.example/", cx);
-    setup.web.reach(tab, "https://start.example/", cx);
-    // After the last tab, there is a blank one again.
-    press_keys("cmd-w", cx);
-    assert!(setup.web.open_tabs().is_empty());
-    assert!(cx.debug_bounds(SEARCH_BOX).is_some());
-    // A visited page loads in it too, and Escape leaves it blank.
-    cx.simulate_input("start");
-    press_keys("down enter", cx);
-    let tab = setup.web.open_tabs()[0];
-    assert_eq!(setup.web.open_tabs(), [tab]);
-    assert_eq!(
-        setup.web.calls(tab).last().unwrap(),
-        "load https://start.example/"
-    );
-    press_keys("cmd-w", cx);
-    press_keys("escape", cx);
-    assert!(!is_floating_panel_open(cx));
-    assert!(setup.web.open_tabs().is_empty());
-    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]
