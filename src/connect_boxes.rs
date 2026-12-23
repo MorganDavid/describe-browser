@@ -3630,7 +3630,8 @@ export default class HorizontalTabs extends View {{
             let mut cx = cx.new_app();
             let folder = TemporaryFolder::new();
             // Shortcuts use these.
-            let actions = "actions: { showNextTab() {}, showPreviousTab() {} }";
+            let actions =
+                "actions: { showNextTab() {}, showPreviousTab() {}, copyAddressOfTabInFront() {} }";
             let code = format!("export default {{ {code}, {actions} }};");
             write_mod_of_kind(&folder, "data", "tab-organizer", &code);
             let (setup, cx) = open_in(folder, &mut cx);

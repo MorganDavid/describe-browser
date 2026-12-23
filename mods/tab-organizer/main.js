@@ -3,7 +3,8 @@
 // `arrangement.js` says what the sections are. See plans/07-core-mods.md.
 
 import { deleteItem, getAllItems as readItemsAsSaved, saveItem } from "core/data";
-import { closeTab, getOpenTabs, getShownTab, navigateTab, openTab, showTab } from "core/tabs";
+import { copyTextToClipboard } from "core/clipboard";
+import { closeTab, getOpenTabs, getShownTab, getTabInFront, navigateTab, openTab, showTab } from "core/tabs";
 import {
   SECTIONS, arrange, changeSection, describeItemsForViews, dissolveFolder, findChanges, listItems,
   moveItem, placeBelowOpener,
@@ -80,6 +81,15 @@ const dataMod = {
     /** The one below in the order you see, also if its folder is closed. After the last comes the first. */
     showNextTab: () => showTabAfterSteps(1),
     showPreviousTab: () => showTabAfterSteps(-1),
+
+    /**
+     * Puts the address of the tab in front on the clipboard: the one that Cmd+W and Cmd+R are
+     * about, and that an address bar shows. Nothing without a tab.
+     */
+    copyAddressOfTabInFront() {
+      const tab = getTabInFront();
+      if (tab?.url) copyTextToClipboard(tab.url);
+    },
 
     /**
      * Shows the tab you viewed before the one on screen. Pressed again before
