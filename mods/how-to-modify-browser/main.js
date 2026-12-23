@@ -57,8 +57,8 @@ export default class HowToModifyBrowser extends View {
         .child(h_flex().flex_none().w(WIDTH_OF_MARK).h(24).items_center().justify_center()
           .child(svg("icons/lock.svg").flex_none().size(18).text_color(theme.foreground)))
         .child(v_flex().flex_1().min_w_0()
-          .child(div().text_size(15).line_height("24px").font_semibold().child("Change-browse is secure"))
-          .child(renderText("Your AI cannot touch core browser code. Only UI code can be changed."))));
+          .child(div().text_size(15).line_height("24px").font_semibold().child("Core browser code is off limits"))
+          .child(renderText("AI-made modifications (mods) can change UI or websites, but never the browser's core."))));
   }
 
   renderHowToOpenAgent() {
