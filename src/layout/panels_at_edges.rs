@@ -17,6 +17,7 @@ use super::{
     room_for_window_buttons::{Room, make_room, make_room_while_peeking},
     where_mouse_is::ask_where_mouse_is,
 };
+use crate::styled_components_for_mods::is_text_field_focused;
 use gpui::{
     Along, AnyElement, App, Axis, BoxShadow, Context, Div, FocusHandle, HitboxBehavior,
     KeyDownEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
@@ -436,7 +437,11 @@ impl WindowLayout {
                 },
                 is_kept_open: self.at_edges.pressed_in == Some(panel)
                     || peeking.is_some_and(|peeking| {
-                        !peeking.gives_keyboard_back && peeking.focus.contains_focused(window, cx)
+                        // Only while you type. A row or button can have the keyboard after a
+                        // click, and what it opens is noticed below.
+                        !peeking.gives_keyboard_back
+                            && peeking.focus.contains_focused(window, cx)
+                            && is_text_field_focused(window)
                     }),
                 // Nothing behind a floating panel that blocks the window can be used, whoever
                 // opened it.

@@ -97,7 +97,7 @@ It keeps peeking while any of these is true:
 
 - **R23.** The mouse is over the panel.
 - **R24.** The mouse is beyond its edge, level with the window, and within `DISTANCE_BEYOND_EDGE_THAT_COUNTS`.
-- **R25.** Something in the panel has the keyboard.
+- **R25.** A text field in the panel has the keyboard. At first, anything in the panel that had it counted. [Plan 26](26-children-of-a-peeking-panel-plan.md) changed that.
 - **R26.** A menu or tooltip of the panel is open, or a mouse button that was pressed in the panel is still held.
 
 ### When it slides out
