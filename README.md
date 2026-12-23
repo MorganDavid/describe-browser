@@ -38,7 +38,7 @@ $browser errors             # what is wrong now, with file and line
 $browser shot [file.png]    # a picture of the window, without web pages
 ```
 
-Add `--config <folder>` if the browser was started with it. The exit code is 0 if nothing is wrong, 1 if something is, and 2 if part of it couldn't be checked. `check` needs [Node](https://nodejs.org), and `run.sh` downloads TypeScript for it the first time. `shot` isn't in builds made with `--release`.
+Add `--config <folder>` if the browser was started with it. The exit code is 0 if nothing is wrong, 1 if something is, and 2 if part of it couldn't be checked. `check` needs [Node](https://nodejs.org), and `run.sh` downloads TypeScript for it the first time.
 
 Agents learn this from the [mod-writing skill](.claude/skills/change-mod-writing/SKILL.md).
 

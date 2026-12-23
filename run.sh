@@ -12,7 +12,7 @@ if [ "${1-}" = --release ]; then
     shift
     cargo build --locked --release
 else
-    cargo build --locked --features window-pictures
+    cargo build --locked
 fi
 
 app="$project/target/$profile/change-browse.app"
