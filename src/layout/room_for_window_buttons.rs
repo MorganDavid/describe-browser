@@ -176,11 +176,11 @@ pub(super) mod tests {
 
     /// The rooms, by the order of the entries on screen.
     fn rooms_in(layout: &str) -> Vec<Room> {
-        let layout = choose_layout(vec![TextFile {
+        let layout = choose_layout(TextFile {
             path: "layout.json".into(),
             text: Ok(layout.into()),
-        }]);
-        assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        });
+        assert_eq!(layout.error, None);
         let rooms = make_room(&layout.tree);
         let mut in_order = Vec::new();
         add_in_order(&layout.tree, layout.tree.root, &rooms, &mut in_order);

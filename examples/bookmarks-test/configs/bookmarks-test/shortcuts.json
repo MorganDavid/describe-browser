@@ -1,0 +1,7 @@
+{
+  "$schema": "../../reference/schemas/shortcuts.schema.json",
+  "cmd-t": "search-box.openFloatingPanel",
+  "cmd-shift-j": "downloads-list.openFloatingPanel",
+  "cmd-l": "address-bar.focusAddressField",
+  "cmd-s": "vertical-tabs.showOrHidePanel"
+}

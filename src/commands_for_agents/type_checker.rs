@@ -150,25 +150,27 @@ mod tests {
 
     /// Its mods have the names of those in `test-config/`, so they are checked on their own.
     #[gpui::test]
-    fn default_modern_has_no_mistakes(cx: &mut TestAppContext) {
-        let folder = write_setup(cx);
-        copy_mods(&folder, &["configs/default-modern/mods"]);
-        // They use the app's data mods.
-        let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
-        for copy in ["shipped/mods", "reference/app-mods"] {
-            std::fs::create_dir_all(folder.path().join(copy)).unwrap();
-            let mut command = Command::new("cp");
-            command
-                .arg("-R")
-                .arg(built_in.join("."))
-                .arg(folder.path().join(copy));
-            assert!(command.status().unwrap().success());
+    fn the_templates_have_no_mistakes(cx: &mut TestAppContext) {
+        for template in ["vertical-tabs", "horizontal-tabs"] {
+            let folder = write_setup(&mut cx.new_app());
+            copy_mods(&folder, &[&format!("templates/{template}/mods")]);
+            // They use the app's data mods.
+            let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
+            for copy in ["shipped/mods", "reference/app-mods"] {
+                std::fs::create_dir_all(folder.path().join(copy)).unwrap();
+                let mut command = Command::new("cp");
+                command
+                    .arg("-R")
+                    .arg(built_in.join("."))
+                    .arg(folder.path().join(copy));
+                assert!(command.status().unwrap().success());
+            }
+            list_data_mods(&folder);
+            let code = folder.path().join("configs/test/mods").join(template);
+            assert!(code.join("main.js").is_file());
+            let result = check_types(folder.path(), &get_typescript());
+            assert_eq!(result, TypeCheck::Mistakes(Vec::new()), "{template}");
         }
-        list_data_mods(&folder);
-        let code = folder.path().join("configs/test/mods/history-page/main.js");
-        assert!(code.is_file());
-        let result = check_types(folder.path(), &get_typescript());
-        assert_eq!(result, TypeCheck::Mistakes(Vec::new()));
     }
 
     #[gpui::test]

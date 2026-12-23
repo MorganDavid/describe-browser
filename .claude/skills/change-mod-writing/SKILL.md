@@ -15,12 +15,12 @@ There are three types:
 - `data`: keeps data and reacts to events. Never draws.
 - `site`: changes websites. It is a web extension, the only type with HTML and CSS.
 
-All changes go in the **setup folder**: the one given with `--config`, or `~/.config/change-browse/`. This file and `AGENTS.md` are in it, and paths here start there. In it, every change goes in the **config in use**, `configs/<config>/`, which `settings.json` names. `<config>` below always means that one. Anything that isn't in it comes from the files that ship with the browser. `reference/` has copies of those to look at. The browser writes it again at every start, so never edit it.
+All changes go in the **setup folder**: the one given with `--config`, or `~/.config/change-browse/`. This file and `AGENTS.md` are in it, and paths here start there. In it, every change goes in the **config in use**, `configs/<config>/`, which `settings.json` names. `<config>` below always means that one. Built-in themes, the shortcuts of the browser, and the code behind links to app mods come from the app. `reference/` has copies of those to look at. The browser writes it again at every start, so never edit it.
 
 ## Always work like this
 
 1. Find the file to change in `AGENTS.md`, and read what it says to read first. For a JSON file, that is its schema. It has every setting, and an example.
-2. If `settings.json` names `default-modern`, which can't be edited, do what `AGENTS.md` says under "Configs" first. Most mods of a config have their code in it: edit that. If a mod's folder has only a link to the app, its `AGENTS.md` says how to put the code there first. A config without a `layout.json` uses default-modern's: copy `reference/configs/default-modern/layout.json` to change it.
+2. Most mods of a config have their code in it: edit that. If a mod's folder has only a link to the app, its `AGENTS.md` says how to put the code there first.
 3. Before you use a `core/…` module, read all of `reference/api/core-<module>.d.ts`. It is short. For `core/component-library`, read the files in `reference/component-library/`.
 4. Save, run `check`, and fix what it reports until it exits with 0. Do this after every change, without being asked.
 5. If you changed how something looks, take a picture with `shot` and look at it.
@@ -68,7 +68,7 @@ init(props, cx) {
 
 ## Configs
 
-A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. A new user has `my-config`, which began as a copy of `default-modern`. `AGENTS.md` says how to start another one.
+A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. A new user has `my-config`, a copy of a template. `AGENTS.md` says how to start another one.
 
 - **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. 
 - **Not shared:** the code of mods, the layout, the shortcuts and the themes.
@@ -95,7 +95,7 @@ Give a new data mod a name of its own, so that it can't read another one's data 
 
 `layout.json` divides the window into rows and columns. One entry is the web page, and each other one is a view mod. A view mod can also be a **floating panel**: a box over the page that a key, a menu item or a button opens. The same file has the menu items. For a whole screen, a view mod can also [fill a tab](#a-mod-in-a-tab).
 
-`layout.json` has the whole window, so what you leave out of it is gone. `shortcuts.json` is different: it has only the keys that you change.
+`layout.json` has the whole window, so what you leave out of it is gone. `shortcuts.json` is different: the keys of the browser and of app mods work also without a line there.
 
 ### Show a hidden panel when the mouse is at its edge
 
@@ -293,7 +293,7 @@ Import the parts in `core/component-library`, such as `renderReloadButton()`. Th
 
 ### Suggestions while the user types
 
-`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. Right after each open tab (`tab`) comes its page (`page`), to open it without switching to that tab, so a tab takes two rows. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/configs/default-modern/mods/search-box/main.js` is a complete example.
+`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. Right after each open tab (`tab`) comes its page (`page`), to open it without switching to that tab, so a tab takes two rows. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/templates/vertical-tabs/mods/search-box/main.js` is a complete example.
 
 ## A mod in a tab
 
@@ -352,12 +352,12 @@ If a site mod breaks a website, such as the ad blocker on a bank, turn them all 
 **If the user removes a part of the window, they don't want to lose what it could do.** Before you take a mod out of `layout.json`:
 
 1. Read its `main.js`, and list its buttons, what it shows, and its actions.
-2. Search the config's `shortcuts.json`, `layout.json` and other mods for its name, also in `reference/defaults/`, `reference/app-mods/` and `reference/configs/`.
+2. Search the config's `shortcuts.json`, `layout.json` and other mods for its name, also in `reference/defaults/`, and `reference/app-mods/`.
 3. Put those things in a view that stays, such as the bottom of `vertical-tabs`. Parts of the address bar are in `core/component-library`.
 4. If an action moved, change its key in `shortcuts.json`: `"cmd-l": "vertical-tabs.focusAddressField"`.
 5. Tell the user where everything went, and what is gone.
 
-To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. To go back to a built-in theme or `shortcuts.json`, remove the config's copy. Without a `layout.json`, the config uses default-modern's. Ask first, because the user's changes are lost. To go back to the default for everything, set `"config"` in `settings.json` to `default-modern`: the user's config stays.
+To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. To go back to a built-in theme, remove the config's copy. For the layout, the shortcuts or a mod of a template, copy that file or folder from `reference/templates/<name>/`. Ask first, because the user's changes are lost. To start again from everything in a template, make another config, as "Configs" in `AGENTS.md` says: the user's config stays.
 
 ## When something goes wrong
 

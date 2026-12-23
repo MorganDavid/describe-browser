@@ -452,7 +452,7 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 0, "{text}");
     assert!(
         text.contains(
-            "\n\nRunning without your mods: the browser is using its built-in default-modern config."
+            "\n\nRunning without your mods: the browser is using a template from the app."
         ),
         "{text}"
     );
@@ -460,9 +460,9 @@ fn your_mods_can_be_ignored(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("notice").is_some());
     choose_menu_item("Tabs", "New Tab", cx);
     press_keys("cmd-w", cx);
-    // The tabs of default-modern have no button for it.
     choose_menu_item("Tabs", "Reopen Closed Tab", cx);
-    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert!(cx.debug_bounds("panel horizontal-tabs").is_some());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert_eq!(std::fs::read_to_string(layout).unwrap(), "broken");
     // `check` still looks at your mods, so it needs their types.
     let types = setup

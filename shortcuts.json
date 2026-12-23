@@ -1,6 +1,5 @@
 {
   "$schema": "./reference/schemas/shortcuts.schema.json",
-  "cmd-t": "search-box.openFloatingPanel",
   "cmd-f": "find-in-page.openFloatingPanel",
   "cmd-g": "find-in-page.showNextMatch",
   "cmd-shift-g": "find-in-page.showPreviousMatch",
@@ -17,8 +16,5 @@
   "cmd--": "browser.zoomOut",
   "cmd-0": "browser.resetZoom",
   "cmd-shift-t": "history.reopenLastClosedTab",
-  "cmd-shift-j": "downloads-list.openFloatingPanel",
-  "cmd-l": "address-bar.focusAddressField",
-  "cmd-shift-l": "browser.openNativePasswordManager",
-  "cmd-s": "vertical-tabs.showOrHidePanel"
+  "cmd-shift-l": "browser.openNativePasswordManager"
 }

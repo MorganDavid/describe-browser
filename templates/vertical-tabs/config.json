@@ -1,5 +1,5 @@
 {
   "$schema": "../../reference/schemas/config.schema.json",
-  "name": "Default modern",
+  "name": "Vertical tabs",
   "description": "Tabs on the left, with the address above them. A search box opens new tabs."
 }

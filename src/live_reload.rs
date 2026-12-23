@@ -22,7 +22,7 @@ use gpui::{AnyView, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Win
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
-    path::{Path, PathBuf},
+    path::Path,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -37,6 +37,8 @@ const RESTARTS_AFTER_A_FREEZE: usize = 1;
 /// A freeze longer ago than this doesn't count. Otherwise a mod that froze once a
 /// day would stay stopped from the second day.
 const FREEZES_COUNT_FOR: Duration = Duration::from_secs(10 * 60);
+
+const ONLY_THE_PAGE_IS_SHOWN: &str = "Without a working layout, only the page is shown.";
 
 /// A mod that took too long.
 pub struct FrozenMod {
@@ -113,7 +115,11 @@ impl LiveReload {
             offered_restart_into: RefCell::default(),
             problem_with_config_of_a_new_user: RefCell::default(),
         });
-        let prepared = this.mod_finder.prepare_config_of_a_new_user();
+        // Until new users choose a template themselves.
+        let prepared = match this.mod_finder.has_no_config_yet() {
+            true => (this.mod_finder).create_config_from_template("vertical-tabs"),
+            false => Ok(()),
+        };
         let problem = prepared.err().map(|error| format!("{error:#}"));
         this.problem_with_config_of_a_new_user.replace(problem);
         // Before anything is read, because everything is in it.
@@ -130,7 +136,7 @@ impl LiveReload {
         }
         SiteMods::let_pages_load_when_ready(&this.site_mods, cx);
         this.load_themes(true, cx);
-        let layout = choose_layout(this.mod_finder.read_layout_files());
+        let layout = choose_layout(this.mod_finder.read_layout_file());
         let panels = this.window_layout.read(cx).panels_to_fill(&layout);
         let in_tabs = this.window_layout.read(cx).panels().cloned();
         let in_layout = panels.into_iter().chain(in_tabs);
@@ -255,14 +261,16 @@ impl LiveReload {
     fn report_config(&self, cx: &mut App) {
         let in_use = self.mod_finder.choose_config_from_settings();
         let named = self.mod_finder.read_config_named_in_settings();
-        let is_waiting = named.name != in_use.name && named.problems.is_empty();
+        let is_waiting = named.problems.is_empty()
+            && !named.runs_from_the_app
+            && (named.name != in_use.name || in_use.runs_from_the_app);
         let waiting = is_waiting.then(|| named.title.clone());
         self.offer_restart(waiting, cx);
         self.menu_bar.update(cx, MenuBar::show_configs);
         let mut warnings = named.warnings;
         warnings.extend(self.mod_finder.find_files_that_never_run());
         let place = match in_use.runs_from_the_app {
-            true => format!("{}, from the app", in_use.name),
+            true => format!("the template {}, from the app", in_use.name),
             false => format!("configs/{}", in_use.name),
         };
         let mut problems = named.problems;
@@ -580,14 +588,14 @@ impl LiveReload {
         let panels_before = self.panels(cx);
         self.load_changed_data_mods(&have_changed, cx)?;
         if seen.layout != before.layout {
-            let files = self.mod_finder.read_layout_files();
-            let first_choice = files.first().map(|file| file.path.clone());
-            let layout = choose_layout(files);
+            let file = self.mod_finder.read_layout_file();
+            let path = file.path.clone();
+            let layout = choose_layout(file);
             self.window.update(cx, |_, window, cx| {
-                if layout.errors.is_empty() {
+                if layout.error.is_none() {
                     self.show_layout(layout, &mut seen, window, cx);
                 } else {
-                    self.keep_layout(layout, first_choice, cx);
+                    self.keep_layout(layout, &path, cx);
                 }
             })?;
         }
@@ -702,17 +710,16 @@ impl LiveReload {
     }
 
     /// For when your new layout was refused: says why, and changes nothing else.
-    fn keep_layout(&self, refused: ChosenLayout, your_file: Option<PathBuf>, cx: &mut App) {
+    fn keep_layout(&self, refused: ChosenLayout, your_file: &Path, cx: &mut App) {
         let in_use = self.window_layout.read(cx).file_in_use();
-        let used_instead = if in_use.is_some() && in_use == your_file.as_deref() {
-            "Your previous layout stays active until this is fixed.".into()
-        } else {
-            say_which_layout_is_used(in_use)
+        let used_instead = match in_use == Some(your_file) {
+            true => "Your previous layout stays active until this is fixed.",
+            false => ONLY_THE_PAGE_IS_SHOWN,
         };
         let in_use = in_use.map(Path::to_path_buf);
         let result = LoadResult {
-            problems: refused.errors,
-            used_instead: Some(used_instead),
+            problems: refused.error.into_iter().collect(),
+            used_instead: Some(used_instead.into()),
             warnings: refused.warnings,
             running_from: in_use.map(|file| file.display().to_string()),
             ..Default::default()
@@ -732,11 +739,11 @@ impl LiveReload {
         let panels = self.window_layout.read(cx).panels_to_fill(&layout);
         let new_views = self.start_mods_in(panels, seen, window, cx);
 
-        let was_refused = !layout.errors.is_empty();
-        let used_instead = was_refused.then(|| say_which_layout_is_used(layout.file.as_deref()));
+        let was_refused = layout.error.is_some();
+        let used_instead = was_refused.then(|| ONLY_THE_PAGE_IS_SHOWN.into());
         let running_from = layout.file.as_ref().map(|file| file.display().to_string());
         let result = LoadResult {
-            problems: layout.errors.clone(),
+            problems: layout.error.iter().cloned().collect(),
             used_instead,
             warnings: layout.warnings.clone(),
             is_new_version: true,
@@ -789,14 +796,4 @@ fn size_of(panel: &Panel) -> SizeOfPanel {
 fn look_at_every_mod(mod_finder: &ModFinder, mut mod_ids: BTreeSet<String>) -> FilesSeen {
     mod_ids.extend(mod_finder.list_mods());
     mod_finder.look_at_files(mod_ids)
-}
-
-fn say_which_layout_is_used(file: Option<&Path>) -> String {
-    match file {
-        Some(file) => format!(
-            "Using the layout in {} until this is fixed.",
-            file.display()
-        ),
-        None => "No working layout found: only the page is shown.".into(),
-    }
 }

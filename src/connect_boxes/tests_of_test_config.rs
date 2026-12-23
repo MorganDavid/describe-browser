@@ -402,8 +402,7 @@ fn read_configs_in_menu(cx: &mut VisualTestContext) -> Vec<(String, bool)> {
 fn the_menu_lists_every_config(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let expected = |yours: &[(&str, bool)]| -> Vec<(String, bool)> {
-        let defaults = [("-", false), ("Default modern", false)];
-        let items = yours.iter().copied().chain(defaults);
+        let items = yours.iter().copied();
         items.map(|(title, tick)| (title.into(), tick)).collect()
     };
     let both = [("Checklist", true), ("Checklist Other", false)];
@@ -548,9 +547,7 @@ fn a_missing_config_is_not_offered(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1, "{text}");
     assert!(
-        text.contains(
-            "there is no configs/nowhere. There are: checklist, checklist-other, default-modern"
-        ),
+        text.contains("there is no configs/nowhere. There are: checklist, checklist-other"),
         "{text}"
     );
     let menu = read_configs_in_menu(cx);
@@ -573,15 +570,15 @@ fn files_at_the_top_are_explained(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn edits_to_a_default_config_are_explained(cx: &mut TestAppContext) {
+fn edits_to_a_template_are_explained(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    let file = "setup/reference/configs/default-modern/layout.json";
+    let file = "setup/reference/templates/vertical-tabs/layout.json";
     let layout = setup.folder.read(file);
     setup.folder.write(file, &format!("{layout} "));
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     for expected in [
-        "default-modern/layout.json: an edit in reference/ never runs",
+        "vertical-tabs/layout.json: an edit in reference/ never runs",
         "Edit configs/checklist instead",
     ] {
         assert!(text.contains(expected), "{text}");
@@ -625,15 +622,16 @@ fn a_missing_config_is_explained(cx: &mut TestAppContext) {
         .write("setup/settings.json", r#"{ "config": "nowhere" }"#);
     let (setup, cx) = open_again(setup, cx);
     assert!(cx.debug_bounds(CHECKLIST).is_none());
-    assert!(cx.debug_bounds("panel vertical-tabs").is_some());
+    assert!(cx.debug_bounds("panel horizontal-tabs").is_some());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1, "{text}");
     assert!(
-        text.starts_with("Config in use: Default modern (default-modern, from the app)"),
+        text.starts_with(
+            "Config in use: Horizontal tabs (the template horizontal-tabs, from the app)"
+        ),
         "{text}"
     );
-    let expected =
-        "there is no configs/nowhere. There are: checklist, checklist-other, default-modern";
+    let expected = "there is no configs/nowhere. There are: checklist, checklist-other";
     assert!(text.contains(expected), "{text}");
 }
 
@@ -983,12 +981,13 @@ fn site_mods_stay_away_from_a_site(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let left_alone = || setup.web.site_mods.sites_left_alone.borrow().clone();
     assert!(left_alone().is_empty());
-    let settings = r#"{ "siteMods": { "neverOn": ["example.com"] } }"#;
+    let settings = r#"{ "config": "checklist", "siteMods": { "neverOn": ["example.com"] } }"#;
     setup.folder.write("setup/settings.json", settings);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert_eq!(left_alone(), ["example.com"]);
-    fs::remove_file(setup.folder.path().join("setup/settings.json")).unwrap();
+    let settings = r#"{ "config": "checklist" }"#;
+    setup.folder.write("setup/settings.json", settings);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert!(left_alone().is_empty());
 }
@@ -2130,9 +2129,9 @@ fn a_context_menu_works_with_the_keyboard(cx: &mut TestAppContext) {
 
 /// Its menu has the same width below a row and below a tile.
 #[gpui::test]
-fn the_tabs_of_default_modern_have_the_same_menu(cx: &mut TestAppContext) {
+fn the_tabs_of_vertical_tabs_have_the_same_menu(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     let tab = setup.find_shown_tab(cx).unwrap();
     setup.web.set_url(tab, "https://example.com/first", cx);

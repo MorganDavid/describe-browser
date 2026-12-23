@@ -653,11 +653,11 @@ fn an_invisible_edge_around_a_frameless_mod_is_a_warning(cx: &mut TestAppContext
 
 /// The mouse leaves the list of tabs for the list of downloads, and neither goes.
 #[gpui::test]
-fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut TestAppContext) {
+fn the_downloads_of_vertical_tabs_open_beside_a_peeking_list_of_tabs(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
     const DOWNLOADS: &str = "floating panel";
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     cx.update(|window, _| window.activate_window());
     let hover = |at, cx: &mut VisualTestContext| {
@@ -693,12 +693,12 @@ fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut T
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-/// The address field of default-modern is in its list of tabs.
+/// The address field of the template vertical-tabs is in its list of tabs.
 #[gpui::test]
 fn typing_in_the_list_of_tabs_holds_it_until_you_click_a_blank_part(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     cx.update(|window, _| window.activate_window());
     let hover = |at, cx: &mut VisualTestContext| {

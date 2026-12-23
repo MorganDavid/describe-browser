@@ -1,19 +1,12 @@
-//! Whether the basics of `configs/default-traditional/` work. The browser doesn't offer it as a
-//! default yet, so here it is a config in the setup folder, as in `edit-defaults/`.
+//! Whether the basics of `templates/horizontal-tabs/` work, in a config that is a copy of it.
 
 use super::{tests::*, tests_of_test_config::VISITED_PAGE};
 use crate::temporary_folder::TemporaryFolder;
 use gpui::{TestAppContext, VisualTestContext};
-use std::{fs, os::unix::fs::symlink, path::Path};
 
-fn open_default_traditional(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+fn open_horizontal_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
-    let settings = r#"{ "config": "edit-default-traditional" }"#;
-    folder.write("setup/settings.json", settings);
-    let configs = folder.path().join("setup/configs");
-    fs::create_dir_all(&configs).unwrap();
-    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/default-traditional");
-    symlink(config, configs.join("edit-default-traditional")).unwrap();
+    write_config_from_template(&folder, "horizontal-tabs");
     open_in(folder, cx)
 }
 
@@ -22,7 +15,7 @@ fn the_address_in_the_tab_suggests_tabs_and_visited_pages(cx: &mut TestAppContex
     const OPEN_PAGE: &str = "https://apple.example/open";
     const OPEN_ICON: &str = "letter of https://apple.example/open";
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
-    let (setup, cx) = open_default_traditional(cx);
+    let (setup, cx) = open_horizontal_tabs(cx);
     // What you type opens in the blank tab that is there at the start.
     press_keys("cmd-l", cx);
     cx.simulate_input("example.com");

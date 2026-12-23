@@ -1,4 +1,4 @@
-//! Whether the basics of `configs/default-modern/` work: its layout, its shortcuts and its own
+//! Whether the basics of `templates/vertical-tabs/` work, in a config that is a copy of it: its layout, its shortcuts and its own
 //! mods. How its panel slides in and what its menus do is tested beside the same things of other
 //! configs, in tests_of_floating_panels.rs, tests_of_core_actions.rs and tests_of_test_config.rs.
 
@@ -8,15 +8,15 @@ use gpui::{TestAppContext, VisualTestContext, point, px};
 
 const TABS: &str = "panel vertical-tabs";
 
-fn open_default_modern(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+fn open_vertical_tabs(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     open_in(folder, cx)
 }
 
 #[gpui::test]
 fn the_address_above_the_tabs_opens_what_you_type(cx: &mut TestAppContext) {
-    let (setup, cx) = open_default_modern(cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let tab = setup.web.open_tabs()[0];
     // With the keyboard, and then with the mouse.
     press_keys("cmd-l", cx);
@@ -39,7 +39,7 @@ fn the_address_above_the_tabs_opens_what_you_type(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_buttons_above_the_tabs_work(cx: &mut TestAppContext) {
-    let (setup, cx) = open_default_modern(cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let tab = setup.web.open_tabs()[0];
     setup.web.set_ways_to_go(tab, (true, true), cx);
     let before = setup.web.calls(tab).len();
@@ -57,7 +57,7 @@ fn the_buttons_above_the_tabs_work(cx: &mut TestAppContext) {
 #[gpui::test]
 fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
     const ICON: &str = "letter of https://example.com/first";
-    let (setup, cx) = open_default_modern(cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let first = setup.web.open_tabs()[0];
     setup.web.set_url(first, "https://example.com/first", cx);
     // “New tab” is the row below the only tab.
@@ -78,7 +78,7 @@ fn tabs_can_be_opened_shown_and_closed(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
-    let (setup, cx) = open_default_modern(cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let tab = visit_two_pages_about_apples(&setup, cx);
     let search = |text: &str, keys: &str, cx: &mut VisualTestContext| {
         press_keys("cmd-t", cx);
@@ -122,7 +122,7 @@ fn the_search_box_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppContext) {
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
-    let (setup, cx) = open_default_modern(cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     visit_two_pages_about_apples(&setup, cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_none());
     press_keys("cmd-y", cx);
@@ -146,7 +146,7 @@ fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_downloads_list_opens_by_itself_and_forgets_a_file(cx: &mut TestAppContext) {
-    let (setup, cx) = open_default_modern(cx);
+    let (setup, cx) = open_vertical_tabs(cx);
     let tab = setup.web.open_tabs()[0];
     let url = "https://example.com/files/report.txt";
     let files = setup.web.files.clone();
@@ -163,4 +163,36 @@ fn the_downloads_list_opens_by_itself_and_forgets_a_file(cx: &mut TestAppContext
     assert_ne!(bounds_of(DOWNLOADS, cx).size, with_file);
     assert!(file.is_file());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// The app mod `downloads` and the component library use these by name, though they are the
+/// user's.
+#[gpui::test]
+fn a_mod_that_others_use_can_be_missing(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let tab = setup.web.open_tabs()[0];
+    for name in ["downloads-list", "tab-opener"] {
+        let mods = setup.folder.path().join("setup/configs/vertical-tabs/mods");
+        std::fs::remove_dir_all(mods.join(name)).unwrap();
+    }
+    wait_until_saves_are_noticed(cx);
+    let files = setup.web.files.clone();
+    let id = files.send(tab, "https://example.com/a", "a.txt", None, cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    files.finish(id, "contents", cx);
+    wait_until_saves_are_noticed(cx);
+    press_keys("cmd-t", cx);
+    cx.simulate_input("example");
+    press_keys("enter", cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    for expected in [
+        "downloads-list: not installed",
+        "search-box: there is no mod \"tab-opener\"",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    // The download went on.
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "contents");
 }

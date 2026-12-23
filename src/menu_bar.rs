@@ -161,9 +161,9 @@ impl MenuBar {
     }
 
     fn load_config(&mut self, config: &LoadConfig, cx: &mut Context<Self>) {
-        let is_in_use = self.mod_finder.choose_config_from_settings().name == config.name;
+        let in_use = self.mod_finder.choose_config_from_settings();
         let name = config.name.clone();
-        if is_in_use && !self.ignores_your_files {
+        if in_use.name == name && !in_use.runs_from_the_app {
             return self.name_config_and_restart(&name, false, cx);
         }
         let title = format!("Restart to load {}?", config.title);
@@ -317,9 +317,8 @@ impl MenuBar {
         cx.set_menus(menus);
     }
 
-    /// Yours, a line, and the defaults.
     fn describe_configs(&self, cx: &Context<Self>) -> Vec<gpui::MenuItem> {
-        let in_use = &self.mod_finder.choose_config_from_settings().name;
+        let in_use = self.mod_finder.choose_config_from_settings();
         let describe = |config: &ListedConfig| {
             let mut same_title = self.configs.iter().filter(|it| it.title == config.title);
             let title = match same_title.nth(1) {
@@ -332,16 +331,10 @@ impl MenuBar {
                 name: config.name.clone(),
                 title: title.clone(),
             };
-            gpui::MenuItem::action(title, load).checked(config.name == *in_use)
+            let is_in_use = config.name == in_use.name && !in_use.runs_from_the_app;
+            gpui::MenuItem::action(title, load).checked(is_in_use)
         };
-        let (defaults, yours): (Vec<_>, Vec<_>) =
-            self.configs.iter().partition(|config| config.is_default);
-        let mut items: Vec<_> = yours.into_iter().map(describe).collect();
-        if !items.is_empty() && !defaults.is_empty() {
-            items.push(gpui::MenuItem::separator());
-        }
-        items.extend(defaults.into_iter().map(describe));
-        items
+        self.configs.iter().map(describe).collect()
     }
 
     fn describe_items(&self, items: &[MenuItem], cx: &Context<Self>) -> Vec<gpui::MenuItem> {
