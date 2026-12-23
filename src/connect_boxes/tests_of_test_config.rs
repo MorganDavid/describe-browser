@@ -3046,6 +3046,87 @@ fn a_broken_floating_panel_can_be_closed(cx: &mut TestAppContext) {
     assert_eq!(address_of_newest_tab(&setup), "load https://works.example");
 }
 
+/// The switches in the list aren't words, so a mod presses them here.
+#[gpui::test]
+fn turn_a_mod_off_and_on(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let code = r#"import { getInstalledMods, setModEnabled } from "core/mods";
+const turn = (id) => () => {
+  setModEnabled(id, !getInstalledMods().find((mod) => mod.id === id).isEnabled);
+  console.log(`${id} ${getInstalledMods().find((mod) => mod.id === id).isEnabled}`);
+};
+import { View, div } from "gpui-kit";
+export default class Turns extends View {
+  actions = { addressBar: turn("address-bar"), history: turn("history"), hideText: turn("hide-text"), nothing: turn("nobody") };
+  render() { return div(); }
+}"#;
+    setup.write_mod("theme-toggle-panel", code);
+    add_shortcut(
+        &setup,
+        r#""cmd-5": "theme-toggle-panel.addressBar", "cmd-6": "theme-toggle-panel.history",
+           "cmd-7": "theme-toggle-panel.hideText""#,
+    );
+    wait_until_saves_are_noticed(cx);
+    let tab = setup.web.open_tabs()[0];
+    let pages_before = bounds_of("pages", cx);
+    assert!(cx.debug_bounds("panel address-bar").is_some());
+    let is_running = |mod_id: &str| setup.web.site_mods.running.borrow().contains_key(mod_id);
+    assert!(is_running("hide-text"));
+
+    press_keys("cmd-5 cmd-6 cmd-7", cx);
+    let said = setup.take_problems().join("\n");
+    assert!(said.contains("address-bar false"), "{said}");
+    wait_until_saves_are_noticed(cx);
+    assert!(cx.debug_bounds("panel address-bar").is_none());
+    assert!(bounds_of("pages", cx).size.height > pages_before.size.height);
+    assert!(!is_running("hide-text"));
+    // Shortcuts and menu items for it aren't mistakes.
+    press_keys("cmd-l cmd-shift-t", cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let running = text.split("Running now:").nth(1).unwrap();
+    for mod_id in ["address-bar", "history", "hide-text"] {
+        let is_there = running
+            .lines()
+            .any(|it| it.starts_with(&format!("  {mod_id}")));
+        assert!(!is_there, "{mod_id} in {text}");
+    }
+    assert!(find_in_menu("Tabs", "Reopen Closed Tab", cx).is_none());
+    let file = "setup/configs/checklist/mods/history/mod.json";
+    assert!(setup.folder.read(file).contains("\"enabled\": false"));
+
+    press_keys("cmd-5 cmd-6 cmd-7", cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(bounds_of("pages", cx), pages_before);
+    assert!(is_running("hide-text"));
+    assert!(!setup.folder.read(file).contains("enabled"));
+    press_keys("cmd-l", cx);
+    cx.simulate_input("typed.example");
+    press_keys("enter", cx);
+    assert_eq!(
+        setup.web.calls(tab).last().unwrap(),
+        "load https://typed.example"
+    );
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    // With a real click on the first switch in the list, which is that of the address bar.
+    choose_menu_item("Mods", "Show All Mods…", cx);
+    let list = bounds_of("panel floating installed-mods-list", cx);
+    let file = setup
+        .folder
+        .path()
+        .join("setup/configs/checklist/mods/address-bar/mod.json");
+    let is_off = || fs::read_to_string(&file).unwrap().contains("enabled");
+    for y in (100..240).step_by(8) {
+        let switch = point(list.right() - px(60.), list.top() + px(y as f32));
+        click(switch, cx);
+        if is_off() {
+            break;
+        }
+    }
+    assert!(is_off());
+}
+
 #[gpui::test]
 fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);

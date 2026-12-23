@@ -196,3 +196,53 @@ fn a_mod_that_others_use_can_be_missing(cx: &mut TestAppContext) {
     // The download went on.
     assert_eq!(std::fs::read_to_string(file).unwrap(), "contents");
 }
+
+#[gpui::test]
+fn any_mod_can_be_turned_off_without_an_error(cx: &mut TestAppContext) {
+    for template in ["vertical-tabs", "horizontal-tabs"] {
+        let mut cx = cx.new_app();
+        let folder = TemporaryFolder::new();
+        write_config_from_template(&folder, template);
+        let (setup, cx) = open_in(folder, &mut cx);
+        let mods = setup
+            .folder
+            .path()
+            .join(format!("setup/configs/{template}/mods"));
+        let turn = |mod_id: &str, is_enabled: bool| {
+            let file = format!("setup/configs/{template}/mods/{mod_id}/mod.json");
+            let text = setup.folder.read(&file);
+            let mut description: serde_json::Value = serde_json::from_str(&text).unwrap();
+            description["enabled"] = is_enabled.into();
+            setup.folder.write(&file, &description.to_string());
+        };
+        for folder in std::fs::read_dir(mods).unwrap().flatten() {
+            let mod_id = folder.file_name().into_string().unwrap();
+            turn(&mod_id, false);
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            // That one is in a tab, which says so.
+            let expected = u8::from(mod_id == "new-tab");
+            assert_eq!(exit_code, expected, "{mod_id}: {text}");
+            turn(&mod_id, true);
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, 0, "{mod_id}: {text}");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_mod_in_a_tab_stops_when_it_is_turned_off(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    press_keys("cmd-y", cx);
+    let page = "setup/configs/vertical-tabs/mods/history-page/mod.json";
+    let before = setup.folder.read(page);
+    let off = before.replacen('{', r#"{ "enabled": false,"#, 1);
+    setup.folder.write(page, &off);
+    let (text, _) = setup.ask_for_problems(cx);
+    assert!(
+        text.contains("\"history-page\" is turned off. To turn it on"),
+        "{text}"
+    );
+    assert!(!text.contains("mods/history-page\n"), "{text}");
+    setup.folder.write(page, &before);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}

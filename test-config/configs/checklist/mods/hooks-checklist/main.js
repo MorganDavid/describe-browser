@@ -597,6 +597,12 @@ const STEPS = [
     expected: "The open list has every mod, in groups by type, and changes within a second each time.",
   },
   {
+    id: "turn_a_mod_off_and_on",
+    title: "Turn a mod off, and on again",
+    todo: "Choose “Show All Mods…” in the menu Mods, and turn off “Address bar”. Then turn it on again.",
+    expected: "The address bar goes within 2 seconds, and the page gets its place. Cmd+L does nothing, and no error shows. Then it is back.",
+  },
+  {
     id: "an_agent_finds_the_guide",
     title: "Ask an agent to change the browser",
     todo: "Open a terminal in the folder test-config and start claude. Ask it how to add a keyboard shortcut.",

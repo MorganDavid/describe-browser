@@ -376,6 +376,8 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({})),
             describe(json!({ "$schema": "../../../../reference/schemas/mod.schema.json" })),
             describe(json!({ "type": "view" })),
+            describe(json!({ "enabled": true })),
+            describe(json!({ "enabled": false })),
         ],
         bad: vec![
             describe(json!({ "type": null })),
@@ -383,6 +385,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "entry": null })),
             describe(json!({ "core": null })),
             describe(json!({ "title": 5 })),
+            describe(json!({ "enabled": "no" })),
             // A site mod has neither `entry` nor `core`.
             describe(json!({ "type": "site" })),
             // A link has nothing else.

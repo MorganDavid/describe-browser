@@ -73,6 +73,8 @@ pub struct LiveReload {
     restarts: RefCell<BTreeMap<About, Vec<Instant>>>,
     /// What the config is called that the window offers to restart into, if any.
     offered_restart_into: RefCell<Option<String>>,
+    /// The mods that are off, when the layout was last shown.
+    turned_off: RefCell<BTreeSet<String>>,
     /// Why a new user has no config of their own, or an old version of it.
     problem_with_config_of_a_new_user: RefCell<Option<String>>,
 }
@@ -113,6 +115,7 @@ impl LiveReload {
             frozen: RefCell::default(),
             restarts: RefCell::default(),
             offered_restart_into: RefCell::default(),
+            turned_off: RefCell::default(),
             problem_with_config_of_a_new_user: RefCell::default(),
         });
         // Until new users choose a template themselves.
@@ -136,7 +139,10 @@ impl LiveReload {
         }
         SiteMods::let_pages_load_when_ready(&this.site_mods, cx);
         this.load_themes(true, cx);
-        let layout = choose_layout(this.mod_finder.read_layout_file());
+        let turned_off = this.list_mods_turned_off();
+        let layout = choose_layout(this.mod_finder.read_layout_file())
+            .without_mods(|mod_id| turned_off.contains(mod_id));
+        this.turned_off.replace(turned_off);
         let panels = this.window_layout.read(cx).panels_to_fill(&layout);
         let in_tabs = this.window_layout.read(cx).panels().cloned();
         let in_layout = panels.into_iter().chain(in_tabs);
@@ -219,6 +225,18 @@ impl LiveReload {
             }
         });
         self.forget_panels_that_have_gone(cx);
+    }
+
+    /// For mods that were turned off. Their tabs say so.
+    fn stop_mods_in_tabs(&self, panels: &[Panel], window: &mut Window, cx: &mut App) {
+        for panel in panels {
+            let found = self.mod_finder.find_mod(&panel.mod_id);
+            let view = self
+                .mod_runtime
+                .start_mod(&panel.id, size_of(panel), found, window, cx);
+            self.window_layout
+                .update(cx, |layout, cx| layout.replace_view(panel, view, cx));
+        }
     }
 
     /// Returns a view for each panel, by its ID. Notes what the files of the mods looked like
@@ -364,7 +382,8 @@ impl LiveReload {
         let about = About::DataMod(mod_id.into());
         let was_data_mod = self.data_mods.read(cx).installed().any(|id| id == mod_id);
         let found = self.mod_finder.find_mod(mod_id);
-        let is_installed = self.mod_finder.list_mods().contains(mod_id);
+        let is_installed =
+            self.mod_finder.list_mods().contains(mod_id) && !self.mod_finder.is_turned_off(mod_id);
         let is_data_mod = is_installed
             && match &found {
                 Ok(found_mod) => found_mod.kind == ModKind::Data,
@@ -397,7 +416,8 @@ impl LiveReload {
     /// Starts or reloads this mod if it is a site mod, and stops it if it was one.
     fn load_if_site_mod(&self, mod_id: &str, cx: &mut App) {
         let was_site_mod = self.site_mods.read(cx).installed().any(|id| id == mod_id);
-        let is_installed = self.mod_finder.list_mods().contains(mod_id);
+        let is_installed =
+            self.mod_finder.list_mods().contains(mod_id) && !self.mod_finder.is_turned_off(mod_id);
         let found = self.mod_finder.find_mod(mod_id);
         let is_site_mod = is_installed
             && match &found {
@@ -587,10 +607,14 @@ impl LiveReload {
         });
         let panels_before = self.panels(cx);
         self.load_changed_data_mods(&have_changed, cx)?;
-        if seen.layout != before.layout {
+        let turned_off = self.list_mods_turned_off();
+        let layout_has_changed =
+            seen.layout != before.layout || turned_off != *self.turned_off.borrow();
+        if layout_has_changed {
             let file = self.mod_finder.read_layout_file();
             let path = file.path.clone();
-            let layout = choose_layout(file);
+            let layout = choose_layout(file).without_mods(|mod_id| turned_off.contains(mod_id));
+            self.turned_off.replace(turned_off);
             self.window.update(cx, |_, window, cx| {
                 if layout.error.is_none() {
                     self.show_layout(layout, &mut seen, window, cx);
@@ -603,6 +627,10 @@ impl LiveReload {
         let panels = self.panels(cx).into_iter();
         let changed = panels.filter(|panel| panels_before.contains(panel));
         let changed = changed.filter(|panel| have_changed.contains(&panel.mod_id));
+        // Only tabs still have one of those, because the layout leaves them out.
+        let (off, changed): (Vec<_>, Vec<_>) =
+            changed.partition(|panel| self.mod_finder.is_turned_off(&panel.mod_id));
+        let changed = changed.into_iter();
         let changed: Vec<_> = changed
             .map(|panel| {
                 let about = About::Panel(panel.id.clone());
@@ -611,8 +639,12 @@ impl LiveReload {
             })
             .collect();
         let shortcuts_have_changed = seen.shortcuts != before.shortcuts;
-        let actions_may_have_changed = !have_changed.is_empty() || seen.layout != before.layout;
+        let actions_may_have_changed = !have_changed.is_empty() || layout_has_changed;
         self.loaded.replace(seen);
+        if !off.is_empty() {
+            self.window
+                .update(cx, |_, window, cx| self.stop_mods_in_tabs(&off, window, cx))?;
+        }
         if !changed.is_empty() {
             self.mod_runtime.reload_mods(changed, self.window, cx)?;
         }
@@ -624,6 +656,12 @@ impl LiveReload {
             cx.update(|cx| self.check_actions_again(cx));
         }
         Ok(())
+    }
+
+    fn list_mods_turned_off(&self) -> BTreeSet<String> {
+        let all = self.mod_finder.list_mods().into_iter();
+        all.filter(|mod_id| self.mod_finder.is_turned_off(mod_id))
+            .collect()
     }
 
     /// Before views, so that they find them.

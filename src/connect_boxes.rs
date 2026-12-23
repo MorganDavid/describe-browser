@@ -191,7 +191,7 @@ pub fn connect_boxes(
     });
     let_data_mods_decide(&browser, &downloads, &data_mods, cx);
     let theme = cx.new(|cx| Theme::new(cx));
-    let installed_mods = cx.new(|_| InstalledMods::default());
+    let installed_mods = cx.new(|_| InstalledMods::new(mod_finder.clone()));
     let window_layout = cx.new(|cx| {
         let (browser, problems) = (browser.clone(), problems.clone());
         let (theme, installed_mods) = (theme.clone(), installed_mods.clone());

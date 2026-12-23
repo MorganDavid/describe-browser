@@ -103,6 +103,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: a new `view` mod in `configs/<config>/mods/<name>/`, which opens at the address `mod://<name>`
 - Read first: "A mod in a tab" and "Write a mod" in `SKILL.md`, and `reference/schemas/mod.schema.json`
 
+### Turn a mod off or on
+
+- Edit: `configs/<config>/mods/<name>/mod.json`. Add `"enabled": false`, also in a link. Take the line out to turn it on
+- The user can do the same with the switches in Mods → Show All Mods…. Never turn off `installed-mods-list`, which has them
+
 ### Something on websites
 
 - Edit: a new `site` mod in `configs/<config>/mods/<name>/`
@@ -134,7 +139,7 @@ change-browse writes `reference/` again at every start. Never edit it.
 
 These come with the app, which keeps them up to date. One runs only if the config has a folder with its name in `mods/`: a link, or the config's own code.
 
-- **A link** is a `mod.json` with only `"use": "core/<name>"`. There is no code in that folder.
+- **A link** is a `mod.json` with only `"use": "core/<name>"`, and perhaps `"enabled": false`. There is no code in that folder.
 - **To change one**, replace its folder with the code, as the `AGENTS.md` in it says: `rm -rf configs/<config>/mods/history && cp -R reference/app-mods/history configs/<config>/mods/history`. From then on, the app doesn't update it.
 - **To go back to the app's**, or to add one: `rm -rf configs/<config>/mods/history && cp -R reference/app-mod-links/history configs/<config>/mods/history`.
 - **Never rename one.** Its data, its shortcuts and other mods go by its name.
@@ -142,7 +147,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 ### View mods
 
 - `find-in-page`: the box that Cmd+F opens
-- `installed-mods-list`: the list of mods, in the menu Mods
+- `installed-mods-list`: the list of mods, in the menu Mods, with a switch for each
 
 ### Data mods
 

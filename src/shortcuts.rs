@@ -141,8 +141,13 @@ impl Shortcuts {
                     continue;
                 }
                 let runs = line.runs.as_ref();
-                // The shipped file is for every config, also one without this mod.
-                if !is_yours && runs.is_some_and(|runs| !self.actions.has_its_mod(runs)) {
+                let is_for_nobody = runs.is_some_and(|runs| match is_yours {
+                    // So that the line can stay while its mod is off.
+                    true => self.actions.is_turned_off(runs),
+                    // The built-in file is for every config, also one without this mod.
+                    false => !self.actions.has_its_mod(runs),
+                });
+                if is_for_nobody {
                     continue;
                 }
                 let checked = runs.map_or(Ok(()), |runs| self.actions.check(runs, cx));

@@ -249,6 +249,8 @@ pub struct InstalledMod {
     pub description: String,
     /// `None` if its `mod.json` doesn't make sense.
     pub kind: Option<ModKind>,
+    /// Whether it runs, or would if nothing was wrong with it.
+    pub is_enabled: bool,
 }
 
 /// Why a mod can't be used.
@@ -267,8 +269,10 @@ impl fmt::Display for ModFailure {
 
 #[derive(Deserialize)]
 struct ModDescriptionFile {
-    /// Only in a link to an app mod, which has nothing else.
+    /// Only in a link to an app mod, which has nothing else but `enabled`.
     r#use: Option<String>,
+    /// `false` turns the mod off in this config.
+    enabled: Option<bool>,
     title: Option<String>,
     description: Option<String>,
     r#type: Option<ModKind>,
@@ -606,7 +610,8 @@ impl ModFinder {
         is_mod_name(mod_id) && is_site_mod_folder(&self.mods_folder().join(mod_id))
     }
 
-    /// The ID of every mod in the config in use, whether or not it can be used.
+    /// The ID of every mod that has a folder in the config, also of those that are turned off or
+    /// can't be used.
     pub fn list_mods(&self) -> BTreeSet<String> {
         // A folder that isn't there has no mods in it.
         let entries = fs::read_dir(self.mods_folder()).into_iter().flatten();
@@ -622,7 +627,7 @@ impl ModFinder {
     /// its code doesn't work.
     pub fn describe_installed_mods(&self) -> Vec<InstalledMod> {
         let describe = |id: String| {
-            let found_mod = self.find_mod(&id).ok();
+            let found_mod = self.read_mod(&id).ok();
             let kind = found_mod.as_ref().map(|found_mod| found_mod.kind);
             let (title, description) = found_mod
                 .map(|found_mod| (found_mod.title, found_mod.description))
@@ -631,6 +636,7 @@ impl ModFinder {
                 title: title.unwrap_or_else(|| id.clone()),
                 description: description.unwrap_or_default(),
                 kind,
+                is_enabled: !self.is_turned_off(&id),
                 id,
             }
         };
@@ -639,12 +645,45 @@ impl ModFinder {
 
     /// A mod of the config in use. If its folder there is only a link, the mod in the app.
     pub fn find_mod(&self, mod_id: &str) -> Result<FoundMod, ModFailure> {
-        self.read_mod(mod_id).map_err(|error| ModFailure {
+        let found = match self.is_turned_off(mod_id) {
+            true => Err(anyhow!(say_it_is_turned_off(mod_id))),
+            false => self.read_mod(mod_id),
+        };
+        found.map_err(|error| ModFailure {
             mod_id: mod_id.into(),
             message: format!("{error:#}"),
         })
     }
 
+    /// Whether the config says that this mod is off. Then nothing of it runs or is on screen.
+    pub fn is_turned_off(&self, mod_id: &str) -> bool {
+        is_mod_name(mod_id)
+            && read_description_file(&self.mods_folder().join(mod_id))
+                .is_ok_and(|description| description.enabled == Some(false))
+    }
+
+    /// Writes it in the config's own `mod.json`, and leaves everything else there as it was.
+    pub fn set_mod_enabled(&self, mod_id: &str, is_enabled: bool) -> Result<()> {
+        ensure!(is_mod_name(mod_id), "{mod_id:?} is not a mod's name");
+        ensure!(
+            !self.choose_config_from_settings().runs_from_the_app,
+            "mods can't be turned on or off while a template runs from the app"
+        );
+        let path = self.mods_folder().join(mod_id).join("mod.json");
+        let text = fs::read_to_string(&path)
+            .with_context(|| format!("could not read {}", path.display()))?;
+        let mut description: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&text).with_context(|| path.display().to_string())?;
+        // On is usual, so it isn't written.
+        match is_enabled {
+            true => description.shift_remove("enabled"),
+            false => description.insert("enabled".into(), false.into()),
+        };
+        let description = serde_json::Value::Object(description);
+        write_file_if_different(&path, &format!("{description:#}\n"))
+    }
+
+    /// Also if it is turned off.
     fn read_mod(&self, mod_id: &str) -> Result<FoundMod> {
         if !is_mod_name(mod_id) {
             bail!("not a mod's name. It should be the name of a folder in \"mods\"");
@@ -903,7 +942,7 @@ impl ModFinder {
         // A JSON string is a TypeScript string too.
         let quote = |text: &str| serde_json::Value::from(text).to_string();
         let describe = |mod_id: String| {
-            let found_mod = self.find_mod(&mod_id).ok()?;
+            let found_mod = self.read_mod(&mod_id).ok()?;
             // Relative, so that the folder can be moved. A template that runs is in the app, so
             // its copy in `reference/` stands in for it.
             let config = self.choose_config_from_settings();
@@ -921,6 +960,11 @@ impl ModFinder {
         };
         self.list_mods().into_iter().filter_map(describe).collect()
     }
+}
+
+/// For the window and `check`.
+pub fn say_it_is_turned_off(mod_id: &str) -> String {
+    format!("\"{mod_id}\" is turned off. To turn it on, choose Mods → Show All Mods…")
 }
 
 /// A layout can ask for any name, but not for a folder somewhere else.
@@ -1219,7 +1263,10 @@ mod tests {
             ("unreadable", "{".into()),
             ("empty", describe("data", r#", "title": " ""#)),
             ("linked", r#"{ "use": "core/linked" }"#.into()),
-            ("site", r#"{ "type": "site", "title": "Site" }"#.into()),
+            (
+                "site",
+                r#"{ "type": "site", "title": "Site", "enabled": false }"#.into(),
+            ),
         ] {
             let path = format!("setup/configs/test/mods/{path}/mod.json");
             folder.write(&path, &description);
@@ -1231,6 +1278,7 @@ mod tests {
         let finder = finder_in(&folder);
         let mods = finder.describe_installed_mods().into_iter();
         let described: Vec<_> = mods
+            .inspect(|it| assert_eq!(it.is_enabled, it.id != "site"))
             .map(|it| (it.id, it.title, it.description, it.kind))
             .collect();
         let expected = [
@@ -1307,6 +1355,36 @@ mod tests {
         let yours = mod_in("setup/configs/test/mods/tabs", "src/mine.js", "2");
         assert!(finder.is_in_your_folder(&yours.folder));
         assert_eq!(finder.find_mod("tabs"), Ok(yours));
+    }
+
+    #[test]
+    fn a_mod_can_be_turned_off_and_on() {
+        let folder = TemporaryFolder::new();
+        let in_the_app = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+        folder.write("shipped/mods/linked/mod.json", in_the_app);
+        let mods = "setup/configs/test/mods";
+        let link = "{\n  \"$schema\": \"x\",\n  \"use\": \"core/linked\"\n}\n";
+        folder.write(&format!("{mods}/linked/mod.json"), link);
+        folder.write(&format!("{mods}/mine/mod.json"), GOOD);
+        let finder = finder_in(&folder);
+        for mod_id in ["linked", "mine"] {
+            finder.set_mod_enabled(mod_id, false).unwrap();
+            assert!(finder.is_turned_off(mod_id));
+            let failure = finder.find_mod(mod_id).unwrap_err();
+            assert!(failure.message.contains("is turned off"), "{failure}");
+            finder.set_mod_enabled(mod_id, true).unwrap();
+            assert!(finder.find_mod(mod_id).is_ok());
+        }
+        // Back to what it was, in the same order.
+        assert_eq!(folder.read(&format!("{mods}/linked/mod.json")), link);
+
+        folder.write(&format!("{mods}/mine/mod.json"), "{");
+        assert!(finder.set_mod_enabled("mine", false).is_err());
+        assert_eq!(folder.read(&format!("{mods}/mine/mod.json")), "{");
+        assert!(finder.set_mod_enabled("gone", false).is_err());
+        let ignoring = finder.ignoring_your_files();
+        let error = ignoring.set_mod_enabled("linked", false).unwrap_err();
+        assert!(error.to_string().contains("a template runs"), "{error}");
     }
 
     #[test]
