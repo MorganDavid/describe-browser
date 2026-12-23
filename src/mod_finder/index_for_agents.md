@@ -119,7 +119,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Every config shares one arrangement of tabs, in `tab-organizer`. Each tab and folder has a section:
   - `favorites`: tiles at the top of a vertical list
-  - `pinned`: tabs and folders above the line
+  - `pinned`: tabs and folders above the line. Drop a tab on the line to pin it
   - `normal`: everything below the line
 - A favorite or pinned tab keeps its pinned page, and stays in the list, closed, when its tab closes
 - A tab in a folder has the section of its folder
