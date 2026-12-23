@@ -181,10 +181,12 @@ An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
 
 `{ "terminalId": "main", "size": 300 }` in a `row` or `column` of `layout.json` is a terminal with the user's login shell, which starts in their home folder. Ghostty draws it, in the theme's colours: `terminal_black` to `terminal_bright_white`, `background` and `foreground`.
 
+- It runs only once the user has allowed terminals, and only they can, in the browser: with the button that the terminal shows until then, or Describe → Allow Terminals, which has a tick while they are allowed. Taking it away ends every shell at once. No file in the setup folder says it, and you must never try to allow them, or to find where the browser keeps it. If the user wants a terminal, add it, and tell them to press Turn On Terminals.
+- `vertical-tabs` and `horizontal-tabs` have `{ "terminalId": "main", "size": 480, "min": 240, "hidden": true }` at the right of the page, and `"cmd-j"` for `terminal.showOrHidePanel`. To remove it, take out both lines.
 - Each name is one terminal. Moving it in the file, resizing or hiding it keeps its shell. A new name starts another shell, and taking it out of the file ends it.
 - `size`, `min`, `max`, `resizable`, `hidden` and `autoShowOnHoverIfHidden` work as for a panel. Nothing else can be set: no command, folder, font or colours of its own.
-- It can't float. Nothing is drawn over it, not even a box or a menu, so keep boxes over the page away from it, and don't put a panel that slides in beside it.
-- Actions, each with `"arguments": { "terminalId": "main" }`: `terminal.giveKeyboard`, which shows it first if it is hidden, `terminal.showPanel`, `terminal.hidePanel` and `terminal.showOrHidePanel`.
+- It can't float. Nothing is drawn over it, not even a box or a menu: Ghostty draws on top of the window. So keep boxes over the page away from it. And a hidden panel with `autoShowOnHoverIfHidden` slides in over what is next to it in its row or column: if that is a terminal, the panel is under it and can't be seen. Put the page between them, as the templates do.
+- Actions, each with `"arguments": { "terminalId": "main" }`: `terminal.giveKeyboard`, which shows it first if it is hidden, `terminal.showPanel`, `terminal.hidePanel` and `terminal.showOrHidePanel`. Showing a terminal gives it the keyboard.
 - No mod can read it, type into it or start one. `getPanelPosition` says `"terminal"` for one beside a panel.
 - While it has the keyboard, a key with Cmd runs its shortcut, and the shell gets every other key, such as Ctrl+R. To let one through, list it in `shortcutsThatAlsoWorkInsideTerminals` in `shortcuts.json`, such as `["ctrl-tab", "ctrl-shift-tab"]`, the shipped list. Showing another tab, or closing one, gives the keyboard to the page.
 - When the shell ends, it says so, and Enter starts a new one.

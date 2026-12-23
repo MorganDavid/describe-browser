@@ -1175,7 +1175,13 @@ mod tests {
         // Tests have them, unless they are about the permission.
         let folder_of_permissions = setup.folder.path().join("data");
         let permissions = folder_of_permissions.join("permissions.json");
-        if !setup.folder.path().join(TERMINALS_NOT_ALLOWED).exists() && !permissions.exists() {
+        // Not where a test put a file instead of the folder.
+        let can_have_permissions =
+            folder_of_permissions.is_dir() || !folder_of_permissions.exists();
+        if !setup.folder.path().join(TERMINALS_NOT_ALLOWED).exists()
+            && !permissions.exists()
+            && can_have_permissions
+        {
             setup
                 .folder
                 .write("data/permissions.json", r#"{ "allowTerminals": true }"#);

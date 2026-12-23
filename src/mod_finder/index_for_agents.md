@@ -70,6 +70,8 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 - Edit: `configs/<config>/layout.json`. Add `{ "terminalId": "main", "size": 300 }` to a `row` or `column`, like a panel. It can be hidden, and slide in at its edge
 - Keys and menu items: `terminal.giveKeyboard`, `terminal.showOrHidePanel`, `terminal.showPanel` and `terminal.hidePanel`, each with `"arguments": { "terminalId": "main" }`
+- Terminals only run once the user has allowed them, which only they can do, in the browser: the button in the terminal, or Describe → Allow Terminals. Until then the terminal says so. Never try to allow them yourself, or look for where it is kept: tell the user to do it
+- `vertical-tabs` and `horizontal-tabs` have one, `"main"`, hidden at the right of the page. Cmd+J shows or hides it
 - Read first: "A terminal" in `SKILL.md`
 
 ### Keyboard shortcuts
