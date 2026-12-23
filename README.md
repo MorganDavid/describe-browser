@@ -80,7 +80,7 @@ This makes `~/.config/change-browse-trial-configs/<name>/`, opens a browser with
 
 ## Tests
 
-GitHub runs the unit tests on every push to `main` and every pull request ([the workflow](.github/workflows/unit-tests.yml)). They use a fake web engine and GPUI's test windows, so they need no screen:
+While the repository is private, GitHub runs the unit tests only when you press **Run workflow** on [the workflow](.github/workflows/unit-tests.yml), and in every release. They use a fake web engine and GPUI's test windows, so they need no screen:
 
 ```sh
 cargo test --bin change-browse
@@ -94,6 +94,16 @@ cargo test --test site_mods_in_webkit
 ```
 
 A plain `cargo test` runs both. Also try your change by hand in the [test config](test-config), with `./open-test-config.sh`.
+
+## Releases
+
+1. On `main`, set the new version in `Cargo.toml`, write what changed under `## <version>` in [`CHANGELOG.md`](CHANGELOG.md), and commit.
+2. Run `cargo test` locally, for the browser tests that GitHub can't run.
+3. `git push origin main:release`.
+
+[The workflow](.github/workflows/release.yml) runs [`release.sh`](release.sh), which stops at once if the version has a tag or no notes. Then it runs the unit tests, builds, signs, notarises, and publishes the `.dmg` on the [releases page](https://github.com/MorganDavid/change-browser/releases). If it fails, nothing is published. Fix it and push again, or press **Re-run**.
+
+On your Mac, `./release.sh` does the same without publishing, and leaves `target/release/change-browse.dmg`. `./release.sh --publish` publishes too. It needs the Developer ID certificate and the notary profile: see [plan 34](docs/34-releases-in-ci-plan.md).
 
 ## The idea in one picture
 

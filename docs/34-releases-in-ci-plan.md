@@ -1,6 +1,6 @@
 # 34. Releases in CI: plan
 
-Written on 18 December 2026. Nothing is built yet.
+Written on 18 December 2026. Built the same day, up to the first release in CI: see [Steps](#steps).
 
 **The goal: you push to a branch called `release`. GitHub runs the unit tests, builds the app, signs and notarises it, and publishes it as a GitHub release with your change notes. The website's Download button links straight to the newest `.dmg`. The same script also works on your Mac.**
 
@@ -69,7 +69,7 @@ The part of `run.sh` that makes the `.app` moves to `make-app.sh`, which both us
 3. **Build:** `cargo build --locked --release` and `make-app.sh`. Stop if uBlock Origin Lite or TypeScript couldn't be downloaded (`run.sh` carries on without them, which is right only while developing).
 4. **Version:** put `0.2.0` from `Cargo.toml` into `Info.plist`, as both `CFBundleShortVersionString` and `CFBundleVersion`.
 5. **Sign** with the hardened runtime and `macos/entitlements.plist` (camera and microphone), as in plan 31. The identity is the one called "Developer ID Application" in the keychain, so the script needs no name.
-6. **Try the signed app:** run `change-browse check` on each template with the signed program. This shows that the hardened runtime didn't stop QuickJS or the mods from loading, without opening a window (inferred: check that `check` works on a runner).
+6. **Start the signed program:** `change-browse check` on an empty folder. Without a browser open, `check` can only say that it couldn't tell (exit code 2), not run the templates' mods: it asks the open browser (tested). But macOS kills a program that its signature doesn't allow before it prints anything, so an exit code of 2 or less shows that the hardened runtime lets it start. That QuickJS and the mods work in it, you try by hand (step 4 below).
 7. **Disk image:** `change-browse.dmg` with a link to Applications, signed too.
 8. **Notarise and staple:** `xcrun notarytool submit … --wait`, then `xcrun stapler staple`. On failure it prints `notarytool log`.
 9. **Check like a stranger's Mac:** `spctl` on the image and on the app inside.
@@ -178,14 +178,14 @@ Not done yet:
 ## Steps
 
 1. Apple, once (you, as the account holder): the Developer ID certificate and its `.p12` (plan 31), and the API key. **Done**, see [Done so far](#done-so-far).
-2. `make-app.sh`, shared by `run.sh` and `release.sh`. Check that `run.sh` works as before.
-3. `macos/entitlements.plist`, and `release.sh` without `--publish`. Try it on your Mac: the image opens on another user account without a warning.
-4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads.
-5. `CHANGELOG.md`, and `--publish`.
-6. `put-certificate-in-ci-keychain.sh`, `release.yml`, the environment and its secrets.
-7. Change `unit-tests.yml` to its button only. Then a first release, `0.2.0`, and measure its minutes.
+2. `make-app.sh`, shared by `run.sh` and `release.sh`. Check that `run.sh` works as before. **Done.** It also sets the version in `Info.plist` from `Cargo.toml` in every build, not only releases, so `Cargo.toml` is its only owner.
+3. `macos/entitlements.plist`, and `release.sh` without `--publish`. Try it on your Mac: the image opens on another user account without a warning. **Done, except the other account.** `./release.sh` made, signed and notarised `change-browse.dmg` (42 MB) in under 5 minutes on this Mac, with the Rust cache warm, and `spctl` accepts the image and the app inside as "Notarized Developer ID" (tested).
+4. **Try the hardened build by hand before the first release:** pages, mods, camera, microphone, downloads. *Not done: open `target/release/change-browse.dmg`, drag the app to Applications, and try these.*
+5. `CHANGELOG.md`, and `--publish`. **Built**; `--publish` not tried yet.
+6. `put-certificate-in-ci-keychain.sh`, `release.yml`. **Built**, not run yet. The secrets are repository secrets until the repository is public. The script also imports Apple's intermediate certificate, which was missing on this Mac too.
+7. Change `unit-tests.yml` to its button only (**done**). Then a first release, `0.2.0`, and measure its minutes. *Not done: you set the version and its notes, and push to `release`.*
 8. When describebrowser.com exists: its Download button, and a link to the releases page. Until then, the releases page is where people download it.
-9. README: how to make a release, in a few lines.
+9. README: how to make a release, in a few lines. **Done.**
 
 **Test:** the checks of step 1 of the script are a small shell function each; try them by hand (a tag that exists, no notes). A release is its own test: `spctl` must pass, and the image is opened on another account. Nothing here changes `src/`, so no boxes or interfaces change.
 
