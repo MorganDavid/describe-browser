@@ -49,9 +49,16 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Lines between panels, and between a panel and the page
 
-- Edit: the mod of the panel. The browser draws no lines: each mod draws its own, with `getPanelPosition()` from `core/panel`. In the templates, it is `renderLinesTowardWhatIsBeside()` in the main file of the mod beside the page
+- Edit: the mod of the panel. The browser draws no lines: each mod draws its own, with `getPanelPosition()` from `core/panel`. In `horizontal-tabs` and `windows-98`, it is `renderLinesTowardWhatIsBeside()` in the main file of the mod beside the page. `vertical-tabs` has none: a frame is around its page instead
 - To remove a line, remove it there. Dragging the edge still resizes the panel
 - Read first: "Lines between panels" in `SKILL.md`
+
+### Rounded corners of the page, and a frame around it
+
+- Edit: `configs/<config>/layout.json`. `"cornerRadius": 10` beside `"pages": true` rounds the page. A frame is four entries of a view mod around the page, like `frame-around-page` in `vertical-tabs`
+- The colour in the rounded corners is the theme's `behind_page_web_view`. Mods can't draw there, so draw the frame in that colour too
+- To remove the frame, take out its entries and `"cornerRadius"`
+- Read first: "Rounded corners and a frame around the page" in `SKILL.md`
 
 ### Show a hidden panel when the mouse is at its edge
 
@@ -191,6 +198,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 Their code is in the config itself, so edit it there. Each is in `mods/` of a template in `reference/templates/`.
 
 - `vertical-tabs`: the list of tabs, on the left, with the address above it. Only in the template with its name
+- `frame-around-page`: a strip of colour on each side of the rounded page, which moves the window when dragged. Only in `vertical-tabs`
 - `search-box`: the box that Cmd+T opens, and also New Tab and the window without tabs. It also finds open tabs and visited pages. Only in `vertical-tabs`
 - `horizontal-tabs`: the tabs in one bar above the page, with the address in the tab on screen. In the template with its name, and in `windows-98` with a toolbar of pictures above it
 - `new-tab`: what an empty new tab shows. In `horizontal-tabs` and `windows-98`
