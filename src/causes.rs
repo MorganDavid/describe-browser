@@ -1,6 +1,6 @@
 //! What led to a change: who asked for it, and which steps of mods came before. The
 //! browser passes it on without looking inside, so that a chain of mods that set each
-//! other off can be noticed and stopped. See docs/12-hooks-plan.md#rules.
+//! other off can be noticed and stopped. See plans/12-hooks-plan.md#rules.
 
 use std::{cell::Cell, rc::Rc};
 

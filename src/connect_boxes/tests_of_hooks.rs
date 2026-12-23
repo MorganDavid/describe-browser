@@ -1055,7 +1055,7 @@ fn how_long_links_and_visits_take(cx: &mut TestAppContext) {
     }
 }
 
-// Step 8 of docs/12-hooks-plan.md: things that people ask for.
+// Step 8 of plans/12-hooks-plan.md: things that people ask for.
 
 #[gpui::test]
 fn a_mod_can_keep_at_most_20_tabs(cx: &mut TestAppContext) {

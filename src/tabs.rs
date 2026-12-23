@@ -7,7 +7,7 @@ use std::{fmt, time::SystemTime};
 use uuid::Uuid;
 
 /// Permanent, and never used for another tab, also after a restart. It is a GUID of
-/// version 7, which SQLite stores well. See docs/04-storage-and-data-mods.md#ids.
+/// version 7, which SQLite stores well. See plans/04-storage-and-data-mods.md#ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TabId(Uuid);
 

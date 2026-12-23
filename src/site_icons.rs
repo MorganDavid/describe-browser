@@ -1,7 +1,7 @@
 //! The icons of websites: which page has which, downloading them, and keeping them. The only
 //! box that knows icons. The web engine says which icons a page names, and `SiteIcon` in
 //! `core/ui` asks what to draw. Asking never downloads anything. See
-//! docs/17-site-icons-plan.md.
+//! plans/17-site-icons-plan.md.
 //!
 //! Websites choose the addresses and the files, so nothing about them is trusted.
 

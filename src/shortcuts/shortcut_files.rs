@@ -1,4 +1,4 @@
-//! Understands the text of `shortcuts.json`. The format is in docs/15-shortcuts-plan.md.
+//! Understands the text of `shortcuts.json`. The format is in plans/15-shortcuts-plan.md.
 
 use crate::actions::ActionToRun;
 use serde::{

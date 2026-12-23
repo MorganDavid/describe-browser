@@ -1,6 +1,6 @@
 //! View mods that have a whole tab, at an address such as `mod://mine`. What you can try by
 //! hand is in the tests of the checklist. Like the tests beside this, these go all the way
-//! round, with only the web engine faked. See docs/19-mods-in-tabs-plan.md.
+//! round, with only the web engine faked. See plans/19-mods-in-tabs-plan.md.
 
 use super::tests::*;
 use crate::{browser::PageEvent, temporary_folder::TemporaryFolder};

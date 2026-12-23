@@ -1,5 +1,5 @@
 //! What data mods can hear about: the names of events, their types, and the plain data
-//! that comes with each. See docs/12-hooks-plan.md#all-events.
+//! that comes with each. See plans/12-hooks-plan.md#all-events.
 
 use super::{
     core_downloads::describe_download,

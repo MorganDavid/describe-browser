@@ -4,7 +4,7 @@
 //!
 //! It never calls a data mod. Each asks for its next request, and answers it
 //! later. Only plain data goes through, so where they run can change without
-//! changing this. See docs/11-data-mods-plan.md.
+//! changing this. See plans/11-data-mods-plan.md.
 
 use crate::{
     actions::OfferedAction,

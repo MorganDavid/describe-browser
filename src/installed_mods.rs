@@ -1,5 +1,5 @@
 //! Which mods there are, what they are called and what they do. It remembers that, because
-//! drawing must not read files. See docs/16-installed-mods-list-plan.md.
+//! drawing must not read files. See plans/16-installed-mods-list-plan.md.
 
 use crate::{
     mod_finder::InstalledMod,
