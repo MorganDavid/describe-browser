@@ -2005,7 +2005,25 @@ fn publish(key: Key, value: Value) {
 <li>All reads go through <code>read(key)</code> and all changes through <code>publish(key)</code>. For now, <code>publish</code> redraws everything, at most once per frame. See <a href="#doc-docs-09-reactivity--build-it-in-three-stages">Reactivity</a>.</li>
 <li>Temporary shortcuts to open, close and switch.</li>
 </ul>
-<p><strong>Done when</strong> you can switch between five real sites without any of them reloading, and closing one shows another.</p>
+<p><strong>How the tab store works</strong></p>
+<p>The store is a list in Rust, held in memory. It is the only place that knows which tabs exist. Changes come from two directions and take the same path:</p>
+<div class="diagram"><pre class="mermaid">flowchart LR
+    mod["A mod or shortcut: tabs.show(12)"] --&gt; store["Tab store: update the tab"]
+    webkit["WebKit: the title changed"] --&gt; store
+    store --&gt;|"only if something really changed"| pub["publish(tab:12)"]
+    pub --&gt; views["Views redraw and read the tabs again"]</pre></div>
+<ul>
+<li>This is the same reactivity system that settings and data mods will use later. Tabs are its first user.</li>
+<li><code>useTabs()</code> returns the tabs at once, with no <code>loading</code> status, because they are already in memory.</li>
+<li>Live pages are kept separately, matched by tab ID. Mods get plain data, never the page.</li>
+<li>Tabs are in Rust rather than a data mod because WebKit needs an immediate answer when a site opens a new window, and because a broken mod must not lose your tabs.</li>
+</ul>
+<p><strong>Does this need storage first?</strong> No. Nothing in the MVP has to outlive the app except your logins, and WebKit saves cookies and site data itself. Saving tabs comes with SQLite after the MVP. Only the store will need to change: it will load tabs at startup and save after each change. <code>useTabs()</code> and every mod stay the same.</p>
+<p><strong>Done when</strong></p>
+<ul>
+<li>You can switch between five real sites without any of them reloading, and closing one shows another.</li>
+<li>Setting a title to the value it already has causes no redraw.</li>
+</ul>
 <h3 id="doc-docs-10-mvp--stage-4-the-first-mod-m">Stage 4: the first mod (M)</h3>
 <p><strong>Build</strong></p>
 <ul>
@@ -2093,8 +2111,9 @@ fn publish(key: Key, value: Value) {
 </ul>
 <h2 id="doc-docs-10-mvp--after-the-mvp">After the MVP</h2>
 <ol>
-<li><strong>Data mods:</strong> one data mod with no view, read by two views (prototype B). This is the largest unproven piece left.</li>
-<li><strong><code>organizer</code></strong> with SQLite, so order and folders are kept, and tabs survive quitting.</li>
+<li><strong>Data mods:</strong> one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.</li>
+<li><strong>Saving to SQLite:</strong> first the tab store, so tabs survive quitting, then databases for data mods.</li>
+<li><strong><code>organizer</code></strong>, so order and folders are kept.</li>
 <li><strong>Redraw by source</strong> (stage 2 of <a href="#doc-docs-09-reactivity--build-it-in-three-stages">Reactivity</a>).</li>
 <li>Dragging, then horizontal tabs.</li>
 </ol>
