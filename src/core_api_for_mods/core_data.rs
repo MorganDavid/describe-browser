@@ -4,7 +4,7 @@
 
 use super::{Caller, with_app};
 use crate::{
-    data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind},
+    data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind, say_it_froze},
     mod_runtime::CallingMod,
 };
 use futures::channel::oneshot;
@@ -109,14 +109,20 @@ fn read_from_data_mod(caller: &Caller, arguments: &HostArguments) -> HostResult 
     };
     let (data_mod, query) = (arguments.string(0)?, arguments.string(1)?);
     let given = read_optional_arguments("readFromDataMod", arguments)?;
-    let reading = with_data_mods(&caller.data_mods, |data_mods, _| {
-        data_mods.read_query(data_mod, query, given, drawing)
+    let reading = with_data_mods(&caller.data_mods, |data_mods, cx| {
+        data_mods.read_query(data_mod, query, given, drawing, cx)
     })??;
+    if reading.status == ReadingStatus::Stopped {
+        // So that the window says it, whatever the mod draws.
+        caller
+            .calling_mod
+            .note_problem_while_drawing(say_it_froze(data_mod));
+    }
     let status = match reading.status {
         ReadingStatus::Loading => "loading",
         ReadingStatus::Ready => "ready",
         ReadingStatus::Missing => "missing",
-        ReadingStatus::Error => "error",
+        ReadingStatus::Error | ReadingStatus::Stopped => "error",
     };
     let plain = HostObject::new()
         .field("status", status)
@@ -144,8 +150,8 @@ fn run_data_mod_action(caller: &Caller, arguments: &HostArguments) -> Result<Ans
         // Fails if the view has gone, and then nobody is waiting.
         sender.send(result).ok();
     };
-    with_data_mods(&caller.data_mods, |data_mods, _| {
-        data_mods.run_action(data_mod, action, given, when_done);
+    with_data_mods(&caller.data_mods, |data_mods, cx| {
+        data_mods.run_action(data_mod, action, given, when_done, cx);
     })?;
     Ok(answer)
 }
@@ -157,17 +163,18 @@ pub(super) fn make_run_data_mod(
     data_mods: &WeakEntity<DataMods>,
     is_in_query: &Rc<Cell<bool>>,
 ) -> HostModule {
-    let id = calling_mod.id.clone();
+    let (id, version) = (calling_mod.id.clone(), calling_mod.version().clone());
     HostModule::new("core/run-data-mod")
         .function("offerFunctions", {
-            let (id, data_mods) = (id.clone(), data_mods.clone());
+            let (id, version) = (id.clone(), version.clone());
+            let data_mods = data_mods.clone();
             move |arguments| {
                 let offered = OfferedFunctions {
                     queries: read_names(arguments.value(0)?),
                     actions: read_names(arguments.value(1)?),
                 };
                 with_data_mods(&data_mods, |data_mods, _| {
-                    data_mods.set_offered_functions(&id, offered);
+                    data_mods.set_offered_functions(&id, &version, offered);
                 })?;
                 Ok(HostValue::Null)
             }
@@ -180,7 +187,8 @@ pub(super) fn make_run_data_mod(
                 let give = Box::new(move |request| {
                     sender.send(request).ok();
                 });
-                let (id, data_mods) = (id.clone(), data_mods.clone());
+                let (id, version) = (id.clone(), version.clone());
+                let data_mods = data_mods.clone();
                 let is_in_query = is_in_query.clone();
                 with_app(|cx| {
                     // Once the code that runs now is done. It may be about to answer a
@@ -191,7 +199,9 @@ pub(super) fn make_run_data_mod(
                         let Some(data_mods) = data_mods.upgrade() else {
                             return;
                         };
-                        data_mods.update(cx, |data_mods, _| data_mods.give_next_request(&id, give));
+                        data_mods.update(cx, |data_mods, cx| {
+                            data_mods.give_next_request(&id, &version, give, cx);
+                        });
                     });
                     Ok(HostValue::Null)
                 })?;

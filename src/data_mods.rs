@@ -7,12 +7,13 @@
 //! changing this. See docs/11-data-mods-plan.md.
 
 use crate::reactivity::{Key, publish, read};
-use gpui::Context;
+use gpui::{App, Context, Task};
 use serde_json::Value;
 use std::{
     any::Any,
     collections::{BTreeMap, HashMap, VecDeque},
     rc::{Rc, Weak},
+    time::Duration,
 };
 use uuid::Uuid;
 
@@ -46,7 +47,7 @@ pub struct QueryReading {
     pub status: ReadingStatus,
     /// The latest result, or `Null` if there never was one.
     pub data: Rc<Value>,
-    /// Why it failed, if the status is [`ReadingStatus::Error`].
+    /// Why it failed, if it did.
     pub error: Option<String>,
 }
 
@@ -58,45 +59,76 @@ pub enum ReadingStatus {
     /// No such data mod is installed.
     Missing,
     Error,
+    /// The data mod froze and was stopped, so this can't be read.
+    Stopped,
 }
 
 pub type ActionResult = Result<Value, String>;
 
+/// How long a data mod may take to answer. gpui-shell stops code that never ends,
+/// but doesn't notice an `await` that never does.
+const LONGEST_ANSWER: Duration = Duration::from_secs(10);
+
 /// Called once, with the data mod's next request.
 type GiveRequest = Box<dyn FnOnce(Request)>;
-/// Hears every query of a data mod that fails now, each time that changes.
-type TellFailingQueries = Box<dyn Fn(&str, Vec<String>, &mut gpui::App)>;
+type TellNews = Box<dyn Fn(&str, DataModNews, &mut App)>;
+
+/// What whoever made this box hears about a data mod.
+#[derive(Debug, PartialEq)]
+pub enum DataModNews {
+    /// Why each of its queries that fails now does. Told each time that changes.
+    FailingQueries(Vec<String>),
+    /// This version never answered a request. It still runs: call
+    /// [`DataMods::stop_frozen`].
+    NeverAnswered { version: Rc<str>, problem: String },
+}
 
 pub struct DataMods {
     data_mods: BTreeMap<String, DataMod>,
     kept_results: HashMap<QueryName, KeptResult>,
-    tell_failing_queries: TellFailingQueries,
+    tell: TellNews,
 }
 
 struct DataMod {
     state: State,
-    offered: OfferedFunctions,
+    /// It said what it offers, but hasn't taken over yet.
+    next_version: Option<Version>,
     /// Not given to it yet, oldest first.
     waiting: VecDeque<(Request, Work)>,
     /// Given to it, but not answered.
-    given: HashMap<Uuid, Work>,
-    /// Set while it has nothing to do.
-    give_request: Option<GiveRequest>,
-    /// Whether its results may depend on facts of the browser, such as tabs.
-    has_read_facts: bool,
+    given: HashMap<Uuid, GivenRequest>,
     /// What was last told.
     failing_queries: Vec<String>,
 }
 
 enum State {
-    /// It said what it offers, but hasn't finished starting.
-    Starting,
-    Running {
-        /// Dropping this stops it.
-        _keep_running: Box<dyn Any>,
-    },
+    /// Nothing has run yet.
+    New,
+    Running(Version),
     /// No copy of it works.
     Broken,
+    /// It froze, and mustn't run until its code is saved.
+    Stopped,
+}
+
+/// One loading of a data mod.
+struct Version {
+    id: Rc<str>,
+    offered: OfferedFunctions,
+    /// Set while it has nothing to do.
+    give_request: Option<GiveRequest>,
+    /// Whether its results may depend on facts of the browser, such as tabs.
+    has_read_facts: bool,
+    /// Dropping this stops it.
+    _keep_running: Option<Box<dyn Any>>,
+}
+
+struct GivenRequest {
+    kind: RequestKind,
+    name: String,
+    work: Work,
+    /// Dropping this stops the clock.
+    _time_limit: Task<()>,
 }
 
 /// What an answer is for.
@@ -139,6 +171,10 @@ enum Progress {
 }
 
 impl KeptResult {
+    fn has_nothing_yet(&self) -> bool {
+        self.data.is_none() && self.error.is_none()
+    }
+
     fn reading(&self) -> QueryReading {
         QueryReading {
             status: match (&self.error, &self.data) {
@@ -162,57 +198,197 @@ impl QueryName {
     }
 }
 
+impl DataMod {
+    fn new() -> Self {
+        Self {
+            state: State::New,
+            next_version: None,
+            waiting: VecDeque::new(),
+            given: HashMap::new(),
+            failing_queries: Vec::new(),
+        }
+    }
+
+    fn running(&mut self) -> Option<&mut Version> {
+        match &mut self.state {
+            State::Running(version) => Some(version),
+            State::New | State::Broken | State::Stopped => None,
+        }
+    }
+
+    /// Forgets every request, and tells whoever asked for an action why.
+    fn fail_all_requests(&mut self, error: &str) {
+        let given = self.given.drain().map(|(_, given)| given.work);
+        let waiting = self.waiting.drain(..).map(|(_, work)| work);
+        for work in given.chain(waiting) {
+            if let Work::Action(when_done) = work {
+                when_done(Err(error.into()));
+            }
+        }
+    }
+}
+
 impl DataMods {
-    /// `tell_failing_queries` gets a data mod's ID, and why each of its queries
-    /// fails. It mustn't use this box.
-    pub fn new(tell_failing_queries: impl Fn(&str, Vec<String>, &mut gpui::App) + 'static) -> Self {
+    /// `tell` gets a data mod's ID and what happened. It mustn't use this box.
+    pub fn new(tell: impl Fn(&str, DataModNews, &mut App) + 'static) -> Self {
         Self {
             data_mods: BTreeMap::new(),
             kept_results: HashMap::new(),
-            tell_failing_queries: Box::new(tell_failing_queries),
+            tell: Box::new(tell),
         }
     }
 
     // For whoever starts data mods.
 
-    /// Call this once a copy of a data mod works. It runs until `keep_running` is
-    /// dropped.
-    pub fn set_running(&mut self, data_mod: &str, keep_running: Box<dyn Any>) {
-        self.data_mod_or_new(data_mod).state = State::Running {
-            _keep_running: keep_running,
+    /// Call this once a version of a data mod works. It takes over from the one
+    /// before it, and runs until `keep_running` is dropped.
+    ///
+    /// Results in use stay until the new version has answered. Actions that the old
+    /// one hadn't finished fail, because some of their changes may have been made.
+    pub fn set_running(
+        &mut self,
+        data_mod: &str,
+        version: &str,
+        keep_running: Box<dyn Any>,
+        cx: &mut Context<Self>,
+    ) {
+        let entry = self.data_mod_or_new(data_mod);
+        let next = entry.next_version.take_if(|next| *next.id == *version);
+        let Some(mut next) = next else {
+            return;
         };
+        next._keep_running = Some(keep_running);
+        let offered = next.offered.clone();
+        entry.state = State::Running(next);
+        for (_, given) in entry.given.drain() {
+            if let Work::Action(when_done) = given.work {
+                when_done(Err(
+                    "the data mod was reloaded before this finished. Some of \
+                               its changes may already have been made"
+                        .into(),
+                ));
+            }
+        }
+        // Actions that the old version never saw are for the new one.
+        for (request, work) in std::mem::take(&mut entry.waiting) {
+            match work {
+                Work::Query(_) => {}
+                Work::Action(when_done) if !offered.actions.contains(&request.name) => {
+                    let actions = &offered.actions;
+                    let error = say_what_is_offered(data_mod, "action", &request.name, actions);
+                    when_done(Err(error));
+                }
+                Work::Action(_) => entry.waiting.push_back((request, work)),
+            }
+        }
+        self.kept_results.retain(|name, kept| {
+            let is_of_this_one = &*name.data_mod == data_mod;
+            if is_of_this_one {
+                kept.progress = Progress::Finished;
+            }
+            !is_of_this_one || offered.queries.iter().any(|query| **query == *name.query)
+        });
+        self.run_queries_again(data_mod, cx);
+        self.give_request_if_possible(data_mod, cx);
+        self.tell_failing_queries_if_changed(data_mod, cx);
+        publish_soon(Key::DataMod(data_mod.into()), cx);
     }
 
-    /// Call this if no copy of an installed data mod works.
-    pub fn set_broken(&mut self, data_mod: &str) {
-        self.data_mod_or_new(data_mod).state = State::Broken;
+    /// Call this if no copy of an installed data mod works, and none is running.
+    pub fn set_broken(&mut self, data_mod: &str, cx: &mut Context<Self>) {
+        self.stop(data_mod, State::Broken, &say_it_is_broken(data_mod), cx);
+    }
+
+    /// Call this if this version takes too long. It stays stopped until
+    /// [`Self::set_running`]. Returns what it was doing, or `None` if it isn't the one
+    /// that runs.
+    pub fn stop_frozen(
+        &mut self,
+        data_mod: &str,
+        version: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<String>> {
+        let frozen = self.data_mods.get_mut(data_mod)?;
+        frozen.running().filter(|running| *running.id == *version)?;
+        let mut was_doing: Vec<_> = frozen.given.values().map(describe_request).collect();
+        was_doing.sort();
+        let error = "the data mod froze and was stopped before this finished. Some of its \
+                     changes may already have been made";
+        self.stop(data_mod, State::Stopped, error, cx);
+        Some(was_doing)
+    }
+
+    /// Call this when a data mod isn't installed any more.
+    pub fn remove(&mut self, data_mod: &str, cx: &mut Context<Self>) {
+        self.stop(data_mod, State::New, "the data mod was removed", cx);
+        self.kept_results
+            .retain(|name, _| &*name.data_mod != data_mod);
+        self.data_mods.remove(data_mod);
+    }
+
+    pub fn is_running(&self, data_mod: &str) -> bool {
+        let data_mod = self.data_mods.get(data_mod);
+        data_mod.is_some_and(|data_mod| matches!(data_mod.state, State::Running(_)))
+    }
+
+    /// Every data mod that is installed, whether or not it works.
+    pub fn installed(&self) -> impl Iterator<Item = &String> {
+        self.data_mods.keys()
+    }
+
+    /// Results that views have stay, but nothing runs.
+    fn stop(&mut self, data_mod: &str, state: State, error: &str, cx: &mut Context<Self>) {
+        let entry = self.data_mod_or_new(data_mod);
+        entry.state = state;
+        entry.next_version = None;
+        entry.fail_all_requests(error);
+        for (name, kept) in &mut self.kept_results {
+            if &*name.data_mod == data_mod {
+                kept.progress = Progress::Finished;
+                // Why it stopped matters now, and whoever stopped it tells that.
+                kept.error = None;
+            }
+        }
+        self.tell_failing_queries_if_changed(data_mod, cx);
+        publish_soon(Key::DataMod(data_mod.into()), cx);
     }
 
     fn data_mod_or_new(&mut self, data_mod: &str) -> &mut DataMod {
         let entry = self.data_mods.entry(data_mod.into());
-        entry.or_insert_with(|| DataMod {
-            state: State::Starting,
-            offered: OfferedFunctions::default(),
-            waiting: VecDeque::new(),
-            given: HashMap::new(),
-            give_request: None,
-            has_read_facts: false,
-            failing_queries: Vec::new(),
-        })
+        entry.or_insert_with(DataMod::new)
     }
 
-    // For data mods.
+    // For data mods. Each call says which version it comes from, because a new one
+    // starts while the old one still runs.
 
     /// A data mod says this while it starts, before it asks for requests.
-    pub fn set_offered_functions(&mut self, data_mod: &str, offered: OfferedFunctions) {
-        self.data_mod_or_new(data_mod).offered = offered;
+    pub fn set_offered_functions(
+        &mut self,
+        data_mod: &str,
+        version: &str,
+        offered: OfferedFunctions,
+    ) {
+        self.data_mod_or_new(data_mod).next_version = Some(Version {
+            id: version.into(),
+            offered,
+            give_request: None,
+            has_read_facts: false,
+            _keep_running: None,
+        });
     }
 
-    /// Gives a data mod its next request, as soon as there is one.
-    pub fn give_next_request(&mut self, data_mod: &str, give_request: GiveRequest) {
-        if let Some(asking) = self.data_mods.get_mut(data_mod) {
+    /// Gives a data mod its next request, as soon as there is one and it has taken
+    /// over.
+    pub fn give_next_request(
+        &mut self,
+        data_mod: &str,
+        version: &str,
+        give_request: GiveRequest,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(asking) = self.version(data_mod, version) {
             asking.give_request = Some(give_request);
-            self.give_request_if_possible(data_mod);
+            self.give_request_if_possible(data_mod, cx);
         }
     }
 
@@ -225,34 +401,51 @@ impl DataMods {
         cx: &mut Context<Self>,
     ) {
         let answering = self.data_mods.get_mut(data_mod);
-        let Some(work) = answering.and_then(|data_mod| data_mod.given.remove(&request)) else {
+        // Requests of a version that was replaced aren't here any more.
+        let Some(given) = answering.and_then(|data_mod| data_mod.given.remove(&request)) else {
             return;
         };
-        match work {
+        match given.work {
             Work::Query(query) => self.keep_result(query, request, answer, cx),
             Work::Action(when_done) => {
                 // Also if it failed, because it may have changed something first.
-                self.run_queries_again(data_mod);
+                self.run_queries_again(data_mod, cx);
                 when_done(answer);
+                // The next action was waiting for this one.
+                self.give_request_if_possible(data_mod, cx);
             }
         }
         self.tell_failing_queries_if_changed(data_mod, cx);
     }
 
     /// Notes that a data mod read something that it doesn't own, such as tabs.
-    pub fn note_that_facts_were_read(&mut self, data_mod: &str) {
-        if let Some(reader) = self.data_mods.get_mut(data_mod) {
+    pub fn note_that_facts_were_read(&mut self, data_mod: &str, version: &str) {
+        if let Some(reader) = self.version(data_mod, version) {
             reader.has_read_facts = true;
         }
+    }
+
+    /// This version, if it runs or may take over soon.
+    fn version(&mut self, data_mod: &str, version: &str) -> Option<&mut Version> {
+        let data_mod = self.data_mods.get_mut(data_mod)?;
+        let running = match &mut data_mod.state {
+            State::Running(running) => Some(running),
+            State::New | State::Broken | State::Stopped => None,
+        };
+        let mut versions = running.into_iter().chain(&mut data_mod.next_version);
+        versions.find(|known| *known.id == *version)
     }
 
     /// Call this when something changed that data mods can read but don't own.
     pub fn facts_have_changed(&mut self, cx: &mut Context<Self>) {
         let readers = self.data_mods.iter();
-        let readers = readers.filter(|(_, data_mod)| data_mod.has_read_facts);
+        let readers = readers.filter(|(_, data_mod)| match &data_mod.state {
+            State::Running(version) => version.has_read_facts,
+            State::New | State::Broken | State::Stopped => false,
+        });
         let readers: Vec<_> = readers.map(|(id, _)| id.clone()).collect();
         for data_mod in readers {
-            self.run_queries_again(&data_mod);
+            self.run_queries_again(&data_mod, cx);
             self.tell_failing_queries_if_changed(&data_mod, cx);
         }
     }
@@ -269,28 +462,39 @@ impl DataMods {
         query: &str,
         arguments: Value,
         drawing: Weak<()>,
+        cx: &mut Context<Self>,
     ) -> Result<QueryReading, String> {
         let name = QueryName {
             data_mod: data_mod.into(),
             query: query.into(),
             arguments: write_with_names_in_order(&arguments).into(),
         };
+        read(Key::DataMod(name.data_mod.clone()));
         read(name.key());
-        let Some(asked) = self.data_mods.get_mut(data_mod) else {
-            return Ok(QueryReading {
-                status: ReadingStatus::Missing,
-                data: Rc::default(),
-                error: None,
-            });
+        let not_running = |status, error| QueryReading {
+            status,
+            data: Rc::default(),
+            error,
         };
-        if matches!(asked.state, State::Broken) {
-            return Ok(QueryReading {
-                status: ReadingStatus::Error,
-                data: Rc::default(),
-                error: Some(say_it_is_broken(data_mod)),
-            });
-        }
-        let queries = &asked.offered.queries;
+        let Some(asked) = self.data_mods.get_mut(data_mod) else {
+            return Ok(not_running(ReadingStatus::Missing, None));
+        };
+        let running = match &asked.state {
+            State::Running(version) => version,
+            State::Stopped => {
+                let kept = self.kept_results.get(&name);
+                let data = kept.and_then(|kept| kept.data.clone());
+                return Ok(QueryReading {
+                    data: data.unwrap_or_default(),
+                    ..not_running(ReadingStatus::Stopped, Some(say_it_froze(data_mod)))
+                });
+            }
+            State::New | State::Broken => {
+                let error = say_it_is_broken(data_mod);
+                return Ok(not_running(ReadingStatus::Error, Some(error)));
+            }
+        };
+        let queries = &running.offered.queries;
         if !queries.iter().any(|offered| offered == query) {
             return Err(say_what_is_offered(data_mod, "query", query, queries));
         }
@@ -309,19 +513,23 @@ impl DataMods {
         }
         let reading = kept.reading();
         if reading.status == ReadingStatus::Loading {
-            self.run_query(&name);
+            self.run_query(&name, cx);
         }
         Ok(reading)
     }
 
     /// Asks a data mod for a change. `when_done` hears how it went, perhaps at
     /// once if the data mod can't be asked. It mustn't use this box.
+    ///
+    /// A data mod gets one action at a time, in the order they were asked for. So an
+    /// action can read something, wait, and save it, without another in between.
     pub fn run_action(
         &mut self,
         data_mod: &str,
         action: &str,
         arguments: Value,
         when_done: impl FnOnce(ActionResult) + 'static,
+        cx: &mut Context<Self>,
     ) {
         let Some(asked) = self.data_mods.get_mut(data_mod) else {
             let installed: Vec<_> = self.data_mods.keys().cloned().collect();
@@ -330,10 +538,16 @@ impl DataMods {
                 list_names("Installed", &installed)
             )));
         };
-        if matches!(asked.state, State::Broken) {
-            return when_done(Err(say_it_is_broken(data_mod)));
-        }
-        let actions = &asked.offered.actions;
+        let actions = match &asked.state {
+            State::Running(version) => &version.offered.actions,
+            State::Stopped => {
+                let error = format!(
+                    "{data_mod}.{action}() can't run, because the data mod froze and was stopped"
+                );
+                return when_done(Err(error));
+            }
+            State::New | State::Broken => return when_done(Err(say_it_is_broken(data_mod))),
+        };
         if !actions.iter().any(|offered| offered == action) {
             let error = say_what_is_offered(data_mod, "action", action, actions);
             return when_done(Err(error));
@@ -350,20 +564,19 @@ impl DataMods {
         };
         let work = Work::Action(Box::new(when_done));
         asked.waiting.push_back((request, work));
-        self.give_request_if_possible(data_mod);
+        self.give_request_if_possible(data_mod, cx);
     }
 
     /// Asks for a query's result, unless that is on its way already.
-    fn run_query(&mut self, name: &QueryName) {
+    fn run_query(&mut self, name: &QueryName, cx: &mut Context<Self>) {
         let (Some(kept), Some(data_mod)) = (
             self.kept_results.get_mut(name),
             self.data_mods.get_mut(&*name.data_mod),
         ) else {
             return;
         };
-        match &mut kept.progress {
-            Progress::Finished => {}
-            Progress::Waiting | Progress::Running { .. } => return,
+        if kept.progress != Progress::Finished || data_mod.running().is_none() {
+            return;
         }
         kept.progress = Progress::Waiting;
         let request = Request {
@@ -374,12 +587,12 @@ impl DataMods {
         };
         let work = Work::Query(name.clone());
         data_mod.waiting.push_back((request, work));
-        self.give_request_if_possible(&name.data_mod);
+        self.give_request_if_possible(&name.data_mod, cx);
     }
 
     /// Runs all of a data mod's queries whose results are in use, because any of
     /// them may have changed. Forgets the other results.
-    fn run_queries_again(&mut self, data_mod: &str) {
+    fn run_queries_again(&mut self, data_mod: &str, cx: &mut Context<Self>) {
         self.kept_results.retain(|name, kept| {
             &*name.data_mod != data_mod
                 || kept
@@ -399,17 +612,33 @@ impl DataMods {
             }
         }
         for name in finished {
-            self.run_query(&name);
+            self.run_query(&name, cx);
         }
     }
 
-    fn give_request_if_possible(&mut self, data_mod: &str) {
+    fn give_request_if_possible(&mut self, data_mod: &str, cx: &mut Context<Self>) {
         let Some(asked) = self.data_mods.get_mut(data_mod) else {
             return;
         };
-        while asked.give_request.is_some()
-            && let Some((request, work)) = asked.waiting.pop_front()
-        {
+        let State::Running(version) = &mut asked.state else {
+            return;
+        };
+        while version.give_request.is_some() {
+            let mut given = asked.given.values();
+            let is_acting = given.any(|given| given.kind == RequestKind::Action);
+            // While an action runs, only a query that has no result yet may pass. The
+            // others would run for nothing, and again once the action is done.
+            let mut waiting = asked.waiting.iter();
+            let next = waiting.position(|(_, work)| match work {
+                Work::Action(_) => !is_acting,
+                Work::Query(name) => {
+                    let kept = self.kept_results.get(name);
+                    !is_acting || kept.is_none_or(KeptResult::has_nothing_yet)
+                }
+            });
+            let Some((request, work)) = next.and_then(|next| asked.waiting.remove(next)) else {
+                return;
+            };
             if let Work::Query(name) = &work {
                 let kept = self.kept_results.get_mut(name);
                 let Some(kept) = kept.filter(|kept| kept.progress == Progress::Waiting) else {
@@ -420,8 +649,14 @@ impl DataMods {
                     run_again: false,
                 };
             }
-            asked.given.insert(request.id, work);
-            if let Some(give_request) = asked.give_request.take() {
+            let given = GivenRequest {
+                kind: request.kind,
+                name: request.name.clone(),
+                work,
+                _time_limit: limit_time(data_mod, &version.id, request.id, cx),
+            };
+            asked.given.insert(request.id, given);
+            if let Some(give_request) = version.give_request.take() {
                 give_request(request);
             }
         }
@@ -461,11 +696,10 @@ impl DataMods {
         let has_changed = kept.reading() != before;
         kept.progress = Progress::Finished;
         if run_again {
-            self.run_query(&name);
+            self.run_query(&name, cx);
         }
         if has_changed {
-            // Whoever hears of it may be in the middle of something now.
-            cx.defer(move |cx| publish(name.key(), cx));
+            publish_soon(name.key(), cx);
         }
     }
 
@@ -479,9 +713,66 @@ impl DataMods {
             && told.failing_queries != failing
         {
             told.failing_queries.clone_from(&failing);
-            (self.tell_failing_queries)(data_mod, failing, cx);
+            (self.tell)(data_mod, DataModNews::FailingQueries(failing), cx);
         }
     }
+
+    /// Call this when a request has had all the time it gets.
+    fn tell_if_unanswered(
+        &self,
+        data_mod: &str,
+        version: Rc<str>,
+        request: Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.data_mods.get(data_mod);
+        let Some(given) = asked.and_then(|asked| asked.given.get(&request)) else {
+            return;
+        };
+        let problem = format!(
+            "{} didn't answer within {} seconds. Check for an `await` that never ends",
+            describe_request(given),
+            LONGEST_ANSWER.as_secs()
+        );
+        let news = DataModNews::NeverAnswered { version, problem };
+        (self.tell)(data_mod, news, cx);
+    }
+}
+
+fn limit_time(
+    data_mod: &str,
+    version: &Rc<str>,
+    request: Uuid,
+    cx: &mut Context<DataMods>,
+) -> Task<()> {
+    let (data_mod, version) = (data_mod.to_string(), version.clone());
+    cx.spawn(async move |data_mods, cx| {
+        cx.background_executor().timer(LONGEST_ANSWER).await;
+        let tell = |data_mods: &mut DataMods, cx: &mut Context<DataMods>| {
+            data_mods.tell_if_unanswered(&data_mod, version, request, cx);
+        };
+        data_mods.update(cx, tell).ok();
+    })
+}
+
+/// Whoever hears of it may be in the middle of something now.
+fn publish_soon(key: Key, cx: &mut Context<DataMods>) {
+    cx.defer(move |cx| publish(key, cx));
+}
+
+fn describe_request(given: &GivenRequest) -> String {
+    let kind = match given.kind {
+        RequestKind::Query => "query",
+        RequestKind::Action => "action",
+    };
+    format!("the {kind} \"{}\"", given.name)
+}
+
+/// Short, because the window shows it. The problem list has the details.
+pub fn say_it_froze(data_mod: &str) -> String {
+    format!(
+        "{data_mod} froze, so it was stopped. Ask your agent to run `change-browse config-problems`."
+    )
 }
 
 fn say_it_is_broken(data_mod: &str) -> String {
@@ -530,12 +821,15 @@ mod tests {
     use serde_json::json;
     use std::cell::{Cell, RefCell};
 
+    type VersionAndProblem = (Rc<str>, String);
+
     struct Setup {
         data_mods: Entity<DataMods>,
         /// Given to the data mod, and not looked at yet.
         given: Rc<RefCell<VecDeque<Request>>>,
         changes: Rc<Cell<usize>>,
         failing: Rc<RefCell<Vec<String>>>,
+        frozen: Rc<RefCell<Vec<VersionAndProblem>>>,
     }
 
     impl Setup {
@@ -543,9 +837,16 @@ mod tests {
         fn new(cx: &mut TestAppContext) -> Self {
             let failing = Rc::new(RefCell::new(Vec::new()));
             let heard = failing.clone();
-            let tell = move |data_mod: &str, problems: Vec<String>, _: &mut gpui::App| {
+            let frozen = Rc::new(RefCell::new(Vec::new()));
+            let heard_frozen = frozen.clone();
+            let tell = move |data_mod: &str, news: DataModNews, _: &mut App| {
                 assert_eq!(data_mod, "notes");
-                *heard.borrow_mut() = problems;
+                match news {
+                    DataModNews::FailingQueries(failing) => *heard.borrow_mut() = failing,
+                    DataModNews::NeverAnswered { version, problem } => {
+                        heard_frozen.borrow_mut().push((version, problem));
+                    }
+                }
             };
             let changes = Rc::new(Cell::new(0));
             let counted = changes.clone();
@@ -557,24 +858,41 @@ mod tests {
                 given: Rc::default(),
                 changes,
                 failing,
+                frozen,
             };
-            setup.data_mods.update(cx, |data_mods, _| {
-                let offered = OfferedFunctions {
-                    queries: vec!["list".into(), "count".into()],
-                    actions: vec!["add".into()],
-                };
-                data_mods.set_offered_functions("notes", offered);
-                data_mods.set_running("notes", Box::new(()));
-            });
+            setup.start_version("1", &["list", "count"], &["add"], cx);
+            setup.changes.set(0);
             setup
+        }
+
+        fn start_version(
+            &self,
+            version: &str,
+            queries: &[&str],
+            actions: &[&str],
+            cx: &mut TestAppContext,
+        ) {
+            let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+            let offered = OfferedFunctions {
+                queries: names(queries),
+                actions: names(actions),
+            };
+            self.data_mods.update(cx, |data_mods, cx| {
+                data_mods.set_offered_functions("notes", version, offered);
+                data_mods.set_running("notes", version, Box::new(()), cx);
+            });
         }
 
         /// Asks for a request, as the data mod, and returns it if there is one.
         fn next_request(&self, cx: &mut TestAppContext) -> Option<Request> {
+            self.next_request_of("1", cx)
+        }
+
+        fn next_request_of(&self, version: &str, cx: &mut TestAppContext) -> Option<Request> {
             let given = self.given.clone();
-            self.data_mods.update(cx, |data_mods, _| {
+            self.data_mods.update(cx, |data_mods, cx| {
                 let give = move |request| given.borrow_mut().push_back(request);
-                data_mods.give_next_request("notes", Box::new(give));
+                data_mods.give_next_request("notes", version, Box::new(give), cx);
             });
             self.given.borrow_mut().pop_front()
         }
@@ -593,8 +911,8 @@ mod tests {
             cx: &mut TestAppContext,
         ) -> QueryReading {
             let drawing = Rc::downgrade(drawing);
-            self.data_mods.update(cx, |data_mods, _| {
-                let reading = data_mods.read_query("notes", query, arguments, drawing);
+            self.data_mods.update(cx, |data_mods, cx| {
+                let reading = data_mods.read_query("notes", query, arguments, drawing, cx);
                 reading.unwrap()
             })
         }
@@ -608,9 +926,9 @@ mod tests {
         ) -> Rc<RefCell<Option<ActionResult>>> {
             let done = Rc::new(RefCell::new(None));
             let heard = done.clone();
-            self.data_mods.update(cx, |data_mods, _| {
+            self.data_mods.update(cx, |data_mods, cx| {
                 let when_done = move |result| *heard.borrow_mut() = Some(result);
-                data_mods.run_action(data_mod, action, Value::Null, when_done);
+                data_mods.run_action(data_mod, action, Value::Null, when_done, cx);
             });
             done
         }
@@ -762,7 +1080,7 @@ mod tests {
         assert_eq!(setup.next_request(cx), None);
 
         setup.data_mods.update(cx, |data_mods, _| {
-            data_mods.note_that_facts_were_read("notes");
+            data_mods.note_that_facts_were_read("notes", "1");
         });
         change_facts(cx);
         assert_eq!(setup.given.borrow_mut().pop_front().unwrap().name, "list");
@@ -794,13 +1112,158 @@ mod tests {
     }
 
     #[gpui::test]
+    fn actions_take_turns_and_only_a_first_query_passes(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let drawing = Rc::new(());
+        setup.read("list", Value::Null, &drawing, cx);
+        let list = setup.next_request(cx).unwrap();
+        setup.answer(&list, Ok(json!(1)), cx);
+
+        let done = [(); 2].map(|_| setup.act("notes", "add", cx));
+        let first = setup.next_request(cx).unwrap();
+        assert_eq!(setup.next_request(cx), None);
+        // Someone must wait for this one, so it doesn't wait for the actions.
+        setup.read("count", Value::Null, &drawing, cx);
+        let count = setup.given.borrow_mut().pop_front().unwrap();
+        assert_eq!(count.name, "count");
+        assert_eq!(setup.next_request(cx), None);
+
+        setup.answer(&first, Ok(json!("first")), cx);
+        assert_eq!(done[0].take(), Some(Ok(json!("first"))));
+        let second = setup.given.borrow_mut().pop_front().unwrap();
+        assert_eq!(second.kind, RequestKind::Action);
+        // `list` would run again after the second action anyway.
+        assert_eq!(setup.next_request(cx), None);
+        setup.answer(&second, Ok(Value::Null), cx);
+        assert_eq!(setup.given.borrow_mut().pop_front().unwrap().name, "list");
+    }
+
+    #[gpui::test]
+    fn a_new_version_takes_over_without_a_flash(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let drawing = Rc::new(());
+        for query in ["list", "count"] {
+            setup.read(query, Value::Null, &drawing, cx);
+            let request = setup.next_request(cx).unwrap();
+            setup.answer(&request, Ok(json!("old")), cx);
+        }
+        let given = setup.act("notes", "add", cx);
+        let waiting = setup.act("notes", "add", cx);
+        let old_action = setup.next_request(cx).unwrap();
+
+        // While it starts, the old one still gets everything.
+        setup.data_mods.update(cx, |data_mods, _| {
+            let offered = OfferedFunctions {
+                queries: vec!["list".into()],
+                actions: vec!["add".into()],
+            };
+            data_mods.set_offered_functions("notes", "2", offered);
+        });
+        assert_eq!(setup.next_request_of("2", cx), None);
+        assert_eq!(given.take(), None);
+        setup.data_mods.update(cx, |data_mods, cx| {
+            data_mods.set_running("notes", "2", Box::new(()), cx);
+        });
+        let error = given.take().unwrap().unwrap_err();
+        assert!(error.contains("was reloaded"), "{error}");
+        assert_eq!(waiting.take(), None);
+        let reading = setup.read("list", Value::Null, &drawing, cx);
+        assert_eq!(reading.status, ReadingStatus::Ready);
+        assert_eq!(*reading.data, json!("old"));
+
+        // The old one can't get or answer anything any more.
+        setup.answer(&old_action, Ok(Value::Null), cx);
+        let taken = setup.given.borrow_mut().pop_front().unwrap();
+        assert_eq!((taken.name.as_str(), waiting.take()), ("add", None));
+        assert_eq!(setup.next_request_of("1", cx), None);
+    }
+
+    #[gpui::test]
+    fn a_new_version_runs_the_queries_in_use_and_says_what_is_gone(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let drawing = Rc::new(());
+        for query in ["list", "count"] {
+            setup.read(query, Value::Null, &drawing, cx);
+            let request = setup.next_request(cx).unwrap();
+            setup.answer(&request, Ok(json!("old")), cx);
+        }
+        let renamed = setup.act("notes", "add", cx);
+        setup.changes.set(0);
+        setup.start_version("2", &["list"], &["create"], cx);
+        assert_eq!(setup.changes.get(), 1);
+        let error = renamed.take().unwrap().unwrap_err();
+        assert!(error.contains("It has: create"), "{error}");
+        let list = setup.next_request_of("2", cx).unwrap();
+        assert_eq!(list.name, "list");
+        assert_eq!(setup.next_request_of("2", cx), None);
+        setup.answer(&list, Ok(json!("new")), cx);
+        let reading = setup.read("list", Value::Null, &drawing, cx);
+        assert_eq!(*reading.data, json!("new"));
+        setup.data_mods.update(cx, |data_mods, cx| {
+            let drawing = Rc::downgrade(&drawing);
+            let gone = data_mods.read_query("notes", "count", Value::Null, drawing, cx);
+            assert!(gone.unwrap_err().contains("has no query \"count\""));
+        });
+    }
+
+    #[gpui::test]
+    fn a_request_that_is_never_answered_is_told_after_ten_seconds(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let drawing = Rc::new(());
+        setup.read("list", Value::Null, &drawing, cx);
+        let list = setup.next_request(cx).unwrap();
+        cx.executor().advance_clock(Duration::from_secs(9));
+        cx.run_until_parked();
+        setup.answer(&list, Ok(json!("in time")), cx);
+
+        // Waiting its turn doesn't count.
+        let actions = [(); 2].map(|_| setup.act("notes", "add", cx));
+        setup.next_request(cx).unwrap();
+        cx.executor().advance_clock(Duration::from_secs(9));
+        cx.run_until_parked();
+        assert!(setup.frozen.borrow().is_empty());
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        let frozen = setup.frozen.take();
+        assert_eq!(frozen.len(), 1);
+        assert_eq!(&*frozen[0].0, "1");
+        assert!(frozen[0].1.starts_with("the action \"add\" didn't answer"));
+
+        let stop = |version: &str, cx: &mut TestAppContext| {
+            setup.data_mods.update(cx, |data_mods, cx| {
+                data_mods.stop_frozen("notes", version, cx)
+            })
+        };
+        assert_eq!(stop("another", cx), None);
+        assert_eq!(stop("1", cx).unwrap(), ["the action \"add\""]);
+        assert_eq!(stop("1", cx), None);
+        // Also the one that was still waiting.
+        for action in actions {
+            let error = action.take().unwrap().unwrap_err();
+            assert!(error.contains("froze"), "{error}");
+        }
+        let reading = setup.read("list", Value::Null, &drawing, cx);
+        assert_eq!(reading.status, ReadingStatus::Stopped);
+        assert_eq!(*reading.data, json!("in time"));
+        let late = setup.act("notes", "add", cx).take().unwrap();
+        assert!(late.unwrap_err().contains("froze"));
+        setup.data_mods.update(cx, |data_mods, cx| {
+            data_mods.facts_have_changed(cx);
+            data_mods.remove("notes", cx);
+        });
+        let reading = setup.read("list", Value::Null, &drawing, cx);
+        assert_eq!(reading.status, ReadingStatus::Missing);
+    }
+
+    #[gpui::test]
     fn what_can_not_be_asked_says_why(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
-        setup.data_mods.update(cx, |data_mods, _| {
-            data_mods.set_broken("broken");
+        setup.data_mods.update(cx, |data_mods, cx| {
+            data_mods.set_broken("broken", cx);
             let drawing = Rc::new(());
             let mut read = |data_mod: &str, query: &str| {
-                data_mods.read_query(data_mod, query, Value::Null, Rc::downgrade(&drawing))
+                let drawing = Rc::downgrade(&drawing);
+                data_mods.read_query(data_mod, query, Value::Null, drawing, cx)
             };
             let missing = read("nowhere", "list").unwrap();
             assert_eq!(missing.status, ReadingStatus::Missing);

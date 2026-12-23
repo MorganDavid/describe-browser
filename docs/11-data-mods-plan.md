@@ -7,14 +7,14 @@ Written on 12 December 2026, after [testing](#what-we-tested) the riskiest part.
 | Step | Status |
 |---|---|
 | 1. [One data mod, one view, nothing saved](#step-1-one-data-mod-one-view-nothing-saved-m) | **Built** on 13 December 2026, and [tried by hand](#try-it-yourself) |
-| 2. [Reloading and failures](#step-2-reloading-and-failures-sm) | **Next.** Not started |
-| 3. [Tools for agents](#step-3-tools-for-agents-s) | Not started, except that `config-problems` and `check` already include data mods |
+| 2. [Reloading and failures](#step-2-reloading-and-failures-sm) | **Built** on 13 December 2026 |
+| 3. [Tools for agents](#step-3-tools-for-agents-s) | **Next.** Not started, except that `config-problems` and `check` already include data mods |
 | 4. [Save data mods' data](#step-4-save-data-mods-data-m) | Not started |
 | 5. [Save tabs](#step-5-save-tabs-m) | Not started |
 | 6. [`tab-organizer`](#step-6-tab-organizer-m) | Not started |
 | [Staying logged in](#staying-logged-in) | Not started. Needs none of the steps above |
 
-**Before starting step 2**, read [what step 1 built and what it leaves open](#built). Update this table when a step is finished.
+Update this table when a step is finished.
 
 [Storage and data mods](04-storage-and-data-mods.md) and [Reactivity](09-reactivity.md) say what data mods should do. This document says how to build them, and in which order. Where they disagree, this one is newer.
 
@@ -140,7 +140,7 @@ try {
 | The action threw an error | That error, with the data mod's file and line |
 | No such data mod or action | An error that lists the valid names |
 | The data mod is broken and has no working version | An error that says so |
-| The data mod froze (step 2, not built) | An error that says it [was stopped](#a-mod-that-freezes-is-stopped). Some changes may already have been made |
+| The data mod froze | An error that says it [was stopped](#a-mod-that-freezes-is-stopped). Some changes may already have been made |
 
 - **Every failed action goes in the problem list**, whether or not the view catches it. It shows above the view that asked, and in `config-problems`. Rust must add it, because gpui-shell says nothing about a failed promise that nobody catches (tested on 13 December 2026).
 - **Throw only when something is broken.** For an expected outcome, such as "already bookmarked", return a value that says so. Then it isn't listed as a problem.
@@ -150,7 +150,7 @@ try {
 
 ### A mod that freezes is stopped
 
-**Decided on 13 December 2026, for step 2.** One rule for every kind of mod, and for everything the browser waits for: **a mod that takes too long is stopped. The first time, it is started again by itself. If it freezes again, it stays stopped until its code is saved or the browser starts again.**
+**Decided and built on 13 December 2026.** One rule for every kind of mod, and for everything the browser waits for: **a mod that takes too long is stopped. The first time, it is started again by itself. If it freezes again, it stays stopped until its code is saved or the browser starts again.**
 
 - **Code that runs for too long:** use gpui-shell's own time limits, unchanged. It already interrupts the code and says why. We only add stopping the mod.
 - **A query or action that never answers**, such as an `await` that never ends: gpui-shell doesn't notice this, so we add one timer. It starts when the data mod gets the request, and ends after 10 seconds.
@@ -215,7 +215,7 @@ Finding a row by ID took the same time in all four.
 | Mod finder | Accepts `"type": "data"`, and lists every installed data mod | Yes |
 | Core API | Offers `core/data`, different for each kind of mod | Yes |
 | Change notifier | A key for a query's result | Yes |
-| Live reload | Also watches data mods | Starts them. Watching is step 2 |
+| Live reload | Also watches data mods, and starts a mod that froze again, once | Yes |
 | Problem list | Problems of a data mod, which has no place | Yes |
 
 ## How results are kept
@@ -304,15 +304,18 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
 
 **What step 1 doesn't do yet:**
 
-- Saving a data mod changes nothing until you open the browser again. (Step 2)
-- A query or action that never finishes is never given up on. The problem list names an endless loop, and later requests still work, but a query stays `loading`. (Step 2)
 - Actions start in the order they were asked for. Their promises may finish in a slightly different order, because gpui-shell sends each answer through other threads.
 - A data mod has no way to wait, so it can't do long work in parts. No step covers this yet. See [heavy work](#heavy-work-goes-in-data-mods).
 - **Not looked into:** the `uniform_list` panel used for measuring logged two errors, because its row function got an index with no row. Find out why before a shipped mod uses `uniform_list`.
 
 ### Step 2: reloading and failures (S–M)
 
-**Next.** Today `src/live_reload.rs` starts data mods once, and `src/data_mods.rs` has no time limit. `takes_too_long` in `src/mod_runtime.rs` already does part of this for drawing.
+**Built** on 13 December 2026. Also decided while building it:
+
+- **A data mod gets one action at a time**, in the order they were asked for. From step 4, an action reads an item, waits, and saves it. Two actions at once could overwrite each other's changes. A query that has no result yet may pass a slow action.
+- A data mod that is added or removed while the browser is open starts or stops at once.
+- **A view that freezes the first time it is drawn after a save isn't tried again**, because that is part of loading it.
+- A file can't `await` anything outside a function, because nothing can arrive while it loads. The error says so.
 
 - Load the new version first. Switch to it only if that worked, and then stop the old one. The old one gets every request until the switch, and the new one every request after it.
 - **As soon as the new version takes over, its queries run and the views draw again with the new results.** Until those arrive, usually within milliseconds, the old results stay on screen, so nothing flashes "Loading".

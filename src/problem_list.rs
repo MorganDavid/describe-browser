@@ -66,7 +66,18 @@ struct Entry {
     warnings: Vec<String>,
     current: Vec<String>,
     other: Vec<String>,
+    freeze: Option<Freeze>,
     running_from: Option<String>,
+}
+
+/// Something took too long and was stopped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Freeze {
+    /// For the report. The window has no room for this.
+    pub details: String,
+    /// What the window shows. `None` if it was started again, because then there is
+    /// nothing to see.
+    pub in_window: Option<String>,
 }
 
 struct Message {
@@ -78,6 +89,20 @@ struct Message {
 impl Entry {
     fn problems(&self) -> impl Iterator<Item = &String> {
         self.loading.iter().chain(&self.current).chain(&self.other)
+    }
+
+    /// `freeze` is what to say about that.
+    fn text(&self, freeze: Option<&String>) -> Option<String> {
+        let problems = freeze.into_iter().chain(self.problems());
+        let mut texts: Vec<_> = problems.map(|problem| self.with_name(problem)).collect();
+        if texts.is_empty() {
+            return None;
+        }
+        // It is about the problems with loading.
+        if !self.loading.is_empty() {
+            texts.extend(self.used_instead.clone());
+        }
+        Some(texts.join("\n\n"))
     }
 
     fn with_name(&self, text: &str) -> String {
@@ -122,7 +147,28 @@ impl ProblemList {
         if is_new_version {
             entry.current.clear();
             entry.other.clear();
+            entry.freeze = None;
         }
+        cx.notify();
+    }
+
+    /// Replaces what was known about this taking too long. It stays until a new
+    /// version runs, so when it is started again, call this afterwards.
+    pub fn set_freeze(&mut self, about: About, freeze: Freeze, cx: &mut Context<Self>) {
+        let Some(entry) = self.entries.get_mut(&about) else {
+            return;
+        };
+        (self.print)(&entry.with_name(&freeze.details));
+        if freeze.in_window.is_some() {
+            entry.running_from = None;
+        }
+        entry.freeze = Some(freeze);
+        cx.notify();
+    }
+
+    /// Drops everything about something that has gone.
+    pub fn forget(&mut self, about: &About, cx: &mut Context<Self>) {
+        self.entries.remove(about);
         cx.notify();
     }
 
@@ -174,8 +220,11 @@ impl ProblemList {
 
     /// Everything there is to know, for someone who can't see the window.
     pub fn write_report(&self) -> Report {
-        let abouts = self.entries.keys();
-        let errors: Vec<_> = abouts.filter_map(|about| self.text_about(about)).collect();
+        let errors = self.entries.values().filter_map(|entry| {
+            let freeze = entry.freeze.as_ref();
+            entry.text(freeze.map(|freeze| &freeze.details))
+        });
+        let errors: Vec<_> = errors.collect();
         let has_errors = !errors.is_empty();
         let has_warnings = self
             .entries
@@ -235,15 +284,8 @@ impl ProblemList {
     /// What to show in the window, if anything is wrong.
     pub fn text_about(&self, about: &About) -> Option<String> {
         let entry = self.entries.get(about)?;
-        let mut texts: Vec<_> = entry
-            .problems()
-            .map(|problem| entry.with_name(problem))
-            .collect();
-        if texts.is_empty() {
-            return None;
-        }
-        texts.extend(entry.used_instead.clone());
-        Some(texts.join("\n\n"))
+        let freeze = entry.freeze.as_ref();
+        entry.text(freeze.and_then(|freeze| freeze.in_window.as_ref()))
     }
 }
 
@@ -393,6 +435,46 @@ mod tests {
             list.set_current_problems(about, Vec::new(), cx);
             assert!(!list.write_report().has_errors);
         });
+    }
+
+    #[gpui::test]
+    fn the_window_says_little_about_a_freeze_and_the_report_everything(cx: &mut TestAppContext) {
+        let (list, printed) = new_list(cx);
+        list.update(cx, |list, cx| {
+            let running = || LoadResult {
+                name: "tabs".into(),
+                running_from: Some("/mods/tabs".into()),
+                is_new_version: true,
+                ..Default::default()
+            };
+            list.set_load_result(tabs(), running(), cx);
+            let started_again = Freeze {
+                details: "it froze at line 2".into(),
+                in_window: None,
+            };
+            list.set_freeze(tabs(), started_again, cx);
+            assert_eq!(list.text_about(&tabs()), None);
+            let report = list.write_report();
+            assert!(report.has_errors);
+            assert!(report.text.starts_with("tabs: it froze at line 2"));
+            assert!(report.text.contains("tabs: /mods/tabs"));
+
+            let stopped = Freeze {
+                details: "it froze at line 3".into(),
+                in_window: Some("It froze.".into()),
+            };
+            list.set_freeze(tabs(), stopped, cx);
+            assert_eq!(list.text_about(&tabs()).unwrap(), "tabs: It froze.");
+            let text = list.write_report().text;
+            assert!(text.starts_with("tabs: it froze at line 3\n"), "{text}");
+            assert!(text.contains("tabs: nothing"), "{text}");
+
+            list.set_load_result(tabs(), running(), cx);
+            assert!(!list.write_report().has_errors);
+            list.forget(&tabs(), cx);
+            assert_eq!(list.write_report().text, "No problems.");
+        });
+        assert_eq!(printed.borrow().len(), 2);
     }
 
     #[gpui::test]

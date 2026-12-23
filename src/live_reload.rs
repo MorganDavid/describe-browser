@@ -1,28 +1,46 @@
 //! Loads the layout and the mods: all of them at the start, and afterwards
-//! whatever you save. Data mods only load at the start so far. It decides when to
-//! load and in which order. Whether a new version is good enough to be shown is up
-//! to the boxes it asks.
+//! whatever you save. It decides when to load and in which order, and whether a mod
+//! that froze gets another chance. Whether a new version is good enough to be used is
+//! up to the boxes it asks.
 
 use crate::{
-    data_mods::DataMods,
-    layout::{ChosenLayout, WindowLayout, choose_layout},
+    data_mods::{DataMods, say_it_froze},
+    layout::{ChosenLayout, Place, WindowLayout, choose_layout},
     mod_finder::{FilesSeen, ModFinder, ModKind},
     mod_runtime::ModRuntime,
-    problem_list::{About, LoadResult, ProblemList},
+    problem_list::{About, Freeze, LoadResult, ProblemList},
 };
 use anyhow::Result;
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Window};
 use std::{
     cell::RefCell,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Files must look the same twice in a row before they are loaded, because
 /// programs often save in several steps. So a change takes one or two of these
 /// to be noticed.
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(150);
+
+/// How often a mod that froze is started again by itself, before it stays stopped.
+const RESTARTS_AFTER_A_FREEZE: usize = 1;
+/// A freeze longer ago than this doesn't count. Otherwise a mod that froze once a
+/// day would stay stopped from the second day.
+const FREEZES_COUNT_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// A mod that took too long.
+pub struct FrozenMod {
+    /// A place or a data mod.
+    pub about: About,
+    /// Which loading of the mod it was. It may have been replaced since.
+    pub version: String,
+    pub problem: String,
+    /// Whether it never worked, so that trying again makes no sense.
+    pub while_loading: bool,
+}
 
 pub struct LiveReload {
     mod_finder: ModFinder,
@@ -33,6 +51,10 @@ pub struct LiveReload {
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
     loaded: RefCell<FilesSeen>,
+    /// Not dealt with yet.
+    frozen: RefCell<VecDeque<FrozenMod>>,
+    /// When each mod froze lately, and was started again.
+    restarts: RefCell<BTreeMap<About, Vec<Instant>>>,
 }
 
 impl LiveReload {
@@ -55,11 +77,17 @@ impl LiveReload {
             problems,
             window: window.window_handle(),
             loaded: RefCell::default(),
+            frozen: RefCell::default(),
+            restarts: RefCell::default(),
         });
-        let mut seen = this.mod_finder.look_at_files([]);
+        let mut seen = look_at_every_mod(&this.mod_finder, BTreeSet::new());
         let layout = choose_layout(this.mod_finder.read_layout_files());
+        let places = this.window_layout.read(cx).places_to_fill(&layout);
+        let in_layout: BTreeSet<_> = places.into_iter().map(|place| place.mod_id).collect();
         // First, so that views find them.
-        this.start_data_mods(&layout, window, cx);
+        for mod_id in this.mod_finder.list_mods() {
+            this.load_if_data_mod(&mod_id, &in_layout, window, cx);
+        }
         this.show_layout(layout, &mut seen, window, cx);
         this.loaded.replace(seen);
 
@@ -68,24 +96,152 @@ impl LiveReload {
         this
     }
 
-    /// Starts every installed data mod, whether or not a view uses it.
-    fn start_data_mods(&self, layout: &ChosenLayout, window: &mut Window, cx: &mut App) {
-        let places = self.window_layout.read(cx).places_to_fill(layout);
-        for mod_id in self.mod_finder.list_mods() {
-            let copies = self.mod_finder.find_mod_folders(&mod_id);
-            let is_data_mod = match copies.iter().find_map(|copy| copy.as_ref().ok()) {
+    /// Starts or reloads this mod if it is a data mod, whether or not a view uses it.
+    /// If it was one and is gone, it is stopped. Without a working `mod.json`, it
+    /// counts as a data mod if it isn't `in_layout`, because someone must say what is
+    /// wrong.
+    fn load_if_data_mod(
+        &self,
+        mod_id: &str,
+        in_layout: &BTreeSet<String>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let about = About::DataMod(mod_id.into());
+        let was_data_mod = self.data_mods.read(cx).installed().any(|id| id == mod_id);
+        let copies = self.mod_finder.find_mod_folders(mod_id);
+        let is_installed = self.mod_finder.list_mods().contains(mod_id);
+        let is_data_mod = is_installed
+            && match copies.iter().find_map(|copy| copy.as_ref().ok()) {
                 Some(found_mod) => found_mod.kind == ModKind::Data,
-                // Nobody knows what it is. A view mod's problem is told by its place.
-                None => !places.iter().any(|place| place.mod_id == mod_id),
+                // A view mod's problem is told by its place.
+                None => was_data_mod || !in_layout.contains(mod_id),
             };
-            if !is_data_mod {
-                continue;
+        if !is_data_mod {
+            if was_data_mod {
+                self.data_mods
+                    .update(cx, |data_mods, cx| data_mods.remove(mod_id, cx));
+                self.problems
+                    .update(cx, |problems, cx| problems.forget(&about, cx));
             }
-            let running = self.mod_runtime.start_data_mod(&mod_id, copies, window, cx);
-            self.data_mods.update(cx, |data_mods, _| match running {
-                Some(running) => data_mods.set_running(&mod_id, Box::new(running)),
-                None => data_mods.set_broken(&mod_id),
+            return;
+        }
+        let running = self.mod_runtime.start_data_mod(mod_id, copies, window, cx);
+        self.data_mods.update(cx, |data_mods, cx| match running {
+            Some(running) => {
+                let version = running.version().to_string();
+                data_mods.set_running(mod_id, &version, Box::new(running), cx);
+            }
+            None if data_mods.is_running(mod_id) => {} // The old version stays.
+            None => data_mods.set_broken(mod_id, cx),
+        });
+    }
+
+    /// Call this when a mod took too long. It is dealt with soon.
+    pub fn note_freeze(self: &Rc<Self>, frozen_mod: FrozenMod, cx: &App) {
+        self.frozen.borrow_mut().push_back(frozen_mod);
+        let this = self.clone();
+        // Fails only if the window has closed.
+        cx.spawn(async move |cx| this.deal_with_freezes(cx).ok())
+            .detach();
+    }
+
+    /// Stops what froze, and starts it again if it may. Returns whether anything had
+    /// frozen. Fails only if the window has closed.
+    fn deal_with_freezes(&self, cx: &mut AsyncApp) -> Result<bool> {
+        let mut any = false;
+        loop {
+            let next = self.frozen.borrow_mut().pop_front();
+            let Some(frozen_mod) = next else {
+                return Ok(any);
+            };
+            any = true;
+            self.deal_with_freeze(frozen_mod, cx)?;
+        }
+    }
+
+    fn deal_with_freeze(&self, frozen_mod: FrozenMod, cx: &mut AsyncApp) -> Result<()> {
+        let FrozenMod {
+            about,
+            version,
+            problem,
+            while_loading,
+        } = frozen_mod;
+        let mut details = format!("it froze, so it was stopped: {problem}");
+        let mut name = None;
+        if let About::DataMod(mod_id) = &about {
+            let was_doing = self.data_mods.update(cx, |data_mods, cx| {
+                data_mods.stop_frozen(mod_id, &version, cx)
             });
+            let Some(was_doing) = was_doing else {
+                return Ok(()); // It has been replaced or stopped already.
+            };
+            if !was_doing.is_empty() {
+                let was_doing = was_doing.join(", ");
+                details.push_str(&format!("\nIt hadn't answered: {was_doing}"));
+            }
+            name = Some(mod_id.clone());
+        } else if let About::Place(place_id) = &about
+            && self.mod_runtime.is_shown(place_id, cx)
+        {
+            return Ok(()); // It has been replaced already.
+        }
+        let now = cx.background_executor().now();
+        let start_again = !while_loading && self.may_start_again(&about, now);
+        let mut runs_again = false;
+        if start_again {
+            runs_again = self.start_again(&about, cx)?;
+        }
+        details.push_str(match (runs_again, start_again) {
+            (true, _) => "\nIt was started again. If it freezes again soon, it stays stopped.",
+            (false, true) => "\nIt couldn't be started again.",
+            (false, false) => {
+                "\nIt stays stopped until its code is saved or the browser starts again."
+            }
+        });
+        let name = name.unwrap_or_else(|| "It".into());
+        let freeze = Freeze {
+            details,
+            in_window: (!runs_again).then(|| say_it_froze(&name)),
+        };
+        self.problems
+            .update(cx, |problems, cx| problems.set_freeze(about, freeze, cx));
+        Ok(())
+    }
+
+    /// Counts this freeze too.
+    fn may_start_again(&self, about: &About, now: Instant) -> bool {
+        let mut restarts = self.restarts.borrow_mut();
+        let restarts = restarts.entry(about.clone()).or_default();
+        restarts.retain(|restart| now.duration_since(*restart) < FREEZES_COUNT_FOR);
+        let may_start_again = restarts.len() < RESTARTS_AFTER_A_FREEZE;
+        if may_start_again {
+            restarts.push(now);
+        }
+        may_start_again
+    }
+
+    /// Returns whether it runs now.
+    fn start_again(&self, about: &About, cx: &mut AsyncApp) -> Result<bool> {
+        match about {
+            About::DataMod(mod_id) => self.window.update(cx, |_, window, cx| {
+                self.load_if_data_mod(mod_id, &BTreeSet::new(), window, cx);
+                self.data_mods.read(cx).is_running(mod_id)
+            }),
+            About::Place(place_id) => {
+                let place = self.window_layout.read_with(cx, |layout, _| {
+                    let mut places = layout.places();
+                    places.find(|place| place.id == *place_id).cloned()
+                });
+                let Some(place) = place else {
+                    return Ok(false);
+                };
+                let copies = self.mod_finder.find_mod_folders(&place.mod_id);
+                let mods = vec![(place.id, copies)];
+                self.mod_runtime.reload_mods(mods, self.window, cx)?;
+                Ok(self.mod_runtime.is_shown(place_id, cx))
+            }
+            About::Types | About::Layout => Ok(false),
         }
     }
 
@@ -94,8 +250,8 @@ impl LiveReload {
         loop {
             cx.background_executor().timer(TIME_BETWEEN_LOOKS).await;
             let mod_finder = self.mod_finder.clone();
-            let mod_ids = cx.update(|cx| self.mod_ids(cx));
-            let look = async move { mod_finder.look_at_files(mod_ids) };
+            let known_mods = cx.update(|cx| self.known_mods(cx));
+            let look = async move { look_at_every_mod(&mod_finder, known_mods) };
             let seen = cx.background_spawn(look).await;
             if seen == *self.loaded.borrow() {
                 last_seen = None;
@@ -114,9 +270,17 @@ impl LiveReload {
     /// only if the window has closed.
     fn load_what_changed(&self, cx: &mut AsyncApp) -> Result<()> {
         let before = self.loaded.borrow().clone();
-        let mut seen = self
-            .mod_finder
-            .look_at_files(cx.update(|cx| self.mod_ids(cx)));
+        let known_mods = cx.update(|cx| self.known_mods(cx));
+        let mut seen = look_at_every_mod(&self.mod_finder, known_mods);
+        let have_changed: BTreeSet<_> = {
+            let mod_ids = before.mods.keys().chain(seen.mods.keys());
+            mod_ids
+                .filter(|mod_id| before.mods.get(*mod_id) != seen.mods.get(*mod_id))
+                .cloned()
+                .collect()
+        };
+        let places_before = self.places(cx);
+        self.load_changed_data_mods(&have_changed, cx)?;
         if seen.layout != before.layout {
             let files = self.mod_finder.read_layout_files();
             let first_choice = files.first().map(|file| file.path.clone());
@@ -129,16 +293,16 @@ impl LiveReload {
                 }
             })?;
         }
-        let places = self
-            .window_layout
-            .read_with(cx, |layout, _| layout.places().cloned().collect::<Vec<_>>());
-        // Mods that weren't there before have only just been loaded.
-        let changed = places.into_iter().filter(|place| {
-            let old = before.mods.get(&place.mod_id);
-            old.is_some_and(|old| Some(old) != seen.mods.get(&place.mod_id))
-        });
+        // Those that weren't there before have only just been loaded.
+        let places = self.places(cx).into_iter();
+        let changed = places.filter(|place| places_before.contains(place));
+        let changed = changed.filter(|place| have_changed.contains(&place.mod_id));
         let changed: Vec<_> = changed
-            .map(|place| (place.id, self.mod_finder.find_mod_folders(&place.mod_id)))
+            .map(|place| {
+                let about = About::Place(place.id.clone());
+                self.restarts.borrow_mut().remove(&about);
+                (place.id, self.mod_finder.find_mod_folders(&place.mod_id))
+            })
             .collect();
         self.loaded.replace(seen);
         if changed.is_empty() {
@@ -147,16 +311,47 @@ impl LiveReload {
         self.mod_runtime.reload_mods(changed, self.window, cx)
     }
 
+    /// Before views, so that they find them.
+    fn load_changed_data_mods(
+        &self,
+        have_changed: &BTreeSet<String>,
+        cx: &mut AsyncApp,
+    ) -> Result<()> {
+        let places = self.places(cx).into_iter();
+        let in_layout: BTreeSet<_> = places.map(|place| place.mod_id).collect();
+        for mod_id in have_changed {
+            let about = About::DataMod(mod_id.clone());
+            self.restarts.borrow_mut().remove(&about);
+            self.window.update(cx, |_, window, cx| {
+                self.load_if_data_mod(mod_id, &in_layout, window, cx);
+            })?;
+        }
+        Ok(())
+    }
+
     /// Loads what was saved and draws it, even if the window is covered. Then the
     /// list of problems has everything. Fails only if the window has closed.
     pub fn bring_problems_up_to_date(&self, cx: &mut AsyncApp) -> Result<()> {
         self.load_what_changed(cx)?;
-        self.mod_runtime.draw_now(self.window, cx)
+        self.mod_runtime.draw_now(self.window, cx)?;
+        // Each mod can only freeze a few times before it stays stopped.
+        while self.deal_with_freezes(cx)? {
+            self.mod_runtime.draw_now(self.window, cx)?;
+        }
+        Ok(())
     }
 
-    fn mod_ids(&self, cx: &App) -> Vec<String> {
+    fn places(&self, cx: &AsyncApp) -> Vec<Place> {
+        self.window_layout
+            .read_with(cx, |layout, _| layout.places().cloned().collect())
+    }
+
+    /// Those that matter even if their files have gone.
+    fn known_mods(&self, cx: &App) -> BTreeSet<String> {
         let places = self.window_layout.read(cx).places();
-        places.map(|place| place.mod_id.clone()).collect()
+        let in_layout = places.map(|place| place.mod_id.clone());
+        let data_mods = self.data_mods.read(cx).installed().cloned();
+        in_layout.chain(data_mods).collect()
     }
 
     /// For when your new layout was refused: says why, and changes nothing else.
@@ -221,6 +416,10 @@ impl LiveReload {
             let places = self.window_layout.read(cx).places();
             places.map(|place| place.id.clone()).collect()
         };
+        self.restarts.borrow_mut().retain(|about, _| match about {
+            About::Place(place) => place_ids.contains(place),
+            _ => true,
+        });
         self.problems.update(cx, |problems, cx| {
             problems.keep_only_places(|id| place_ids.iter().any(|place| place == id), cx);
         });
@@ -231,6 +430,12 @@ impl LiveReload {
             problems.set_load_result(About::Layout, result, cx);
         });
     }
+}
+
+/// Also at those that nothing uses yet.
+fn look_at_every_mod(mod_finder: &ModFinder, mut mod_ids: BTreeSet<String>) -> FilesSeen {
+    mod_ids.extend(mod_finder.list_mods());
+    mod_finder.look_at_files(mod_ids)
 }
 
 fn say_which_layout_is_used(file: Option<&Path>) -> String {

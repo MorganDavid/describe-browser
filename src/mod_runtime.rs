@@ -54,6 +54,9 @@ pub struct CallingMod {
     drawing: Rc<RefCell<Rc<()>>>,
     /// Whether the next time it draws, it describes all of itself.
     draws_everything_next: Rc<Cell<bool>>,
+    /// Noted since all of it was last drawn.
+    problems_while_drawing: Rc<RefCell<Vec<String>>>,
+    version: Rc<str>,
     file_names: FileNames,
     /// Tells which version of the mod this is. See [`Version::capabilities`].
     capabilities: Capabilities,
@@ -67,8 +70,24 @@ impl CallingMod {
             is_drawing: Rc::default(),
             drawing: Rc::default(),
             draws_everything_next: Rc::default(),
+            problems_while_drawing: Rc::default(),
+            version: version.name.as_str().into(),
             file_names: version.file_names.clone(),
             capabilities: version.capabilities(),
+        }
+    }
+
+    /// Different each time the mod is loaded.
+    pub fn version(&self) -> &Rc<str> {
+        &self.version
+    }
+
+    /// For something that is wrong with what the mod draws now, though it draws. It
+    /// is told until all of the mod has been drawn again.
+    pub fn note_problem_while_drawing(&self, problem: String) {
+        let mut problems = self.problems_while_drawing.borrow_mut();
+        if !problems.contains(&problem) {
+            problems.push(problem);
         }
     }
 
@@ -103,6 +122,7 @@ impl CallingMod {
         // is still on screen.
         if self.draws_everything_next.take() {
             self.drawing.take();
+            self.problems_while_drawing.take();
         }
     }
 
@@ -145,6 +165,15 @@ pub enum ModEvent {
     Drawn { problems: Vec<String> },
     /// Something else failed, such as a click, or a row of a long list.
     Failed { problem: String },
+    /// Its code had to be stopped, because it ran for too long. A view mod is gone by
+    /// now, and its place is empty. A data mod still runs, until it is dropped.
+    Froze {
+        /// Says which loading of the mod it was.
+        version: String,
+        problem: String,
+        /// Whether it never worked, so that trying again makes no sense.
+        while_loading: bool,
+    },
     /// It used `console`, or gpui-shell has advice. Neither is a problem.
     Said {
         /// Such as "warn".
@@ -155,8 +184,13 @@ pub enum ModEvent {
 
 type TellNews = Rc<dyn Fn(ModNews, &mut App)>;
 
-/// What gpui-shell says when it stops code that ran for too long.
-const STOPPED_FOR_TAKING_TOO_LONG: &str = "without returning and was stopped";
+/// What gpui-shell says when it stops code that ran for too long, whatever the code
+/// was doing.
+const STOPPED_FOR_TAKING_TOO_LONG: &str = " and was stopped.\nCheck for a loop that never ends";
+
+fn says_that_it_froze(problem: &str) -> bool {
+    problem.contains(STOPPED_FOR_TAKING_TOO_LONG)
+}
 
 pub struct ModRuntime {
     shell_runtime: Rc<ShellRuntime>,
@@ -165,8 +199,8 @@ pub struct ModRuntime {
     /// Every place that has a mod, by its ID.
     places: RefCell<HashMap<String, WeakEntity<ModPlace>>>,
     script_views: ScriptViews,
-    /// The data mods that run, by the names of their versions.
-    data_mods: RefCell<HashMap<String, Weak<()>>>,
+    /// The latest version of each data mod that worked, by the mod's ID.
+    data_mods: RefCell<HashMap<String, KnownDataMod>>,
     folder_for_copies: Rc<FolderForCopies>,
     /// Those that may have left messages to collect.
     versions: RefCell<Vec<Version>>,
@@ -174,8 +208,29 @@ pub struct ModRuntime {
 
 /// A data mod that runs until this is dropped.
 pub struct RunningDataMod {
-    _running_mod: RunningMod,
+    running_mod: RunningMod,
     _is_running: Rc<()>,
+}
+
+impl RunningDataMod {
+    /// The same as [`CallingMod::version`].
+    pub fn version(&self) -> &str {
+        &self.running_mod.version
+    }
+}
+
+struct KnownDataMod {
+    version: String,
+    source: RunningFrom,
+    is_running: Weak<()>,
+}
+
+/// Which copy of a mod runs.
+#[derive(Clone)]
+struct RunningFrom {
+    folder: PathBuf,
+    /// Whether a copy that comes before this one was refused.
+    is_fallback: bool,
 }
 
 impl ModRuntime {
@@ -251,15 +306,28 @@ impl ModRuntime {
 
     /// Runs the first copy of a data mod that loads, with no place. `None` if no copy
     /// works. Drop what this returns to stop it.
+    ///
+    /// If a version of it runs already, that one isn't touched. It can stay, so then
+    /// only the first copy is tried.
     pub fn start_data_mod(
         &self,
         mod_id: &str,
-        copies: Vec<Result<FoundMod, ModFailure>>,
+        mut copies: Vec<Result<FoundMod, ModFailure>>,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<RunningDataMod> {
+        let old = {
+            let mut data_mods = self.data_mods.borrow_mut();
+            data_mods.retain(|_, known| known.is_running.strong_count() > 0);
+            data_mods.get(mod_id).map(|known| known.source.clone())
+        };
+        if old.is_some() {
+            copies.truncate(1);
+        }
         let (running_mod, problems) = self.load_first_that_works(None, copies, window, cx);
-        let event = describe_loading(running_mod.as_ref(), problems, true);
+        let is_new_version = running_mod.is_some() || old.is_none();
+        let source = running_mod.as_ref().map(|running_mod| &running_mod.source);
+        let event = describe_loading(source.or(old.as_ref()), problems, is_new_version);
         let news = ModNews {
             place_id: None,
             mod_id,
@@ -268,19 +336,23 @@ impl ModRuntime {
         (self.tell)(news, cx);
         let running_mod = running_mod?;
         let is_running = Rc::new(());
-        let mut data_mods = self.data_mods.borrow_mut();
-        data_mods.retain(|_, is_running| is_running.strong_count() > 0);
-        data_mods.insert(running_mod.version.clone(), Rc::downgrade(&is_running));
+        let known = KnownDataMod {
+            version: running_mod.version.clone(),
+            source: running_mod.source.clone(),
+            is_running: Rc::downgrade(&is_running),
+        };
+        self.data_mods.borrow_mut().insert(mod_id.into(), known);
         Some(RunningDataMod {
-            _running_mod: running_mod,
+            running_mod,
             _is_running: is_running,
         })
     }
 
     fn is_running_data_mod(&self, version: &Version) -> bool {
         let data_mods = self.data_mods.borrow();
-        let is_running = data_mods.get(&version.name);
-        is_running.is_some_and(|is_running| is_running.strong_count() > 0)
+        data_mods.get(&version.mod_id).is_some_and(|known| {
+            known.version == version.name && known.is_running.strong_count() > 0
+        })
     }
 
     /// Loads mods again: the place of each, and the copies of its mod.
@@ -346,7 +418,16 @@ impl ModRuntime {
                 if !self.may_tell_failure(&version, &text, cx) {
                     continue;
                 }
-                ModEvent::Failed { problem: text }
+                if says_that_it_froze(&text) {
+                    self.take_frozen_view_away(&version, cx);
+                    ModEvent::Froze {
+                        version: version.name.clone(),
+                        problem: text,
+                        while_loading: false,
+                    }
+                } else {
+                    ModEvent::Failed { problem: text }
+                }
             } else {
                 ModEvent::Said {
                     level: message.level.as_str().to_lowercase(),
@@ -374,6 +455,17 @@ impl ModRuntime {
         });
     }
 
+    fn take_frozen_view_away(&self, version: &Version, cx: &mut App) {
+        let place = version.place_id.as_ref();
+        let place = place.and_then(|place| self.places.borrow().get(place)?.upgrade());
+        if let Some(place) = place {
+            place.update(cx, |place, cx| {
+                place.shown = None;
+                cx.notify();
+            });
+        }
+    }
+
     /// Whether a failure is about something that runs now. If it is about a version
     /// on trial, this keeps it until the trial ends.
     fn may_tell_failure(&self, version: &Version, problem: &str, cx: &mut App) -> bool {
@@ -396,15 +488,19 @@ impl ModRuntime {
         })
     }
 
+    /// Whether a mod runs in this place, rather than having failed or frozen.
+    pub fn is_shown(&self, place_id: &str, cx: &AsyncApp) -> bool {
+        let place = self.places.borrow().get(place_id).cloned();
+        let place = place.and_then(|place| place.upgrade());
+        place.is_some_and(|place| place.read_with(cx, |place, _| place.shown.is_some()))
+    }
+
     /// Makes every mod describe itself again in the next frame. Calling this
     /// many times before then costs no more than calling it once.
     pub fn redraw_every_mod(&self, cx: &mut App) {
         let places: Vec<_> = self.places.borrow().values().cloned().collect();
         for place in places.iter().filter_map(WeakEntity::upgrade) {
-            let shown = place.read(cx).shown.as_ref();
-            // One that takes too long would freeze the window at every change.
-            let shown = shown.filter(|running_mod| !running_mod.takes_too_long);
-            if let Some(running_mod) = shown {
+            if let Some(running_mod) = &place.read(cx).shown {
                 running_mod.calling_mod.draws_everything_next.set(true);
                 let version = running_mod.version.clone();
                 self.script_views.refresh(&version, cx);
@@ -435,7 +531,7 @@ impl ModRuntime {
         for copy in copies {
             match copy.and_then(|found_mod| self.load_mod(place_id, found_mod, window, cx)) {
                 Ok(mut running_mod) => {
-                    running_mod.is_fallback = !problems.is_empty();
+                    running_mod.source.is_fallback = !problems.is_empty();
                     return (Some(running_mod), problems);
                 }
                 Err(failure) => problems.push(failure.message),
@@ -466,7 +562,7 @@ impl ModRuntime {
             );
             ModFailure {
                 mod_id: found_mod.id,
-                message: version.file_names.use_original_names(&message),
+                message: explain_waiting(version.file_names.use_original_names(&message)),
             }
         })
     }
@@ -520,11 +616,12 @@ impl ModRuntime {
         Ok(RunningMod {
             version: version.name.clone(),
             calling_mod,
-            folder: found_mod.folder.clone(),
+            source: RunningFrom {
+                folder: found_mod.folder.clone(),
+                is_fallback: false,
+            },
             script_view,
             other_problems: Vec::new(),
-            is_fallback: false,
-            takes_too_long: false,
             _copy: copy,
         })
     }
@@ -560,25 +657,31 @@ impl ModRuntime {
     }
 }
 
+/// gpui-shell's own words don't say what to do about it.
+fn explain_waiting(problem: String) -> String {
+    problem.replace(
+        "Error blocking on a promise resulted in a dead lock",
+        "it has an `await` outside a function, and nothing can arrive while a file loads. Move \
+         it into a function",
+    )
+}
+
 /// What to say after trying to load a mod. `running` is what runs now.
 fn describe_loading(
-    running: Option<&RunningMod>,
+    running: Option<&RunningFrom>,
     problems: Vec<String>,
     is_new_version: bool,
 ) -> ModEvent {
     let because_of_problems = running.filter(|_| !problems.is_empty());
-    let used_instead = because_of_problems.map(|running_mod| match running_mod.is_fallback {
-        true => format!(
-            "Using the copy in {} instead.",
-            running_mod.folder.display()
-        ),
-        false => "Your change failed, so the previous version is still showing.".into(),
+    let used_instead = because_of_problems.map(|source| match source.is_fallback {
+        true => format!("Using the copy in {} instead.", source.folder.display()),
+        false => "Your change failed, so the previous version is still running.".into(),
     });
     ModEvent::Loaded {
         problems,
         used_instead,
         is_new_version,
-        running_from: running.map(|running_mod| running_mod.folder.clone()),
+        running_from: running.map(|source| source.folder.clone()),
     }
 }
 
@@ -664,14 +767,10 @@ struct RunningMod {
     /// The name of its [`Version`]. Also in the policy of its views.
     version: String,
     calling_mod: CallingMod,
-    folder: PathBuf,
+    source: RunningFrom,
     script_view: Entity<ScriptView>,
     /// What went wrong outside `render()` while it was on trial.
     other_problems: Vec<String>,
-    /// Whether a copy that comes before this one was refused.
-    is_fallback: bool,
-    /// Whether drawing it had to be stopped.
-    takes_too_long: bool,
     /// What a data mod runs from. Last, so that it is deleted after the mod stops.
     _copy: Option<CopyOfDataMod>,
 }
@@ -680,7 +779,7 @@ struct RunningMod {
 struct ModPlace {
     place_id: String,
     mod_id: String,
-    /// `None` if no copy of the mod could be loaded.
+    /// `None` if no copy of the mod could be loaded, or it froze.
     shown: Option<RunningMod>,
     /// Drawn out of sight, to see whether it works.
     trial: Option<RunningMod>,
@@ -699,34 +798,53 @@ impl ModPlace {
     /// loading it.
     fn finish_trial(&mut self, mut problems: Vec<String>, cx: &mut Context<Self>) {
         let trial = self.trial.take();
-        let is_new_version = if self.has_something_to_show(cx) {
-            if let Some(trial) = &trial {
-                problems.extend(self.script_views.draw_problems(&trial.version, cx));
-                problems.extend(trial.other_problems.iter().cloned());
-            }
-            problems.is_empty()
-        } else {
-            // Nothing is lost by showing it, even if it can't be drawn.
-            true
-        };
-        let mut other_problems = Vec::new();
-        if is_new_version {
-            self.shown = trial;
-            self.shows_only_an_error = false;
-            if let Some(shown) = &mut self.shown {
-                other_problems = std::mem::take(&mut shown.other_problems);
-            }
+        let mut drawing_problems = Vec::new();
+        if let Some(trial) = &trial {
+            drawing_problems = self.script_views.draw_problems(&trial.version, cx);
+            drawing_problems.extend(trial.other_problems.iter().cloned());
         }
-        self.tell_loaded(problems, is_new_version, cx);
-        for problem in other_problems {
+        if self.has_something_to_show(cx) {
+            problems.extend(drawing_problems);
+            let is_new_version = problems.is_empty();
+            if is_new_version {
+                self.show(trial);
+            }
+            return self.tell_loaded(problems, is_new_version, cx);
+        }
+        let froze = drawing_problems
+            .iter()
+            .find(|problem| says_that_it_froze(problem));
+        if let (Some(trial), Some(problem)) = (&trial, froze) {
+            // Showing it would freeze the window again.
+            let event = ModEvent::Froze {
+                version: trial.version.clone(),
+                problem: problem.clone(),
+                while_loading: true,
+            };
+            self.show(None);
+            self.tell_loaded(problems, true, cx);
+            return self.tell(event, cx);
+        }
+        // Nothing is lost by showing it, even if it can't be drawn.
+        let other_problems = trial.as_ref().map(|trial| trial.other_problems.clone());
+        self.show(trial);
+        self.tell_loaded(problems, true, cx);
+        for problem in other_problems.unwrap_or_default() {
             self.tell(ModEvent::Failed { problem }, cx);
         }
         cx.notify();
     }
 
+    fn show(&mut self, running_mod: Option<RunningMod>) {
+        self.shown = running_mod;
+        self.shows_only_an_error = false;
+    }
+
     fn tell_loaded(&self, problems: Vec<String>, is_new_version: bool, cx: &mut Context<Self>) {
-        let event = describe_loading(self.shown.as_ref(), problems, is_new_version);
+        let source = self.shown.as_ref().map(|running_mod| &running_mod.source);
+        let event = describe_loading(source, problems, is_new_version);
         self.tell(event, cx);
+        cx.notify();
     }
 
     fn tell(&self, event: ModEvent, cx: &mut Context<Self>) {
@@ -740,21 +858,29 @@ impl ModPlace {
 
     fn tell_how_drawing_went(&mut self, cx: &mut Context<Self>) {
         let has_something_to_show = self.has_something_to_show(cx);
-        let Some(shown) = &mut self.shown else {
+        let Some(shown) = &self.shown else {
             return;
         };
         let mut problems = self.script_views.draw_problems(&shown.version, cx);
-        shown.takes_too_long = false;
-        for problem in &mut problems {
-            if problem.contains(STOPPED_FOR_TAKING_TOO_LONG) {
-                shown.takes_too_long = true;
-                problem.push_str("\nIt won't hear about changes to tabs until you fix it.");
-            }
+        if let Some(problem) = problems.iter().find(|problem| says_that_it_froze(problem)) {
+            let event = ModEvent::Froze {
+                version: shown.version.clone(),
+                problem: problem.clone(),
+                while_loading: false,
+            };
+            self.show(None);
+            cx.notify();
+            return self.tell(event, cx);
         }
         let shows_only_an_error = !problems.is_empty() && !has_something_to_show;
         if self.shows_only_an_error != shows_only_an_error {
             self.shows_only_an_error = shows_only_an_error;
             cx.notify();
+        }
+        // These don't stop it from drawing.
+        if let Some(shown) = &self.shown {
+            let noted = shown.calling_mod.problems_while_drawing.borrow();
+            problems.extend(noted.iter().cloned());
         }
         self.tell(ModEvent::Drawn { problems }, cx);
     }
@@ -949,6 +1075,8 @@ mod tests {
         drawing: Vec<String>,
         other_failures: Vec<String>,
         said: Vec<String>,
+        /// Each time it froze: what was wrong, and whether it never worked.
+        frozen: Vec<(String, bool)>,
     }
 
     impl Setup {
@@ -1007,6 +1135,11 @@ export default class { init() { start(); } }"#,
                     }
                     ModEvent::Drawn { problems } => told.drawing = problems,
                     ModEvent::Failed { problem } => told.other_failures.push(problem),
+                    ModEvent::Froze {
+                        problem,
+                        while_loading,
+                        ..
+                    } => told.frozen.push((problem, while_loading)),
                     ModEvent::Said { level, text } => {
                         told.said.push(format!("{} {level}: {text}", news.mod_id));
                     }
@@ -1428,33 +1561,61 @@ export default class Rows extends View {
     }
 
     #[gpui::test]
-    fn an_endless_loop_is_stopped_and_not_tried_at_every_change(cx: &mut TestAppContext) {
+    fn a_view_that_takes_too_long_is_taken_away(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
-        let found_mod = setup.write_mod(
-            "mod",
+        let loops_when_drawn = setup.write_mod(
+            "draw",
             r#"note("drew"); if (this.stuck) while (true) {}"#,
             "this.stuck = true; cx.notify();",
         );
-        let cx = setup.start(vec![Ok(found_mod)], cx);
-        click(cx);
-        cx.run_until_parked();
-        let problem = setup.only_problem();
-        assert!(problem.contains("was stopped"), "{problem}");
-        setup.take_notes();
-        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
-        cx.run_until_parked();
-        assert!(setup.take_notes().is_empty());
+        let loops_when_clicked = setup.write_mod("click", r#"note("drew");"#, "while (true) {}");
+        for (found_mod, expected) in [
+            (loops_when_drawn, "render() ran for"),
+            (loops_when_clicked, "click/main.js:6"),
+        ] {
+            let cx = setup.start(vec![Ok(found_mod)], cx);
+            click(cx);
+            cx.run_until_parked();
+            let frozen = std::mem::take(&mut setup.told.borrow_mut().frozen);
+            let [(problem, while_loading)] = &frozen[..] else {
+                panic!("{frozen:?}");
+            };
+            assert!(problem.contains(expected), "{problem}");
+            assert!(!while_loading);
+            assert!(setup.problems().is_empty());
+            // Nothing is left that could freeze the window again.
+            setup.take_notes();
+            cx.update(|window, cx| {
+                setup.runtime.redraw_every_mod(cx);
+                window.refresh();
+            });
+            click(cx);
+            cx.run_until_parked();
+            assert!(setup.take_notes().is_empty());
+            assert!(setup.told.borrow().frozen.is_empty());
 
-        // A new version with a loop is refused, and a good one is drawn again.
-        let stuck = setup.write_mod("mod", "while (true) {}", "");
-        setup.reload(vec![Ok(stuck)], cx);
-        assert!(!setup.told.borrow().is_new_version);
-        let fixed = setup.write_mod("mod", r#"note("drew");"#, "");
-        setup.reload(vec![Ok(fixed)], cx);
-        assert!(setup.problems().is_empty());
-        setup.take_notes();
-        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
-        assert_eq!(setup.take_notes(), ["test-mod drew"]);
+            // Trying it again shows nothing if it freezes while it loads.
+            let stuck = setup.write_mod("mod", "while (true) {}", "");
+            setup.reload(vec![Ok(stuck.clone())], cx);
+            let frozen = std::mem::take(&mut setup.told.borrow_mut().frozen);
+            assert_eq!(frozen.len(), 1);
+            assert!(frozen[0].1);
+
+            let fixed = setup.write_mod("mod", r#"note("drew");"#, "");
+            setup.reload(vec![Ok(fixed)], cx);
+            assert!(setup.problems().is_empty());
+            setup.take_notes();
+            cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+            assert_eq!(setup.take_notes(), ["test-mod drew"]);
+
+            // Now there is something to keep.
+            setup.write_mod("mod", "while (true) {}", "");
+            setup.reload(vec![Ok(stuck)], cx);
+            assert!(!setup.told.borrow().is_new_version);
+            assert!(setup.only_problem().contains("was stopped"));
+            assert!(setup.told.borrow().frozen.is_empty());
+            setup.told.take();
+        }
     }
 
     #[gpui::test]
@@ -1549,13 +1710,13 @@ export default () => { note(text); console.log(text); };"#,
         }
         assert_eq!(problems.len(), 3);
 
-        let copy = running.as_ref().unwrap()._running_mod._copy.as_ref();
+        let copy = running.as_ref().unwrap().running_mod._copy.as_ref();
         let copied_to = copy.unwrap().folder().to_path_buf();
         assert!(copied_to.exists());
         let script_view = running
             .as_ref()
             .unwrap()
-            ._running_mod
+            .running_mod
             .script_view
             .downgrade();
         in_a_place.update(|_, _| drop(running));

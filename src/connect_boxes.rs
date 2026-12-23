@@ -8,9 +8,9 @@ use crate::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
     core_api_for_mods::core_api_for_mods,
-    data_mods::DataMods,
+    data_mods::{DataModNews, DataMods},
     layout::{WindowLayout, reserve_shortcuts},
-    live_reload::LiveReload,
+    live_reload::{FrozenMod, LiveReload},
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     problem_list::{About, LoadResult, ProblemList},
@@ -20,6 +20,10 @@ use crate::{
 use anyhow::Result;
 use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
 use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Window, prelude::*};
+use std::{
+    cell::OnceCell,
+    rc::{Rc, Weak},
+};
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say. `questions` come from
@@ -37,18 +41,52 @@ pub fn connect_boxes(
     let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
 
     let listed = problems.clone();
+    // Live reload needs the boxes that tell it about freezes, so it is made last.
+    let live_reload: Rc<OnceCell<Weak<LiveReload>>> = Rc::default();
+    let told = live_reload.clone();
+    let tell_freeze = Rc::new(move |frozen_mod: FrozenMod, cx: &mut App| {
+        if let Some(live_reload) = told.get().and_then(Weak::upgrade) {
+            live_reload.note_freeze(frozen_mod, cx);
+        }
+    });
+    let tell = tell_freeze.clone();
     let data_mods = cx.new(|_| {
-        DataMods::new(move |data_mod, failing_queries, cx| {
+        DataMods::new(move |data_mod, news, cx| {
             let about = About::DataMod(data_mod.into());
-            listed.update(cx, |problems, cx| {
-                problems.set_current_problems(about, failing_queries, cx);
-            });
+            match news {
+                DataModNews::FailingQueries(failing) => listed.update(cx, |problems, cx| {
+                    problems.set_current_problems(about, failing, cx);
+                }),
+                DataModNews::NeverAnswered { version, problem } => {
+                    let frozen_mod = FrozenMod {
+                        about,
+                        version: version.to_string(),
+                        problem,
+                        while_loading: false,
+                    };
+                    tell(frozen_mod, cx);
+                }
+            }
         })
     });
 
     let core_api = core_api_for_mods(&browser, &data_mods, window.window_handle());
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {
+        if let ModEvent::Froze {
+            version,
+            problem,
+            while_loading,
+        } = news.event
+        {
+            let frozen_mod = FrozenMod {
+                about: who_it_is_about(news.place_id, news.mod_id),
+                version,
+                problem,
+                while_loading,
+            };
+            return tell_freeze(frozen_mod, cx);
+        }
         listed.update(cx, |problems, cx| list_mod_problems(problems, news, cx));
     };
     let mod_runtime =
@@ -70,7 +108,7 @@ pub fn connect_boxes(
     let told = data_mods.downgrade();
     let tell_data_mods = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
-        Key::DataModResult { .. } => {}
+        Key::DataMod(_) | Key::DataModResult { .. } => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
@@ -79,7 +117,7 @@ pub fn connect_boxes(
     when_something_changes(tell_data_mods, cx);
 
     let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
-    let live_reload = LiveReload::start(
+    let started = LiveReload::start(
         mod_finder,
         mod_runtime,
         window_layout.clone(),
@@ -88,11 +126,10 @@ pub fn connect_boxes(
         window,
         cx,
     );
+    live_reload.set(Rc::downgrade(&started)).ok();
     let window = window.window_handle();
-    cx.spawn(async move |cx| {
-        answer_questions(questions, &live_reload, &problems, window, cx).await
-    })
-    .detach();
+    cx.spawn(async move |cx| answer_questions(questions, &started, &problems, window, cx).await)
+        .detach();
     window_layout
 }
 
@@ -139,12 +176,16 @@ async fn answer_questions(
     Ok(())
 }
 
+fn who_it_is_about(place_id: Option<&str>, mod_id: &str) -> About {
+    match place_id {
+        Some(place) => About::Place(place.into()),
+        None => About::DataMod(mod_id.into()),
+    }
+}
+
 /// Puts what the mod runtime says in the list, which knows nothing about mods.
 fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context<ProblemList>) {
-    let about = match news.place_id {
-        Some(place) => About::Place(place.into()),
-        None => About::DataMod(news.mod_id.into()),
-    };
+    let about = who_it_is_about(news.place_id, news.mod_id);
     match news.event {
         ModEvent::Loaded {
             problems: reasons,
@@ -166,6 +207,8 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
             problems.set_current_problems(about, reasons, cx);
         }
         ModEvent::Failed { problem } => problems.add_problem(about, problem, cx),
+        // Live reload decides what happens next, and lists it.
+        ModEvent::Froze { .. } => {}
         ModEvent::Said { level, text } => {
             problems.add_message(format!("{} {level}: {text}", news.mod_id));
         }
@@ -1291,23 +1334,279 @@ export default { queries: { open }, actions: { open } };"#;
         assert!(!text.contains("vertical-tabs"), "{text}");
     }
 
-    #[gpui::test]
-    fn an_endless_query_does_not_stop_the_next_request(cx: &mut TestAppContext) {
-        let data_mod = r#"export default {
-  queries: { stuck() { while (true) {} } },
-  actions: { works: () => "it works" },
-};"#;
-        let render = r#"this.status = readFromDataMod("numbers", "stuck").status;"#;
-        let on_click = r#"if (this.answer) return report([this.status, this.answer]);
-            runDataModAction("numbers", "works").then((answer) => { this.answer = answer; });"#;
-        let (setup, cx) = open_with_data_mod(data_mod, render, on_click, cx);
-        let (text, _) = setup.ask_for_problems(cx);
-        assert!(text.contains("numbers: "), "{text}");
-        assert!(text.contains("was stopped"), "{text}");
-        assert!(text.contains("setup/mods/numbers/main.js:2"), "{text}");
+    /// A browser with the data mod `numbers`, and two views that follow its query
+    /// `count`. See [`click_add`] and [`read_counter`].
+    fn open_counter<'a>(
+        data_mod: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (Setup, &'a mut VisualTestContext) {
+        let (setup, cx) = open_with_data_mod(data_mod, "", "", cx);
+        setup.write_mod("user", VIEW_OF_COUNTER);
+        wait_a_second(cx);
+        setup.take_problems();
+        (setup, cx)
+    }
 
-        click_in("place first", 50., 300., cx);
-        let expected = serde_json::json!(["loading", "it works"]);
-        assert_eq!(setup.click_and_get_report(cx), expected);
+    const VIEW_OF_COUNTER: &str = r#"import { View, div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import * as core from "core/tabs";
+import { readFromDataMod, runDataModAction } from "core/data";
+export default class Counter extends View {
+  render() {
+    const { status, data } = readFromDataMod("numbers", "count");
+    (this.seen ??= []).push([status, data]);
+    return h_flex().size_full()
+      .child(div().id("add").w(50).h_full().on_click(() => {
+        runDataModAction("numbers", "add", { amount: 1 }).catch((error) => { this.error = error.message; });
+      }))
+      .child(div().id("report").w(50).h_full().on_click(() => {
+        const report = { seen: this.seen, error: this.error ?? null };
+        core.navigateTab(core.getOpenTabs()[0].id, "data:," + JSON.stringify(report));
+      }));
+  }
+}"#;
+    /// Below any message.
+    const LOW_IN_WINDOW: f32 = 700.;
+
+    /// In the first view.
+    fn click_add(cx: &mut VisualTestContext) {
+        click(point(px(25.), px(LOW_IN_WINDOW)), cx);
+    }
+
+    /// What the first view has seen each time it was drawn, and the last error.
+    fn read_counter(setup: &Setup, cx: &mut VisualTestContext) -> serde_json::Value {
+        click(point(px(75.), px(LOW_IN_WINDOW)), cx);
+        let calls = setup.web.calls(setup.web.open_tabs()[0]);
+        let report = calls.last().unwrap().strip_prefix("load data:,").unwrap();
+        serde_json::from_str(report).unwrap()
+    }
+
+    fn last_seen(setup: &Setup, cx: &mut VisualTestContext) -> serde_json::Value {
+        let report = read_counter(setup, cx);
+        report["seen"].as_array().unwrap().last().unwrap().clone()
+    }
+
+    fn write_numbers(setup: &Setup, code: &str) {
+        write_mod_of_kind(&setup.folder, "data", "numbers", code);
+    }
+
+    #[gpui::test]
+    fn saving_a_data_mod_updates_the_views_without_a_flash(cx: &mut TestAppContext) {
+        let (setup, cx) = open_counter(COUNTER, cx);
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
+        write_numbers(&setup, &COUNTER.replace("count = 0", "count = 100"));
+        wait_a_second(cx);
+        let report = read_counter(&setup, cx);
+        let seen = report["seen"].as_array().unwrap();
+        assert_eq!(seen.last().unwrap(), &serde_json::json!(["ready", 100]));
+        let loading = seen.iter().filter(|seen| seen[0] != "ready");
+        assert_eq!(loading.count(), 1, "{seen:?}");
+        assert!(setup.take_problems().is_empty());
+
+        // A broken one changes nothing, and neither does one that makes no sense.
+        for (broken, expected) in [
+            ("export default {", "numbers/main.js:1"),
+            ("missing();\nexport default {};", "numbers/main.js:1"),
+            ("export default { querys: {} };", "not \"querys\""),
+        ] {
+            write_numbers(&setup, broken);
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, 1);
+            assert!(text.contains(expected), "{text}");
+            assert!(
+                text.contains("the previous version is still running"),
+                "{text}"
+            );
+            assert!(!text.contains("numbers (data mod): nothing"), "{text}");
+            assert!(cx.debug_bounds("mod-problems").is_none());
+        }
+        setup.folder.write("setup/mods/numbers/mod.json", "{");
+        assert_eq!(setup.ask_for_problems(cx).1, 1);
+        click_add(cx);
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 101]));
+
+        write_numbers(&setup, COUNTER);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
+    }
+
+    #[gpui::test]
+    fn a_data_mod_can_come_and_go_while_the_browser_is_open(cx: &mut TestAppContext) {
+        let (setup, cx) = open_counter(COUNTER, cx);
+        let folder = setup.folder.path().join("setup/mods/numbers");
+        std::fs::remove_dir_all(&folder).unwrap();
+        wait_a_second(cx);
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["missing", null]));
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(!text.contains("numbers"), "{text}");
+
+        write_numbers(&setup, COUNTER);
+        wait_a_second(cx);
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(text.contains("numbers (data mod): "), "{text}");
+    }
+
+    #[gpui::test]
+    fn a_data_mod_that_freezes_is_started_again_once(cx: &mut TestAppContext) {
+        let froze = "numbers froze, so it was stopped.";
+        for (freezes, has_line) in [
+            ("while (true) {}", true),
+            ("return new Promise(() => {});", false),
+        ] {
+            let mut cx = cx.new_app();
+            let data_mod = format!(
+                "let count = 0;\nexport default {{\n  queries: {{ count: () => count }},\n  \
+                 actions: {{ add() {{\n    count += 1;\n    if (count === 2) {{ {freezes} }}\n  }} }},\n}};"
+            );
+            let (setup, cx) = open_counter(&data_mod, &mut cx);
+            let add = |cx: &mut VisualTestContext| {
+                click_add(cx);
+                cx.executor().advance_clock(Duration::from_secs(11));
+                cx.run_until_parked();
+            };
+            click_add(cx);
+            assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 1]));
+
+            // What it had in memory is gone, and the window shows nothing.
+            add(cx);
+            let report = read_counter(&setup, cx);
+            let seen = report["seen"].as_array().unwrap();
+            assert_eq!(seen.last().unwrap(), &serde_json::json!(["ready", 0]));
+            let error = report["error"].as_str().unwrap();
+            assert!(error.contains("Some of its changes may already"), "{error}");
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, 1);
+            assert!(
+                text.contains("numbers: it froze, so it was stopped: "),
+                "{text}"
+            );
+            assert!(
+                text.contains("It hadn't answered: the action \"add\""),
+                "{text}"
+            );
+            assert!(text.contains("It was started again."), "{text}");
+            assert_eq!(text.contains("numbers/main.js:6"), has_line, "{text}");
+            assert!(text.contains("numbers (data mod): /"), "{text}");
+            assert!(!text.contains(froze), "{text}");
+
+            // The second time, it stays stopped. The last result is still there.
+            add(cx);
+            add(cx);
+            assert_eq!(last_seen(&setup, cx), serde_json::json!(["error", 1]));
+            let (text, _) = setup.ask_for_problems(cx);
+            assert!(text.contains("It stays stopped until"), "{text}");
+            assert!(text.contains("numbers (data mod): nothing"), "{text}");
+            assert_eq!(text.matches(froze).count(), 2, "{text}");
+            assert!(cx.debug_bounds("mod-problems").is_some());
+
+            write_numbers(&setup, COUNTER);
+            setup.write_mod("user", &test_mod("", ""));
+            let (text, exit_code) = setup.ask_for_problems(cx);
+            assert_eq!(exit_code, 0, "{text}");
+            assert!(cx.debug_bounds("mod-problems").is_none());
+        }
+    }
+
+    #[gpui::test]
+    fn freezes_long_ago_do_not_count(cx: &mut TestAppContext) {
+        let data_mod = r#"export default {
+  queries: { count: () => 0 },
+  actions: { add: () => new Promise(() => {}) },
+};"#;
+        let (setup, cx) = open_counter(data_mod, cx);
+        for _ in 0..3 {
+            click_add(cx);
+            cx.executor().advance_clock(Duration::from_secs(11 * 60));
+            cx.run_until_parked();
+            let (text, _) = setup.ask_for_problems(cx);
+            assert!(text.contains("It was started again."), "{text}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_data_mod_that_freezes_while_it_loads_changes_nothing(cx: &mut TestAppContext) {
+        let (setup, cx) = open_counter(COUNTER, cx);
+        write_numbers(&setup, "while (true) {}");
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("numbers/main.js"), "{text}");
+        assert!(text.contains("was stopped"), "{text}");
+        assert!(
+            text.contains("the previous version is still running"),
+            "{text}"
+        );
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["ready", 0]));
+
+        write_numbers(
+            &setup,
+            &format!("await new Promise(() => {{}});\n{COUNTER}"),
+        );
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(
+            text.contains("numbers/main.js: it has an `await` outside a function"),
+            "{text}"
+        );
+        assert!(
+            text.contains("the previous version is still running"),
+            "{text}"
+        );
+    }
+
+    #[gpui::test]
+    fn a_frozen_query_freezes_the_window_only_twice(cx: &mut TestAppContext) {
+        let data_mod = r#"export default {
+  queries: { count() { while (true) {} } },
+};"#;
+        let (setup, cx) = open_counter(data_mod, cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("It stays stopped until"), "{text}");
+        assert!(text.contains("setup/mods/numbers/main.js:2"), "{text}");
+        assert!(
+            text.contains("It hadn't answered: the query \"count\""),
+            "{text}"
+        );
+        // This would take another 5 seconds if it still ran.
+        let started = std::time::Instant::now();
+        cx.simulate_keystrokes("cmd-t");
+        assert_eq!(last_seen(&setup, cx), serde_json::json!(["error", null]));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[gpui::test]
+    fn a_view_that_freezes_is_started_again_once(cx: &mut TestAppContext) {
+        let code = test_mod(
+            "",
+            r#"if (core.getOpenTabs().length > 1) while (true) {}
+               core.openTab("https://example.com/");"#,
+        );
+        let (setup, cx) = open(Some(&code), cx);
+        click_panel(100., cx);
+        click_panel(100., cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1);
+        assert!(
+            text.contains("vertical-tabs: it froze, so it was stopped: "),
+            "{text}"
+        );
+        assert!(text.contains("main.js:8"), "{text}");
+        assert!(text.contains("It was started again."), "{text}");
+        assert!(cx.debug_bounds("mod-problems").is_none());
+        assert!(cx.debug_bounds("mod-contents").is_some());
+
+        click_panel(100., cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("It stays stopped until"), "{text}");
+        assert!(cx.debug_bounds("mod-problems").is_some());
+        assert!(cx.debug_bounds("mod-contents").is_none());
+        // The browser still works.
+        cx.simulate_keystrokes("cmd-t");
+        assert_eq!(setup.web.open_tabs().len(), 3);
+
+        setup.write_mod("vertical-tabs", &test_mod("", ""));
+        wait_a_second(cx);
+        assert!(cx.debug_bounds("mod-problems").is_none());
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
     }
 }
