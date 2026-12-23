@@ -140,9 +140,8 @@ function renderStartOfTabRow(row, change) {
     .child(div().id(`back-to-pinned-page-${row.id}`).flex_none().rounded(4)
       .hover((icon) => icon.bg(theme.accent))
       .tooltip("Back to Pinned URL")
-      // Not a click on the row as well.
-      .on_mouse_down("left", (event, cx) => cx.stop_propagation())
       .on_click((event, cx) => {
+        // Not a click on the row as well.
         cx.stop_propagation();
         change(cx, () => runAction("tab-organizer.goBackToPinnedPage", { id: row.id }));
       })

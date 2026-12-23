@@ -166,6 +166,7 @@ export default class VerticalTabs extends View {
   /** Pinned ones above it, others below. Dropping on it pins at the end. */
   renderLineBetweenPinnedAndOthers(pinned) {
     const lastPinned = pinned.filter((item) => item.type === "folder" || item.folder === null).at(-1);
+    /** @type {{ id: string, part: "before" | "after" | "inside" }} */
     const target = lastPinned ? { id: lastPinned.id, part: "after" } : { id: PLACE_FOR_FIRST_PINNED_TAB, part: "inside" };
     return div().id("line-between-pinned-and-others").flex_none().py(8)
       .on_mouse_move((event, cx) => this.aim(target, cx))
