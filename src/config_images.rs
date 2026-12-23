@@ -276,7 +276,10 @@ fn prepare_to_draw(mut picture: RgbaImage) -> Arc<RenderImage> {
 mod tests {
     use super::*;
     use crate::{reactivity::when_something_changes, temporary_folder::TemporaryFolder};
-    use gpui::TestAppContext;
+    use gpui::{
+        HeadlessAppContext, IntoElement, Render, TestAppContext, Window, div, img, prelude::*,
+        white,
+    };
     use std::{cell::Cell, rc::Rc};
 
     const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);
@@ -425,5 +428,63 @@ mod tests {
             look_up("a.png", Some(width as f32), None, cx).unwrap();
         }
         images.read_with(cx, |images, _| assert_eq!(images.drawn.len(), 10));
+    }
+
+    /// What `Image` draws, at the places that a mod may give it.
+    struct Pictures;
+
+    impl Render for Pictures {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mut show = |name: &str, width| {
+                let wanted = WantedSize {
+                    width: Some(width),
+                    height: None,
+                };
+                let found = look_up_image(name, wanted, window.scale_factor(), cx).unwrap();
+                let picture = img(found.picture).flex_none();
+                picture.w(found.size.width).h(found.size.height)
+            };
+            let pictures = [show("squares.png", px(32.)), show("logo.svg", px(40.))];
+            div()
+                .size_full()
+                .bg(white())
+                .flex()
+                .gap_4()
+                .children(pictures)
+        }
+    }
+
+    /// Looks at real pixels. GPUI by itself blurs what is larger than its file.
+    #[test]
+    fn images_are_sharp_on_the_screen() {
+        let folder = TemporaryFolder::new();
+        let squares = |x, y| if (x + y) % 2 == 0 { RED } else { BLUE };
+        save(&folder, "squares.png", &RgbaImage::from_fn(8, 8, squares));
+        folder.write("images/logo.svg", SVG);
+        let text_system = Arc::new(gpui::NoopTextSystem::new());
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), || {
+            gpui_platform::current_headless_renderer()
+        });
+        cx.update(|cx| {
+            let images = ConfigImages::start(cx);
+            let folder = folder.path().join("images");
+            images.update(cx, |images, cx| images.read_folder(folder, cx));
+        });
+        let window = cx
+            .open_window(size(px(100.), px(50.)), |_, cx| cx.new(|_| Pictures))
+            .unwrap();
+        cx.run_until_parked();
+        let screen = cx.capture_screenshot(window.into()).unwrap();
+        let scale = screen.width() / 100;
+        let count = |color| screen.pixels().filter(|pixel| **pixel == color).count() as u32;
+        let (half_of_squares, logo) = (32 * 32 / 2, 40 * 20);
+        assert_eq!(count(BLUE), half_of_squares * scale * scale);
+        assert_eq!(count(RED), (half_of_squares + logo) * scale * scale);
+        // Anything else would be a blurred edge.
+        let others = screen.pixels().filter(|pixel| {
+            let white = Rgba([255; 4]);
+            ![RED, BLUE, white].contains(pixel)
+        });
+        assert_eq!(others.count(), 0);
     }
 }
