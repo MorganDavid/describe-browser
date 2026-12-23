@@ -23,7 +23,8 @@ Not built yet: `props`, splitting the page area, and replacing the shortcuts or 
 2. If `mods/vertical-tabs/` isn't in it, copy the shipped one there: `mods/vertical-tabs/` in this repository, or `Contents/Resources/mods/` inside the app. Edit the copy. It is used instead of the shipped one.
 3. Edit `main.js`.
 4. [Run `check`](#check-every-change), and fix what it reports until it exits with 0.
-5. Tell the user what changed, and that you haven't seen it. Don't restart the browser, open a second one, take screenshots or write Rust tests unless they ask.
+5. If you changed how something looks, [take a picture](#look-at-the-window) and look at it.
+6. Tell the user what changed, and what you haven't tried, such as clicks. Don't restart the browser, open a second one, capture the screen or write Rust tests unless they ask.
 
 You don't need the browser's Rust source to write a mod. If this guide and `types/core.d.ts` don't answer a question, say which one.
 
@@ -52,6 +53,18 @@ It checks the types in all your mods, then loads what you saved and asks the bro
 - Misspelled theme colours aren't found, because `cx` has no type.
 - `"$browser" errors` is the same without the types.
 - If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps` isn't allowed, ask them for the path to the app.
+
+## Look at the window
+
+```sh
+"$browser" shot <file.png> --config <setup folder>
+```
+
+This saves a picture of the window and prints its path. It loads what you saved first. Save it in a temporary folder, not in the setup folder.
+
+- It works while the window is covered, and needs no permission to record the screen.
+- The page's area is always blank. That isn't a mistake.
+- It says so if this build of the browser can't do it. Then tell the user that you haven't seen the change.
 
 ## Choose the file to change
 
