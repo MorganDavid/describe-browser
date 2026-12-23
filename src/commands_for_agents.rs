@@ -7,14 +7,14 @@ mod type_checker;
 
 pub use local_socket::{Answer, Question, Request, listen_for_questions};
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
 };
 use type_checker::{TypeCheck, check_types};
 
-const USAGE: &str = "usage: change-browse [errors | check] [--config <folder>]";
+const USAGE: &str = "usage: change-browse [errors | check | shot [file.png]] [--config <folder>]";
 
 /// Nothing is wrong.
 pub const ALL_IS_WELL: u8 = 0;
@@ -37,6 +37,8 @@ pub enum Command {
     Errors,
     /// Checks the types in your mods too.
     Check,
+    /// Saves a picture of the window in this file, or else a temporary one.
+    Shot(Option<PathBuf>),
 }
 
 pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Arguments> {
@@ -56,12 +58,21 @@ pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Re
         [] => None,
         [word] if word == "errors" => Some(Command::Errors),
         [word] if word == "check" => Some(Command::Check),
+        [word] if word == "shot" => Some(Command::Shot(None)),
+        [word, file] if word == "shot" && is_png(Path::new(file)) => {
+            Some(Command::Shot(Some(file.into())))
+        }
         _ => bail!(USAGE),
     };
     Ok(Arguments {
         command,
         setup_folder,
     })
+}
+
+fn is_png(file: &Path) -> bool {
+    let extension = file.extension();
+    extension.is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
 }
 
 /// Runs a command, prints its answer and returns the exit code. TypeScript is
@@ -85,7 +96,31 @@ pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Pa
             println!("{text}");
             exit_code
         }
+        Command::Shot(file) => {
+            let answer = local_socket::ask(setup_folder, &Request::Picture);
+            match answer.and_then(|answer| save_picture(answer, file)) {
+                Ok(file) => {
+                    println!("{}", file.display());
+                    ALL_IS_WELL
+                }
+                Err(error) => {
+                    eprintln!("{error:#}");
+                    COULD_NOT_TELL
+                }
+            }
+        }
     }
+}
+
+/// This half saves it, not the browser. Otherwise an agent in a sandbox could
+/// have the browser write anywhere.
+fn save_picture(answer: Answer, file: Option<PathBuf>) -> Result<PathBuf> {
+    ensure!(!answer.picture.is_empty(), answer.text);
+    let file = file.unwrap_or_else(|| std::env::temp_dir().join("change-browse.png"));
+    let file = std::path::absolute(file)?;
+    std::fs::write(&file, answer.picture)
+        .with_context(|| format!("could not write {}", file.display()))?;
+    Ok(file)
 }
 
 /// If either half was skipped, nobody knows whether all is well.
@@ -126,12 +161,22 @@ mod tests {
             assert_eq!(arguments.setup_folder, Some("a/b".into()));
         }
         assert_eq!(understand("check").unwrap().command, Some(Command::Check));
+        for (line, file) in [("shot", None), ("shot a.png", Some("a.png".into()))] {
+            let command = understand(line).unwrap().command;
+            assert_eq!(command, Some(Command::Shot(file)));
+        }
         let nothing = Arguments {
             command: None,
             setup_folder: None,
         };
         assert_eq!(understand("").unwrap(), nothing);
-        for wrong in ["error", "errors now", "--config", "--config a --config b"] {
+        for wrong in [
+            "error",
+            "errors now",
+            "shot a.txt",
+            "--config",
+            "--config a --config b",
+        ] {
             assert!(understand(wrong).is_err(), "{wrong}");
         }
     }
@@ -140,7 +185,11 @@ mod tests {
     fn a_check_that_was_skipped_never_looks_like_success() {
         let answer = |exit_code| {
             let text = "the answer".into();
-            Ok(Answer { text, exit_code })
+            Ok(Answer {
+                text,
+                exit_code,
+                picture: Vec::new(),
+            })
         };
         let no_mistakes = || TypeCheck::Mistakes(Vec::new());
         let mistake = || TypeCheck::Mistakes(vec!["a mistake".into()]);
