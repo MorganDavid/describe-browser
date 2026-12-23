@@ -21,6 +21,9 @@ pub(super) struct FeelOfPanelsAtEdges {
     pub wait_before_sliding_out: Duration,
     pub duration_of_sliding_in: Duration,
     pub duration_of_sliding_out: Duration,
+    /// How much of those can pass from one frame to the next. Drawing a panel for the first
+    /// time takes longer, and the slide would jump over that time.
+    pub longest_step_of_slide: Duration,
     /// How often the position is asked for while the mouse is outside and a panel is there.
     pub time_between_looks_at_mouse_outside_window: Duration,
     pub size_of_shadow: Pixels,
@@ -38,6 +41,7 @@ impl Default for FeelOfPanelsAtEdges {
             wait_before_sliding_out: Duration::from_millis(300),
             duration_of_sliding_in: Duration::from_millis(200),
             duration_of_sliding_out: Duration::from_millis(160),
+            longest_step_of_slide: Duration::from_millis(17),
             time_between_looks_at_mouse_outside_window: Duration::from_millis(33),
             size_of_shadow: px(24.),
             darkness_of_shadow: 0.25,

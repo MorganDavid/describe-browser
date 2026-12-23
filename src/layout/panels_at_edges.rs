@@ -1,7 +1,9 @@
-//! Slides panels in and out at the edges of the window. A hidden one comes in over the pages
-//! while the mouse is at its edge, which is called peeking: nothing else moves for that. A
-//! docked one that is shown or hidden takes its space bit by bit. When the mouse counts as at
-//! an edge is decided in `mouse_at_edges`.
+//! Slides panels in and out at the edges of the window, over the pages. A hidden one comes in
+//! while the mouse is at its edge, which is called peeking: nothing else moves for that. When
+//! the mouse counts as at an edge is decided in `mouse_at_edges`.
+//!
+//! One that an action shows or hides slides too, where it is docked. Pages are slow to get
+//! another size, so they get it only once: after the panel came in, or before it goes.
 
 use super::{
     WindowLayout,
@@ -11,6 +13,8 @@ use super::{
         WhatIsKnownAboutTheMouse, WhatToDoWithPanelAtEdge,
     },
     place_along,
+    place_over_pages::{AreaInWindow, PlacedOverArea},
+    room_for_window_buttons::{Room, make_room, make_room_while_peeking},
     where_mouse_is::ask_where_mouse_is,
 };
 use gpui::{
@@ -30,13 +34,11 @@ pub(super) struct PanelsAtEdges {
     mouse: MouseAsLastSeen,
     /// For each panel that can peek now.
     watchers: HashMap<EntryIndex, WatcherOfMouseAtEdges>,
-    /// At most one for each edge.
-    peeking: Vec<PeekingPanel>,
+    /// Each panel once. Of those that peek, at most one for each edge.
+    over_pages: Vec<PanelOverPages>,
     /// The peeking panel in which a button was pressed that is still held.
     pressed_in: Option<EntryIndex>,
     next_look: Option<Task<()>>,
-    /// One at a time. The next one ends it.
-    docked_slide: Option<SlideOfDockedPanel>,
 }
 
 #[derive(Default)]
@@ -48,34 +50,43 @@ struct MouseAsLastSeen {
     is_app_in_front: bool,
 }
 
-/// A hidden panel that is drawn over the pages at its edge.
-struct PeekingPanel {
+/// A panel that is drawn over the pages, and is hidden in the layout meanwhile.
+struct PanelOverPages {
     entry: EntryIndex,
     edge: EdgeOfWindow,
     slide: Slide,
+    /// Where it is docked, if it slides there. One that peeks gets the whole edge.
+    docked_place: Option<DockedPlace>,
+    /// Whether an action showed it, so that it is docked as soon as all of it is there.
+    is_docked_when_in: bool,
     /// Of everything in it.
     focus: FocusHandle,
     /// Whether the page should have the keyboard instead, because the panel is going.
     gives_keyboard_back: bool,
-    _when_keyboard_moves: [Subscription; 2],
+    /// Only while it peeks.
+    _when_keyboard_moves: Option<[Subscription; 2]>,
 }
 
-/// A panel in a row or column that was just shown or hidden.
-struct SlideOfDockedPanel {
-    /// The outermost entry that comes or goes with it, then what is in that, and the panel
-    /// itself last.
-    entries: Vec<EntryIndex>,
-    /// Of the first of those, when it isn't sliding.
-    full_length: Pixels,
-    goes_to_start: bool,
-    slide: Slide,
+impl PanelOverPages {
+    fn is_peeking(&self) -> bool {
+        self.slide.comes_in && !self.is_docked_when_in
+    }
+}
+
+struct DockedPlace {
+    /// The row or column that it is in, and its area.
+    row_or_column: EntryIndex,
+    area: AreaInWindow,
+    /// For the buttons of the window.
+    room: Option<Room>,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Slide {
-    started: Instant,
+    last_frame: Instant,
+    elapsed: Duration,
     duration: Duration,
-    /// How much of the panel was on screen then, from 0 to 1.
+    /// How much of the panel was on screen at first, from 0 to 1.
     from: f32,
     comes_in: bool,
 }
@@ -88,7 +99,8 @@ impl Slide {
             false => (feel.duration_of_sliding_out, from),
         };
         Self {
-            started: cx.background_executor().now(),
+            last_frame: cx.background_executor().now(),
+            elapsed: Duration::ZERO,
             duration: match cx.reduce_motion() {
                 true => Duration::ZERO,
                 false => duration.mul_f32(way.clamp(0., 1.)),
@@ -98,32 +110,29 @@ impl Slide {
         }
     }
 
-    fn is_over(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.started) >= self.duration
+    fn go_on(&mut self, now: Instant, feel: &FeelOfPanelsAtEdges) {
+        let step = now.saturating_duration_since(self.last_frame);
+        self.elapsed += step.min(feel.longest_step_of_slide);
+        self.last_frame = now;
+    }
+
+    fn is_over(&self) -> bool {
+        self.elapsed >= self.duration
     }
 
     /// How much of the panel is on screen. It comes in ever slower, and goes ever faster.
-    fn share_on_screen(&self, now: Instant) -> f32 {
+    fn share_on_screen(&self) -> f32 {
         let to = if self.comes_in { 1. } else { 0. };
-        if self.is_over(now) {
+        if self.is_over() {
             return to;
         }
-        let elapsed = now.saturating_duration_since(self.started);
-        let time = elapsed.as_secs_f32() / self.duration.as_secs_f32();
+        let time = self.elapsed.as_secs_f32() / self.duration.as_secs_f32();
         let way = match self.comes_in {
             true => 1. - (1. - time).powi(3),
             false => time.powi(2),
         };
         self.from + (to - self.from) * way
     }
-}
-
-/// What a docked panel that is sliding does to the row or column that it is in.
-pub(super) struct PartOfSlidingPanel {
-    pub length_now: Pixels,
-    pub full_length: Pixels,
-    /// Whether it goes to the left or up, and not to the right or down.
-    pub goes_to_start: bool,
 }
 
 impl WindowLayout {
@@ -135,22 +144,32 @@ impl WindowLayout {
         cx.observe_window_activation(window, look).detach();
     }
 
-    /// Forgets everything but the mouse. What was peeking is hidden.
+    /// Forgets everything but the mouse. What was over the pages is hidden.
     pub(super) fn forget_panels_at_edges(&mut self) {
         let at_edges = &mut self.at_edges;
         at_edges.watchers.clear();
-        at_edges.peeking.clear();
+        at_edges.over_pages.clear();
         at_edges.pressed_in = None;
         at_edges.next_look = None;
-        at_edges.docked_slide = None;
     }
 
-    pub(super) fn is_any_panel_peeking(&self) -> bool {
-        !self.at_edges.peeking.is_empty()
+    pub(super) fn is_any_panel_over_pages(&self) -> bool {
+        !self.at_edges.over_pages.is_empty()
     }
 
-    pub(super) fn peeking_entries(&self) -> impl Iterator<Item = EntryIndex> {
-        self.at_edges.peeking.iter().map(|peeking| peeking.entry)
+    /// Those that aren't going.
+    pub(super) fn panels_that_came_over_pages(&self) -> impl Iterator<Item = EntryIndex> {
+        let panels = self.at_edges.over_pages.iter();
+        let came = panels.filter(|panel| panel.slide.comes_in);
+        came.map(|panel| panel.entry)
+    }
+
+    /// Also while it still slides there.
+    pub(super) fn is_docked_or_will_be(&self, panel: EntryIndex) -> bool {
+        self.tree.is_docked_on_screen(panel)
+            || self
+                .find_over_pages(panel)
+                .is_some_and(|place| self.at_edges.over_pages[place].is_docked_when_in)
     }
 
     /// Shows a docked panel. One that is peeking stays where it is, and is docked there.
@@ -158,111 +177,96 @@ impl WindowLayout {
         if self.tree.is_docked_on_screen(panel) {
             return;
         }
-        let now = cx.background_executor().now();
-        let mut from = self.share_of_docked_slide(panel, now).unwrap_or(0.);
-        if let Some(place) = self.find_peeking(panel) {
-            let peeking = self.at_edges.peeking.remove(place);
-            from = peeking.slide.share_on_screen(now);
-        }
         self.at_edges.watchers.remove(&panel);
-        self.end_slide_of_docked_panel();
-        let entries = self.tree.find_what_goes_with(panel);
-        self.tree.show_panel(panel);
-        self.start_docked_slide(panel, entries, from, true, cx);
+        if let Some(place) = self.find_over_pages(panel) {
+            let share = self.at_edges.over_pages[place].slide.share_on_screen();
+            let slide = Slide::start(share, true, &self.at_edges.feel, cx);
+            let over_pages = &mut self.at_edges.over_pages[place];
+            over_pages.slide = slide;
+            over_pages.is_docked_when_in = true;
+            over_pages.gives_keyboard_back = false;
+        } else {
+            let room = self.tree.ask_with_panel_shown(panel, make_room);
+            let room = room.get(&panel).copied();
+            let slide = Slide::start(0., true, &self.at_edges.feel, cx);
+            match self.prepare_docked_slide(panel, room, slide, cx) {
+                Some(over_pages) => self.at_edges.over_pages.push(PanelOverPages {
+                    is_docked_when_in: true,
+                    ..over_pages
+                }),
+                None => self.tree.show_panel(panel),
+            }
+        }
+        self.dock_what_came_in();
     }
 
     /// Hides a panel, docked or peeking. Until the mouse has been elsewhere, it doesn't peek.
     pub(super) fn slide_panel_out(&mut self, panel: EntryIndex, cx: &mut Context<Self>) {
-        if self.find_peeking(panel).is_some() {
-            self.slide_peeking_panel_out(panel, cx);
-            self.note_that_someone_hid(panel, cx);
-            return;
-        }
-        if !self.tree.is_docked_on_screen(panel) {
+        if self.tree.is_docked_on_screen(panel) {
+            let room = self.rooms.get(&panel).copied();
+            self.tree.hide_panel(panel);
+            let slide = Slide::start(1., false, &self.at_edges.feel, cx);
+            if let Some(over_pages) = self.prepare_docked_slide(panel, room, slide, cx) {
+                self.at_edges.over_pages.push(over_pages);
+            }
+        } else {
             // It may be in something hidden.
             self.tree.hide_panel(panel);
-            return;
+            self.slide_out_over_pages(panel, cx);
         }
-        let now = cx.background_executor().now();
-        let from = self.share_of_docked_slide(panel, now).unwrap_or(1.);
-        self.end_slide_of_docked_panel();
-        self.tree.hide_panel(panel);
-        let entries = self.tree.find_what_goes_with(panel);
-        self.start_docked_slide(panel, entries, from, false, cx);
         self.note_that_someone_hid(panel, cx);
     }
 
-    fn share_of_docked_slide(&self, panel: EntryIndex, now: Instant) -> Option<f32> {
-        let sliding = self.at_edges.docked_slide.as_ref()?;
-        (sliding.entries.last() == Some(&panel)).then(|| sliding.slide.share_on_screen(now))
-    }
-
-    /// Does nothing for a panel that touches no edge, so that it is there or gone at once.
-    fn start_docked_slide(
-        &mut self,
-        panel: EntryIndex,
-        entries: Vec<EntryIndex>,
-        from: f32,
-        comes_in: bool,
-        cx: &App,
-    ) {
-        let slide = Slide::start(from, comes_in, &self.at_edges.feel, cx);
-        let Some(&outermost) = entries.first() else {
-            return;
-        };
-        let drawn_length = self.drawn_lengths.borrow().get(&outermost).copied();
-        let full_length = drawn_length.or(self.tree.entries[outermost].size);
-        if slide.duration.is_zero() || self.tree.find_edge_that_a_panel_touches(panel).is_none() {
-            return;
-        }
-        if let Some(full_length) = full_length {
-            self.at_edges.docked_slide = Some(SlideOfDockedPanel {
-                entries,
-                full_length,
-                goes_to_start: self.tree.is_first_on_screen(outermost),
-                slide,
-            });
-            self.follow_docked_slide(cx.background_executor().now());
-        }
-    }
-
-    /// Everything is then where it stays.
-    pub(super) fn end_slide_of_docked_panel(&mut self) {
-        let Some(sliding) = self.at_edges.docked_slide.take() else {
-            return;
-        };
-        for entry in sliding.entries {
-            let entry = &mut self.tree.entries[entry];
-            entry.is_sliding_out = false;
-            entry.length_while_sliding = None;
-        }
-    }
-
-    fn follow_docked_slide(&mut self, now: Instant) {
-        let Some(sliding) = &self.at_edges.docked_slide else {
-            return;
-        };
-        if sliding.slide.is_over(now) {
-            return self.end_slide_of_docked_panel();
-        }
-        for &entry in &sliding.entries {
-            self.tree.entries[entry].is_sliding_out = !sliding.slide.comes_in;
-        }
-        let length_now = sliding.full_length * sliding.slide.share_on_screen(now);
-        self.tree.entries[sliding.entries[0]].length_while_sliding = Some(length_now);
-    }
-
-    pub(super) fn find_part_of_sliding_panel(
+    /// For a panel that is hidden in the layout. `None` if it has to be there or gone at once,
+    /// such as one that touches no edge.
+    fn prepare_docked_slide(
         &self,
-        entry: EntryIndex,
-    ) -> Option<PartOfSlidingPanel> {
-        let length_now = self.tree.entries[entry].length_while_sliding?;
-        let sliding = self.at_edges.docked_slide.as_ref()?;
-        Some(PartOfSlidingPanel {
-            length_now,
-            full_length: sliding.full_length,
-            goes_to_start: sliding.goes_to_start,
+        panel: EntryIndex,
+        room: Option<Room>,
+        slide: Slide,
+        cx: &mut Context<Self>,
+    ) -> Option<PanelOverPages> {
+        let edge = self.tree.find_edge_that_a_panel_touches(panel)?;
+        let (row_or_column, entry_in_it) = self.tree.find_place_of_hidden_panel(panel)?;
+        let goes_along_it = self.tree.entries[row_or_column].shows.axis() == Some(edge.axis());
+        let has_a_length = self.tree.entries[entry_in_it].size.is_some()
+            || self.drawn_lengths.borrow().contains_key(&entry_in_it);
+        (goes_along_it && has_a_length && !slide.is_over()).then(|| PanelOverPages {
+            entry: panel,
+            edge,
+            slide,
+            docked_place: Some(DockedPlace {
+                row_or_column,
+                area: AreaInWindow::default(),
+                room,
+            }),
+            is_docked_when_in: false,
+            focus: cx.focus_handle(),
+            gives_keyboard_back: !slide.comes_in,
+            _when_keyboard_moves: None,
         })
+    }
+
+    /// Docks them where they are, also if a part is still missing.
+    pub(super) fn dock_what_still_slides_in(&mut self) {
+        let tree = &mut self.tree;
+        self.at_edges.over_pages.retain(|panel| {
+            if panel.is_docked_when_in {
+                tree.show_panel(panel.entry);
+            }
+            !panel.is_docked_when_in
+        });
+    }
+
+    fn dock_what_came_in(&mut self) {
+        let tree = &mut self.tree;
+        self.at_edges.over_pages.retain(|panel| {
+            let is_docked_now = panel.is_docked_when_in && panel.slide.is_over();
+            if is_docked_now {
+                tree.show_panel(panel.entry);
+            }
+            !is_docked_now
+        });
     }
 
     /// Moves everything that slides to where it is now, and asks for another frame if
@@ -270,22 +274,46 @@ impl WindowLayout {
     pub(super) fn follow_slides(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.at_edges.mouse.size_of_window = window.viewport_size();
         let now = cx.background_executor().now();
-        self.follow_docked_slide(now);
-        let peeking = &mut self.at_edges.peeking;
-        peeking.retain(|peeking| peeking.slide.comes_in || !peeking.slide.is_over(now));
-        let still_moves = self.at_edges.docked_slide.is_some()
-            || peeking.iter().any(|peeking| !peeking.slide.is_over(now));
-        if still_moves {
+        for panel in &mut self.at_edges.over_pages {
+            panel.slide.go_on(now, &self.at_edges.feel);
+            if let Some(place) = &panel.docked_place {
+                // Noted again when that is drawn.
+                place.area.set(None);
+            }
+        }
+        self.dock_what_came_in();
+        let over_pages = &mut self.at_edges.over_pages;
+        over_pages.retain(|panel| panel.slide.comes_in || !panel.slide.is_over());
+        if over_pages.iter().any(|panel| !panel.slide.is_over()) {
             window.request_animation_frame();
         }
-        if peeking.iter().any(|peeking| peeking.gives_keyboard_back) {
+        if over_pages.iter().any(|panel| panel.gives_keyboard_back) {
             cx.defer_in(window, Self::give_keyboard_back);
         }
     }
 
+    /// For a row or column: notes where it is, if a panel slides to or from its place there.
+    pub(super) fn render_area_to_slide_in(&self, children: &[EntryIndex]) -> Option<Div> {
+        let mut over_pages = self.at_edges.over_pages.iter();
+        let places = over_pages
+            .by_ref()
+            .filter_map(|panel| panel.docked_place.as_ref());
+        let areas: Vec<_> = places
+            .filter(|place| self.tree.entries[place.row_or_column].shows.children() == children)
+            .map(|place| place.area.clone())
+            .collect();
+        let note = canvas(
+            move |bounds, _, _| areas.iter().for_each(|area| area.set(Some(bounds))),
+            |_, _, _, _| {},
+        );
+        let note = note.size_full();
+        self.is_any_panel_over_pages()
+            .then(|| div().absolute().top_0().left_0().size_full().child(note))
+    }
+
     fn give_keyboard_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut has_it = false;
-        for peeking in &mut self.at_edges.peeking {
+        for peeking in &mut self.at_edges.over_pages {
             if std::mem::take(&mut peeking.gives_keyboard_back) {
                 has_it |= peeking.focus.contains_focused(window, cx);
             }
@@ -295,8 +323,9 @@ impl WindowLayout {
         }
     }
 
-    fn find_peeking(&self, entry: EntryIndex) -> Option<usize> {
-        self.peeking_entries().position(|peeking| peeking == entry)
+    fn find_over_pages(&self, entry: EntryIndex) -> Option<usize> {
+        let mut over_pages = self.at_edges.over_pages.iter();
+        over_pages.position(|panel| panel.entry == entry)
     }
 
     /// How far a panel reaches into the window when it peeks: as when it was last docked, or
@@ -360,9 +389,14 @@ impl WindowLayout {
     /// Does what the rules say now, for every panel that can peek or does.
     fn look_at_mouse(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut panels = self.tree.find_hidden_panels_that_show_at_edges();
-        for peeking in &self.at_edges.peeking {
-            if !panels.iter().any(|(panel, _)| *panel == peeking.entry) {
-                panels.push((peeking.entry, peeking.edge));
+        for over_pages in &self.at_edges.over_pages {
+            // What an action shows comes whatever the mouse does.
+            if over_pages.is_docked_when_in {
+                panels.retain(|(panel, _)| *panel != over_pages.entry);
+            } else if over_pages.is_peeking()
+                && !panels.iter().any(|(panel, _)| *panel == over_pages.entry)
+            {
+                panels.push((over_pages.entry, over_pages.edge));
             }
         }
         let watchers = &mut self.at_edges.watchers;
@@ -381,8 +415,8 @@ impl WindowLayout {
             next_look = Some(next_look.map_or(time, |earlier| earlier.min(time)));
         };
         for (panel, edge) in panels {
-            let peeking = self.find_peeking(panel);
-            let peeking = peeking.map(|place| &self.at_edges.peeking[place]);
+            let peeking = self.find_over_pages(panel);
+            let peeking = peeking.map(|place| &self.at_edges.over_pages[place]);
             let edge = peeking.map_or(edge, |peeking| peeking.edge);
             let length = self.find_length_at_edge(panel, edge);
             let at_edge = PanelAtEdge {
@@ -392,7 +426,7 @@ impl WindowLayout {
                     None => StateOfPanelAtEdge::Hidden,
                     Some(peeking) if peeking.slide.comes_in => StateOfPanelAtEdge::Open,
                     Some(peeking) => StateOfPanelAtEdge::SlidingOut {
-                        length_now: length * peeking.slide.share_on_screen(now),
+                        length_now: length * peeking.slide.share_on_screen(),
                     },
                 },
                 is_kept_open: self.at_edges.pressed_in == Some(panel)
@@ -402,7 +436,7 @@ impl WindowLayout {
                 must_wait: has_something_else_to_do
                     || self
                         .at_edges
-                        .peeking
+                        .over_pages
                         .iter()
                         .any(|other| other.edge == edge && other.entry != panel),
             };
@@ -413,14 +447,14 @@ impl WindowLayout {
             }
             match decision {
                 WhatToDoWithPanelAtEdge::SlideIn => {
-                    self.slide_peeking_panel_in(panel, edge, window, cx);
+                    self.let_panel_peek(panel, edge, window, cx);
                 }
-                WhatToDoWithPanelAtEdge::SlideOut => self.slide_peeking_panel_out(panel, cx),
+                WhatToDoWithPanelAtEdge::SlideOut => self.slide_out_over_pages(panel, cx),
                 WhatToDoWithPanelAtEdge::Nothing => {}
             }
         }
         let must_follow_mouse = !mouse.is_inside_window && mouse.is_app_in_front;
-        if must_follow_mouse && self.is_any_panel_peeking() {
+        if must_follow_mouse && self.is_any_panel_over_pages() {
             look_by(
                 now + self
                     .at_edges
@@ -441,63 +475,60 @@ impl WindowLayout {
         });
     }
 
-    fn slide_peeking_panel_in(
+    fn let_panel_peek(
         &mut self,
         panel: EntryIndex,
         edge: EdgeOfWindow,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let now = cx.background_executor().now();
-        if let Some(place) = self.find_peeking(panel) {
-            let from = self.at_edges.peeking[place].slide.share_on_screen(now);
-            let slide = Slide::start(from, true, &self.at_edges.feel, cx);
-            let peeking = &mut self.at_edges.peeking[place];
-            peeking.slide = slide;
-            peeking.gives_keyboard_back = false;
-        } else {
-            // It can't be drawn in two places.
-            let from = self.share_of_docked_slide(panel, now).unwrap_or(0.);
-            self.end_slide_of_docked_panel();
-            let focus = cx.focus_handle();
-            // So that it goes when the keyboard does, also while the mouse is still.
-            let when_keyboard_moves = [
-                cx.on_focus_in(&focus, window, Self::look_at_mouse),
-                cx.on_focus_out(&focus, window, |this, _, window, cx| {
-                    this.look_at_mouse(window, cx);
-                }),
-            ];
-            self.at_edges.peeking.push(PeekingPanel {
-                entry: panel,
-                edge,
-                slide: Slide::start(from, true, &self.at_edges.feel, cx),
-                focus,
-                gives_keyboard_back: false,
-                _when_keyboard_moves: when_keyboard_moves,
-            });
-        }
+        let mut over_pages = self.at_edges.over_pages.iter();
+        // It may still be going.
+        let place = over_pages.position(|other| other.entry == panel);
+        let before = place.map(|place| self.at_edges.over_pages.remove(place));
+        let share = before.as_ref().map(|panel| panel.slide.share_on_screen());
+        let focus = before.map_or_else(|| cx.focus_handle(), |panel| panel.focus);
+        // So that it goes when the keyboard does, also while the mouse is still.
+        let when_keyboard_moves = [
+            cx.on_focus_in(&focus, window, Self::look_at_mouse),
+            cx.on_focus_out(&focus, window, |this, _, window, cx| {
+                this.look_at_mouse(window, cx);
+            }),
+        ];
+        self.at_edges.over_pages.push(PanelOverPages {
+            entry: panel,
+            edge,
+            slide: Slide::start(share.unwrap_or(0.), true, &self.at_edges.feel, cx),
+            docked_place: None,
+            is_docked_when_in: false,
+            focus,
+            gives_keyboard_back: false,
+            _when_keyboard_moves: Some(when_keyboard_moves),
+        });
         cx.notify();
     }
 
-    fn slide_peeking_panel_out(&mut self, panel: EntryIndex, cx: &mut Context<Self>) {
-        let now = cx.background_executor().now();
-        let Some(place) = self.find_peeking(panel) else {
+    fn slide_out_over_pages(&mut self, panel: EntryIndex, cx: &mut Context<Self>) {
+        let Some(place) = self.find_over_pages(panel) else {
             return;
         };
-        let slide = self.at_edges.peeking[place].slide;
+        let slide = self.at_edges.over_pages[place].slide;
         if !slide.comes_in {
             return;
         }
-        let slide = Slide::start(slide.share_on_screen(now), false, &self.at_edges.feel, cx);
-        let peeking = &mut self.at_edges.peeking[place];
-        peeking.slide = slide;
-        peeking.gives_keyboard_back = true;
+        let slide = Slide::start(slide.share_on_screen(), false, &self.at_edges.feel, cx);
+        let over_pages = &mut self.at_edges.over_pages[place];
+        over_pages.slide = slide;
+        over_pages.is_docked_when_in = false;
+        over_pages.gives_keyboard_back = true;
         cx.notify();
     }
 
     fn slide_every_peeking_panel_out(&mut self, cx: &mut Context<Self>) {
-        for panel in self.peeking_entries().collect::<Vec<_>>() {
-            self.slide_peeking_panel_out(panel, cx);
+        let peeking = self.at_edges.over_pages.iter();
+        let peeking = peeking.filter(|panel| panel.is_peeking());
+        for panel in peeking.map(|panel| panel.entry).collect::<Vec<_>>() {
+            self.slide_out_over_pages(panel, cx);
         }
     }
 
@@ -542,8 +573,7 @@ impl WindowLayout {
                     if phase.capture() {
                         let hear = |this: &mut Self, cx: &mut Context<Self>| {
                             this.at_edges.mouse.is_button_held = true;
-                            this.at_edges.pressed_in =
-                                this.find_peeking_panel_at(event.position, cx);
+                            this.at_edges.pressed_in = this.find_peeking_panel_at(event.position);
                             this.hear_of_mouse_at(event.position, window, cx);
                         };
                         this.update(cx, hear).ok();
@@ -580,10 +610,9 @@ impl WindowLayout {
         self.look_at_mouse(window, cx);
     }
 
-    fn find_peeking_panel_at(&self, position: Point<Pixels>, cx: &App) -> Option<EntryIndex> {
-        let now = cx.background_executor().now();
-        let mut peeking = self.at_edges.peeking.iter();
-        let is_here = |peeking: &&PeekingPanel| {
+    fn find_peeking_panel_at(&self, position: Point<Pixels>) -> Option<EntryIndex> {
+        let mut peeking = self.at_edges.over_pages.iter();
+        let is_here = |peeking: &&PanelOverPages| {
             let length = self.find_length_at_edge(peeking.entry, peeking.edge);
             let length_of_window = self
                 .at_edges
@@ -595,7 +624,7 @@ impl WindowLayout {
                 true => at,
                 false => length_of_window - at,
             };
-            distance < length * peeking.slide.share_on_screen(now)
+            distance < length * peeking.slide.share_on_screen()
         };
         Some(peeking.rfind(is_here)?.entry)
     }
@@ -606,7 +635,7 @@ impl WindowLayout {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        if !self.is_any_panel_peeking() {
+        if !self.is_any_panel_over_pages() {
             return None;
         }
         let layout = cx.weak_entity();
@@ -626,15 +655,14 @@ impl WindowLayout {
         Some(listener.absolute().top_0().left_0().size_full())
     }
 
-    /// The peeking panels, each at its edge and over everything that is docked.
-    pub(super) fn render_peeking_panels(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let now = cx.background_executor().now();
+    /// Each at its edge, and over everything that is docked.
+    pub(super) fn render_panels_over_pages(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let line_color = self.theme.read(cx).colors().border;
         let feel = &self.at_edges.feel;
-        let draw = |peeking: &PeekingPanel| {
-            let PeekingPanel { entry, edge, .. } = *peeking;
+        let draw = |peeking: &PanelOverPages| {
+            let PanelOverPages { entry, edge, .. } = *peeking;
             let length = self.find_length_at_edge(entry, edge);
-            let share = peeking.slide.share_on_screen(now);
+            let share = peeking.slide.share_on_screen();
             let beyond_edge = -length * (1. - share);
             let panel = div().absolute();
             let panel = match edge.axis() {
@@ -660,8 +688,11 @@ impl WindowLayout {
                 inset: false,
             };
             // Without an ID, so that what is in it keeps its state when it is docked.
-            panel
-                .debug_selector(|| "peeking panel".into())
+            let is_peeking = peeking.docked_place.is_none();
+            let panel = panel
+                .when(is_peeking, |panel| {
+                    panel.debug_selector(|| "peeking panel".into())
+                })
                 .shadow(vec![shadow])
                 .occlude()
                 .track_focus(&peeking.focus)
@@ -680,23 +711,33 @@ impl WindowLayout {
                         .overflow_hidden()
                         .child(self.render_entry(entry, cx)),
                 )
-                .child(line.bg(line_color))
-                .into_any_element()
+                .child(line.bg(line_color));
+            match &peeking.docked_place {
+                None => panel.into_any_element(),
+                Some(place) => PlacedOverArea {
+                    area: place.area.clone(),
+                    contents: div().relative().size_full().child(panel).into_any_element(),
+                }
+                .into_any_element(),
+            }
         };
-        self.at_edges.peeking.iter().map(draw).collect()
+        self.at_edges.over_pages.iter().map(draw).collect()
     }
 
-    /// The peeking panels that cover the corner with the buttons of the window, and how high
-    /// each one is if it is at the top.
-    pub(super) fn peeking_panels_in_corner(&self) -> Vec<(EntryIndex, Option<Pixels>)> {
-        let peeking = self.at_edges.peeking.iter();
-        let in_corner = peeking.filter(|peeking| peeking.edge.is_at_start());
-        in_corner
-            .map(|peeking| {
-                let length = self.find_length_at_edge(peeking.entry, peeking.edge);
-                let height = (peeking.edge == EdgeOfWindow::Top).then_some(length);
-                (peeking.entry, height)
-            })
-            .collect()
+    /// Those in the corner with the buttons of the window.
+    pub(super) fn find_rooms_of_panels_over_pages(&self) -> Vec<(EntryIndex, Room)> {
+        let mut rooms = Vec::new();
+        for panel in &self.at_edges.over_pages {
+            let room = match &panel.docked_place {
+                Some(place) => place.room,
+                None => panel.edge.is_at_start().then(|| {
+                    let length = self.find_length_at_edge(panel.entry, panel.edge);
+                    let is_at_top = panel.edge == EdgeOfWindow::Top;
+                    make_room_while_peeking(is_at_top.then_some(length))
+                }),
+            };
+            rooms.extend(room.map(|room| (panel.entry, room)));
+        }
+        rooms
     }
 }

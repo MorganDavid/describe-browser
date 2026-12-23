@@ -27,11 +27,9 @@ use gpui::{
     Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
-use panels_at_edges::{PanelsAtEdges, PartOfSlidingPanel};
+use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea};
-use room_for_window_buttons::{
-    CORNER, Room, make_room, make_room_while_peeking, move_window_with, render_corner,
-};
+use room_for_window_buttons::{CORNER, Room, make_room, move_window_with, render_corner};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -252,7 +250,7 @@ impl WindowLayout {
     /// now, the mod in the tab on screen, and open floating ones are last.
     pub fn panels_on_screen(&self, cx: &App) -> Vec<&Panel> {
         let mut panels = self.tree.panels_on_screen();
-        panels.extend(self.peeking_entries().filter_map(|entry| {
+        panels.extend(self.panels_that_came_over_pages().filter_map(|entry| {
             match &self.tree.entries[entry].shows {
                 Shows::Mod(panel) => Some(panel),
                 _ => None,
@@ -329,12 +327,12 @@ impl WindowLayout {
     }
 
     /// Hides the docked panel with this mod, or shows it if it is hidden. Everything else
-    /// takes the space while it slides. Its view is kept, and so is its size. This lasts until
+    /// takes the space, and the panel slides over that. Its view is kept, and so is its size. This lasts until
     /// [`Self::set_layout`]. One that only shows at its edge now is docked. Returns whether
     /// there is one.
     pub fn show_or_hide_docked_panel(&mut self, mod_id: &str, cx: &mut Context<Self>) -> bool {
         let panel = self.tree.find_docked_panel(mod_id);
-        if panel.is_some_and(|panel| self.tree.is_docked_on_screen(panel)) {
+        if panel.is_some_and(|panel| self.is_docked_or_will_be(panel)) {
             return self.hide_docked_panel(mod_id, cx);
         }
         self.show_docked_panel(mod_id, cx)
@@ -541,7 +539,7 @@ impl WindowLayout {
     }
 
     fn start_dragging_line(&mut self, line: Line, pointer: Point<Pixels>, cx: &mut Context<Self>) {
-        self.end_slide_of_docked_panel();
+        self.dock_what_still_slides_in();
         let sizes_at_start = line
             .all
             .iter()
@@ -817,41 +815,38 @@ impl WindowLayout {
     ) -> impl IntoElement + use<> {
         let visible = self.tree.visible_among(children);
         let entries = &self.tree.entries;
-        // One that slides takes exactly what it is drawn with, so it isn't one of these.
-        let settled = visible.iter().copied();
-        let settled: Vec<_> = settled
-            .filter(|&index| entries[index].length_while_sliding.is_none())
-            .collect();
+        let area_to_slide_in = self.render_area_to_slide_in(children);
         // If every size is fixed, the last entry takes what is left.
-        let all_have_sizes = settled.iter().all(|&index| entries[index].size.is_some());
+        let all_have_sizes = visible.iter().all(|&index| entries[index].size.is_some());
         let mut children = Vec::new();
         for (position, &index) in visible.iter().enumerate() {
             let entry = &entries[index];
-            let is_last = settled.last() == Some(&index);
+            let is_last = position + 1 == visible.len();
             let share = match entry.size {
                 None => entry.share,
                 Some(_) if all_have_sizes && is_last => 1.,
                 Some(_) => 0.,
             };
             let min = entry.min.unwrap_or_default();
-            let contents = self.render_entry(index, cx);
-            let child = match self.find_part_of_sliding_panel(index) {
-                Some(part) => place_sliding_panel(axis, part, contents),
-                None => div()
-                    .relative()
-                    .flex_grow(share)
-                    .flex_shrink(1.)
-                    .flex_basis(entry.size.unwrap_or_default())
-                    .map(|child| match axis {
-                        Axis::Horizontal => child.h_full().min_w(min),
-                        Axis::Vertical => child.w_full().min_h(min),
-                    })
-                    .when_some(entry.max, |child, max| match axis {
-                        Axis::Horizontal => child.max_w(max),
-                        Axis::Vertical => child.max_h(max),
-                    })
-                    .child(div().size_full().overflow_hidden().child(contents)),
-            };
+            let child = div()
+                .relative()
+                .flex_grow(share)
+                .flex_shrink(1.)
+                .flex_basis(entry.size.unwrap_or_default())
+                .map(|child| match axis {
+                    Axis::Horizontal => child.h_full().min_w(min),
+                    Axis::Vertical => child.w_full().min_h(min),
+                })
+                .when_some(entry.max, |child, max| match axis {
+                    Axis::Horizontal => child.max_w(max),
+                    Axis::Vertical => child.max_h(max),
+                })
+                .child(
+                    div()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(self.render_entry(index, cx)),
+                );
             let line = position.checked_sub(1).map(|before| Line {
                 axis,
                 before: visible[before],
@@ -867,10 +862,11 @@ impl WindowLayout {
             .flex()
             .when(axis == Axis::Vertical, |split| split.flex_col())
             .children(children)
+            // Last, because the others are measured in their order.
+            .children(area_to_slide_in)
             .on_children_prepainted(move |bounds, _, _| {
                 let lengths = bounds.iter().map(|bounds| bounds.size.along(axis));
                 let lengths = visible.iter().copied().zip(lengths);
-                let lengths = lengths.filter(|(index, _)| settled.contains(index));
                 drawn_lengths.borrow_mut().extend(lengths);
             })
     }
@@ -984,16 +980,16 @@ impl WindowLayout {
 
     /// The same messages once more, in the same place, because a panel that slid in over the
     /// page may cover them.
-    fn render_messages_over_peeking_panels(
+    fn render_messages_over_panels_over_pages(
         &self,
         messages: Vec<Stateful<Div>>,
     ) -> Option<impl IntoElement> {
-        let is_needed = self.is_any_panel_peeking() && !messages.is_empty();
+        let is_needed = self.is_any_panel_over_pages() && !messages.is_empty();
         let messages = messages.into_iter().map(|text| text.occlude());
         is_needed.then(|| PlacedOverArea {
             area: self.area_with_messages.clone(),
             contents: div()
-                .id("messages over peeking panels")
+                .id("messages over panels")
                 .size_full()
                 .flex()
                 .flex_col()
@@ -1131,35 +1127,6 @@ fn place_along(axis: Axis, start: Pixels, length: Pixels) -> Div {
     }
 }
 
-/// All of it keeps its size, and the row or column only shows the part that is on screen.
-fn place_sliding_panel(axis: Axis, part: PartOfSlidingPanel, contents: AnyElement) -> Div {
-    let place = div().relative().flex_none();
-    let panel = div().absolute();
-    let (place, panel) = match axis {
-        Axis::Horizontal => (
-            place.h_full().w(part.length_now),
-            panel.top_0().h_full().w(part.full_length),
-        ),
-        Axis::Vertical => (
-            place.w_full().h(part.length_now),
-            panel.left_0().w_full().h(part.full_length),
-        ),
-    };
-    let panel = match (axis, part.goes_to_start) {
-        (Axis::Horizontal, true) => panel.right_0(),
-        (Axis::Horizontal, false) => panel.left_0(),
-        (Axis::Vertical, true) => panel.bottom_0(),
-        (Axis::Vertical, false) => panel.top_0(),
-    };
-    place.child(
-        div()
-            .size_full()
-            .relative()
-            .overflow_hidden()
-            .child(panel.child(contents)),
-    )
-}
-
 /// Keeps the entries on both sides of the line within their limits.
 fn limit_movement(tree: &LayoutTree, drag: &LineDrag, moved_by: Pixels) -> Pixels {
     let room = |index| room_to_resize(tree, drag, index);
@@ -1229,16 +1196,14 @@ impl Render for WindowLayout {
             false => HashMap::new(),
         };
         if has_window_buttons {
-            for (entry, height) in self.peeking_panels_in_corner() {
-                self.rooms.insert(entry, make_room_while_peeking(height));
-            }
+            self.rooms.extend(self.find_rooms_of_panels_over_pages());
         }
         let root = self.tree.root;
         let entry = self
             .tree
             .takes_space(root)
             .then(|| self.render_entry(root, cx));
-        let peeking_panels = self.render_peeking_panels(cx);
+        let panels_over_pages = self.render_panels_over_pages(cx);
         let drag_listeners = self.render_drag_listeners(cx);
         // Noted again if they are drawn.
         self.area_of_pages.set(None);
@@ -1254,8 +1219,8 @@ impl Render for WindowLayout {
             let messages = messages.map(|text| leave_room_at_the_left(text, left_without_pages));
             messages.collect::<Vec<_>>()
         };
-        let messages_over_peeking_panels =
-            self.render_messages_over_peeking_panels(render_messages(cx));
+        let messages_over_panels_over_pages =
+            self.render_messages_over_panels_over_pages(render_messages(cx));
         let entry = div().size_full().children(entry).into_any_element();
         let entry = match self.tree.shows_pages() {
             true => entry,
@@ -1282,8 +1247,8 @@ impl Render for WindowLayout {
             .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
             .child(div().flex_1().min_h_0().w_full().child(entry))
-            .children(peeking_panels)
-            .children(messages_over_peeking_panels)
+            .children(panels_over_pages)
+            .children(messages_over_panels_over_pages)
             .child(drag_listeners)
             .when(has_window_buttons, |area| area.child(render_corner()))
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
@@ -2334,56 +2299,81 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_docked_panel_slides_and_the_page_follows(cx: &mut TestAppContext) {
+    fn a_docked_panel_slides_and_the_page_is_resized_once(cx: &mut TestAppContext) {
         let layout = r#"{ "row": [
             { "mod": "left", "size": 200 },
-            { "mod": "middle", "size": 100 },
-            { "pages": true },
+            { "column": [{ "mod": "top", "size": 50 }, { "mod": "middle", "size": 60 }, { "pages": true }] },
             { "size": 150, "column": [{ "mod": "right" }] }
         ] }"#;
         let (view, cx) = open_moving(layout, cx);
         let pages = bounds_of("pages", cx);
         let window_width = cx.update(|window, _| window.viewport_size().width);
+        let names = ["panel left", "panel right", "panel top"];
+        let docked = names.map(|name| bounds_of(name, cx));
+        let on_screen = |view: &Entity<WindowLayout>, cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, cx| view.panels_on_screen(cx).len())
+        };
 
+        // The page has all the space at once, and the panel goes out over it.
         show_or_hide(&view, "left", cx);
-        let mut left_before = pages.left();
+        assert_eq!(on_screen(&view, cx), 3);
+        let mut right_before = docked[0].right() + px(1.);
         for _ in 0..15 {
-            wait(10, cx);
-            let left = bounds_of("pages", cx).left();
-            assert!(left < left_before && left > px(100.));
-            // It keeps its width, and goes out to the left.
             let panel = bounds_of("panel left", cx);
-            assert_eq!(panel.size.width, px(200.));
-            assert!((panel.right() + px(100.) - left).abs() <= px(1.));
-            left_before = left;
+            assert_eq!(panel.size, docked[0].size);
+            assert!(panel.right() < right_before && panel.right() > px(0.));
+            assert_eq!(bounds_of("pages", cx).left(), px(0.));
+            assert!(cx.debug_bounds(PEEKING).is_none());
+            right_before = panel.right();
+            wait(10, cx);
         }
         wait(10, cx);
-        assert_eq!(bounds_of("pages", cx).left(), px(100.));
         assert!(cx.debug_bounds("panel left").is_none());
 
-        // Turning back goes on from where it is.
+        // Coming back, the page is only resized at the end. Turning back goes on from there.
+        show_or_hide(&view, "left", cx);
+        assert_eq!(on_screen(&view, cx), 4);
+        wait(50, cx);
+        let on_the_way = bounds_of("panel left", cx).right();
+        assert!(on_the_way > px(0.) && on_the_way < px(200.));
+        show_or_hide(&view, "left", cx);
+        assert_eq!(bounds_of("panel left", cx).right(), on_the_way);
+        wait(20, cx);
+        assert!(bounds_of("panel left", cx).right() < on_the_way);
         show_or_hide(&view, "left", cx);
         wait(50, cx);
-        let on_the_way = bounds_of("pages", cx).left();
-        assert!(on_the_way > px(100.) && on_the_way < px(300.));
-        show_or_hide(&view, "left", cx);
-        assert!((bounds_of("pages", cx).left() - on_the_way).abs() <= px(1.));
-        show_or_hide(&view, "left", cx);
-        wait(200, cx);
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+        wait(150, cx);
         assert_eq!(bounds_of("pages", cx), pages);
+        assert_eq!(bounds_of("panel left", cx), docked[0]);
 
-        // The column goes with the only panel in it, to the right.
+        // One that isn't as long as the edge stays in its own place. The column goes with the
+        // only panel in it. Two can move at the same time.
+        show_or_hide(&view, "top", cx);
         show_or_hide(&view, "right", cx);
-        wait(100, cx);
-        let right = bounds_of("pages", cx).right();
-        assert!(right > pages.right() && right < window_width);
-        assert!((bounds_of("panel right", cx).left() - right).abs() <= px(1.));
-        wait(60, cx);
+        wait(80, cx);
+        let (right, top) = (bounds_of("panel right", cx), bounds_of("panel top", cx));
+        assert_eq!(right.size, docked[1].size);
+        assert!(right.left() > docked[1].left() && right.left() < window_width);
         assert_eq!(bounds_of("pages", cx).right(), window_width);
+        assert_eq!(top.left(), docked[2].left());
+        assert!(top.bottom() > px(0.) && top.bottom() < px(50.));
+        wait(80, cx);
+        assert!(cx.debug_bounds("panel right").is_none());
+        show_or_hide(&view, "right", cx);
+        show_or_hide(&view, "top", cx);
+        wait(200, cx);
+        assert_eq!(names.map(|name| bounds_of(name, cx)), docked);
 
         // One that touches no edge is gone at once.
         show_or_hide(&view, "middle", cx);
-        assert_eq!(bounds_of("pages", cx).left(), px(200.));
+        assert!(cx.debug_bounds("panel middle").is_none());
+        // A slow frame doesn't make it jump.
+        show_or_hide(&view, "left", cx);
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(150));
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(bounds_of("panel left", cx).right() > px(190.));
     }
 
     #[gpui::test]

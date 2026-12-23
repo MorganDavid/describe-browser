@@ -98,9 +98,10 @@ fn a_panel_that_slides_does_not_run_its_code(cx: &mut TestAppContext) {
     assert!(take_said(&setup).contains(&"ran".into()));
     for is_there in [false, true] {
         press_keys("cmd-s", cx);
-        let before = bounds_of("pages", cx).size.width;
+        watch_for(32, cx);
+        let before = bounds_of(PANEL, cx).left();
         watch_for(64, cx);
-        assert_ne!(bounds_of("pages", cx).size.width, before);
+        assert_ne!(bounds_of(PANEL, cx).left(), before);
         assert!(!watch_for(400, cx), "it still moves");
         assert_eq!(cx.debug_bounds(PANEL).is_some(), is_there);
     }

@@ -100,7 +100,7 @@ fn make_room_in(
                     let Some(&first) = visible.first() else {
                         return;
                     };
-                    let size = tree.length_now(first);
+                    let size = tree.entries[first].size;
                     // One that is alone gets the whole height, whatever its size.
                     let is_bar = visible.len() > 1
                         && size.is_some_and(|size| size <= HIGHEST_BAR)
@@ -117,7 +117,7 @@ fn make_room_in(
                         make_room_in(tree, child, covered, rooms);
                         // Only a narrow one leaves some of the buttons to the next. One
                         // without a size takes all that is left, which is more than enough.
-                        match tree.length_now(child) {
+                        match tree.entries[child].size {
                             Some(size) if size < covered => covered -= size,
                             _ => break,
                         }
