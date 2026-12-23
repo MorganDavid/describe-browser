@@ -16,9 +16,6 @@ use gpui::{App, Context, SharedString};
 use gpui_component::{ThemeConfig, ThemeMode};
 use std::rc::Rc;
 
-/// Of buttons and the like. A theme doesn't set this.
-const USUAL_CORNERS: usize = 8;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Appearance {
     Light,
@@ -103,7 +100,6 @@ fn color_components(theme: &LoadedTheme, cx: &mut App) {
     };
     config.font_family = Some(theme.font.family.clone().into());
     config.font_size = Some(size_of_one_rem(&theme.font));
-    config.radius = Some(USUAL_CORNERS);
     let set = &mut config.colors;
     set.background = text(background);
     set.foreground = text(foreground);

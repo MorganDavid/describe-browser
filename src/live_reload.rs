@@ -118,13 +118,15 @@ impl LiveReload {
         let themes = choose_themes(&self.mod_finder.read_theme_files());
         let is_used = at_start || themes.errors.is_empty();
         let names = format!("{} and {}", themes.light.name, themes.dark.name);
+        let mut warnings = themes.warnings.clone();
+        warnings.extend(themes.describe_missing_fonts(&cx.text_system().all_font_names()));
         let result = LoadResult {
             problems: themes.errors.clone(),
             used_instead: Some(match is_used {
                 true => format!("Using {names}."),
                 false => "Your change failed, so the previous themes are still used.".into(),
             }),
-            warnings: themes.describe_missing_fonts(&cx.text_system().all_font_names()),
+            warnings,
             is_new_version: is_used,
             ..Default::default()
         };

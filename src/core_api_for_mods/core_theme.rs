@@ -12,6 +12,8 @@ use gpui_shell::{HostError, HostModule, HostObject, HostResult, HostValue};
 const TYPES_FOR_CORE_THEME: &str = r#"
   type Color = import("gpui-kit").Color;
 
+  // For view mods only, because data mods draw nothing.
+
   /** The colours of the theme. Every theme has them all. */
   export interface Theme {
     /** Text fields, menus, popovers and the selected row. */
@@ -54,10 +56,10 @@ const TYPES_FOR_CORE_THEME: &str = r#"
 
   /** Call it in `render()`, so that the colours follow the theme. */
   export function getTheme(): Theme;
-  /** Is the window light or dark now? */
+  /** Which of the two themes in `settings.json` is used now: the one for light, or the one for dark. */
   export function getAppearance(): "light" | "dark";
   /**
-   * Makes the window light or dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
+   * Uses the theme for light or the one for dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
    * The change happens just after the event.
    */
   export function setAppearance(appearance: "light" | "dark"): void;

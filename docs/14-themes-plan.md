@@ -87,7 +87,7 @@ A mod can still change any of them, with the normal style methods:
 | `.bg(theme.accent)` | Follows |
 | `.bg("#E2574C")` | Stays red, because the mod asked for that |
 
-One limit: after `.bg(...)`, the colour under the mouse still comes from the theme. And a button made by hand from a `div` gets none of this, so the guide and our own mods must lead to ours.
+One limit: after `.bg(...)`, the colour under the mouse still comes from the theme, because gpui-shell ignores `.hover()` on our components. And a button made by hand from a `div` gets none of this, so the guide and our own mods must lead to ours.
 
 ## When the theme changes
 
@@ -141,9 +141,9 @@ The browser starts light, and [a mod can switch](#switching-between-light-and-da
 A mod can do it, with two functions in `core/theme`:
 
 ```ts
-  /** Is the window light or dark now? */
+  /** Which of the two themes is used now: the one for light, or the one for dark. */
   export function getAppearance(): "light" | "dark";
-  /** Makes the window light or dark, until the browser is closed. */
+  /** Uses the theme for light or the one for dark, until the browser is closed. */
   export function setAppearance(appearance: "light" | "dark"): void;
 ```
 
@@ -155,7 +155,7 @@ It works like changing a shipped mod: copy `default-dark.json` into your own `th
 
 ### The two standard themes
 
-`default-light` is light, and has the colours of the design: `background` `#ffffff`, `surface` `#ece9e4`, `foreground` `#1f1d1a`, `muted_foreground` `#5e5a54` and `primary` `#2f5bea`.
+`default-light` is light, and has the colours of the design: `background` `#ffffff`, `surface` `#ece9e4`, `foreground` `#1f1d1a`, `muted_foreground` `#5e5a54`, `primary` `#2f5bea`, and a `secondary` of its own.
 
 `default-dark` is our dark version of it. The design has none yet, so pictures must show whether it fits. It starts from the colours in [the example above](#a-theme-file).
 
@@ -187,7 +187,7 @@ These are the 18 names gpui-base already has. Agents know most of them from shad
 
 **The table is for us.** Agents get the same words as comments in the [types](#coretheme), and the guide for mods says only this:
 
-> Make it look polished. Build the UI with the components in `core/ui`, such as `Button`, and with Lucide icons: `svg("icons/<name>.svg")`.
+> Make it look polished. Build the UI with the components in `core/ui`: `Button`, `IconButton`, `ListRow`, `TextField` and `Switch`. They take sizes and colours, but `.child()` and `.hover()` don't work on them. For icons, use Lucide: `svg("icons/<name>.svg")`.
 >
 > You must always use theme colours, with `getTheme()` from `core/theme`, called inside `render()`. Its types say what each colour is for.
 >
@@ -441,6 +441,13 @@ Left out, decided on 13 December 2026. Each can be added later without breaking 
 - **Remembering** `setAppearance` after a restart.
 - **Extra colours** in a theme.
 - **A warning for hard-to-read text.** A test checks the themes we ship.
+
+Not done: the optional spacing in the main window.
+
+Changed:
+
+- `theme-toggle-panel` has a `Switch` instead of a `Button`, so that `Switch` is used somewhere.
+- A setting that the browser doesn't know is a warning, so that other settings can be added to `settings.json` later.
 
 Changed, because of how it looked:
 

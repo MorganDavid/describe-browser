@@ -24,7 +24,7 @@ where
 }
 
 /// `name.new(...)`, where every argument is text, and the first one is its ID.
-pub fn component<Made: Any + Send + Sync>(
+pub fn describe_component<Made: Any + Send + Sync>(
     name: &'static str,
     description: &'static str,
     arguments: &'static [&'static str],
@@ -57,7 +57,7 @@ pub fn component<Made: Any + Send + Sync>(
 }
 
 /// `name.new(state)`, for a component whose state the mod keeps.
-pub fn component_of_state(
+pub fn describe_component_of_state(
     name: &'static str,
     description: &'static str,
     state: &'static str,
@@ -76,7 +76,7 @@ pub fn component_of_state(
 }
 
 /// A method without arguments, such as `.primary()`.
-pub fn method<Change: Any + Clone + Send + Sync>(
+pub fn describe_method<Change: Any + Clone + Send + Sync>(
     name: &'static str,
     description: &'static str,
     change: Change,
@@ -87,7 +87,7 @@ pub fn method<Change: Any + Clone + Send + Sync>(
     .with_documentation(description)
 }
 
-pub fn method_with_text<Change: Any + Send + Sync>(
+pub fn describe_method_with_text<Change: Any + Send + Sync>(
     name: &'static str,
     description: &'static str,
     change: fn(String) -> Result<Change, String>,
@@ -103,7 +103,7 @@ pub fn method_with_text<Change: Any + Send + Sync>(
     .with_documentation(description)
 }
 
-pub fn method_with_switch<Change: Any + Send + Sync>(
+pub fn describe_method_with_switch<Change: Any + Send + Sync>(
     name: &'static str,
     description: &'static str,
     change: fn(bool) -> Change,
@@ -116,7 +116,7 @@ pub fn method_with_switch<Change: Any + Send + Sync>(
     .with_documentation(description)
 }
 
-pub fn method_with_element<Change: Any + Send + Sync>(
+pub fn describe_method_with_element<Change: Any + Send + Sync>(
     name: &'static str,
     description: &'static str,
     change: fn(ComponentArgument) -> Change,
@@ -132,7 +132,7 @@ pub fn method_with_element<Change: Any + Send + Sync>(
 }
 
 /// `types` describes the function, such as `(isOn: boolean, cx: Context) => void`.
-pub fn method_with_listener<Change: Any + Send + Sync>(
+pub fn describe_method_with_listener<Change: Any + Send + Sync>(
     name: &'static str,
     description: &'static str,
     types: &'static str,
@@ -152,7 +152,7 @@ pub fn method_with_listener<Change: Any + Send + Sync>(
 /// gpui-shell handles the next ones itself, and only asks that they are listed.
 struct HandledByShell;
 
-pub fn on_click_method(description: &'static str) -> MethodDescriptor {
+pub fn describe_on_click_method(description: &'static str) -> MethodDescriptor {
     let listener = ArgumentSchema::Callback("(event: ClickEvent, cx: Context) => void");
     let expected = vec![ArgumentDescriptor::new("listener", listener)];
     MethodDescriptor::new("on_click", expected, |_| {
@@ -161,16 +161,16 @@ pub fn on_click_method(description: &'static str) -> MethodDescriptor {
     .with_documentation(description)
 }
 
-pub fn disabled_method() -> MethodDescriptor {
-    method_with_switch(
+pub fn describe_disabled_method() -> MethodDescriptor {
+    describe_method_with_switch(
         "disabled",
         "Faded, and can't be clicked. Default: `false`.",
         |_| HandledByShell,
     )
 }
 
-pub fn selected_method(description: &'static str) -> MethodDescriptor {
-    method_with_switch("selected", description, |_| HandledByShell)
+pub fn describe_selected_method(description: &'static str) -> MethodDescriptor {
+    describe_method_with_switch("selected", description, |_| HandledByShell)
 }
 
 /// What was given to `new()`.
@@ -196,7 +196,8 @@ pub fn read_on_click(request: &MaterializeRequest<'_>) -> Option<OnClick> {
     }))
 }
 
-/// Applies the mod's own style. For components that nothing can be put in.
+/// Applies the mod's own style. Nothing can be put in any of our components, because that
+/// would be hard to take back.
 pub fn finish_without_children(
     request: &mut MaterializeRequest<'_>,
     mut drawn: impl Styled + IntoElement,

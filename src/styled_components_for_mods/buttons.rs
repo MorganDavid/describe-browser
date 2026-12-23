@@ -2,8 +2,8 @@
 
 use super::{
     describe_to_mods::{
-        component, disabled_method, method, method_with_text, on_click_method, read_changes,
-        read_made, read_on_click,
+        describe_component, describe_disabled_method, describe_method, describe_method_with_text,
+        describe_on_click_method, finish_without_children, read_changes, read_made, read_on_click,
     },
     icons::find_icon,
 };
@@ -26,7 +26,6 @@ const SMALL_ICON_BUTTON: (f32, f32) = (28., 14.);
 const SHARE_OF_ICON: f32 = 0.75;
 
 const CALLED_WHEN_CLICKED: &str = "Called when it is clicked, or pressed with Enter or Space.";
-const WHAT_VOICE_OVER_SAYS: &str = "What VoiceOver says. Give one to every button without text.";
 
 #[derive(Clone)]
 struct MadeButton {
@@ -38,12 +37,10 @@ enum ButtonChange {
     Label(String),
     Icon(SharedString),
     Primary,
-    Danger,
-    AccessibilityLabel(String),
 }
 
 pub(super) fn describe_button() -> ComponentDescriptor {
-    component(
+    describe_component(
         "Button",
         "A button with text, in the colours of the theme: \
          `Button.new(\"save\").primary().label(\"Save\").on_click(() => save())`. For only an \
@@ -55,35 +52,27 @@ pub(super) fn describe_button() -> ComponentDescriptor {
             })
         },
         vec![
-            method_with_text("label", "The text on it.", |text| {
+            describe_method_with_text("label", "The text on it.", |text| {
                 Ok(ButtonChange::Label(text))
             }),
-            method_with_text(
+            describe_method_with_text(
                 "icon",
                 "A Lucide icon before the text, by its name: `\"plus\"`.",
                 |name| Ok(ButtonChange::Icon(find_icon(&name)?)),
             ),
-            method(
+            describe_method(
                 "primary",
                 "The one main button in a view. It has the bright colour.",
                 ButtonChange::Primary,
             ),
-            method(
-                "danger",
-                "For deleting, and other things that can't be undone.",
-                ButtonChange::Danger,
-            ),
-            method_with_text("accessibility_label", WHAT_VOICE_OVER_SAYS, |text| {
-                Ok(ButtonChange::AccessibilityLabel(text))
-            }),
-            disabled_method(),
-            on_click_method(CALLED_WHEN_CLICKED),
+            describe_disabled_method(),
+            describe_on_click_method(CALLED_WHEN_CLICKED),
         ],
         draw_button,
     )
 }
 
-fn draw_button(request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
+fn draw_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
     let MadeButton { id } = read_made(&request)?;
     let mut drawn = button::Button::new(id)
         .secondary()
@@ -96,14 +85,12 @@ fn draw_button(request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
             ButtonChange::Label(text) => drawn.label(text),
             ButtonChange::Icon(path) => drawn.icon(Icon::empty().path(path)),
             ButtonChange::Primary => drawn.primary(),
-            ButtonChange::Danger => drawn.danger(),
-            ButtonChange::AccessibilityLabel(text) => drawn.accessibility_label(text),
         };
     }
     if let Some(on_click) = read_on_click(&request) {
         drawn = drawn.on_click(on_click);
     }
-    request.finish(drawn)
+    finish_without_children(&mut request, drawn)
 }
 
 #[derive(Clone)]
@@ -116,14 +103,13 @@ struct MadeIconButton {
 enum IconButtonChange {
     Small,
     Tooltip(String),
-    AccessibilityLabel(String),
 }
 
 pub(super) fn describe_icon_button() -> ComponentDescriptor {
-    component(
+    describe_component(
         "IconButton",
         "A square button with only an icon, by the name that Lucide gives it: \
-         `IconButton.new(\"reload\", \"rotate-cw\").on_click(() => reload())`.",
+         `IconButton.new(\"reload\", \"rotate-cw\").tooltip(\"Reload\").on_click(() => reload())`.",
         &["id", "icon"],
         |arguments| {
             Ok(MadeIconButton {
@@ -132,22 +118,19 @@ pub(super) fn describe_icon_button() -> ComponentDescriptor {
             })
         },
         vec![
-            method(
+            describe_method(
                 "small",
                 "28 high instead of 36, so that it fits in a `ListRow`.",
                 IconButtonChange::Small,
             ),
-            method_with_text(
+            describe_method_with_text(
                 "tooltip",
                 "What it does, in a few words. Shown when the mouse rests on it, and VoiceOver \
                  says it.",
                 |text| Ok(IconButtonChange::Tooltip(text)),
             ),
-            method_with_text("accessibility_label", WHAT_VOICE_OVER_SAYS, |text| {
-                Ok(IconButtonChange::AccessibilityLabel(text))
-            }),
-            disabled_method(),
-            on_click_method(CALLED_WHEN_CLICKED),
+            describe_disabled_method(),
+            describe_on_click_method(CALLED_WHEN_CLICKED),
         ],
         draw_icon_button,
     )
@@ -166,7 +149,7 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
             .active(under_the_mouse(0.14)))
     })?;
     let mut sizes = ICON_BUTTON;
-    let (mut tooltip, mut label) = (None, None);
+    let mut tooltip = None;
     let mut drawn = button::Button::new(id)
         .custom(look)
         .icon(Icon::empty().path(icon))
@@ -176,13 +159,10 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
         match change {
             IconButtonChange::Small => sizes = SMALL_ICON_BUTTON,
             IconButtonChange::Tooltip(text) => tooltip = Some(text),
-            IconButtonChange::AccessibilityLabel(text) => label = Some(text),
         }
     }
-    if let Some(text) = label.or_else(|| tooltip.clone()) {
-        drawn = drawn.accessibility_label(text);
-    }
     if let Some(text) = tooltip {
+        drawn = drawn.accessibility_label(text.clone());
         // Not with gpui-component's own way, which needs its `Root` around the window.
         drawn
             .interactivity()
@@ -195,5 +175,5 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
     if let Some(on_click) = read_on_click(&request) {
         drawn = drawn.on_click(on_click);
     }
-    request.finish(drawn)
+    finish_without_children(&mut request, drawn)
 }

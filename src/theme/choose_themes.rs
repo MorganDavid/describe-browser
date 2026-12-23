@@ -4,6 +4,7 @@
 use super::theme_file::{LoadedTheme, USUAL_FONT};
 use crate::mod_finder::{TextFile, ThemeFiles};
 use serde::Deserialize;
+use std::collections::{BTreeMap, HashSet};
 
 /// Also in the app itself, so that there is always a theme.
 const DEFAULT_LIGHT: (&str, &str) = (
@@ -22,13 +23,17 @@ pub struct ChosenThemes {
     pub dark: LoadedTheme,
     /// Why files were refused, with their paths. Something else was chosen for them.
     pub errors: Vec<String>,
+    /// Settings that were ignored.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct SettingsFile {
     #[serde(default)]
     theme: NamesOfThemes,
+    /// From a newer browser, or misspelled.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -44,6 +49,7 @@ impl ChosenThemes {
             light: read_standard_theme(DEFAULT_LIGHT),
             dark: read_standard_theme(DEFAULT_DARK),
             errors: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 
@@ -54,12 +60,15 @@ impl ChosenThemes {
             let family = &theme.font.family;
             family != USUAL_FONT && !installed_fonts.contains(family)
         });
-        missing
+        let mut warnings: Vec<_> = missing
             .map(|theme| {
                 let (name, family) = (&theme.name, &theme.font.family);
                 format!("the font {family:?} of the theme \"{name}\" isn't installed")
             })
-            .collect()
+            .collect();
+        // Both may be the same one.
+        warnings.dedup();
+        warnings
     }
 }
 
@@ -68,18 +77,24 @@ impl ChosenThemes {
 pub fn choose_themes(files: &ThemeFiles) -> ChosenThemes {
     let mut errors = Vec::new();
     let settings = files.settings.as_ref().map(read_settings);
-    let names = settings.unwrap_or_else(|| Ok(SettingsFile::default()));
-    let names = names.unwrap_or_else(|error| {
+    let settings = settings.unwrap_or_else(|| Ok(SettingsFile::default()));
+    let settings = settings.unwrap_or_else(|error| {
         errors.push(error);
         SettingsFile::default()
     });
+    let settings_path = match &files.settings {
+        Some(TextFile { path, .. }) => path.display().to_string(),
+        None => String::new(),
+    };
+    let unknown = settings.unknown.keys();
+    let warnings = unknown.map(|name| format!("{settings_path}: there is no setting {name:?}"));
     let mut choose = |name: Option<String>, standard: (&str, &str)| {
         let name = name.unwrap_or_else(|| standard.0.into());
         let copies = files.themes.get(&name).map_or(&[][..], Vec::as_slice);
         if copies.is_empty() && name != standard.0 {
             let installed: Vec<_> = files.themes.keys().map(String::as_str).collect();
             errors.push(format!(
-                "settings.json: there is no theme \"{name}\". There are: {}",
+                "{settings_path}: there is no theme \"{name}\". There are: {}",
                 installed.join(", ")
             ));
         }
@@ -92,14 +107,16 @@ pub fn choose_themes(files: &ThemeFiles) -> ChosenThemes {
         }
         read_standard_theme(standard)
     };
-    let light = choose(names.theme.light, DEFAULT_LIGHT);
-    let dark = choose(names.theme.dark, DEFAULT_DARK);
-    // Both may be the same one.
-    errors.dedup();
+    let light = choose(settings.theme.light, DEFAULT_LIGHT);
+    let dark = choose(settings.theme.dark, DEFAULT_DARK);
+    // Both may be the same one, and then everything wrong with it is there twice.
+    let mut seen = HashSet::new();
+    errors.retain(|error| seen.insert(error.clone()));
     ChosenThemes {
         light,
         dark,
         errors,
+        warnings: warnings.collect(),
     }
 }
 
@@ -185,13 +202,26 @@ mod tests {
                 "settings.json: there is no theme \"red\". There are: blue",
             ),
             (files("{", &[]), "settings.json: "),
-            (files(r#"{ "colour": 1 }"#, &[]), "unknown field `colour`"),
+            (
+                files(r#"{ "theme": { "lite": "red" } }"#, &[]),
+                "unknown field `lite`",
+            ),
         ] {
             let chosen = choose_themes(&files);
             assert_eq!(chosen.light, standard());
             assert_eq!(chosen.errors.len(), 1, "{:?}", chosen.errors);
             assert!(chosen.errors[0].contains(expected), "{:?}", chosen.errors);
         }
+    }
+
+    #[test]
+    fn unknown_settings_are_only_a_warning() {
+        let settings = r#"{ "theme": { "light": "red" }, "shortcuts": {} }"#;
+        let chosen = choose_themes(&files(settings, &[("red", &[RED])]));
+        assert_eq!(chosen.errors, [""; 0]);
+        let expected = "settings.json: there is no setting \"shortcuts\"";
+        assert_eq!(chosen.warnings, [expected]);
+        assert_eq!(chosen.light.name, "red");
     }
 
     #[test]
