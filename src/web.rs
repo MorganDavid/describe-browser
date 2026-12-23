@@ -11,7 +11,7 @@ mod text_in_pages;
 use crate::{
     browser::{
         HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState, SavedPageState,
-        TextHighlight, TextRange, TextSearch, WebEngine, WebPage,
+        TextHighlight, TextRange, TextSearch, WebEngine, WebPage, WebsiteData,
     },
     downloads::FileEvent,
     page_questions::PageQuestion,
@@ -38,9 +38,9 @@ use objc2_app_kit::{
     NSEventModifierFlags, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSData, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
+    NSArray, NSData, NSDate, NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions,
     NSObject, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
-    NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLRequestCachePolicy,
+    NSSet, NSURLConnection, NSURLErrorFailingURLErrorKey, NSURLRequest, NSURLRequestCachePolicy,
     ns_string,
 };
 use objc2_web_kit::{
@@ -48,7 +48,7 @@ use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKOpenPanelParameters,
     WKPermissionDecision, WKPreferences, WKSecurityOrigin, WKUIDelegate, WKWebView,
-    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWebsiteDataTypeCookies, WKWindowFeatures,
 };
 use questions_of_page::{
     describe_choice_of_files, describe_message, describe_request_for_text,
@@ -197,6 +197,27 @@ impl WebEngine for WebKit {
         let open: Vec<_> = pages.borrow().iter().filter_map(Weak::load).collect();
         for page in open {
             make_dark_or_light(&page, is_dark);
+        }
+    }
+
+    fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
+        // SAFETY: We are on the main thread, and WebKit calls the block there once.
+        unsafe {
+            let types = match kind {
+                WebsiteData::Cookies => NSSet::from_slice(&[WKWebsiteDataTypeCookies]),
+                WebsiteData::Everything => WKWebsiteDataStore::allWebsiteDataTypes(self.main_thread),
+            };
+            let when_done = Cell::new(Some(when_done));
+            let block = RcBlock::new(move || {
+                if let Some(when_done) = when_done.take() {
+                    when_done();
+                }
+            });
+            self.data_store.removeDataOfTypes_modifiedSince_completionHandler(
+                &types,
+                &NSDate::distantPast(),
+                &block,
+            );
         }
     }
 }

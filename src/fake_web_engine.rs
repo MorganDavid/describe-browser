@@ -4,6 +4,7 @@ use crate::{
     browser::{
         FoundText, HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState,
         SavedPageState, TextHighlight, TextMatch, TextRange, TextSearch, WebEngine, WebPage,
+        WebsiteData,
     },
     downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
@@ -49,10 +50,34 @@ pub struct FakeWeb {
     pub site_mods: Rc<FakeSiteMods>,
     pub icons: Rc<FakeIcons>,
     pub files: Rc<FakeFiles>,
+    pub website_data: Rc<FakeWebsiteData>,
     questions: Rc<RefCell<Option<UnboundedSender<PageQuestion>>>>,
 }
 
 type FileOrProblem = Result<Vec<u8>, String>;
+
+/// What was asked to be cleared. It is done only when a test says so.
+#[derive(Default)]
+pub struct FakeWebsiteData {
+    /// In the order they were asked for.
+    cleared: RefCell<Vec<WebsiteData>>,
+    unfinished: RefCell<Vec<Box<dyn FnOnce()>>>,
+}
+
+impl FakeWebsiteData {
+    pub fn cleared(&self) -> Vec<WebsiteData> {
+        self.cleared.borrow().clone()
+    }
+
+    /// Says that everything asked for so far is gone.
+    pub fn finish(&self, cx: &mut VisualTestContext) {
+        let unfinished = std::mem::take(&mut *self.unfinished.borrow_mut());
+        for when_done in unfinished {
+            when_done();
+        }
+        cx.run_until_parked();
+    }
+}
 
 /// What pages say about their icons, and the websites that those come from.
 #[derive(Default)]
@@ -138,6 +163,7 @@ impl FakeWeb {
             site_mods: Rc::default(),
             icons: Rc::default(),
             files: Rc::default(),
+            website_data: Rc::default(),
             questions: Rc::default(),
         };
         (web, receiver)
@@ -478,6 +504,10 @@ impl WebEngine for FakeWeb {
     }
     fn set_dark_mode(&self, is_dark: bool) {
         self.is_dark.set(is_dark);
+    }
+    fn clear_website_data(&self, kind: WebsiteData, when_done: Box<dyn FnOnce()>) {
+        self.website_data.cleared.borrow_mut().push(kind);
+        self.website_data.unfinished.borrow_mut().push(when_done);
     }
 }
 
