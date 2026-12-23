@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../reference/schemas/mod.schema.json",
+  "title": "Glance",
+  "description": "Shift-click a link to glance at it: its page opens in a card over this one. Close it to come back, or open it as a tab of its own.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}
