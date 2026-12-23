@@ -1,12 +1,11 @@
-// Everything on the page that can be copied. `main.js` decides how it looks.
+// The agents and example requests of the page, and the texts that it copies. `main.js` decides how it looks.
 
 /**
  * @typedef {object} Agent
  * @property {string} id
  * @property {string} name
  * @property {string} startsWith The command that opens it in the folder where Terminal is.
- * @property {string} installCommand The one for macOS, from its official documentation.
- * @property {string} needs What you must have to use it.
+ * @property {string} documentation Where its makers explain how to install it.
  */
 
 /**
@@ -19,57 +18,39 @@ export const AGENTS = [
     id: "claude-code",
     name: "Claude Code",
     startsWith: "claude",
-    installCommand: "curl -fsSL https://claude.ai/install.sh | bash",
-    needs: "Needs a paid Claude plan or a Claude Console account.",
+    documentation: "https://code.claude.com/docs/en/quickstart",
   },
   {
     id: "codex",
     name: "Codex",
     startsWith: "codex",
-    installCommand: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-    needs: "Asks you to sign in with ChatGPT the first time.",
+    documentation: "https://learn.chatgpt.com/docs/codex/cli",
   },
   {
     id: "grok-build",
     name: "Grok Build",
     startsWith: "grok",
-    installCommand: "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
-    needs: "Cursor is now part of it. Asks you to sign in the first time.",
+    documentation: "https://docs.grok.com/build/overview",
   },
   {
     id: "opencode",
     name: "OpenCode",
     startsWith: "opencode",
-    installCommand: "curl -fsSL https://opencode.ai/v2/install | bash",
-    needs: "Works with many AI providers. Type /connect in it to choose one.",
+    documentation: "https://opencode.ai/docs",
   },
 ];
 
-/** @type {readonly { title: string, icon: string, requests: readonly string[] }[]} */
+/** @type {readonly { icon: string, request: string }[]} */
 export const EXAMPLE_REQUESTS = [
-  {
-    title: "Looks",
-    icon: "palette",
-    requests: ["Give my browser a warm, dark theme", "Make the text in the tab list bigger"],
-  },
-  {
-    title: "Layout",
-    icon: "panel-left",
-    requests: ["Move my tabs to the right", "Hide the tabs until my mouse is at the edge"],
-  },
-  {
-    title: "New things",
-    icon: "sparkles",
-    requests: ["Add a panel for notes", "Add bookmarks, with a key to save the page I'm on"],
-  },
-  {
-    title: "Websites",
-    icon: "globe",
-    requests: ["Hide Shorts on YouTube", "Make Wikipedia's text larger"],
-  },
+  { icon: "palette", request: "Give my browser a warm, dark theme" },
+  { icon: "panel-right", request: "Move my tabs to the right" },
+  { icon: "eye-off", request: "Hide Shorts on YouTube" },
+  { icon: "a-large-small", request: "Make Wikipedia's text larger" },
+  { icon: "notebook-pen", request: "Add a panel for notes" },
+  { icon: "bookmark", request: "Add bookmarks" },
+  { icon: "panel-left-close", request: "Hide my tabs until I need them" },
+  { icon: "undo-2", request: "Undo your last change" },
 ];
-
-export const REQUEST_TO_UNDO = "Undo your last change to my browser";
 
 /**
  * Opens the agent in the setup folder, when it is pasted in Terminal.

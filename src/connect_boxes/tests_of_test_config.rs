@@ -1620,7 +1620,7 @@ fn the_page_about_modifying_the_browser_opens_from_the_menu(cx: &mut TestAppCont
     open_page_from_menu(cx);
     // That every button copies the right text is tested beside this, in each default.
     let copied = copy_what_is_at_the_right(cx);
-    assert!(copied.len() > 5, "{copied:?}");
+    assert!(copied.len() > 4, "{copied:?}");
     assert!(copied.is_subset(&list_everything_to_copy(&setup)));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
