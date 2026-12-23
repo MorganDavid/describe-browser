@@ -258,7 +258,7 @@ const STEPS = [
     id: "hide_and_show_the_list_of_tabs",
     title: "Hide the list of tabs",
     todo: "Scroll the list of tabs, or close a folder in it. Click in a page, and press Cmd+S a few times.",
-    expected: "The list slides away and comes back, as you left it. The page follows it, and doesn't reload.",
+    expected: "The list slides away and comes back, as you left it. The page takes its space, and doesn't reload.",
   },
   {
     id: "a_hidden_list_of_tabs_slides_in_over_the_page",
