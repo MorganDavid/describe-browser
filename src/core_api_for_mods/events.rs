@@ -11,7 +11,9 @@ use gpui_shell::{HostObject, HostValue};
 
 /// A data mod that lists any other name is refused. Keep this in step with
 /// [`TYPES_OF_EVENTS`].
-pub(super) const NAMES_OF_EVENTS: [&str; 3] = ["tab.onOpen", "tab.onShow", "tab.onClose"];
+pub(super) const NAMES_OF_EVENTS: [&str; 4] =
+    [BROWSER_STARTED, "tab.onOpen", "tab.onShow", "tab.onClose"];
+pub(super) const BROWSER_STARTED: &str = "browser.onStart";
 
 /// Without a catch-all, so that `check` finds misspelled names.
 pub(super) const TYPES_OF_EVENTS: &str = r#"
@@ -24,6 +26,8 @@ pub(super) const TYPES_OF_EVENTS: &str = r#"
    * copy from that moment, so it has the title of a tab that has closed.
    */
   export interface Events {
+    /** Your tabs are back, and every data mod runs. Not again if this mod is added or saved later. */
+    "browser.onStart"?(): void | Promise<void>;
     /** A tab opened. Not for tabs that come back when the browser starts. */
     "tab.onOpen"?(event: { tab: Tab, openedBy: Asker }): void | Promise<void>;
     /** Another tab came on screen. `previousTabId` may just have closed, or is `null`. */
@@ -76,7 +80,7 @@ mod tests {
     fn every_event_has_a_type() {
         let declared = TYPES_OF_EVENTS.lines().filter_map(|line| {
             let name = line.trim().strip_prefix('"')?;
-            name.split_once("\"?(event").map(|(name, _)| name)
+            name.split_once("\"?(").map(|(name, _)| name)
         });
         assert_eq!(declared.collect::<Vec<_>>(), NAMES_OF_EVENTS);
     }

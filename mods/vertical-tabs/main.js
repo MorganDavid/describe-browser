@@ -58,7 +58,7 @@ export default class VerticalTabs extends View {
       .disabled(!isAnyClosed)
       .when(!isAnyClosed, (button) => button.opacity(0.3))
       .when(isAnyClosed, (button) => button.hover((button) => button.bg(HOVER_COLOR)))
-      .child("↶")
+      .child("↺")
       .on_click((event, cx) =>
         this.change(cx, () => runDataModAction("history", "reopenLastClosedTab")));
   }

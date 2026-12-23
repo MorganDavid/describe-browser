@@ -128,6 +128,7 @@ mod tests {
             "vertical-tabs",
             "tab-organizer",
             "history",
+            "tab-opener",
             "bookmarks",
             "bookmarks-panel",
         ] {

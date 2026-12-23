@@ -18,10 +18,13 @@ use gpui_shell::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
 };
 use serde_json::{Map, Number, Value};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 use uuid::Uuid;
 
 pub(super) const CODE_THAT_STARTS_DATA_MODS: &str = include_str!("start_data_mod.js");
+
+/// Less than a data mod may take to answer, which the data mods box decides.
+const LONGEST_WAIT: Duration = Duration::from_secs(9);
 
 const TYPES_FOR_VIEW_MODS: &str = r#"
   // For view mods only. A data mod can't use another data mod.
@@ -109,6 +112,11 @@ const TYPES_FOR_DATA_MODS: &str = r#"
   export function getAllItems(): Promise<any[]>;
   /** Deletes one item, or several at once. Only in actions and events. One that has gone is fine. */
   export function deleteItem(id: string | string[]): Promise<void>;
+  /**
+   * Waits this many milliseconds, at most 9,000. `await` it. An action or event gets 10
+   * seconds in total, and the others wait for it meanwhile.
+   */
+  export function wait(milliseconds: number): Promise<void>;
   /** A new GUID, for something inside an item. Don't sort by it. */
   export function newId(): string;
 "#;
@@ -159,6 +167,15 @@ fn add_functions_for_view_mods(module: HostModule, caller: &Caller) -> HostModul
 fn add_functions_for_data_mods(module: HostModule, caller: &Caller) -> HostModule {
     module
         .function("newId", |_| Ok(Uuid::now_v7().to_string().into()))
+        .async_function("wait", |arguments| {
+            let time = read_waiting_time(arguments.number(0)?)?;
+            let waited = with_current_app(|cx| cx.background_executor().timer(time));
+            let waited = waited.ok_or_else(|| HostError::new(BUSY))?;
+            Ok(async move {
+                waited.await;
+                Ok(HostValue::Null)
+            })
+        })
         .async_function("saveItem", {
             let caller = caller.clone();
             move |arguments| {
@@ -225,6 +242,17 @@ impl Caller {
              `await` everything that it does"
         )))
     }
+}
+
+fn read_waiting_time(milliseconds: f64) -> Result<Duration, HostError> {
+    if (0. ..=LONGEST_WAIT.as_millis() as f64).contains(&milliseconds) {
+        return Ok(Duration::from_secs_f64(milliseconds / 1000.));
+    }
+    Err(HostError::new(format!(
+        "wait() takes a number of milliseconds, from 0 to {}, but got {milliseconds}. An action \
+         or event that takes longer than 10 seconds is stopped",
+        LONGEST_WAIT.as_millis()
+    )))
 }
 
 async fn wait_for_storage<Output>(later: Later<Output>) -> Result<Output, HostError> {

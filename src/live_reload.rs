@@ -61,13 +61,15 @@ pub struct LiveReload {
 
 impl LiveReload {
     /// Loads everything, and then keeps watching for as long as the window is
-    /// open.
+    /// open. `data_mods_run` is called between the data mods and the views.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         mod_finder: ModFinder,
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
         data_mods: Entity<DataMods>,
         problems: Entity<ProblemList>,
+        data_mods_run: impl FnOnce(&mut App),
         window: &mut Window,
         cx: &mut App,
     ) -> Rc<Self> {
@@ -91,6 +93,7 @@ impl LiveReload {
         for mod_id in this.mod_finder.list_mods() {
             this.load_if_data_mod(&mod_id, &in_layout, window, cx);
         }
+        data_mods_run(cx);
         this.write_types(cx);
         this.show_layout(layout, &mut seen, window, cx);
         this.loaded.replace(seen);

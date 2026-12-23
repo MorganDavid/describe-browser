@@ -81,13 +81,20 @@ pub struct NewTab {
     /// Chosen by whoever asks, so that it is known before the tab is open.
     pub id: TabId,
     pub url: String,
+    /// The tab it is opened from, if any.
+    pub opener: Option<TabId>,
+    /// Otherwise it loads in the background, and what is on screen stays.
+    pub show: bool,
 }
 
 impl NewTab {
+    /// One that is shown, and wasn't opened from another.
     pub fn with_url(url: &str) -> Self {
         Self {
             id: TabId::new(),
             url: url.into(),
+            opener: None,
+            show: true,
         }
     }
 }
@@ -175,11 +182,11 @@ impl Browser {
         self.tabs.restore(tabs, cx);
         let shown = shown.filter(|shown| self.tabs.tab(*shown).is_some());
         if let Some(shown) = shown.or_else(|| self.tabs.most_recently_viewed()) {
-            self.bring_on_screen(shown, window, cx);
+            self.bring_on_screen(shown, true, window, cx);
         }
     }
 
-    /// Opens a tab and shows it.
+    /// Opens a tab. Its page loads at once.
     pub fn open(
         &mut self,
         new_tab: NewTab,
@@ -188,7 +195,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let page = self.engine.open_page(new_tab.id, &new_tab.url)?;
-        self.add_page(new_tab, None, page, cause, window, cx)
+        self.add_page(new_tab, page, cause, window, cx)
     }
 
     /// Closes a tab. If it was showing, the most recently viewed one is next.
@@ -208,14 +215,34 @@ impl Browser {
         });
         if was_shown {
             match self.tabs.most_recently_viewed() {
-                Some(next) => self.show_after(next, Some(tab), cause, window, cx),
+                Some(next) => self.show_after(next, Some(tab), true, cause, window, cx),
                 None => window.focus(&self.empty_focus, cx),
             }
         }
     }
 
-    pub fn show(&mut self, tab: TabId, cause: Cause, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_after(tab, self.tabs.shown(), cause, window, cx);
+    /// Loads the page of a tab from before the browser was closed, without showing it.
+    pub fn load(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        match self.tabs.tab(tab) {
+            Some(known) if !self.pages.contains_key(&tab) => {
+                let url = known.url.clone();
+                self.load_restored_page(tab, &url, window, cx)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// With `focus_page`, the page gets the keyboard.
+    pub fn show(
+        &mut self,
+        tab: TabId,
+        focus_page: bool,
+        cause: Cause,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.tabs.shown();
+        self.show_after(tab, previous, focus_page, cause, window, cx);
     }
 
     /// `previous` is what was on screen before.
@@ -223,12 +250,13 @@ impl Browser {
         &mut self,
         tab: TabId,
         previous: Option<TabId>,
+        focus_page: bool,
         cause: Cause,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let was_shown = self.tabs.shown() == Some(tab);
-        self.bring_on_screen(tab, window, cx);
+        self.bring_on_screen(tab, focus_page, window, cx);
         if !was_shown && self.tabs.shown() == Some(tab) {
             let what = Happened::TabShown { tab, previous };
             cx.emit(BrowserEvent { what, cause });
@@ -236,19 +264,24 @@ impl Browser {
     }
 
     /// Tells nobody. Does nothing if the tab has gone.
-    fn bring_on_screen(&mut self, tab: TabId, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(known) = self.tabs.tab(tab) else {
+    fn bring_on_screen(
+        &mut self,
+        tab: TabId,
+        focus_page: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tabs.tab(tab).is_none() {
             return;
-        };
-        if !self.pages.contains_key(&tab) {
-            let url = known.url.clone();
-            if let Err(error) = self.load_restored_page(tab, &url, window, cx) {
-                // The tab stays, so that another address can be tried.
-                eprintln!("could not open {url}: {error:#}");
-            }
+        }
+        if let Err(error) = self.load(tab, window, cx) {
+            // The tab stays, so that another address can be tried.
+            eprintln!("could not open the page of a tab: {error:#}");
         }
         self.tabs.show(Some(tab), cx);
-        window.focus(&self.focus_handle(cx), cx);
+        if focus_page {
+            window.focus(&self.focus_handle(cx), cx);
+        }
     }
 
     pub fn navigate(
@@ -301,13 +334,17 @@ impl Browser {
     fn add_page(
         &mut self,
         new_tab: NewTab,
-        opener: Option<TabId>,
         page: Box<dyn WebPage>,
         cause: Cause,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let NewTab { id, url } = new_tab;
+        let NewTab {
+            id,
+            url,
+            opener,
+            show,
+        } = new_tab;
         self.put_in_window(id, page, false, window, cx)?;
         self.tabs.add(id, url, opener, cx);
         self.refresh_tab(id, cx);
@@ -317,7 +354,9 @@ impl Browser {
                 cause: cause.clone(),
             });
         }
-        self.show(id, cause, window, cx);
+        if show {
+            self.show(id, true, cause, window, cx);
+        }
         Ok(())
     }
 
@@ -368,8 +407,13 @@ impl Browser {
                 url,
                 page,
             } => {
-                let new_tab = NewTab { id, url };
-                let opened = self.add_page(new_tab, Some(opener), page, Cause::page(), window, cx);
+                let new_tab = NewTab {
+                    id,
+                    url,
+                    opener: Some(opener),
+                    show: true,
+                };
+                let opened = self.add_page(new_tab, page, Cause::page(), window, cx);
                 if let Err(error) = opened {
                     eprintln!("could not open the new tab: {error:#}");
                 }

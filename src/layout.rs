@@ -121,8 +121,7 @@ struct OpenMenu {
 }
 
 impl WindowLayout {
-    /// Shows only the page until [`Self::set_layout`] is called. Opens the first
-    /// tab too.
+    /// Shows only the page until [`Self::set_layout`] is called.
     pub fn new(
         browser: Entity<Browser>,
         problems: Entity<ProblemList>,
@@ -144,9 +143,9 @@ impl WindowLayout {
             line_drag: None,
             menu: None,
         };
-        if this.browser.read(cx).read_tab_store().tabs().is_empty() {
-            this.open_tab(window, cx);
-        }
+        // Nothing has had the keyboard yet, so it can't be lost either. Without this,
+        // shortcuts wouldn't work in a window without tabs.
+        this.focus_page(window, cx);
         this
     }
 
@@ -207,7 +206,7 @@ impl WindowLayout {
             };
             let next = (index as isize + step).rem_euclid(tabs.len() as isize);
             let next = tabs[next as usize].id;
-            browser.show(next, Cause::browser(), window, cx);
+            browser.show(next, true, Cause::browser(), window, cx);
         });
     }
 
@@ -707,6 +706,7 @@ mod tests {
             let problems = cx.new(|_| ProblemList::new(|_| {}));
             let mut view = WindowLayout::new(browser, problems, window, cx);
             show_layout(&mut view, layout, cx);
+            view.open_tab(window, cx);
             view
         });
         cx.run_until_parked();
