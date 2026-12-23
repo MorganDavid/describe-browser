@@ -9,7 +9,9 @@ version=5.9.3
 sha512=jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==
 
 folder="$PWD/target/typescript-$version"
-if [ ! -d "$folder" ]; then
+# A cache, such as the one in CI, can bring back the folder without its files.
+if [ ! -f "$folder/lib/tsc.js" ]; then
+    rm -rf "$folder"
     mkdir -p target
     work=$(mktemp -d "$PWD/target/typescript.XXXXXX")
     trap 'rm -rf "$work"' EXIT
@@ -29,6 +31,6 @@ if [ ! -d "$folder" ]; then
     cp lib/tsc.js lib/_tsc.js lib/lib.*.d.ts lib/lib.d.ts "$work/kept/lib/"
     # Tests run this several times at once. Unlike mv, rename() never puts it inside a
     # folder that another run has just finished, and fails instead, which is fine.
-    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$work/kept" "$folder" || [ -d "$folder" ]
+    perl -e 'rename($ARGV[0], $ARGV[1]) or exit 1' "$work/kept" "$folder" || [ -f "$folder/lib/tsc.js" ]
 fi
 echo "$folder"
