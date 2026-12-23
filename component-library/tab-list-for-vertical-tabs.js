@@ -145,7 +145,10 @@ const WIDTH_OF_PART_THAT_GOES_BACK = 35;
 const SPACE_AFTER_ICON_AND_BEFORE_SLASH = 2;
 const SPACE_AFTER_SLASH = 4;
 /** Under the mouse, the title moves up, to make room for "Back to Pinned URL" below it. */
-const HOW_FAR_TITLE_MOVES_UP = 7;
+const HOW_FAR_TITLE_MOVES_UP = 5;
+/** "Back to Pinned URL" sits this close under the title, as in Arc. */
+const LINE_HEIGHT_OF_BACK_TO_PINNED_URL = "12px";
+const HOW_FAR_BACK_TO_PINNED_URL_OVERLAPS_TITLE = 2;
 const SIZE_OF_CLOSE_BUTTON = 24;
 const MILLISECONDS_OF_FADING_IN = 100;
 /** The name of the group of a pinned row, so that its "−" shows only under the mouse. */
@@ -249,6 +252,7 @@ function renderTitleOfPinnedTabRow(row, isPartThatGoesBackUnderMouse) {
     .child(div().truncate().child(row.title))
     .when(row.hasLeftPinnedPage, (title) => title.child(
       div().id(`back-to-pinned-page-label-${row.id}`).absolute().top("100%").left(0).right(0)
+        .mt(-HOW_FAR_BACK_TO_PINNED_URL_OVERLAPS_TITLE).line_height(LINE_HEIGHT_OF_BACK_TO_PINNED_URL)
         .truncate().text_size(11).text_color(getTheme().muted_foreground)
         .opacity(isMovedUp ? 1 : 0)
         .when(isMovedUp, (label) => label.transition("opacity", fadingIn))
