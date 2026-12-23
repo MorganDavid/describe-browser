@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "New tab",
+  "description": "The box for a new tab. Type an address or words to search for, or pick an open tab or a page from your history.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}
