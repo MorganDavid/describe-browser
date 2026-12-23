@@ -245,7 +245,7 @@ export default class BookmarksList extends View {
 - Give everything that can be clicked or scrolls its own `.id()`. Components get theirs from `.new(id)`.
 - Text that should shrink in a row: `.flex_1().min_w_0().truncate()`. To wrap it: `.whitespace_normal()` instead of `.truncate()`.
 - A list that scrolls under something that stays: `.flex_1().min_h_0().overflow_y_scroll()` in a `v_flex().size_full()`.
-- A menu, also on right-click: copy `renderWithMenu` from `vertical-tabs`.
+- A menu: `ContextMenu` from `core/component-library`, with any labels and icons. The arrow keys, Enter and Escape work in it. `renderWithRightClickMenu` opens it on right-click, and a button can open it too.
 - The top left corner of the window is taken: see "The top of the window".
 - `SiteIcon` needs the full address of the page. Never load icons from a website or a service.
 
