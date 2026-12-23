@@ -24,7 +24,7 @@ writes that file at every start. You can't build without finding it.
 A config is one folder that says how the whole browser looks and behaves. The user can have several. Only the one in use runs.
 
 - `settings.json` names the config in use, as `"config"`.
-- A new user has `configs/my-config/`, a copy of the template that they chose the first time. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
+- A new user has `configs/my-config/`, a copy of the template that they chose the first time. The browser then showed them `mod://how-to-modify-browser`. It is the user's: the browser never changes it. Edit it directly: changes load as soon as you save.
 - Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
 - The templates are `vertical-tabs` and `horizontal-tabs`. A copy of each is in `reference/templates/`. Never edit anything in `reference/`.
 - To start another config: `cp -R reference/templates/vertical-tabs configs/my-config-2`, change `name` in its `config.json`, and set `"config": "my-config-2"` in `settings.json`.
@@ -124,7 +124,7 @@ change-browse writes `reference/` again at every start. Never edit it.
 
 - `reference/api/core-<module>.d.ts`: read it before you import `core/<module>`. Each is short, so read all of it.
 - `reference/api/gpui.d.ts`: elements and styles. It is huge: search it, never read all of it.
-- `reference/component-library/`: read it before you make a button, an address field, suggestions for typed text, a context menu, also on right-click, or a blank part that moves the window. Import these from `core/component-library`. Only copy one into your mod if it must look or work differently.
+- `reference/component-library/`: read it before you make a button, an address field, a button that copies text, suggestions for typed text, a context menu, also on right-click, or a blank part that moves the window. Import these from `core/component-library`. Only copy one into your mod if it must look or work differently.
 
 ### What the installed mods do
 
@@ -151,6 +151,7 @@ These come with the app, which keeps them up to date. One runs only if the confi
 
 - `find-in-page`: the box that Cmd+F opens
 - `installed-mods-list`: the list of mods that are on, in the menu Mods
+- `how-to-modify-browser`: the page for the user about changing the browser with an agent, in a tab at `mod://how-to-modify-browser`. Mods → How to Modify Your Browser… opens it. That item is always there, so keep the folder
 
 ### Data mods
 

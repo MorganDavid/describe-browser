@@ -133,14 +133,15 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view mods only
 
 - `core/ui`: `Button`, `IconButton`, `Icon`, `ListRow`, `SiteIcon`, `TextField`, `Switch`.
-- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `SearchSuggestions`, for a search box. And `renderWindowDragArea`, to move the window.
+- `core/component-library`: ready parts of the address bar: its buttons and `AddressField`. `renderCopyButton`, to copy text. `SearchSuggestions`, for a search box. And `renderWindowDragArea`, to move the window.
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
 - `core/panel`: `closeFloatingPanel`.
+- `core/setup-folder`: the full path of the setup folder, to show or copy it.
 - `gpui-kit`, `gpui-base`: elements and styles.
 
-`reference/api/gpui.d.ts` has the elements and styles. It is huge, so never read all of it. Search for one name: `grep -nE '\btruncate[<(]' reference/api/gpui.d.ts`. **It also has things that mods may not use:** files, the network, programs, `localStorage` and the clipboard. Those fail when they run.
+`reference/api/gpui.d.ts` has the elements and styles. It is huge, so never read all of it. Search for one name: `grep -nE '\btruncate[<(]' reference/api/gpui.d.ts`. **It also has things that mods may not use:** files, the network, programs, `localStorage` and reading the clipboard. Those fail when they run.
 
 ### A view mod and its data mod
 
@@ -291,6 +292,15 @@ There is no title bar. macOS draws its red, yellow and green buttons over **the 
 
 Import the parts in `core/component-library`, such as `renderReloadButton()`. They work in any view mod, and do everything by themselves. Only if one should look or work differently, copy its file into your mod, and import it from there: `"./reload-button.js"`.
 
+### Copying text
+
+`renderCopyButton(id, text)` from `core/component-library` is a ready button. To copy in another way, such as from a menu, call `cx.write_to_clipboard(text)`. It is the clipboard of Cmd+C and Cmd+V.
+
+- Copy only when the user asks, in a click or an action, and never in `render()`. It replaces what they copied before.
+- An action gets no `cx`. Keep the one of `init(props, cx)`: `this.cx = cx`. The `cx` of an event can't be kept.
+- A data mod can't copy. Let a view mod do it.
+- No mod can read the clipboard, because passwords may be on it.
+
 ### Suggestions while the user types
 
 `SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. Right after each open tab (`tab`) comes its page (`page`), to open it without switching to that tab, so a tab takes two rows. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/templates/vertical-tabs/mods/search-box/main.js` is a complete example.
@@ -371,4 +381,4 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 
 ## Not possible yet
 
-Files, the network, programs, the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, two pages side by side, web pages or HTML in a panel, and a button in the window that controls a site mod. If a request needs one of these, say so.
+Files, the network, programs, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, two pages side by side, web pages or HTML in a panel, and a button in the window that controls a site mod. If a request needs one of these, say so.

@@ -1,0 +1,4 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "use": "core/how-to-modify-browser"
+}

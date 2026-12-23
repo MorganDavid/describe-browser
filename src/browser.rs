@@ -436,6 +436,24 @@ impl Browser {
         Ok(())
     }
 
+    /// Shows the tab that is at this address, or opens one if there is none.
+    pub fn show_or_open(
+        &mut self,
+        url: &str,
+        cause: Cause,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        match self.tabs.tabs().iter().find(|tab| tab.url == url) {
+            Some(open) => {
+                let tab = open.id;
+                self.show(tab, true, cause, window, cx);
+                Ok(())
+            }
+            None => self.open(NewTab::with_url(url), cause, window, cx),
+        }
+    }
+
     /// Closes a tab. If it was showing, another is next: the one that the decider wants,
     /// or the most recently viewed one.
     pub fn close(&mut self, tab: TabId, cause: Cause, window: &mut Window, cx: &mut Context<Self>) {

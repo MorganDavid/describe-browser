@@ -26,6 +26,15 @@ pub type CountRunningDownloads = Box<dyn Fn(&App) -> usize>;
 /// Makes sure that a browser with this setup folder opens once this one has quit. Whether
 /// that one ignores your files comes second.
 pub type OpenAgainAfterQuitting = Rc<dyn Fn(&Path, bool) -> anyhow::Result<()>>;
+/// Shows the page that explains how to modify the browser.
+pub type ShowHowToModifyBrowser = Box<dyn Fn(&mut App)>;
+
+/// What the fixed items need from other boxes.
+pub struct WhatFixedItemsCall {
+    pub count_running_downloads: CountRunningDownloads,
+    pub open_again_after_quitting: OpenAgainAfterQuitting,
+    pub show_how_to_modify_browser: ShowHowToModifyBrowser,
+}
 
 actions!(
     change_browse,
@@ -75,6 +84,15 @@ struct RestartBrowser {
     owner: EntityId,
 }
 
+/// Shows the page that explains how to modify the browser. It is a fixed item, so that
+/// everyone can find it, also with a layout of their own.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = change_browse, no_json)]
+struct HowToModifyBrowser {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+}
+
 pub struct MenuBar {
     actions: Rc<Actions>,
     problems: Entity<ProblemList>,
@@ -101,11 +119,15 @@ impl MenuBar {
         actions: Rc<Actions>,
         problems: Entity<ProblemList>,
         mod_finder: &ModFinder,
-        count_running_downloads: CountRunningDownloads,
-        open_again_after_quitting: OpenAgainAfterQuitting,
+        what_fixed_items_call: WhatFixedItemsCall,
         window: AnyWindowHandle,
         cx: &mut App,
     ) -> Entity<Self> {
+        let WhatFixedItemsCall {
+            count_running_downloads,
+            open_again_after_quitting,
+            show_how_to_modify_browser,
+        } = what_fixed_items_call;
         listen_to_fixed_items(mod_finder, &open_again_after_quitting, cx);
         let this = cx.new(|_| Self {
             actions,
@@ -152,6 +174,13 @@ impl MenuBar {
             menu_bar
                 .update(cx, Self::ask_for_template_of_new_config)
                 .ok();
+        });
+        let menu_bar = this.entity_id();
+        cx.on_action(move |chosen: &HowToModifyBrowser, cx| {
+            if chosen.owner != menu_bar {
+                return cx.propagate();
+            }
+            show_how_to_modify_browser(cx);
         });
         this.update(cx, |this, cx| this.show_menus(cx));
         this
@@ -352,15 +381,19 @@ impl MenuBar {
             true => gpui::MenuItem::action("Restart With Your Config", RestartWithYourConfig),
             false => gpui::MenuItem::action("Restart in Safe Mode", RestartInSafeMode),
         };
-        let mut mods = self.describe_items(&self.items.mods, cx);
-        if !mods.is_empty() {
+        let owner = cx.entity_id();
+        let mut mods = vec![
+            gpui::MenuItem::action("How to Modify Your Browser…", HowToModifyBrowser { owner }),
+            gpui::MenuItem::separator(),
+        ];
+        if !self.items.mods.is_empty() {
+            mods.extend(self.describe_items(&self.items.mods, cx));
             mods.push(gpui::MenuItem::separator());
         }
         if !self.configs.is_empty() {
             let configs = Menu::new("Load Config").items(self.describe_configs(cx));
             mods.push(gpui::MenuItem::submenu(configs));
         }
-        let owner = cx.entity_id();
         mods.push(gpui::MenuItem::action(
             "Create New Config from Template…",
             CreateConfigFromTemplate { owner },

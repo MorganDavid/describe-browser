@@ -369,6 +369,18 @@ const STEPS = [
     expected: "It turns evenly. Then it slows down and stops upright. If you click while it slows down, it turns on from where it is.",
   },
   {
+    id: "a_mod_copies_the_path_of_the_setup_folder",
+    title: "Copy text from a mod",
+    todo: "In the panel with the small buttons, press the copy button, after the three dots. Paste into the address bar.",
+    expected: "The icon is a check mark for a moment. What you paste is the full path of this test config.",
+  },
+  {
+    id: "the_page_about_modifying_the_browser_opens_from_the_menu",
+    title: "How to modify your browser",
+    todo: "Choose Mods → How to Modify Your Browser…. Choose each agent, and press a few of the copy buttons. Press the docs link, and then choose the menu item again.",
+    expected: "The page opens in one tab, and the second time that tab is shown. The docs open in a tab of their own. What you paste in Terminal opens the agent in the folder of this test config.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
@@ -672,7 +684,7 @@ const STEPS = [
     id: "a_new_user_gets_a_config_of_their_own",
     title: "Start as a new user",
     todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Choose “Vertical tabs”. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
-    expected: "The window says “This is just the beginning” and asks how to start, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
+    expected: "The window says “This is just the beginning” and asks how to start, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left, and its only tab is “How to Modify Your Browser”. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
   },
   {
     id: "an_editor_explains_the_files",
