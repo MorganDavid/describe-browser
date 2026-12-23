@@ -13,7 +13,7 @@ use crate::{
 use anyhow::Result;
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Window};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
@@ -51,6 +51,8 @@ pub struct LiveReload {
     window: AnyWindowHandle,
     /// What the files looked like just before they were last loaded.
     loaded: RefCell<FilesSeen>,
+    /// Whether the types in your setup folder are those of this browser.
+    has_written_types: Cell<bool>,
     /// Not dealt with yet.
     frozen: RefCell<VecDeque<FrozenMod>>,
     /// When each mod froze lately, and was started again.
@@ -77,6 +79,7 @@ impl LiveReload {
             problems,
             window: window.window_handle(),
             loaded: RefCell::default(),
+            has_written_types: Cell::default(),
             frozen: RefCell::default(),
             restarts: RefCell::default(),
         });
@@ -88,6 +91,7 @@ impl LiveReload {
         for mod_id in this.mod_finder.list_mods() {
             this.load_if_data_mod(&mod_id, &in_layout, window, cx);
         }
+        this.write_types(cx);
         this.show_layout(layout, &mut seen, window, cx);
         this.loaded.replace(seen);
 
@@ -326,7 +330,38 @@ impl LiveReload {
                 self.load_if_data_mod(mod_id, &in_layout, window, cx);
             })?;
         }
+        if !have_changed.is_empty() {
+            cx.update(|cx| self.write_types(cx));
+        }
         Ok(())
+    }
+
+    /// What mods can use, for editors and `check`. Once that is written, only the
+    /// list of data mods can change.
+    fn write_types(&self, cx: &mut App) {
+        let mod_finder = &self.mod_finder;
+        let had_failed = !self.has_written_types.get();
+        let mut written = Ok(());
+        if had_failed {
+            let types = self.mod_runtime.type_declarations();
+            written = types.and_then(|types| mod_finder.write_types_for_editors(&types));
+        }
+        let written = written.and_then(|()| mod_finder.write_types_of_data_mods());
+        self.has_written_types.set(written.is_ok());
+        if written.is_ok() && !had_failed {
+            return;
+        }
+        let problem = written.err().map(|error| {
+            format!("could not write types for mods, so `check` may use old ones: {error:#}")
+        });
+        let result = LoadResult {
+            is_new_version: problem.is_none(),
+            problems: problem.into_iter().collect(),
+            ..Default::default()
+        };
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::Types, result, cx);
+        });
     }
 
     /// Loads what was saved and draws it, even if the window is covered. Then the

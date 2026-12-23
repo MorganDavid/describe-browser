@@ -8,7 +8,7 @@ Written on 12 December 2026, after [testing](#what-we-tested) the riskiest part.
 |---|---|
 | 1. [One data mod, one view, nothing saved](#step-1-one-data-mod-one-view-nothing-saved-m) | **Built** on 13 December 2026, and [tried by hand](#try-it-yourself) |
 | 2. [Reloading and failures](#step-2-reloading-and-failures-sm) | **Built** on 13 December 2026 |
-| 3. [Tools for agents](#step-3-tools-for-agents-s) | **Next.** Not started, except that `config-problems` and `check` already include data mods |
+| 3. [Tools for agents](#step-3-tools-for-agents-s) | **Built** on 13 December 2026 |
 | 4. [Save data mods' data](#step-4-save-data-mods-data-m) | Not started |
 | 5. [Save tabs](#step-5-save-tabs-m) | Not started |
 | 6. [`tab-organizer`](#step-6-tab-organizer-m) | Not started |
@@ -127,12 +127,14 @@ await runDataModAction("bookmarks", "add", { url, title });
 `runDataModAction` returns a promise, and a failed action makes it fail. The view can catch that and show its own message:
 
 ```js
-try {
-  await runDataModAction("bookmarks", "add", { url, title });
-} catch (error) {
-  this.message = `Could not save: ${error.message}`;
-  cx.notify();
-}
+cx.spawn(async (cx) => {
+  try {
+    await runDataModAction("bookmarks", "add", { url, title });
+  } catch (error) {
+    this.message = `Could not save: ${error.message}`;
+    cx.notify();
+  }
+});
 ```
 
 | What went wrong | What the view gets |
@@ -328,22 +330,23 @@ A frame at 120 Hz is 8.3 ms. So data mods are fast enough, but **a long list mus
 ### Step 3: tools for agents (S)
 
 - ~~`config-problems` and `check` include data mods, with your own file names.~~ Done in step 1.
-- **A rule about `await` in the mod-writing skill**, which says nothing about it today. Add this text:
+- **A rule about `await` in the mod-writing skill:**
 
   > Put every `await` in a view mod inside `cx.spawn(async (cx) => …)`, and use the `cx` it gives you. Anywhere else, an error after the `await` is lost, and the old `cx` no longer works.
 
   - gpui-shell reports these errors only inside `cx.spawn`. Reporting the others needs a change in gpui-shell, so we don't do that now.
-  - Two examples break this rule, so fix them too: `examples/bookmarks-test/mods/bookmarks-panel/main.js`, and the one under [When an action fails](#when-an-action-fails). Test that the panel shows its message when an action fails.
-- **Type everything in `core/data`**, so `check` finds mistakes in names, arguments and results. Today they are plain text and `any`. Tried with TypeScript on 13 December 2026, and it works:
-  - At each start, list every installed data mod in `types/`:
+  - Two examples broke this rule, and are fixed. A test checks that the panel shows its message when an action fails.
+- **Everything in `core/data` has types**, so `check` finds mistakes in names, arguments and results:
+  - The browser lists every installed data mod in `types/data-mods.d.ts`, at each start and whenever one comes or goes:
 
     ```ts
     interface InstalledDataMods {
-      bookmarks: typeof import("../mods/bookmarks/main.js").default;
+      "bookmarks": typeof import("../mods/bookmarks/main.js").default;
     }
     ```
   - `readFromDataMod` and `runDataModAction` take their names, arguments and results from that list.
-  - A `DataMod` type checks a data mod's shape, such as `querys`.
+  - A `DataMod` type checks a data mod's shape, such as `querys`. It needs `/** @satisfies {import("core/data").DataMod} */` above `const dataMod = {`. Right above `export default {`, TypeScript ignores it.
+  - `check` asks the browser first, and checks the types afterwards. So the types of a mod you just added are there.
   - Mods describe their data and arguments in comments: `/** @type {{ id: string, title: string }[]} */`. Without one, those are `any`.
   - **Not solved:** using a function meant for the other kind of mod, such as `newId` in a view. That is still an error only when the mod loads.
 - A section about data mods in the mod-writing skill, including those comments. Step 4 adds [how to handle old saved items](#no-migrations).

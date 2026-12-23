@@ -91,18 +91,6 @@ pub fn connect_boxes(
     };
     let mod_runtime =
         ModRuntime::new(core_api, tell, cx).expect("the JavaScript engine should always start");
-    let types = mod_runtime.type_declarations();
-    if let Err(error) = types.and_then(|types| mod_finder.write_types_for_editors(&types)) {
-        let result = LoadResult {
-            problems: vec![format!(
-                "could not write types for mods, so `check` may use old ones: {error:#}"
-            )],
-            ..Default::default()
-        };
-        problems.update(cx, |problems, cx| {
-            problems.set_load_result(About::Types, result, cx);
-        });
-    }
     let redrawn = mod_runtime.clone();
     when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
     let told = data_mods.downgrade();
@@ -590,6 +578,35 @@ export default class TestMod extends View {{
         assert_eq!(exit_code, 1, "{text}");
         assert!(text.contains("could not write types"), "{text}");
         assert!(!text.contains(": nothing"), "{text}");
+
+        // The next save tries again.
+        std::fs::remove_file(setup.folder.path().join("setup/types")).unwrap();
+        setup.write_mod("vertical-tabs", &test_mod("", ""));
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(
+            setup
+                .folder
+                .read("setup/types/core.d.ts")
+                .contains("core/tabs")
+        );
+    }
+
+    #[gpui::test]
+    fn the_types_follow_the_installed_data_mods(cx: &mut TestAppContext) {
+        let (setup, cx) = open(None, cx);
+        let listed = |setup: &Setup| {
+            let types = setup.folder.read("setup/types/data-mods.d.ts");
+            types.contains(r#""numbers": "#)
+        };
+        assert!(!listed(&setup));
+        write_numbers(&setup, COUNTER);
+        // `check` asks this first, so the types are there when it looks.
+        setup.ask_for_problems(cx);
+        assert!(listed(&setup));
+        std::fs::remove_dir_all(setup.folder.path().join("setup/mods/numbers")).unwrap();
+        setup.ask_for_problems(cx);
+        assert!(!listed(&setup));
     }
 
     #[gpui::test]
@@ -666,7 +683,8 @@ export default class TestMod extends View {{
         assert!(types.contains(r#"declare module "core/tabs""#));
         assert!(types.contains("export function getOpenTabs(): readonly Tab[];"));
         for function in ["readFromDataMod", "runDataModAction", "newId"] {
-            assert!(types.contains(&format!("export function {function}(")));
+            let declared = format!("export function {function}");
+            assert!(types.contains(&declared), "{function}");
         }
         assert!(!types.contains("core/run-data-mod"));
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
@@ -1106,6 +1124,31 @@ export default class Field extends View {
             assert!(text.contains("bookmarks-panel: "), "{text}");
             assert!(text.contains(expected), "{text}");
         }
+    }
+
+    #[gpui::test]
+    fn the_example_shows_its_message_when_an_action_fails(cx: &mut TestAppContext) {
+        let change = |folder: &TemporaryFolder| {
+            let panel = "setup/mods/bookmarks-panel/main.js";
+            // Text on screen can't be read back, so it is said as well.
+            let code = folder.read(panel);
+            let shown = "panel.child(this.problem)";
+            assert!(code.contains(shown));
+            let said =
+                "{ console.log(`shows: ${this.problem}`); return panel.child(this.problem); }";
+            folder.write(panel, &code.replace(shown, said));
+            let fails = r#"export default { queries: { list: () => [] },
+                actions: { add() { throw new Error("no more room"); } } };"#;
+            folder.write("setup/mods/bookmarks/main.js", fails);
+        };
+        let (setup, cx) = open_bookmarks_example(change, cx);
+        click_in(LEFT, 60., 20., cx);
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(
+            text.contains("shows: Could not change the bookmarks: "),
+            "{text}"
+        );
+        assert!(text.contains("no more room"), "{text}");
     }
 
     /// A browser with a data mod, `numbers`, and a [`test_mod`] that uses it in the

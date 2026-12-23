@@ -256,6 +256,50 @@ impl ModFinder {
         }
         Ok(())
     }
+
+    /// Lists the installed data mods for editors and `check`, so that they know what
+    /// each one offers. Call this again when one was added, removed or moved.
+    pub fn write_types_of_data_mods(&self) -> Result<()> {
+        let file = self.setup_folder.join("types/data-mods.d.ts");
+        let types = self.describe_data_mods();
+        // Editors look again at whatever is written.
+        if fs::read_to_string(&file).is_ok_and(|written| written == types) {
+            return Ok(());
+        }
+        write_file(&file, &types)
+    }
+
+    fn describe_data_mods(&self) -> String {
+        let mut types = String::from(
+            "// Written by change-browse. Every installed data mod, and what it offers.\n\
+             import \"core/data\";\n\
+             declare module \"core/data\" {\n  interface InstalledDataMods {\n",
+        );
+        for mod_id in self.list_mods() {
+            let copies = self.find_mod_folders(&mod_id).into_iter().flatten();
+            let Some(found_mod) = copies.into_iter().next() else {
+                continue;
+            };
+            if found_mod.kind != ModKind::Data {
+                continue;
+            }
+            let entry = found_mod.folder.join(&found_mod.entry_file);
+            // Yours relative, so that the folder can be moved.
+            let entry = match entry.strip_prefix(&self.setup_folder) {
+                Ok(entry) => Path::new("..").join(entry),
+                Err(_) => entry,
+            };
+            // A JSON string is a TypeScript string too.
+            let quote = |text: &str| serde_json::Value::from(text).to_string();
+            types.push_str(&format!(
+                "    {}: typeof import({}).default;\n",
+                quote(&mod_id),
+                quote(&entry.to_string_lossy())
+            ));
+        }
+        types.push_str("  }\n}\n");
+        types
+    }
 }
 
 /// A layout can ask for any name, but not for a folder somewhere else.
@@ -549,5 +593,29 @@ mod tests {
         assert_eq!(folder.read("setup/types/core.d.ts"), "new");
         assert_eq!(folder.read("setup/jsconfig.json"), EDITOR_SETTINGS);
         assert_eq!(folder.read("setup/.gitignore"), "mine");
+    }
+
+    #[test]
+    fn the_types_list_the_copy_of_each_data_mod_that_would_run() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        finder.write_types_for_editors("").unwrap();
+        let describe =
+            |kind: &str| format!(r#"{{"type": "{kind}", "entry": "main.js", "core": "1"}}"#);
+        folder.write("setup/mods/yours/mod.json", &describe("data"));
+        folder.write("setup/mods/panel/mod.json", &describe("view"));
+        folder.write("setup/mods/broken/mod.json", "{");
+        folder.write("shipped/mods/broken/mod.json", &describe("data"));
+        finder.write_types_of_data_mods().unwrap();
+        let types = folder.read("setup/types/data-mods.d.ts");
+        let shipped = folder.path().join("shipped/mods/broken/main.js");
+        let shipped = format!(
+            r#""broken": typeof import("{}").default;"#,
+            shipped.display()
+        );
+        assert!(types.contains(&shipped), "{types}");
+        let yours = r#""yours": typeof import("../mods/yours/main.js").default;"#;
+        assert!(types.contains(yours), "{types}");
+        assert!(!types.contains("panel"), "{types}");
     }
 }

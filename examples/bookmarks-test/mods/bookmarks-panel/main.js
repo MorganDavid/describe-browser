@@ -45,15 +45,17 @@ export default class BookmarksPanel extends View {
         .on_click((event, cx) => this.change(cx, "remove", { id })));
   }
 
-  async change(cx, action, options) {
-    let problem = "";
-    try {
-      await runDataModAction("bookmarks", action, options);
-    } catch (error) {
-      problem = `Could not change the bookmarks: ${error.message}`;
-    }
-    if (problem === this.problem) return;
-    this.problem = problem;
-    cx.notify();
+  change(cx, action, options) {
+    cx.spawn(async (cx) => {
+      let problem = "";
+      try {
+        await runDataModAction("bookmarks", action, options);
+      } catch (error) {
+        problem = `Could not change the bookmarks: ${error.message}`;
+      }
+      if (problem === this.problem) return;
+      this.problem = problem;
+      cx.notify();
+    });
   }
 }
