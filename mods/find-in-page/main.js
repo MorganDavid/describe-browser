@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { findInPage, highlightRanges, scrollToRange } from "core/page";
 import { closeFloatingPanel } from "core/panel";
-import { getShownTab } from "core/tabs";
+import { getTabInFront } from "core/tabs";
 import { getTheme } from "core/theme";
 import { IconButton, TextField, TextFieldState } from "core/ui";
 
@@ -37,7 +37,7 @@ export default class FindInPage extends View {
     /** What the matches below are from. */
     this.searchedText = "";
     this.searchedTabId = null;
-    this.searchedPage = describePage(getShownTab());
+    this.searchedPage = describePage(getTabInFront());
     /** @type {readonly import("core/page").TextMatch[]} */
     this.matches = [];
     /** May be more than there are `matches`. */
@@ -106,7 +106,7 @@ export default class FindInPage extends View {
 
   /** You may have loaded another page, or shown another tab. Drawing can't search itself. */
   findAgainIfThePageIsAnother(cx) {
-    const page = describePage(getShownTab());
+    const page = describePage(getTabInFront());
     if (page === this.searchedPage) return;
     this.searchedPage = page;
     cx.spawn(async (cx) => {
@@ -129,7 +129,7 @@ export default class FindInPage extends View {
 
   async find({ keepsPlace = false, scrolls = true } = {}) {
     const thisSearch = ++this.latestSearch;
-    const tab = getShownTab();
+    const tab = getTabInFront();
     const text = this.field.value();
     this.latestText = text;
     const previous = keepsPlace ? this.matches[this.current]?.range : undefined;

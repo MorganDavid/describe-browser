@@ -1,4 +1,4 @@
-import { getShownTab, reloadTab } from "core/tabs";
+import { getTabInFront, reloadTab } from "core/tabs";
 import { IconButton } from "core/ui";
 
 /**
@@ -6,7 +6,7 @@ import { IconButton } from "core/ui";
  * because a page that is stuck may need another try.
  */
 export function renderReloadButton() {
-  const tab = getShownTab();
+  const tab = getTabInFront();
   return IconButton.new("reload", "rotate-cw").small().tooltip("Reload").disabled(!tab)
     .rotates(tab?.live === "loading")
     .on_click(() => reloadTab(tab.id));

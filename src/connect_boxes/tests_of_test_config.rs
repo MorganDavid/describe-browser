@@ -293,6 +293,89 @@ fn a_mod_opens_a_link_in_the_background(cx: &mut TestAppContext) {
     assert_ticked(&[TEST_PAGE, step], &setup, cx);
 }
 
+/// The mods `glance` and `glance-card` draw the page of another tab with `TabPage`, and put
+/// it in front.
+#[gpui::test]
+fn a_link_is_glanced_at(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let shift_click = |cx: &mut VisualTestContext| {
+        let press = LinkPress {
+            url: ORDINARY_LINK.into(),
+            modifiers: Modifiers::shift(),
+            mouse_button: Some(MouseButton::Left),
+            wants_new_tab: false,
+        };
+        let before = setup.web.open_tabs();
+        setup.web.press_link(page, press, cx);
+        // Not yet: the page opens once the card is in place, so that it loads at the card's width.
+        assert_eq!(setup.web.open_tabs(), before);
+    };
+    let glanced_tab = || {
+        let glanced = newest_tab(&setup);
+        assert_ne!(glanced, page);
+        glanced
+    };
+    let find_card = |glanced: TabId, cx: &mut VisualTestContext| {
+        let name = format!("page of tab {glanced}");
+        cx.debug_bounds(Box::leak(name.into_boxed_str()))
+    };
+    let reloads = |tab: TabId| {
+        setup
+            .web
+            .calls(tab)
+            .iter()
+            .filter(|call| *call == "reload")
+            .count()
+    };
+    let wait = |milliseconds: u64, cx: &mut VisualTestContext| {
+        cx.executor()
+            .advance_clock(Duration::from_millis(milliseconds));
+        cx.run_until_parked();
+    };
+    let pages = bounds_of("pages", cx);
+
+    // The card rises empty, and its page opens when it is in place. Until then, keys are about
+    // the page behind.
+    shift_click(cx);
+    wait(100, cx);
+    assert_eq!(newest_tab(&setup), page);
+    wait(300, cx);
+    let glanced = glanced_tab();
+    let card = find_card(glanced, cx).expect("the card should be over the page");
+    // 90% as wide as the page area, and as high but for a margin, in the middle.
+    let wide = card.size.width / pages.size.width;
+    assert!((0.85..0.95).contains(&wide), "{pages:?} {card:?}");
+    assert!(
+        card.size.height > pages.size.height * 0.9,
+        "{pages:?} {card:?}"
+    );
+    let off_centre = (card.center().x - pages.center().x).abs();
+    assert!(off_centre < px(30.), "{pages:?} {card:?}");
+    press_keys("cmd-r", cx);
+    assert_eq!((reloads(glanced), reloads(page)), (1, 0));
+    // Its tab closes at once, and the empty card shrinks.
+    press_keys("escape", cx);
+    assert!(!setup.web.is_open(glanced));
+    assert!(find_card(glanced, cx).is_none());
+    wait(300, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+
+    // The lower button, beside the card. The page grows with the card, and is then the tab.
+    shift_click(cx);
+    wait(400, cx);
+    let glanced = glanced_tab();
+    let card = find_card(glanced, cx).unwrap();
+    click(card.top_right() + point(px(22.), px(48.)), cx);
+    wait(120, cx);
+    let growing = find_card(glanced, cx).expect("the page should grow with the card");
+    assert!(growing.size.width > card.size.width, "{card:?} {growing:?}");
+    wait(300, cx);
+    assert!(find_card(glanced, cx).is_none());
+    assert_eq!(setup.find_shown_tab(cx), Some(glanced));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 #[gpui::test]
 fn a_mod_blocks_a_link(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
@@ -3825,7 +3908,8 @@ fn the_log_lists_what_happened(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_page_is_a_rounded_card_in_a_frame(cx: &mut TestAppContext) {
     let (setup, cx) = open_vertical_tabs(cx);
-    assert_eq!(setup.web.corner_radius_of_pages.get(), 10.);
+    let shown = setup.find_shown_tab(cx).expect("a tab should be shown");
+    assert_eq!(setup.web.corner_radius_of(shown), 10.);
     let (tabs, left, top) = (
         bounds_of("panel vertical-tabs", cx),
         bounds_of("panel frame-left", cx),

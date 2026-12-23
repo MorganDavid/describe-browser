@@ -65,6 +65,9 @@ pub struct Tab {
     /// The tab that this one was opened from. It may have closed since. Not saved, so
     /// `None` after a restart.
     pub opener: Option<TabId>,
+    /// A word that the mod that opened it chose, such as "glance", for other mods to read.
+    /// The browser doesn't look at it. Not saved, so `None` after a restart.
+    pub label: Option<String>,
 }
 
 /// What a tab has in it, which follows from its address.
@@ -97,6 +100,8 @@ impl Tab {
 pub struct TabStore {
     tabs: Vec<Tab>,
     shown: Option<TabId>,
+    /// `None` while it is the shown tab, which it usually is.
+    in_front: Option<TabId>,
 }
 
 impl TabStore {
@@ -115,8 +120,33 @@ impl TabStore {
         self.shown
     }
 
+    /// The tab whose page has the keyboard, or had it last: shortcuts such as Cmd+R are about
+    /// it. Usually the shown tab. Another one only while a mod draws its page, such as in a
+    /// box over the page or beside another page, and someone clicked in it.
+    pub fn in_front(&self) -> Option<TabId> {
+        read(Key::TabInFront);
+        self.in_front.or(self.shown)
+    }
+
+    /// `None` makes it the shown tab again. Does nothing for a tab that isn't open.
+    pub fn put_in_front(&mut self, id: Option<TabId>, cx: &mut App) {
+        let id = id.filter(|id| self.tabs.iter().any(|tab| tab.id == *id));
+        let id = id.filter(|id| Some(*id) != self.shown);
+        if self.in_front != id {
+            self.in_front = id;
+            publish(Key::TabInFront, cx);
+        }
+    }
+
     /// Adds a tab without showing it.
-    pub fn add(&mut self, id: TabId, url: String, opener: Option<TabId>, cx: &mut App) {
+    pub fn add(
+        &mut self,
+        id: TabId,
+        url: String,
+        opener: Option<TabId>,
+        label: Option<String>,
+        cx: &mut App,
+    ) {
         self.tabs.push(Tab {
             id,
             url,
@@ -127,6 +157,7 @@ impl TabStore {
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,
+            label,
         });
         publish(Key::Tab(id), cx);
         publish(Key::Tabs, cx);
@@ -143,6 +174,9 @@ impl TabStore {
     pub fn remove(&mut self, id: TabId, cx: &mut App) -> Option<Tab> {
         if self.shown == Some(id) {
             self.show(None, cx);
+        }
+        if self.in_front == Some(id) {
+            self.put_in_front(None, cx);
         }
         let index = self.tabs.iter().position(|tab| tab.id == id)?;
         let removed = self.tabs.remove(index);
@@ -161,6 +195,9 @@ impl TabStore {
         }
         self.shown = id;
         publish(Key::ShownTab, cx);
+        // Showing a tab brings it to the front, also from behind another.
+        self.in_front = None;
+        publish(Key::TabInFront, cx);
     }
 
     /// Changes a tab, and publishes only if that made a difference.
@@ -187,6 +224,46 @@ impl TabStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn the_tab_in_front_is_the_shown_one_until_another_is_put_there(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut tabs = TabStore::default();
+            let (behind, over, other) = (TabId::new(), TabId::new(), TabId::new());
+            for id in [behind, over, other] {
+                tabs.add(id, "https://example.com".into(), None, None, cx);
+            }
+            assert_eq!(tabs.in_front(), None);
+            tabs.show(Some(behind), cx);
+            assert_eq!(tabs.in_front(), Some(behind));
+
+            tabs.put_in_front(Some(over), cx);
+            assert_eq!(tabs.in_front(), Some(over));
+            assert_eq!(tabs.shown(), Some(behind));
+
+            // A tab that isn't open can't be in front.
+            tabs.put_in_front(Some(TabId::new()), cx);
+            assert_eq!(tabs.in_front(), Some(behind));
+
+            tabs.put_in_front(Some(over), cx);
+            tabs.remove(over, cx);
+            assert_eq!(tabs.in_front(), Some(behind));
+
+            tabs.put_in_front(Some(other), cx);
+            tabs.show(Some(behind), cx);
+            assert_eq!(
+                tabs.in_front(),
+                Some(other),
+                "showing the shown tab again changes nothing"
+            );
+            tabs.show(Some(other), cx);
+            assert_eq!(tabs.in_front(), Some(other));
+            tabs.put_in_front(Some(behind), cx);
+            tabs.show(Some(behind), cx);
+            assert_eq!(tabs.in_front(), Some(behind));
+        });
+    }
 
     #[test]
     fn the_address_says_what_a_tab_shows() {
