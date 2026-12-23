@@ -1,29 +1,35 @@
 //! Everything that touches WebKit. No WebKit type leaves this file.
 
 use crate::{
-    browser::{PageEvent, PageState, WebEngine, WebPage},
+    browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
     tabs::{Live, TabId},
 };
 use anyhow::{Context as _, Result};
+use block2::{DynBlock, RcBlock};
 use futures::channel::mpsc::UnboundedSender;
+use gpui::{Modifiers, MouseButton};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
     rc::{Retained, Weak},
     runtime::{AnyObject, ProtocolObject},
 };
+use objc2_app_kit::{NSEventModifierFlags, NSWorkspace};
 use objc2_foundation::{
-    NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
+    NSDictionary, NSError, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSRect, NSString, NSURL,
+    NSURLConnection, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
     NSURLRequest, ns_string,
 };
 use objc2_web_kit::{
-    WKNavigationAction, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
     WKWindowFeatures,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::c_void,
     ptr::{self, NonNull},
+    time::Instant,
 };
 
 /// Creates pages that share cookies and site data. WebKit saves those itself, in your
@@ -111,6 +117,7 @@ impl WebKitPage {
                 configuration,
             );
             web_view.setUIDelegate(Some(ProtocolObject::from_ref(&*observer)));
+            web_view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*observer)));
             for key in observed_keys() {
                 web_view.addObserver_forKeyPath_options_context(
                     &observer,
@@ -195,9 +202,87 @@ fn address(url: &NSURL) -> Option<String> {
     url.absoluteString().map(|url| url.to_string())
 }
 
+/// The address of the page that you see. `None` while another is on its way, because
+/// WebKit already says that one's address.
+fn settled_address(web_view: &WKWebView) -> Option<String> {
+    // SAFETY: We are on the main thread.
+    let (now, settled) = unsafe {
+        let item = web_view.backForwardList().currentItem()?;
+        (web_view.URL()?, item.URL())
+    };
+    address(&now).filter(|now| address(&settled).as_ref() == Some(now))
+}
+
+/// Not a failure: something else was loaded instead, or a link opened elsewhere.
+fn was_on_purpose(error: &NSError) -> bool {
+    /// WebKit has no names for these in its public interface. A navigation was refused
+    /// or became a download, and something else shows the file.
+    const REFUSED: isize = 102;
+    const SHOWN_BY_SOMETHING_ELSE: isize = 204;
+    // SAFETY: This is a constant.
+    let is_about_connection = *error.domain() == *unsafe { NSURLErrorDomain };
+    match is_about_connection {
+        true => error.code() == NSURLErrorCancelled,
+        false => {
+            *error.domain() == *ns_string!("WebKitErrorDomain")
+                && [REFUSED, SHOWN_BY_SOMETHING_ELSE].contains(&error.code())
+        }
+    }
+}
+
+fn understand_modifiers(flags: NSEventModifierFlags) -> Modifiers {
+    Modifiers {
+        control: flags.contains(NSEventModifierFlags::Control),
+        alt: flags.contains(NSEventModifierFlags::Option),
+        shift: flags.contains(NSEventModifierFlags::Shift),
+        platform: flags.contains(NSEventModifierFlags::Command),
+        function: false,
+    }
+}
+
+/// Apple doesn't say what the numbers mean. These were measured, with real clicks.
+fn understand_mouse_button(number: isize) -> Option<MouseButton> {
+    match number {
+        1 => Some(MouseButton::Left),
+        2 => Some(MouseButton::Right),
+        4 => Some(MouseButton::Middle),
+        _ => None,
+    }
+}
+
 struct ObserverState {
     tab: TabId,
     events: UnboundedSender<PageEvent>,
+    /// When the page began to load.
+    loading_since: Cell<Option<Instant>>,
+}
+
+type DecisionHandler = dyn Fn(WKNavigationActionPolicy);
+
+/// WebKit waits with a link until this is answered. It must be answered exactly once,
+/// or WebKit stops the whole browser.
+struct WaitingLink {
+    answer: Option<RcBlock<DecisionHandler>>,
+}
+
+impl WaitingLink {
+    fn answer(&mut self, policy: WKNavigationActionPolicy) {
+        if let Some(answer) = self.answer.take() {
+            answer.call((policy,));
+        }
+    }
+}
+
+impl HeldLink for WaitingLink {
+    fn follow(mut self: Box<Self>) {
+        self.answer(WKNavigationActionPolicy::Allow);
+    }
+}
+
+impl Drop for WaitingLink {
+    fn drop(&mut self) {
+        self.answer(WKNavigationActionPolicy::Cancel);
+    }
 }
 
 define_class!(
@@ -215,15 +300,124 @@ define_class!(
         fn observe_value(
             &self,
             _key: Option<&NSString>,
-            _object: Option<&AnyObject>,
+            page: Option<&AnyObject>,
             _change: Option<&NSDictionary<NSKeyValueChangeKey, AnyObject>>,
             _context: *mut c_void,
         ) {
             self.send(PageEvent::Changed(self.ivars().tab));
+            // A website can change its address without loading anything.
+            if let Some(web_view) = page.and_then(|page| page.downcast_ref::<WKWebView>())
+                && let Some(url) = settled_address(web_view)
+            {
+                self.send(PageEvent::Reached { tab: self.ivars().tab, url });
+            }
         }
     }
 
     unsafe impl NSObjectProtocol for PageObserver {}
+
+    // SAFETY, for every call here: WebKit calls these on the main thread.
+    #[allow(non_snake_case)]
+    unsafe impl WKNavigationDelegate for PageObserver {
+        /// WebKit asks this before it loads anything, also in frames.
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn webView_decidePolicyForNavigationAction_decisionHandler(
+            &self,
+            _web_view: &WKWebView,
+            action: &WKNavigationAction,
+            decision_handler: &DynBlock<DecisionHandler>,
+        ) {
+            let mut link = WaitingLink { answer: Some(decision_handler.copy()) };
+            let request = unsafe { action.request() };
+            let wants_new_tab = unsafe { action.targetFrame() }.is_none();
+            let can_load = wants_new_tab
+                || NSURLConnection::canHandleRequest(&request)
+                // A file that the website made itself. WebKit has it, so it isn't asked.
+                || request.URL().and_then(|url| url.scheme()).is_some_and(|scheme| *scheme == *ns_string!("blob"));
+            if !can_load {
+                // What WebKit does by itself if nobody decides, such as for `mailto:`.
+                if let Some(url) = request.URL().filter(|url| !url.isFileURL()) {
+                    NSWorkspace::sharedWorkspace().openURL(&url);
+                }
+                return;
+            }
+            let is_link = unsafe {
+                action.navigationType() == WKNavigationType::LinkActivated
+                    && !action.shouldPerformDownload()
+            };
+            match request.URL().and_then(|url| address(&url)).filter(|_| is_link) {
+                Some(url) => self.send(PageEvent::LinkPressed {
+                    tab: self.ivars().tab,
+                    press: LinkPress {
+                        url,
+                        modifiers: understand_modifiers(unsafe { action.modifierFlags() }),
+                        mouse_button: understand_mouse_button(unsafe { action.buttonNumber() }),
+                        wants_new_tab,
+                    },
+                    link: Box::new(link),
+                }),
+                None => link.answer(WKNavigationActionPolicy::Allow),
+            }
+        }
+
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn webView_didStartProvisionalNavigation(
+            &self,
+            _web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+        ) {
+            self.ivars().loading_since.set(Some(Instant::now()));
+        }
+
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn webView_didCommitNavigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+        ) {
+            if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
+                self.send(PageEvent::Reached { tab: self.ivars().tab, url });
+            }
+        }
+
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn webView_didFinishNavigation(
+            &self,
+            web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+        ) {
+            let began = self.ivars().loading_since.take();
+            if let Some(url) = unsafe { web_view.URL() }.and_then(|url| address(&url)) {
+                self.send(PageEvent::Loaded {
+                    tab: self.ivars().tab,
+                    url,
+                    took: began.map(|began| began.elapsed()).unwrap_or_default(),
+                });
+            }
+        }
+
+        /// The connection or the address doesn't work.
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn webView_didFailProvisionalNavigation_withError(
+            &self,
+            _web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            self.tell_failure(error);
+        }
+
+        /// It stopped halfway.
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn webView_didFailNavigation_withError(
+            &self,
+            _web_view: &WKWebView,
+            _navigation: Option<&WKNavigation>,
+            error: &NSError,
+        ) {
+            self.tell_failure(error);
+        }
+    }
 
     #[allow(non_snake_case)]
     unsafe impl WKUIDelegate for PageObserver {
@@ -270,9 +464,29 @@ impl PageObserver {
         events: UnboundedSender<PageEvent>,
         main_thread: MainThreadMarker,
     ) -> Retained<Self> {
-        let observer = Self::alloc(main_thread).set_ivars(ObserverState { tab, events });
+        let observer = Self::alloc(main_thread).set_ivars(ObserverState {
+            tab,
+            events,
+            loading_since: Cell::default(),
+        });
         // SAFETY: This is NSObject's initializer.
         unsafe { msg_send![super(observer), init] }
+    }
+
+    fn tell_failure(&self, error: &NSError) {
+        if was_on_purpose(error) {
+            return;
+        }
+        self.ivars().loading_since.take();
+        // SAFETY: This is a constant.
+        let key = unsafe { NSURLErrorFailingURLErrorKey };
+        let url = error.userInfo().objectForKey(key);
+        let url = url.and_then(|url| url.downcast::<NSURL>().ok());
+        self.send(PageEvent::LoadFailed {
+            tab: self.ivars().tab,
+            url: url.and_then(|url| address(&url)).unwrap_or_default(),
+            problem: error.localizedDescription().to_string(),
+        });
     }
 
     fn send(&self, event: PageEvent) {

@@ -141,7 +141,8 @@ impl LiveReload {
         self.data_mods.update(cx, |data_mods, cx| match running {
             Some(running) => {
                 let version = running.version().to_string();
-                data_mods.set_running(mod_id, &version, Box::new(running), cx);
+                let is_yours = self.mod_finder.is_in_your_folder(running.folder());
+                data_mods.set_running(mod_id, &version, is_yours, Box::new(running), cx);
             }
             None if data_mods.is_running(mod_id) => {} // The old version stays.
             None => data_mods.set_broken(mod_id, cx),

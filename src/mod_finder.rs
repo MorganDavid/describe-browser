@@ -248,6 +248,11 @@ impl ModFinder {
         copies
     }
 
+    /// Whether this folder of a mod is yours, and not shipped.
+    pub fn is_in_your_folder(&self, mod_folder: &Path) -> bool {
+        mod_folder.starts_with(&self.setup_folder)
+    }
+
     /// The shipped copy of a mod that you have a copy of too, or `None` if there
     /// aren't both. For when yours loads, but doesn't work.
     pub fn find_shipped_copy_behind_yours(

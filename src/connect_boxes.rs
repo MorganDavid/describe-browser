@@ -8,7 +8,8 @@ use crate::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
     core_api_for_mods::{
-        core_api_for_mods, tell_data_mods, tell_data_mods_that_the_browser_started,
+        core_api_for_mods, let_data_mods_decide, tell_data_mods,
+        tell_data_mods_that_the_browser_started,
     },
     data_mods::{DataModNews, DataMods},
     layout::{WindowLayout, reserve_shortcuts},
@@ -121,6 +122,7 @@ pub fn connect_boxes(
         })
     });
 
+    let_data_mods_decide(&browser, &data_mods, cx);
     let core_api = core_api_for_mods(&browser, &data_mods, storage, window.window_handle());
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {

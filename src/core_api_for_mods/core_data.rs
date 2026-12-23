@@ -3,7 +3,8 @@
 //! requests for the data mods box, and back.
 
 use super::{
-    BUSY, Caller,
+    BUSY, Caller, OnlyReads,
+    decisions::{NAMES_OF_DECISIONS, TYPES_OF_DECISIONS},
     events::{NAMES_OF_EVENTS, TYPES_OF_EVENTS},
     with_app,
 };
@@ -95,6 +96,8 @@ const TYPES_FOR_DATA_MODS: &str = r#"
      * things too. Every data mod that lists an event gets it, in no promised order.
      */
     events?: Events;
+    /** What the browser asks before it goes on. Only for that: to hear what happened, use events. */
+    decisions?: Decisions;
   }
 
   /**
@@ -128,15 +131,16 @@ pub(super) fn make_core_data_for_view_mods(caller: &Caller) -> HostModule {
 
 /// For data mods.
 pub(super) fn make_core_data_for_data_mods(caller: &Caller) -> HostModule {
-    add_functions_for_data_mods(new_core_data(), caller)
-        .declarations(format!("{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}"))
+    add_functions_for_data_mods(new_core_data(), caller).declarations(format!(
+        "{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}{TYPES_OF_DECISIONS}"
+    ))
 }
 
 /// Editors and `check` have one file of types for all mods, so it has both.
 pub(super) fn make_core_data_for_types(caller: &Caller) -> HostModule {
     let module = add_functions_for_view_mods(new_core_data(), caller);
     add_functions_for_data_mods(module, caller).declarations(format!(
-        "{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}"
+        "{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}{TYPES_OF_DECISIONS}"
     ))
 }
 
@@ -376,16 +380,19 @@ fn run_data_mod_action(caller: &Caller, arguments: &HostArguments) -> Result<Ans
     Ok(answer)
 }
 
-/// The functions that hand a data mod its requests. `is_in_query` belongs to this
-/// data mod, and is true while one of its queries runs.
+/// The functions that hand a data mod its requests. `only_reads_in` belongs to
+/// this data mod, and says whether one of its queries or decisions runs.
 pub(super) fn make_run_data_mod(
     calling_mod: &CallingMod,
     data_mods: &WeakEntity<DataMods>,
-    is_in_query: &Rc<Cell<bool>>,
+    only_reads_in: &Rc<Cell<Option<OnlyReads>>>,
 ) -> HostModule {
     let (id, version) = (calling_mod.id.clone(), calling_mod.version().clone());
     HostModule::new("core/run-data-mod")
         .function("getNamesOfEvents", |_| Ok(NAMES_OF_EVENTS.to_vec().into()))
+        .function("getNamesOfDecisions", |_| {
+            Ok(NAMES_OF_DECISIONS.to_vec().into())
+        })
         .function("offerFunctions", {
             let (id, version) = (id.clone(), version.clone());
             let data_mods = data_mods.clone();
@@ -394,6 +401,7 @@ pub(super) fn make_run_data_mod(
                     queries: read_names(arguments.value(0)?),
                     actions: read_names(arguments.value(1)?),
                     events: read_names(arguments.value(2)?),
+                    decisions: read_names(arguments.value(3)?),
                 };
                 with_data_mods(&data_mods, |data_mods, _| {
                     data_mods.set_offered_functions(&id, &version, offered);
@@ -403,7 +411,7 @@ pub(super) fn make_run_data_mod(
         })
         .async_function("waitForRequest", {
             let (id, data_mods) = (id.clone(), data_mods.clone());
-            let is_in_query = is_in_query.clone();
+            let only_reads_in = only_reads_in.clone();
             move |_| {
                 let (sender, request) = oneshot::channel();
                 let give = Box::new(move |request| {
@@ -411,13 +419,13 @@ pub(super) fn make_run_data_mod(
                 });
                 let (id, version) = (id.clone(), version.clone());
                 let data_mods = data_mods.clone();
-                let is_in_query = is_in_query.clone();
+                let only_reads_in = only_reads_in.clone();
                 with_app(|cx| {
                     // Once the code that runs now is done. It may be about to answer a
                     // request, which decides what is next.
                     cx.defer(move |cx| {
-                        // A query that was stopped didn't get to say that it ended.
-                        is_in_query.set(false);
+                        // One that was stopped didn't get to say that it ended.
+                        only_reads_in.set(None);
                         let Some(data_mods) = data_mods.upgrade() else {
                             return;
                         };
@@ -434,10 +442,14 @@ pub(super) fn make_run_data_mod(
                 })
             }
         })
-        .function("setIsInQuery", {
-            let is_in_query = is_in_query.clone();
+        .function("setWhatOnlyReads", {
+            let only_reads_in = only_reads_in.clone();
             move |arguments| {
-                is_in_query.set(arguments.boolean(0)?);
+                only_reads_in.set(match arguments.value(0)?.as_str() {
+                    Some("queries") => Some(OnlyReads::Query),
+                    Some("decisions") => Some(OnlyReads::Decision),
+                    _ => None,
+                });
                 Ok(HostValue::Null)
             }
         })
@@ -480,6 +492,7 @@ fn plain_request(request: Request) -> HostValue {
         RequestKind::Query => "queries",
         RequestKind::Action => "actions",
         RequestKind::Event => "events",
+        RequestKind::Decision => "decisions",
     };
     HostObject::new()
         .field("id", request.id.to_string())

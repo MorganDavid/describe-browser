@@ -11,7 +11,7 @@ Written on 13 December 2026, from reading `src/`, `mods/` and the source of gpui
 | 3. [A way out when your mods are broken](#step-3-a-way-out-when-your-mods-are-broken-s) | **Built** on 13 December 2026. [What differs](#step-3) |
 | 4. [Rename places to panels](#step-4-rename-places-to-panels-s) | **Built** on 13 December 2026. [What differs](#step-4) |
 | 5. [Address bar and menus](#step-5-address-bar-and-menus-m) | **Built** on 13 December 2026. [What differs](#step-5) |
-| 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | Not started |
+| 6. [Decisions, links and visits](#step-6-decisions-links-and-visits-m) | **Built** on 13 December 2026, without the move to another thread. [What differs](#step-6) |
 | 7. [The rest of what mods can ask for](#step-7-the-rest-of-what-mods-can-ask-for-several-m) | Not started |
 | 8. [The test: new features, no Rust](#step-8-the-test-new-features-no-rust-s) | Not started |
 | Later: [shortcuts](#later-shortcuts), and [events from mods](#later-events-from-mods) | Not planned in detail |
@@ -596,6 +596,32 @@ Nothing in `layout.json` ever said "place", so old files need no change. The rep
 `Popover` is drawn above the page area, also outside its own panel. Its source uses the same layer and the same blocking of clicks as the Rust menu, which worked above live pages. Nobody has clicked it above a live page yet, because the pictures an agent can take have no web page in them.
 
 **Not done:** "can be used for a day without the Rust menu" needs a person and a day.
+
+### Step 6
+
+| Plan | Built | Why |
+|---|---|---|
+| Rust's default for a link is "here" | "Here", or a new tab if the website made the link that way (`target="_blank"`) | That is what happened before. Otherwise every such link would have changed |
+| Not mentioned | The question has `defaultWhere`, `"here"` or `"newTab"` | So that a mod that only changes the address can leave the rest as it was |
+| Only clicks on links | Also Enter on a link, and a click that a script of the website makes up | WebKit doesn't tell these apart. They count as the left button. They don't reset the loop guard, so a website can't help a mod get past it |
+| Not mentioned | A link such as `mailto:` isn't asked about, and opens Mail as before | No mod could send it anywhere else. WebKit stops doing this by itself once someone decides about links, so the web engine box does it now |
+| Not mentioned | A link that should download isn't asked about either | It isn't a place to go to. See step 7 |
+| `page.onLoad` has `{ tabId, url }` | Also `title` and `milliseconds` | "How long did each page take" in [step 8](#step-8-the-test-new-features-no-rust-s) can't be answered without it, and `history` needs the title |
+| `page.onNavigate` | Also when a website changes its address without loading. Not when it reloads, or when a tab from before a restart loads at its old address | Many websites never load a second page. `history` would otherwise save every open tab again at each start |
+| Slow mods are ignored after 150 ms | And listed as a problem. Not if the mod never got the question, because another one blocked everything | You should know why a rule didn't work |
+| If things changed meanwhile, yours stays | Also: a shortcut such as Cmd+W ends the wait at once, with Rust's default | Otherwise a second Cmd+W did nothing if it came too soon. A test found this |
+| Navigation carries its cause for a while | For 10 seconds after a mod sent a page somewhere | Nothing says for sure why a page goes somewhere. A slower circle isn't caught, but does little harm |
+| `history` saves every page | The newest 5,000, with `visits({ search, limit })` and an action `forget({ url })` | Mods get at most 10,000 items at once, and history should be possible to delete |
+
+**A new window for a link loses two things** if a mod chose it: the website that you came from isn't told to the new page, and the two pages can't talk to each other. A link that a website itself opens in a new tab keeps both, unless a mod answers otherwise.
+
+**Measured** in a release build, in a test window: a link that `tab-organizer` decides about waits 0.03 ms. One visit costs 13 ms with saving and drawing, and 20 ms with a full history of 5,000 visits.
+
+**Tried on real WebKit:** clicks were made inside the process and sent to a real page, in a small test program and in the app itself. Cmd, Cmd+Shift, the middle button, links in frames, links to new tabs, `window.open`, back, a page that can't load, and an address that changes without loading all arrive as they should. Apple doesn't document the numbers of the mouse buttons, so they were measured: 1, 2 and 4 for left, right and middle.
+
+**Titles that are missed:** a website that changes its address without loading gives no sign when its title is ready. Such a visit gets its title only if it is the last one in a tab that closes. The address is always saved.
+
+**Not done: data mods on their own thread.** gpui-shell runs its JavaScript only on the window's thread, so this needs a second JavaScript engine with its own copy of `core/tabs`, time limits and reloading. The [rule for when to do it](11-data-mods-plan.md#later-off-the-ui-thread) is that normal work makes the window stutter, and the measurements above say it doesn't. Until then, an endless loop still blocks the window for 5 seconds, and a link that waits then opens the default way.
 
 ## Decisions
 

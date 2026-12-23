@@ -208,6 +208,31 @@ const dataMod = {
 };
 export default dataMod;"#,
             ),
+            (
+                "decider",
+                r#"/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  decisions: {
+    "link.onPressDecision"({ url }) { return { where: "newTabs", url }; },
+    async "tab.onCloseDecision"({ closingTab }) { return 5; },
+  },
+};
+export default dataMod;"#,
+            ),
+            (
+                "fine-decider",
+                r#"/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  decisions: {
+    "link.onPressDecision"({ url, modifiers, defaultWhere }) {
+      if (modifiers.includes("cmd")) return { where: defaultWhere, url };
+      if (url.includes("video")) return { where: "nowhere" };
+    },
+    async "tab.onCloseDecision"({ closingTab }) { return closingTab.openerId; },
+  },
+};
+export default dataMod;"#,
+            ),
         ] {
             folder.write(&format!("mods/{name}/mod.json"), describe);
             folder.write(&format!("mods/{name}/main.js"), code);
@@ -238,6 +263,8 @@ export function wrong() {
         expected.push("misspelled/main.js(2,".into());
         expected.push("listener/main.js(5,".into());
         expected.push("listener/main.js(6,".into());
+        expected.push("mods/decider/main.js(4,".into());
+        expected.push("mods/decider/main.js(5,".into());
         for expected in &expected {
             let found = mistakes.iter().any(|mistake| mistake.contains(expected));
             assert!(found, "{expected} {mistakes:?}");

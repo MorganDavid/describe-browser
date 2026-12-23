@@ -6,9 +6,23 @@ use crate::{
     tabs::{Live, Tab, TabId, TabStore},
 };
 use anyhow::Result;
-use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
-use gpui::{Context, EventEmitter, FocusHandle, Focusable, NativeView, Window};
-use std::{collections::HashMap, ffi::c_void, ptr::NonNull};
+use futures::{
+    StreamExt,
+    channel::{mpsc::UnboundedReceiver, oneshot},
+};
+use gpui::{
+    App, Context, EventEmitter, FocusHandle, Focusable, Modifiers, MouseButton, NativeView, Window,
+};
+use std::{
+    collections::HashMap,
+    ffi::c_void,
+    ptr::NonNull,
+    time::{Duration, Instant},
+};
+
+/// What happens in a page this long after a mod asked it to go somewhere counts as
+/// caused by that mod. Nothing says for sure what a page does because of what.
+const A_PAGE_REACTS_WITHIN: Duration = Duration::from_secs(10);
 
 pub trait WebEngine {
     /// Creates a page for a tab and starts loading `url`.
@@ -47,17 +61,101 @@ pub enum PageEvent {
     },
     /// The page closed itself.
     Closed(TabId),
+    /// You clicked a link, and the page waits for what to do with it.
+    LinkPressed {
+        tab: TabId,
+        press: LinkPress,
+        link: Box<dyn HeldLink>,
+    },
+    /// The page is at this address now. It may have been there already.
+    Reached {
+        tab: TabId,
+        url: String,
+    },
+    /// A page has finished loading.
+    Loaded {
+        tab: TabId,
+        url: String,
+        took: Duration,
+    },
+    LoadFailed {
+        tab: TabId,
+        /// What it tried to load.
+        url: String,
+        problem: String,
+    },
 }
 
-/// Something that happened to tabs. Sent with `cx.emit`, after it happened. Tabs that
-/// come back when the browser starts send nothing.
+/// A click on a link, or Enter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkPress {
+    pub url: String,
+    pub modifiers: Modifiers,
+    /// `None` for Enter, and for a click that a script of the website made up.
+    pub mouse_button: Option<MouseButton>,
+    /// Whether the website made this link to open a new tab.
+    pub wants_new_tab: bool,
+}
+
+/// A link that the engine hasn't followed yet. If this is dropped, it never does.
+pub trait HeldLink {
+    /// Does what the website meant: opens it here, or asks for a new tab.
+    fn follow(self: Box<Self>);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkDecision {
+    Nowhere,
+    Open {
+        place: LinkPlace,
+        /// The link's own address, or another.
+        url: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkPlace {
+    Here,
+    NewTab,
+    BackgroundTab,
+}
+
+impl LinkPress {
+    /// Where it opens if nobody has an opinion.
+    pub fn default_place(&self) -> LinkPlace {
+        match self.wants_new_tab {
+            true => LinkPlace::NewTab,
+            false => LinkPlace::Here,
+        }
+    }
+}
+
+/// Who the browser asks before it goes on. `None` means that nobody wants to be asked,
+/// so it goes on at once. Otherwise the answer comes soon, and has a decision or
+/// leaves it to the browser.
+pub trait Decider {
+    fn decide_where_link_opens(
+        &self,
+        tab: TabId,
+        press: &LinkPress,
+        cx: &mut App,
+    ) -> Option<LaterDecision<LinkDecision>>;
+
+    /// The tab on screen is closing, and there are others. Which one is next?
+    fn decide_next_tab(&self, closing: &Tab, cx: &mut App) -> Option<LaterDecision<TabId>>;
+}
+
+/// Canceled if nobody had an opinion after all.
+pub type LaterDecision<Decision> = oneshot::Receiver<Decision>;
+
+/// Something that happened to tabs or in them. Sent with `cx.emit`, after it happened.
+/// Tabs that come back when the browser starts send nothing.
 pub struct BrowserEvent {
     pub what: Happened,
     pub cause: Cause,
 }
 
 /// Each has copies of tabs from that moment.
-#[allow(clippy::enum_variant_names)]
 pub enum Happened {
     TabOpened {
         tab: Tab,
@@ -71,6 +169,28 @@ pub enum Happened {
     TabClosed {
         tab: Tab,
         was_shown: bool,
+    },
+    /// You clicked a link, and it opens as `decision` says.
+    LinkPressed {
+        tab: TabId,
+        press: LinkPress,
+        decision: LinkDecision,
+    },
+    /// A tab has another address than before.
+    PageReached {
+        tab: TabId,
+        url: String,
+    },
+    PageLoaded {
+        tab: TabId,
+        url: String,
+        title: String,
+        took: Duration,
+    },
+    PageFailed {
+        tab: TabId,
+        url: String,
+        problem: String,
     },
 }
 
@@ -103,9 +223,21 @@ pub struct Browser {
     tabs: TabStore,
     pages: HashMap<TabId, LivePage>,
     engine: Box<dyn WebEngine>,
+    decider: Option<Box<dyn Decider>>,
+    leaving: Option<LeavingTab>,
     prepare_view: fn(&NativeView),
     /// Has the keyboard when no page is showing.
     empty_focus: FocusHandle,
+}
+
+/// A tab that has closed, for as long as nobody knows which one is next. Its page stays
+/// on screen. Otherwise you would see an empty window in between.
+struct LeavingTab {
+    tab: TabId,
+    /// `None` if it never had one.
+    page: Option<LivePage>,
+    /// Why it closed.
+    cause: Cause,
 }
 
 struct LivePage {
@@ -115,6 +247,10 @@ struct LivePage {
     /// Whether the tab is from before the browser was closed. Then its saved title
     /// stays until the page has one.
     is_restored: bool,
+    /// The address that it was last at.
+    reached_url: Option<String>,
+    /// What last sent this page somewhere, and when.
+    sent_by: Option<(Cause, Instant)>,
 }
 
 impl Browser {
@@ -141,9 +277,16 @@ impl Browser {
             tabs: TabStore::default(),
             pages: HashMap::new(),
             engine,
+            decider: None,
+            leaving: None,
             prepare_view,
             empty_focus: cx.focus_handle(),
         }
+    }
+
+    /// Without one, the browser decides everything itself.
+    pub fn set_decider(&mut self, decider: impl Decider + 'static) {
+        self.decider = Some(Box::new(decider));
     }
 
     /// For reading only. Every change to a tab goes through this type, so that
@@ -155,6 +298,13 @@ impl Browser {
     /// The view of the tab that is showing.
     pub fn shown_view(&self) -> Option<NativeView> {
         let page = self.pages.get(&self.tabs.shown()?)?;
+        Some(page.view.clone())
+    }
+
+    /// The view of a tab that has just closed, while another is chosen. Draw it, but
+    /// don't let it react to anything.
+    pub fn leaving_view(&self) -> Option<NativeView> {
+        let page = self.leaving.as_ref()?.page.as_ref()?;
         Some(page.view.clone())
     }
 
@@ -198,26 +348,72 @@ impl Browser {
         self.add_page(new_tab, page, cause, window, cx)
     }
 
-    /// Closes a tab. If it was showing, the most recently viewed one is next.
+    /// Closes a tab. If it was showing, another is next: the one that the decider wants,
+    /// or the most recently viewed one.
     pub fn close(&mut self, tab: TabId, cause: Cause, window: &mut Window, cx: &mut Context<Self>) {
         let was_shown = self.tabs.shown() == Some(tab);
         let Some(closed) = self.tabs.remove(tab, cx) else {
             return;
         };
-        self.pages.remove(&tab);
+        let page = self.pages.remove(&tab);
         let what = Happened::TabClosed {
-            tab: closed,
+            tab: closed.clone(),
             was_shown,
         };
         cx.emit(BrowserEvent {
             what,
             cause: cause.clone(),
         });
-        if was_shown {
-            match self.tabs.most_recently_viewed() {
-                Some(next) => self.show_after(next, Some(tab), true, cause, window, cx),
-                None => window.focus(&self.empty_focus, cx),
-            }
+        if !was_shown {
+            return;
+        }
+        let decider = self.decider.as_ref();
+        let asked = decider.filter(|_| !self.tabs.tabs().is_empty());
+        let Some(answer) = asked.and_then(|decider| decider.decide_next_tab(&closed, cx)) else {
+            return self.show_next(tab, None, cause, window, cx);
+        };
+        self.leaving = Some(LeavingTab { tab, page, cause });
+        window.focus(&self.empty_focus, cx);
+        cx.notify();
+        cx.spawn_in(window, async move |browser, cx| {
+            let wanted = answer.await.ok();
+            let show_next = |browser: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                // You may have chosen one meanwhile.
+                if let Some(left) = browser.leaving.take_if(|leaving| leaving.tab == tab) {
+                    cx.notify();
+                    browser.show_next(tab, wanted, left.cause, window, cx);
+                }
+            };
+            // Fails only if the window has closed.
+            browser.update_in(cx, show_next).ok();
+        })
+        .detach();
+    }
+
+    /// Call this before you do something with the tab on screen. If the next one is still
+    /// being chosen, the browser chooses it now. Otherwise a second Cmd+W would do
+    /// nothing if it comes too soon.
+    pub fn stop_waiting_for_next_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(left) = self.leaving.take() {
+            cx.notify();
+            self.show_next(left.tab, None, left.cause, window, cx);
+        }
+    }
+
+    /// Shows a tab after `closed`, if any is left.
+    fn show_next(
+        &mut self,
+        closed: TabId,
+        wanted: Option<TabId>,
+        cause: Cause,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // It may have closed since someone wanted it.
+        let wanted = wanted.filter(|wanted| self.tabs.tab(*wanted).is_some());
+        match wanted.or_else(|| self.tabs.most_recently_viewed()) {
+            Some(next) => self.show_after(next, Some(closed), true, cause, window, cx),
+            None => window.focus(&self.empty_focus, cx),
         }
     }
 
@@ -278,6 +474,7 @@ impl Browser {
             // The tab stays, so that another address can be tried.
             eprintln!("could not open the page of a tab: {error:#}");
         }
+        self.leaving = None;
         self.tabs.show(Some(tab), cx);
         if focus_page {
             window.focus(&self.focus_handle(cx), cx);
@@ -288,23 +485,28 @@ impl Browser {
         &mut self,
         tab: TabId,
         url: &str,
+        cause: Cause,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        match self.pages.get(&tab) {
+        let result = match self.pages.get(&tab) {
             Some(live) => live.page.load(url),
             None if self.tabs.tab(tab).is_some() => self.load_restored_page(tab, url, window, cx),
             None => Ok(()),
-        }
+        };
+        self.note_who_sent_it(tab, cause, cx);
+        result
     }
 
-    pub fn back(&self, tab: TabId) {
+    pub fn back(&mut self, tab: TabId, cause: Cause, cx: &Context<Self>) {
+        self.note_who_sent_it(tab, cause, cx);
         if let Some(live) = self.pages.get(&tab) {
             live.page.back();
         }
     }
 
-    pub fn forward(&self, tab: TabId) {
+    pub fn forward(&mut self, tab: TabId, cause: Cause, cx: &Context<Self>) {
+        self.note_who_sent_it(tab, cause, cx);
         if let Some(live) = self.pages.get(&tab) {
             live.page.forward();
         }
@@ -313,9 +515,11 @@ impl Browser {
     pub fn reload(
         &mut self,
         tab: TabId,
+        cause: Cause,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        self.note_who_sent_it(tab, cause, cx);
         let Some(known) = self.tabs.tab(tab) else {
             return Ok(());
         };
@@ -345,7 +549,8 @@ impl Browser {
             opener,
             show,
         } = new_tab;
-        self.put_in_window(id, page, false, window, cx)?;
+        self.put_in_window(id, page, None, window, cx)?;
+        self.note_who_sent_it(id, cause.clone(), cx);
         self.tabs.add(id, url, opener, cx);
         self.refresh_tab(id, cx);
         if let Some(tab) = self.tabs.tab(id).cloned() {
@@ -371,17 +576,20 @@ impl Browser {
         // A page can open a window without an address, and write in it.
         let url = if url.is_empty() { "about:blank" } else { url };
         let page = self.engine.open_page(tab, url)?;
-        self.put_in_window(tab, page, true, window, cx)?;
+        // It was there before, so coming back there isn't news.
+        let last_url = self.tabs.tab(tab).map(|tab| tab.url.clone());
+        self.put_in_window(tab, page, last_url, window, cx)?;
         self.tabs.update(tab, cx, |tab| tab.url = url.into());
         self.refresh_tab(tab, cx);
         Ok(())
     }
 
+    /// `restored_url` is where a tab was that is from before the browser was closed.
     fn put_in_window(
         &mut self,
         tab: TabId,
         page: Box<dyn WebPage>,
-        is_restored: bool,
+        restored_url: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
@@ -392,7 +600,9 @@ impl Browser {
         let page = LivePage {
             view,
             page,
-            is_restored,
+            is_restored: restored_url.is_some(),
+            reached_url: restored_url,
+            sent_by: None,
         };
         self.pages.insert(tab, page);
         Ok(())
@@ -419,6 +629,126 @@ impl Browser {
                 }
             }
             PageEvent::Closed(tab) => self.close(tab, Cause::page(), window, cx),
+            PageEvent::LinkPressed { tab, press, link } => {
+                self.decide_about_link(tab, press, link, window, cx);
+            }
+            PageEvent::Reached { tab, url } => {
+                self.refresh_tab(tab, cx);
+                if let Some(live) = self.pages.get_mut(&tab)
+                    && live.reached_url.as_ref() != Some(&url)
+                {
+                    live.reached_url = Some(url.clone());
+                    self.tell_about_page(tab, Happened::PageReached { tab, url }, cx);
+                }
+            }
+            PageEvent::Loaded { tab, url, took } => {
+                self.refresh_tab(tab, cx);
+                let known = self.tabs.tab(tab);
+                let what = Happened::PageLoaded {
+                    tab,
+                    url,
+                    title: known.map(|tab| tab.title.clone()).unwrap_or_default(),
+                    took,
+                };
+                self.tell_about_page(tab, what, cx);
+            }
+            PageEvent::LoadFailed { tab, url, problem } => {
+                self.refresh_tab(tab, cx);
+                self.tell_about_page(tab, Happened::PageFailed { tab, url, problem }, cx);
+            }
+        }
+    }
+
+    /// Does nothing if the tab has closed.
+    fn tell_about_page(&mut self, tab: TabId, what: Happened, cx: &mut Context<Self>) {
+        let Some(live) = self.pages.get(&tab) else {
+            return;
+        };
+        let now = cx.background_executor().now();
+        let sent_by = live.sent_by.as_ref();
+        let sent_by = sent_by.filter(|(_, when)| now - *when < A_PAGE_REACTS_WITHIN);
+        let cause = sent_by.map_or_else(Cause::page, |(cause, _)| cause.clone());
+        cx.emit(BrowserEvent { what, cause });
+    }
+
+    fn note_who_sent_it(&mut self, tab: TabId, cause: Cause, cx: &Context<Self>) {
+        if let Some(live) = self.pages.get_mut(&tab) {
+            live.sent_by = Some((cause, cx.background_executor().now()));
+        }
+    }
+
+    fn decide_about_link(
+        &mut self,
+        tab: TabId,
+        press: LinkPress,
+        link: Box<dyn HeldLink>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if press.mouse_button.is_some() {
+            // What happens now is because of you, and not of what a mod did before.
+            self.note_who_sent_it(tab, Cause::page(), cx);
+        }
+        let decider = self.decider.as_ref();
+        let answer = decider.and_then(|decider| decider.decide_where_link_opens(tab, &press, cx));
+        let Some(answer) = answer else {
+            return self.open_link(tab, press, link, None, window, cx);
+        };
+        cx.spawn_in(window, async move |browser, cx| {
+            let decision = answer.await.ok();
+            let open_link = |browser: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                browser.open_link(tab, press, link, decision, window, cx);
+            };
+            // Fails only if the window has closed.
+            browser.update_in(cx, open_link).ok();
+        })
+        .detach();
+    }
+
+    /// Does nothing if the tab has closed.
+    fn open_link(
+        &mut self,
+        tab: TabId,
+        press: LinkPress,
+        link: Box<dyn HeldLink>,
+        decision: Option<LinkDecision>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.pages.contains_key(&tab) {
+            return;
+        }
+        let as_the_website_meant = LinkDecision::Open {
+            place: press.default_place(),
+            url: press.url.clone(),
+        };
+        let decision = decision.unwrap_or_else(|| as_the_website_meant.clone());
+        let what = Happened::LinkPressed {
+            tab,
+            press,
+            decision: decision.clone(),
+        };
+        self.tell_about_page(tab, what, cx);
+        if decision == as_the_website_meant {
+            return link.follow();
+        }
+        drop(link);
+        let LinkDecision::Open { place, url } = decision else {
+            return;
+        };
+        let opened = match place {
+            LinkPlace::Here => self.navigate(tab, &url, Cause::page(), window, cx),
+            LinkPlace::NewTab | LinkPlace::BackgroundTab => {
+                let new_tab = NewTab {
+                    opener: Some(tab),
+                    show: place == LinkPlace::NewTab,
+                    ..NewTab::with_url(&url)
+                };
+                self.open(new_tab, Cause::page(), window, cx)
+            }
+        };
+        if let Err(error) = opened {
+            eprintln!("could not open a link: {error:#}");
         }
     }
 

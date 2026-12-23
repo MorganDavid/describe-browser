@@ -1,7 +1,7 @@
 //! For tests: stands in for WebKit, which they can't use off the main thread.
 
 use crate::{
-    browser::{PageEvent, PageState, WebEngine, WebPage},
+    browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
     tabs::{Live, TabId},
 };
 use anyhow::{Result, ensure};
@@ -86,6 +86,22 @@ impl FakeWeb {
         self.send(PageEvent::Changed(tab), cx);
     }
 
+    /// Clicks a link. The page's calls say whether it was followed or refused.
+    pub fn press_link(&self, tab: TabId, press: LinkPress, cx: &mut VisualTestContext) {
+        let link = Box::new(FakeLink {
+            tab,
+            web: self.clone(),
+            url: press.url.clone(),
+            is_followed: false,
+        });
+        self.send(PageEvent::LinkPressed { tab, press, link }, cx);
+    }
+
+    pub fn reach(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
+        let url = url.into();
+        self.send(PageEvent::Reached { tab, url }, cx);
+    }
+
     pub fn calls(&self, tab: TabId) -> Vec<String> {
         self.with_page(tab, |page| page.calls.clone())
     }
@@ -138,6 +154,30 @@ impl WebPage for FakePage {
     }
     fn reload(&self) {
         self.call("reload".into());
+    }
+}
+
+struct FakeLink {
+    tab: TabId,
+    web: FakeWeb,
+    url: String,
+    is_followed: bool,
+}
+
+impl HeldLink for FakeLink {
+    fn follow(mut self: Box<Self>) {
+        self.is_followed = true;
+    }
+}
+
+impl Drop for FakeLink {
+    fn drop(&mut self) {
+        let what = if self.is_followed { "follow" } else { "refuse" };
+        let mut pages = self.web.pages.borrow_mut();
+        // It may have closed.
+        if let Some(page) = pages.iter_mut().find(|page| page.tab == self.tab) {
+            page.calls.push(format!("{what} {}", self.url));
+        }
     }
 }
 

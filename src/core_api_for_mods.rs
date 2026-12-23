@@ -3,6 +3,7 @@
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
 mod core_data;
+mod decisions;
 mod events;
 
 use crate::{
@@ -19,6 +20,7 @@ use core_data::{
     CODE_THAT_STARTS_DATA_MODS, make_core_data_for_data_mods, make_core_data_for_types,
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
+use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
@@ -113,7 +115,7 @@ pub fn core_api_for_mods(
             data_mods: data_mods.clone(),
             storage: storage.clone(),
             window,
-            is_in_query: Rc::default(),
+            only_reads_in: Rc::default(),
         })
     };
     CoreApi {
@@ -130,7 +132,7 @@ pub fn core_api_for_mods(
                         make_run_data_mod(
                             &caller.calling_mod,
                             &caller.data_mods,
-                            &caller.is_in_query,
+                            &caller.only_reads_in,
                         ),
                     ]),
                 }
@@ -143,6 +145,15 @@ pub fn core_api_for_mods(
         }),
         code_that_starts_data_mods: CODE_THAT_STARTS_DATA_MODS,
     }
+}
+
+/// Lets data mods decide what the browser asks.
+pub fn let_data_mods_decide(browser: &Entity<Browser>, data_mods: &Entity<DataMods>, cx: &mut App) {
+    let decider = DataModsDecide {
+        browser: browser.downgrade(),
+        data_mods: data_mods.downgrade(),
+    };
+    browser.update(cx, |browser, _| browser.set_decider(decider));
 }
 
 /// Tells the data mods that want to know what happened.
@@ -232,31 +243,38 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             move |arguments| {
                 let tab = read_tab_id("navigateTab", arguments, 0)?;
                 let url = read_address("navigateTab", arguments, 1)?;
-                caller.request("navigateTab", move |browser, _, window, cx| {
-                    browser.navigate(tab, &url, window, cx)
+                caller.request("navigateTab", move |browser, cause, window, cx| {
+                    browser.navigate(tab, &url, cause, window, cx)
                 })
             }
         })
         .function(
             "goBackInTab",
-            caller.request_for_tab("goBackInTab", |browser, tab, _, _, _| {
-                browser.back(tab);
+            caller.request_for_tab("goBackInTab", |browser, tab, cause, _, cx| {
+                browser.back(tab, cause, cx);
                 Ok(())
             }),
         )
         .function(
             "goForwardInTab",
-            caller.request_for_tab("goForwardInTab", |browser, tab, _, _, _| {
-                browser.forward(tab);
+            caller.request_for_tab("goForwardInTab", |browser, tab, cause, _, cx| {
+                browser.forward(tab, cause, cx);
                 Ok(())
             }),
         )
         .function(
             "reloadTab",
-            caller.request_for_tab("reloadTab", |browser, tab, _, window, cx| {
-                browser.reload(tab, window, cx)
+            caller.request_for_tab("reloadTab", |browser, tab, cause, window, cx| {
+                browser.reload(tab, cause, window, cx)
             }),
         )
+}
+
+/// What a data mod may do without changing anything.
+#[derive(Clone, Copy)]
+enum OnlyReads {
+    Query,
+    Decision,
 }
 
 /// A mod, and what its calls act on.
@@ -267,9 +285,9 @@ struct Caller {
     data_mods: WeakEntity<DataMods>,
     storage: Storage,
     window: AnyWindowHandle,
-    /// Whether one of a data mod's queries runs now. Like `render()`, it may only
-    /// read.
-    is_in_query: Rc<Cell<bool>>,
+    /// What a data mod does now if it may only read, like `render()`: a query or a
+    /// decision.
+    only_reads_in: Rc<Cell<Option<OnlyReads>>>,
 }
 
 impl Caller {
@@ -293,12 +311,15 @@ impl Caller {
     /// Refuses a change while the mod is only meant to read, because it could cause
     /// the same reading again, forever.
     fn refuse_while_only_reading(&self, function: &str) -> Result<(), HostError> {
-        let error = if self.calling_mod.is_drawing() {
-            "while drawing. Call it from a click or another event."
-        } else if self.is_in_query.get() {
-            "in a query. Call it from an action or event."
-        } else {
-            return Ok(());
+        let error = match self.only_reads_in.get() {
+            _ if self.calling_mod.is_drawing() => {
+                "while drawing. Call it from a click or another event."
+            }
+            Some(OnlyReads::Query) => "in a query. Call it from an action or event.",
+            Some(OnlyReads::Decision) => {
+                "in a decision. Call it from the event that comes after it."
+            }
+            None => return Ok(()),
         };
         Err(HostError::new(format!(
             "{function}() can't be used {error}"
@@ -454,12 +475,16 @@ fn read_address(
     index: usize,
 ) -> Result<String, HostError> {
     let text = arguments.string(index)?;
-    match Url::parse(text) {
-        Ok(url) if SCHEMES_OF_PAGES.contains(&url.scheme()) => Ok(text.into()),
-        _ => Err(HostError::new(format!(
-            "{function}() needs a full address, such as \"https://example.com\", but got {text:?}"
-        ))),
+    if is_address_of_page(text) {
+        return Ok(text.into());
     }
+    Err(HostError::new(format!(
+        "{function}() needs a full address, such as \"https://example.com\", but got {text:?}"
+    )))
+}
+
+fn is_address_of_page(text: &str) -> bool {
+    Url::parse(text).is_ok_and(|url| SCHEMES_OF_PAGES.contains(&url.scheme()))
 }
 
 fn plain_tab(tab: &Tab) -> HostValue {
