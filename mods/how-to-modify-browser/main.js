@@ -118,7 +118,7 @@ export default class HowToModifyBrowser extends View {
         .child(this.renderExplanation(`${needs} To install it, paste this in Terminal:`)))
       .child(this.renderTextWithButtons(installCommand, [
         this.renderWideCopyButton(`copy-install-command-${id}`, installCommand),
-      ], { font: FONT_OF_COMMANDS }).bg(theme.muted).text_color(theme.surface_foreground))
+      ], { font: FONT_OF_COMMANDS }).bg(theme.surface).text_color(theme.surface_foreground))
       .child(this.renderExplanation(
         "When it's done, open a new Terminal window with Cmd+N, and paste the first command there."));
   }
@@ -148,9 +148,9 @@ export default class HowToModifyBrowser extends View {
       .child(h_flex().flex_none().px(4).gap(7).text_color(theme.muted_foreground)
         .child(svg(`icons/${icon}.svg`).flex_none().size(14).text_color(theme.muted_foreground))
         .child(div().text_size(13).font_semibold().child(title)))
-      // It grows, so that two boxes beside each other end at the same height.
+      // Each has room for two lines, so that those in boxes beside each other are level.
       .child(this.renderBox().flex_grow(1).p(6)
-        .children(requests.map((request) => this.renderRequest(request))));
+        .children(requests.map((request) => this.renderRequest(request).min_h(56))));
   }
 
   /** All of it copies the request. */
@@ -159,7 +159,7 @@ export default class HowToModifyBrowser extends View {
     const wasJustCopied = this.latestCopy?.request === request;
     return PlainButton.new(`copy-request-${request}`)
       .accessibility_label(wasJustCopied ? `Copied: ${request}` : `Copy: ${request}`)
-      .flex_none().w_full().items_center().justify_start().gap(12).px(10).py(9).rounded(9)
+      .flex_none().w_full().items_center().justify_start().min_h(40).gap(12).px(10).py(7).rounded(9)
       .border_1().border_color(theme.background)
       .cursor_pointer()
       .hover((row) => row.bg(theme.accent))

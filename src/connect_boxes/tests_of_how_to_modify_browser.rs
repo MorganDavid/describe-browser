@@ -9,12 +9,16 @@ use gpui::{ClipboardItem, Pixels, Point, TestAppContext, VisualTestContext, poin
 use std::{collections::BTreeSet, fs, process::Command};
 
 const WHAT_TO_COPY: &str = include_str!("../../mods/how-to-modify-browser/what-to-copy.js");
+/// Where the buttons at the right are, from the middle of the page.
+const RIGHT_BUTTONS: f32 = 322.;
 /// What opens each agent, in the order of the page.
 const AGENTS: [&str; 4] = ["claude", "codex", "grok", "opencode"];
 
 pub(super) fn open_page_from_menu(cx: &mut VisualTestContext) {
-    // So high that nothing has to scroll.
-    cx.simulate_resize(size(px(1200.), px(2600.)));
+    // So big that nothing has to scroll, also beside other panels. And only in a window that is
+    // active does the address field hear that it lost the keyboard, and hide its suggestions.
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1700.), px(2600.)));
     cx.run_until_parked();
     choose_menu_item("Mods", "How to Modify Your Browser…", cx);
     cx.run_until_parked();
@@ -47,40 +51,70 @@ fn click_down_the_page(
     copied
 }
 
+fn write_message_for_any_agent(setup: &Setup) -> String {
+    let folder = setup.folder.path().join("setup");
+    let folder = folder.display();
+    format!("Read AGENTS.md in {folder}, then help me change my browser.")
+}
+
+/// Presses everything at the right of the page, and returns all that it copied.
+pub(super) fn copy_what_is_at_the_right(cx: &mut VisualTestContext) -> BTreeSet<String> {
+    let copied = click_down_the_page(RIGHT_BUTTONS, cx).into_iter();
+    copied.map(|(text, _)| text).collect()
+}
+
 /// Presses everything on the page, and returns all that it copied.
-pub(super) fn copy_everything(setup: &Setup, cx: &mut VisualTestContext) -> BTreeSet<String> {
-    const RIGHT_BUTTONS: f32 = 280.;
+fn copy_everything(setup: &Setup, cx: &mut VisualTestContext) -> BTreeSet<String> {
     const LEFT_BUTTONS: f32 = 140.;
     const LEFT_GROUPS: f32 = -280.;
     let folder = setup.folder.path().join("setup");
     let command = |agent: &str| format!("cd '{}' && {agent}", folder.display());
     let first = click_down_the_page(RIGHT_BUTTONS, cx);
-    let found = first.iter().find(|(text, _)| *text == command("claude"));
-    let copies_command = found.expect("the first agent is chosen").1;
+    // The sweep may have chosen another agent on its way, so the command can be anyone's.
+    let message = write_message_for_any_agent(setup);
+    let commands = AGENTS.map(command);
+    let is_for_agent = |text: &String| *text == message || commands.contains(text);
+    let found = first.iter().find(|(text, _)| is_for_agent(text));
+    let copies_command = found.expect("one of the agents is chosen").1;
+    // It moves by a line or two, because the text above and in it isn't as long for everyone. Further up are the agents.
+    let read_command = |cx: &mut VisualTestContext| {
+        (-3..=3).find_map(|row| {
+            let at = copies_command + point(px(0.), px(row as f32 * 12.));
+            click_and_read_copied(at, cx).filter(is_for_agent)
+        })
+    };
 
-    // The agents are somewhere on the left, and the arrow keys choose the next one.
-    let pages = bounds_of("pages", cx);
-    let left = pages.center().x + px(LEFT_GROUPS);
-    let heights = (0..).map(|row| pages.top() + px(row as f32 * 12. + 6.));
+    // The agents are somewhere above on the left, and the arrow keys choose the next one.
     let choose_agent = |at: Point<Pixels>, number: usize, cx: &mut VisualTestContext| {
         click(at, cx);
         for _ in 0..number {
             press_keys("right", cx);
         }
     };
-    let first_agent = heights
-        .take_while(|y| *y < copies_command.y)
-        .map(|y| point(left, y))
+    let pages = bounds_of("pages", cx);
+    let first_agent = (1..)
+        .map(|row| copies_command.y - px(row as f32 * 12.))
+        .take_while(|y| *y > pages.top())
+        .map(|y| point(pages.center().x + px(LEFT_GROUPS), y))
         .find(|at| {
-            choose_agent(*at, 1, cx);
-            click_and_read_copied(copies_command, cx) == Some(command("codex"))
+            // Clicking something else leaves the one that the last try chose.
+            [(0, "claude"), (1, "codex")]
+                .into_iter()
+                .all(|(number, agent)| {
+                    choose_agent(*at, number, cx);
+                    read_command(cx) == Some(command(agent))
+                })
         })
         .expect("the agents are above the command");
 
     let mut everything: Vec<_> = first;
-    for number in 1..=AGENTS.len() {
+    for number in 0..=AGENTS.len() {
         choose_agent(first_agent, number, cx);
-        everything.extend(click_down_the_page(RIGHT_BUTTONS, cx));
+        // Only the commands differ. The last of them is less than 300 pixels further down.
+        for row in -3..25 {
+            let at = copies_command + point(px(0.), px(row as f32 * 12.));
+            everything.extend(click_and_read_copied(at, cx).map(|text| (text, at)));
+        }
     }
     choose_agent(first_agent, 0, cx);
     for column in [LEFT_BUTTONS, LEFT_GROUPS] {
@@ -108,9 +142,7 @@ pub(super) fn list_everything_to_copy(setup: &Setup) -> BTreeSet<String> {
     assert_eq!(all.len(), AGENTS.len() + 9);
     all.extend(AGENTS.map(|agent| format!("cd '{folder}' && {agent}")));
     all.insert(folder.to_string());
-    all.insert(format!(
-        "Read AGENTS.md in {folder}, then help me change my browser."
-    ));
+    all.insert(write_message_for_any_agent(setup));
     all
 }
 
@@ -125,12 +157,12 @@ fn open_the_page_twice(setup: &Setup, cx: &mut VisualTestContext) {
     assert!(!setup.shown_files.borrow().is_empty());
     choose_menu_item("Tabs", "New Tab", cx);
     cx.run_until_parked();
-    assert!(click_down_the_page(280., cx).is_empty());
+    assert!(click_down_the_page(RIGHT_BUTTONS, cx).is_empty());
     open_page_from_menu(cx);
-    assert!(!click_down_the_page(280., cx).is_empty());
+    assert!(!click_down_the_page(RIGHT_BUTTONS, cx).is_empty());
     press_keys("cmd-w", cx);
     // If it had opened twice, the other one would still be there.
-    assert!(click_down_the_page(280., cx).is_empty());
+    assert!(click_down_the_page(RIGHT_BUTTONS, cx).is_empty());
     assert!(setup.web.open_tabs().len() <= pages + 1);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
