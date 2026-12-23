@@ -3,6 +3,7 @@
 //! the layout draws it. See docs/19-mods-in-tabs-plan.md.
 
 mod text_in_page;
+mod unloading_tabs;
 
 pub use text_in_page::{
     FoundText, HighlightColor, TextHighlight, TextMatch, TextRange, TextSearch,
@@ -10,6 +11,9 @@ pub use text_in_page::{
 
 use crate::{
     causes::Cause,
+    deciding_which_tabs_to_unload::{
+        HowShortMemoryIs, ReasonForUnloadingTab, SettingsForUnloadingTabs,
+    },
     tabs::{Live, ShownInTab, Tab, TabId, TabStore},
 };
 use anyhow::Result;
@@ -25,7 +29,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     ptr::NonNull,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 /// What happens in a page this long after a mod asked it to go somewhere counts as
@@ -36,8 +40,15 @@ const A_PAGE_REACTS_WITHIN: Duration = Duration::from_secs(10);
 const LONGEST_SEARCH: Duration = Duration::from_secs(5);
 
 pub trait WebEngine {
-    /// Creates a page for a tab and starts loading `url`.
-    fn open_page(&self, tab: TabId, url: &str) -> Result<Box<dyn WebPage>>;
+    /// Creates a page for a tab and starts loading `url`. With `saved`, it comes back as it
+    /// was when it was saved instead: the same address, scroll position, back/forward list
+    /// and zoom. If that doesn't work, it loads `url`.
+    fn open_page(
+        &self,
+        tab: TabId,
+        url: &str,
+        saved: Option<&SavedPageState>,
+    ) -> Result<Box<dyn WebPage>>;
     /// Whether websites are told that you like them dark, in open pages and in all that open
     /// later. They are light until this is called, whatever macOS says.
     fn set_dark_mode(&self, is_dark: bool);
@@ -70,6 +81,20 @@ pub trait WebPage {
     /// The page must have the keyboard. Does nothing without such a field, or if the system
     /// can't.
     fn open_native_password_manager(&self);
+    /// What [`WebEngine::open_page`] needs to bring this page back, after it was dropped.
+    fn save_state(&self) -> SavedPageState;
+    /// Whether a `<video>` or `<audio>` of the page plays now. A paused one doesn't count.
+    /// Sound that scripts make themselves isn't seen. Canceled if the page closes first.
+    fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool>;
+}
+
+/// Where a page was, so that a new page can come back there. Only the engine understands
+/// the bytes. Kept in memory only, because it may hold text typed in forms.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedPageState {
+    pub understood_only_by_the_engine: Vec<u8>,
+    /// How large the page was drawn.
+    pub zoom: f64,
 }
 
 pub type LaterFoundText = oneshot::Receiver<Result<FoundText, String>>;
@@ -94,6 +119,7 @@ pub struct PageState {
     pub live: Live,
     pub can_go_back: bool,
     pub can_go_forward: bool,
+    pub is_using_camera_or_microphone: bool,
 }
 
 /// What pages report. These arrive after the fact, because the engine can call
@@ -241,6 +267,11 @@ pub enum Happened {
         url: String,
         problem: String,
     },
+    /// The page of a tab was dropped to save memory. It comes back when the tab is shown.
+    TabUnloaded {
+        tab: TabId,
+        because: ReasonForUnloadingTab,
+    },
 }
 
 impl EventEmitter<BrowserEvent> for Browser {}
@@ -279,6 +310,14 @@ pub struct Browser {
     empty_focus: FocusHandle,
     /// By the IDs of the mods. Empty until someone has told them.
     titles_of_mods: HashMap<String, String>,
+    /// Where the pages of unloaded tabs were. Only in memory.
+    saved_states_of_unloaded_tabs: HashMap<TabId, SavedPageState>,
+    settings_for_unloading_tabs: SettingsForUnloadingTabs,
+    how_short_memory_is: HowShortMemoryIs,
+    /// Whether the browser waits for pages to say whether they play something.
+    is_deciding_which_tabs_to_unload: bool,
+    /// Whether something changed meanwhile, so that it decides once more afterwards.
+    must_decide_again_which_tabs_to_unload: bool,
 }
 
 /// A tab that has closed, for as long as nobody knows which one is next. Its page stays
@@ -324,6 +363,7 @@ impl Browser {
             }
         })
         .detach();
+        Self::check_every_minute_which_tabs_to_unload(cx);
         Self {
             tabs: TabStore::default(),
             pages: HashMap::new(),
@@ -333,6 +373,11 @@ impl Browser {
             prepare_view,
             empty_focus: cx.focus_handle(),
             titles_of_mods: HashMap::new(),
+            saved_states_of_unloaded_tabs: HashMap::new(),
+            settings_for_unloading_tabs: SettingsForUnloadingTabs::default(),
+            how_short_memory_is: HowShortMemoryIs::NotShort,
+            is_deciding_which_tabs_to_unload: false,
+            must_decide_again_which_tabs_to_unload: false,
         }
     }
 
@@ -429,7 +474,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         if let ShownInTab::WebPage = ShownInTab::at_address(&new_tab.url) {
-            let page = self.engine.open_page(new_tab.id, &new_tab.url)?;
+            let page = self.engine.open_page(new_tab.id, &new_tab.url, None)?;
             self.put_in_window(new_tab.id, page, None, window, cx)?;
         }
         self.add_tab(new_tab, cause, window, cx);
@@ -462,6 +507,7 @@ impl Browser {
             return;
         };
         let page = self.pages.remove(&tab);
+        self.saved_states_of_unloaded_tabs.remove(&tab);
         let what = Happened::TabClosed {
             tab: closed.clone(),
             was_shown,
@@ -531,7 +577,8 @@ impl Browser {
                 if known.shows() == ShownInTab::WebPage && !self.pages.contains_key(&tab) =>
             {
                 let url = known.url.clone();
-                self.load_restored_page(tab, &url, window, cx)
+                let saved = self.saved_states_of_unloaded_tabs.remove(&tab);
+                self.load_restored_page(tab, &url, saved, window, cx)
             }
             _ => Ok(()),
         }
@@ -601,6 +648,8 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let focus_before = self.focus_handle(cx);
+        // It goes somewhere else, so where it was doesn't matter any more.
+        self.saved_states_of_unloaded_tabs.remove(&tab);
         if let ShownInTab::Mod(mod_id) = ShownInTab::at_address(url) {
             self.pages.remove(&tab);
             let title = self.title_of_mod(mod_id);
@@ -614,7 +663,9 @@ impl Browser {
         }
         let result = match self.pages.get(&tab) {
             Some(live) => live.page.load(url),
-            None if self.tabs.tab(tab).is_some() => self.load_restored_page(tab, url, window, cx),
+            None if self.tabs.tab(tab).is_some() => {
+                self.load_restored_page(tab, url, None, window, cx)
+            }
             None => Ok(()),
         };
         self.note_who_sent_it(tab, cause, cx);
@@ -659,7 +710,8 @@ impl Browser {
         };
         let Some(live) = self.pages.get(&tab) else {
             let url = known.url.clone();
-            return self.load_restored_page(tab, &url, window, cx);
+            let saved = self.saved_states_of_unloaded_tabs.remove(&tab);
+            return self.load_restored_page(tab, &url, saved, window, cx);
         };
         if live.page.state().url.is_none() {
             // It never loaded, so there is nothing to reload.
@@ -794,18 +846,20 @@ impl Browser {
         }
     }
 
-    /// For a tab that has had no page since the browser was opened, or that has shown a mod
-    /// until now.
+    /// For a tab that has had no page since the browser was opened, whose page was
+    /// unloaded, or that has shown a mod until now. With `saved`, the page comes back where
+    /// it was when it was unloaded.
     fn load_restored_page(
         &mut self,
         tab: TabId,
         url: &str,
+        saved: Option<SavedPageState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
         // A page can open a window without an address, and write in it.
         let url = if url.is_empty() { "about:blank" } else { url };
-        let page = self.engine.open_page(tab, url)?;
+        let page = self.engine.open_page(tab, url, saved.as_ref())?;
         // It was there before, so coming back there isn't news.
         let last_page = self.tabs.tab(tab);
         let last_page = last_page.filter(|tab| tab.shows() == ShownInTab::WebPage);
@@ -837,6 +891,17 @@ impl Browser {
             sent_by: None,
         };
         self.pages.insert(tab, page);
+        // There may be one too many now, once its tab is in the store.
+        cx.spawn(async move |browser, cx| {
+            let now = SystemTime::now();
+            // Fails only if the browser has gone.
+            browser
+                .update(cx, |browser, cx| {
+                    browser.unload_tabs_that_should_be_unloaded(now, cx)
+                })
+                .ok();
+        })
+        .detach();
         Ok(())
     }
 

@@ -556,6 +556,7 @@ fn plain_tab(tab: &Tab) -> HostValue {
         Live::NotLoadedYet => "none",
         Live::Loading => "loading",
         Live::Ready => "ready",
+        Live::Unloaded => "unloaded",
     };
     let plain = HostObject::new()
         .field("id", tab.id.to_string())

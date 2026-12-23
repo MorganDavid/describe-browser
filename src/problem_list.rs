@@ -31,6 +31,8 @@ pub enum About {
     Menu,
     /// What `settings.json` says about site mods.
     SiteModSettings,
+    /// What `settings.json` says about unloading tabs.
+    TabSettings,
     /// The data mod with this ID. It has no panel, so only the report has these.
     DataMod(String),
     /// The site mod with this ID. Only the report has these, because site mods show
@@ -317,7 +319,8 @@ impl ProblemList {
                 | About::Theme
                 | About::Shortcuts
                 | About::Menu
-                | About::SiteModSettings => return None,
+                | About::SiteModSettings
+                | About::TabSettings => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
                 About::SiteMod(site_mod) => format!("{site_mod} (site mod)"),

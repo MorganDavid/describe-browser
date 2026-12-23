@@ -246,7 +246,9 @@ fn connect_boxes(
         };
         // Fails only if the page can't be put in the window, and then the user still has a browser.
         if let Err(error) = browser.update(cx, show) {
-            print_problem(&format!("Could not show how to modify the browser: {error}"));
+            print_problem(&format!(
+                "Could not show how to modify the browser: {error}"
+            ));
         }
     }
     let site_icons = SiteIcons::start(icon_downloader, icon_events, storage.clone(), cx);
@@ -445,6 +447,7 @@ fn connect_boxes(
     cx.subscribe(&downloads, pass_on_download).detach();
 
     let show_how_to_modify_browser = show_tab_from_menu(HOW_TO_MODIFY_BROWSER, &browser, window);
+    let browser_for_live_reload = browser.clone();
     let actions = Rc::new(Actions::new(
         browser,
         data_mods.clone(),
@@ -488,6 +491,7 @@ fn connect_boxes(
         window_layout.clone(),
         data_mods,
         site_mods.clone(),
+        browser_for_live_reload,
         installed_mods,
         shortcuts,
         menu_bar,
@@ -791,6 +795,9 @@ mod tests {
     ];
     /// Chooses the config `test`, at `setup/configs/test/`.
     pub(super) const SETTINGS_OF_TESTS: &str = r#"{ "config": "test" }"#;
+    /// For tests that count pages to know how many tabs there are, which differs once tabs
+    /// are unloaded.
+    pub(super) const SETTINGS_OF_TESTS_THAT_NEVER_UNLOAD_TABS: &str = r#"{ "config": "test", "tabs": { "unloadTabsNotShownForMinutes": null, "maximumLoadedTabs": null } }"#;
     /// The `layout.json` of a test that has none: the one that the browser had before
     /// there were templates, with an address bar.
     pub(super) const LAYOUT_OF_TESTS: &str = include_str!("../tests/layout-of-tests.json");
@@ -1219,7 +1226,13 @@ export default class TestMod extends View {{
                for (let i = 0; i < 100; i++) core.openTab("https://example.com/");
                report([this.renders, core.getOpenTabs().length]);"#,
         );
-        let (setup, cx) = open(Some(&code), cx);
+        let folder = TemporaryFolder::new();
+        folder.write(
+            "setup/settings.json",
+            SETTINGS_OF_TESTS_THAT_NEVER_UNLOAD_TABS,
+        );
+        write_mod_in(&folder, "vertical-tabs", &code);
+        let (setup, cx) = open_in(folder, cx);
         let before = setup.click_and_get_report(cx);
         // Changes happen after the click, so it still saw one tab.
         assert_eq!(before[1], 1);
