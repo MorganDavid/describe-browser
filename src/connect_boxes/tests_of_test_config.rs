@@ -1,0 +1,281 @@
+//! Does every step of the checklist in `test-config/`, which people can also try by hand
+//! with `./open-test-config.sh`. Each test has the name of its step. It looks at the
+//! browser itself, and then at whether the checklist says the same.
+
+use super::tests::*;
+use crate::{
+    browser::{LinkPress, PageEvent},
+    tabs::TabId,
+    temporary_folder::TemporaryFolder,
+};
+use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use serde_json::Value;
+use std::{fs, path::Path, time::Duration};
+
+const CHECKLIST: &str = "panel checklist-panel";
+
+/// From a copy, because the browser writes into it.
+fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    let folder = TemporaryFolder::new();
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config");
+    let copy = |file: &Path| {
+        let relative = file.strip_prefix(&config).unwrap().to_str().unwrap();
+        let contents = fs::read_to_string(file).unwrap();
+        folder.write(&format!("setup/{relative}"), &contents);
+    };
+    copy(&config.join("layout.json"));
+    for mod_folder in fs::read_dir(config.join("mods")).unwrap() {
+        let mod_folder = mod_folder.unwrap().path();
+        if mod_folder.is_dir() {
+            for file in fs::read_dir(mod_folder).unwrap() {
+                copy(&file.unwrap().path());
+            }
+        }
+    }
+    open_in(folder, cx)
+}
+
+fn press_open_test_page(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
+    click_in(CHECKLIST, 60., 52., cx);
+    newest_tab(setup)
+}
+
+fn press_open_two_tabs(cx: &mut VisualTestContext) {
+    click_in(CHECKLIST, 190., 52., cx);
+}
+
+fn newest_tab(setup: &Setup) -> TabId {
+    *setup.web.open_tabs().last().unwrap()
+}
+
+fn press_link(setup: &Setup, tab: TabId, url: &str, cx: &mut VisualTestContext) {
+    let press = LinkPress {
+        url: url.into(),
+        modifiers: Modifiers::default(),
+        mouse_button: Some(MouseButton::Left),
+        wants_new_tab: false,
+    };
+    setup.web.press_link(tab, press, cx);
+}
+
+/// Reads from a data mod, by putting a view of ours in the place of the tabs. So do this last.
+fn read_from(data_mod: &str, query: &str, setup: &Setup, cx: &mut VisualTestContext) -> Value {
+    let view = format!(
+        "import {{ readFromDataMod }} from \"core/data\";\n{}",
+        test_mod(
+            &format!(r#"this.seen = readFromDataMod("{data_mod}", "{query}").data;"#),
+            "report(this.seen);",
+        )
+    );
+    setup.write_mod("vertical-tabs", &view);
+    wait_a_second(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    setup.click_and_get_report(cx)
+}
+
+/// The names of the steps that the checklist says worked. None may have gone wrong.
+fn read_ticked_steps(setup: &Setup, cx: &mut VisualTestContext) -> Vec<String> {
+    let steps = read_from("hooks-checklist", "steps", setup, cx);
+    let tried = steps.as_array().unwrap().iter();
+    let tried = tried.filter(|step| !step["result"].is_null());
+    tried
+        .map(|step| {
+            assert_eq!(step["result"]["worked"], true, "{step}");
+            step["id"].as_str().unwrap().to_string()
+        })
+        .collect()
+}
+
+/// Only these steps were done, besides the one that needs nothing.
+fn assert_ticked(expected: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
+    let mut all = vec!["browser_start_is_heard"];
+    all.extend(expected);
+    assert_eq!(read_ticked_steps(setup, cx), all);
+}
+
+const ORDINARY_LINK: &str = "https://example.com/?ordinary-link";
+const TEST_PAGE: &str = "an_opened_tab_is_heard";
+
+#[gpui::test]
+fn browser_start_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert_ticked(&[], &setup, cx);
+}
+
+#[gpui::test]
+fn an_opened_tab_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let before = setup.web.open_tabs().len();
+    let page = press_open_test_page(&setup, cx);
+    assert_eq!(setup.web.open_tabs().len(), before + 1);
+    assert!(address_of_newest_tab(&setup).contains("Ordinary%20link"));
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    assert_ticked(&[TEST_PAGE], &setup, cx);
+}
+
+#[gpui::test]
+fn a_shown_tab_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let first = setup.web.open_tabs()[0];
+    press_open_test_page(&setup, cx);
+    // Down the list, until the first row.
+    let mut y = 4.;
+    while setup.find_shown_tab(cx) != Some(first) {
+        assert!(y < 200., "the first tab is not in the list");
+        click_in("panel vertical-tabs", 60., y, cx);
+        y += 6.;
+    }
+    assert_ticked(&[TEST_PAGE, "a_shown_tab_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_closed_tab_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let before = setup.web.open_tabs();
+    cx.simulate_keystrokes("cmd-t cmd-w");
+    cx.run_until_parked();
+    assert_eq!(setup.web.open_tabs(), before);
+    assert_ticked(&["a_closed_tab_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_pressed_link_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    press_link(&setup, page, ORDINARY_LINK, cx);
+    let last_call = setup.web.calls(page).pop().unwrap();
+    assert_eq!(last_call, format!("follow {ORDINARY_LINK}"));
+    assert_ticked(&[TEST_PAGE, "a_pressed_link_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_new_address_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    setup.web.reach(page, ORDINARY_LINK, cx);
+    assert_ticked(&[TEST_PAGE, "a_new_address_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_loaded_page_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = press_open_test_page(&setup, cx);
+    let url = ORDINARY_LINK.to_string();
+    let took = Duration::from_millis(250);
+    setup.web.send(PageEvent::Loaded { tab, url, took }, cx);
+    assert_ticked(&[TEST_PAGE, "a_loaded_page_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_page_that_fails_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let tab = press_open_test_page(&setup, cx);
+    let url = "https://this-website-does-not-exist.invalid/".to_string();
+    let problem = "no such website".to_string();
+    setup
+        .web
+        .send(PageEvent::LoadFailed { tab, url, problem }, cx);
+    assert_ticked(&[TEST_PAGE, "a_page_that_fails_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_mod_opens_a_link_in_the_background(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let before = setup.web.open_tabs().len();
+    press_link(&setup, page, "https://example.com/?background-link", cx);
+    assert_eq!(setup.web.open_tabs().len(), before + 1);
+    assert!(address_of_newest_tab(&setup).contains("Opened%20in%20the%20background"));
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    let step = "a_mod_opens_a_link_in_the_background";
+    assert_ticked(&[TEST_PAGE, step], &setup, cx);
+}
+
+#[gpui::test]
+fn a_mod_blocks_a_link(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let before = setup.web.open_tabs();
+    let link = "https://example.com/?blocked-link";
+    press_link(&setup, page, link, cx);
+    assert_eq!(setup.web.open_tabs(), before);
+    assert_eq!(setup.web.calls(page)[1..], [format!("refuse {link}")]);
+    assert_ticked(&[TEST_PAGE, "a_mod_blocks_a_link"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_mod_sends_a_link_elsewhere(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = press_open_test_page(&setup, cx);
+    let before = setup.web.open_tabs();
+    let link = "https://example.com/?redirected-link";
+    press_link(&setup, page, link, cx);
+    assert_eq!(setup.web.open_tabs(), before);
+    let calls = setup.web.calls(page);
+    assert_eq!(calls[1], format!("refuse {link}"));
+    assert!(calls[2].starts_with("load data:") && calls[2].contains("Sent%20here%20by%20a%20mod"));
+    assert_ticked(&[TEST_PAGE, "a_mod_sends_a_link_elsewhere"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_mod_chooses_the_next_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_open_two_tabs(cx);
+    let tabs = setup.web.open_tabs();
+    let [chosen, closing] = tabs[tabs.len() - 2..] else {
+        panic!("two tabs should have opened");
+    };
+    assert_eq!(setup.find_shown_tab(cx), Some(closing));
+    cx.simulate_keystrokes("cmd-w");
+    cx.run_until_parked();
+    assert!(!setup.web.is_open(closing));
+    assert_eq!(setup.find_shown_tab(cx), Some(chosen));
+    assert_ticked(&["a_mod_chooses_the_next_tab"], &setup, cx);
+}
+
+#[gpui::test]
+fn the_log_lists_what_happened(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.simulate_keystrokes("cmd-t cmd-w");
+    cx.run_until_parked();
+    let lines = read_from("hook-log", "list", &setup, cx);
+    let names = lines.as_array().unwrap().iter().rev();
+    let names: Vec<_> = names.map(|line| line["name"].as_str().unwrap()).collect();
+    // The first tab opens when the browser starts, at the same time as the log does.
+    let last = &names[names.len() - 4..];
+    assert_eq!(
+        last,
+        ["tab.onOpen", "tab.onShow", "tab.onClose", "tab.onShow"]
+    );
+    assert!(names.contains(&"browser.onStart"));
+}
+
+/// So that nobody adds a hook without a step, or a step without a test.
+#[gpui::test]
+fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let types = setup.folder.read("setup/types/core.d.ts");
+    let hooks = types.lines().filter_map(|line| {
+        let (name, _) = line.trim().strip_prefix('"')?.split_once("\"?(")?;
+        name.contains(".on").then_some(name)
+    });
+    let hooks: Vec<_> = hooks.collect();
+    assert!(hooks.contains(&"tab.onOpen") && hooks.contains(&"tab.onCloseDecision"));
+    let steps = read_from("hooks-checklist", "steps", &setup, cx);
+    let steps = steps.as_array().unwrap();
+    for hook in hooks {
+        let has_step = steps.iter().any(|step| step["hook"] == hook);
+        assert!(
+            has_step,
+            "{hook} has no step in test-config/mods/hooks-checklist/main.js"
+        );
+    }
+    for step in steps {
+        let test = format!("fn {}(cx", step["id"].as_str().unwrap());
+        assert!(
+            include_str!("tests_of_test_config.rs").contains(&test),
+            "there is no test `{test}`"
+        );
+    }
+}

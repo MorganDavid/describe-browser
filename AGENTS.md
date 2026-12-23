@@ -11,4 +11,6 @@ The code is split into black boxes with clear inputs and outputs, mapped in [doc
 - Each fact has one owner.
 - Update the map in the same change.
 
+**Every feature needs a checklist step in `test-config/` and a test that does it**, besides unit tests. Try it with `./open-test-config.sh`.
+
 If any interface changed, end your reply with a section called **"Black box interface changes"**: which boxes, what now crosses between them, and why.
