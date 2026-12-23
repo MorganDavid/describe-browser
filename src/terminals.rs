@@ -26,6 +26,7 @@ pub use place_of_terminal::PlaceOfTerminal;
 use start_scripts::FolderOfStartScripts;
 pub use start_scripts::{
     NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT, NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT,
+    find_login_shell_of_the_user,
 };
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},

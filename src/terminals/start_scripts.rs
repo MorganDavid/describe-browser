@@ -175,7 +175,8 @@ impl FolderOfStartScripts {
 }
 
 /// From the user database, not from `$SHELL`, which an app started from the Finder may lack.
-fn find_login_shell_of_the_user() -> String {
+/// Call it on the main thread.
+pub fn find_login_shell_of_the_user() -> String {
     // SAFETY: getpwuid returns either null or an entry that stays valid until the next call,
     // and this copies what it needs at once. Everything happens on the main thread.
     unsafe {

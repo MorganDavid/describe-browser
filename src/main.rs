@@ -197,6 +197,12 @@ fn main() -> ExitCode {
                 questions: questions.about_the_browser,
                 questions_about_pages: questions.about_pages,
                 ask_about_connection: Rc::new(page_questions::ask_about_connection_with_appkit),
+                ask_about_command: Rc::new(page_questions::ask_about_command_with_appkit),
+                programs_on_this_mac: Rc::new(commands_of_site_mods::ProgramsStartedWithoutAShell::new(
+                    terminals::find_login_shell_of_the_user().into(),
+                    std::env::home_dir().unwrap_or_default(),
+                    commands_of_site_mods::LIMITS_OF_COMMANDS,
+                )),
                 mod_finder,
                 storage,
                 storage_news,
