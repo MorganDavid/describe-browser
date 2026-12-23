@@ -541,6 +541,8 @@ mod tests_of_core_actions;
 #[cfg(test)]
 mod tests_of_core_page;
 #[cfg(test)]
+mod tests_of_default_modern;
+#[cfg(test)]
 mod tests_of_downloads;
 #[cfg(test)]
 mod tests_of_floating_panels;
