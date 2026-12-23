@@ -1,7 +1,7 @@
 {
   "$schema": "../../../../reference/schemas/mod.schema.json",
-  "title": "Theme switch",
-  "description": "Turns the whole window dark or light.",
+  "title": "Theme choice",
+  "description": "Chooses whether the whole window follows macOS, or stays light or dark.",
   "type": "view",
   "entry": "main.js",
   "core": "1"

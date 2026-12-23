@@ -21,7 +21,7 @@
       "type": "boolean"
     },
     "theme": {
-      "description": "The names of two files in the config's `themes/`, or of the built-in ones, without `.json`. The browser starts with the light one. A view mod can switch with `setAppearance()` of `core/theme`.",
+      "description": "The names of two files in the config's `themes/`, or of the built-in ones, without `.json`. The browser shows the one that matches macOS, and switches when macOS does. A view mod can choose one with `setAppearance()` of `core/theme`.",
       "type": "object",
       "properties": {
         "light": { "type": "string", "default": "default-light" },
