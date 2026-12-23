@@ -405,6 +405,7 @@ fn the_files_in_this_repository_fit_their_schemas() {
     let configs = [
         "configs/default-modern",
         "configs/default-traditional",
+        "configs/default-windows-98",
         "test-config/configs/checklist",
         "examples/bookmarks-test/configs/bookmarks-test",
     ];
