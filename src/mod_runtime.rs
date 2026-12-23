@@ -281,11 +281,23 @@ impl Render for ModPlace {
                 place.child(render_failure_messages(messages.join("\n\n")))
             })
             .children(self.running_mod.as_ref().map(|running_mod| {
-                div().flex_1().min_h_0().child(MarkedAsDrawing {
-                    calling_mod: running_mod.calling_mod.clone(),
-                    script_view: running_mod.script_view.clone().into_any_element(),
-                    place: cx.weak_entity(),
-                })
+                // If it has never drawn, gpui-shell shows a large message of its
+                // own, which would cover ours in a small place. It must still be
+                // laid out, because that is how it tries again.
+                let has_drawn = running_mod.script_view.read(cx).snapshot().is_some();
+                let shows_only_an_error = self.draw_failure.is_some() && !has_drawn;
+                div()
+                    .debug_selector(|| "mod-contents".into())
+                    .overflow_hidden()
+                    .map(|contents| match shows_only_an_error {
+                        true => contents.flex_none().h_0(),
+                        false => contents.flex_1().min_h_0(),
+                    })
+                    .child(MarkedAsDrawing {
+                        calling_mod: running_mod.calling_mod.clone(),
+                        script_view: running_mod.script_view.clone().into_any_element(),
+                        place: cx.weak_entity(),
+                    })
             }))
     }
 }
@@ -579,6 +591,29 @@ export default class TestMod extends View {{
         cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("mod-failures").is_none());
+    }
+
+    #[gpui::test]
+    fn a_mod_that_has_never_drawn_shows_only_our_message(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let found_mod = setup.write_mod(
+            "mod",
+            r#"this.draws = (this.draws ?? 0) + 1;
+               if (this.draws === 1) throw new Error("oh no");"#,
+            r#"note("clicked");"#,
+        );
+        let cx = setup.start(vec![Ok(found_mod)], cx);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mod-failures").is_some());
+        let contents = cx.debug_bounds("mod-contents").unwrap();
+        assert_eq!(contents.size.height, px(0.));
+
+        // It still gets another chance.
+        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mod-failures").is_none());
+        click(cx);
+        assert_eq!(setup.take_notes(), ["test-mod clicked"]);
     }
 
     #[gpui::test]
