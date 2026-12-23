@@ -1,0 +1,5 @@
+{
+  "$schema": "../../reference/schemas/config.schema.json",
+  "name": "Horizontal tabs",
+  "description": "Traditional, what you might be used to in Google Chrome or Firefox."
+}

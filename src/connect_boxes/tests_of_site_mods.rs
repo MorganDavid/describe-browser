@@ -143,7 +143,7 @@ fn a_mod_stops_when_its_folder_is_gone(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn it_does_not_run_without_your_mods(cx: &mut TestAppContext) {
+fn yours_does_not_run_in_safe_mode(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
     write_site_mod(&folder, ORDINARY, "https://example.com/*");
     folder.write(IGNORE_YOUR_FILES, "");

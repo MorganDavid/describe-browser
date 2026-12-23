@@ -117,16 +117,16 @@ const STEPS = [
     expected: "The answer begins with “Config in use: Checklist (configs/checklist)”.",
   },
   {
-    id: "a_config_uses_the_built_in_mods",
-    title: "Use a built-in mod",
-    todo: "Look in test-config/configs/checklist/mods/. Then look at the left of the window.",
-    expected: "There is no vertical-tabs in that folder, and still the list of tabs is on the left: the built-in one.",
+    id: "a_config_links_to_a_mod_of_the_app",
+    title: "Use a mod of the app",
+    todo: "Look in test-config/configs/checklist/mods/find-in-page/, and press Cmd+F. Then move that folder somewhere else, and press Cmd+F again. Move it back afterwards.",
+    expected: "The folder has no code, only a link, and still the box opens. Without the folder the box is gone, and the window says which command puts it back.",
   },
   {
     id: "a_missing_config_is_explained",
     title: "Name a config that isn't there",
     todo: "Set \"config\" in test-config/settings.json to \"nowhere\". Press Cmd+Q, and run ./open-test-config.sh again. Set it back to \"checklist\" afterwards, and open it again.",
-    expected: "The browser opens with default-modern: tabs on the left, without these panels. The window says that there is no configs/nowhere, and names checklist.",
+    expected: "The browser opens with the template horizontal-tabs: tabs in a bar above the page, without these panels. The window says that there is no configs/nowhere, and names checklist.",
   },
   {
     id: "tabs_show_the_icon_of_their_website",
@@ -468,7 +468,7 @@ const STEPS = [
     id: "a_wrong_menu_item_is_explained",
     title: "Misspell a menu item",
     todo: "Change an action in \"menu\" in test-config/configs/checklist/layout.json to \"history.reopenLastTab\", and look in the menu. Then change it back.",
-    expected: "That item is grey, and a bar above the page names it and says why. “Restart Without Your Mods” is still in the menu Mods.",
+    expected: "That item is grey, and a bar above the page names it and says why. “Restart in Safe Mode” is still in the menu Mods.",
   },
   {
     id: "open_a_box_over_the_page",
@@ -597,6 +597,12 @@ const STEPS = [
     expected: "The open list has every mod, in groups by type, and changes within a second each time.",
   },
   {
+    id: "turn_a_mod_off_and_on",
+    title: "Turn a mod off, and on again",
+    todo: "Add \"enabled\": false to test-config/configs/checklist/mods/address-bar/mod.json, and save. Then take it out again.",
+    expected: "The address bar goes within 2 seconds, and the page gets its place. Cmd+L does nothing, and no error shows. Then it is back.",
+  },
+  {
     id: "an_agent_finds_the_guide",
     title: "Ask an agent to change the browser",
     todo: "Open a terminal in the folder test-config and start claude. Ask it how to add a keyboard shortcut.",
@@ -612,7 +618,7 @@ const STEPS = [
     id: "the_menu_lists_every_config",
     title: "See your configs in the menu",
     todo: "Open Mods → Load Config. Then copy the folder test-config/configs/checklist-other to test-config/configs/copy, and look again. Delete the copy afterwards.",
-    expected: "Checklist, with a tick, and Checklist Other are above a line, and Default modern is below it. The copy is there within 2 seconds. While two have the same name, the name of the folder is behind it.",
+    expected: "It lists Checklist, with a tick, and Checklist Other. The copy is there within 2 seconds. While two have the same name, the name of the folder is behind it.",
   },
   {
     id: "a_mistake_in_the_settings_stops_the_menu",
@@ -633,6 +639,18 @@ const STEPS = [
     expected: "The browser opens again with the tabs on the right and without these panels, and with the same tabs. Then it opens with the checklist again.",
   },
   {
+    id: "make_a_new_config_from_a_template",
+    title: "Make a new config from a template",
+    todo: "Choose Mods → Create New Config from Template…, and then “Horizontal tabs”. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
+    expected: "The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
+  },
+  {
+    id: "restart_in_safe_mode",
+    title: "Restart in Safe Mode",
+    todo: "Choose Mods → Restart in Safe Mode. Then choose Mods → Restart With Your Config.",
+    expected: "The browser opens with the tabs in a bar above the page, and a blue bar says that this is Safe Mode. Then the checklist is back.",
+  },
+  {
     id: "a_missing_config_is_not_offered",
     title: "Choose a config that isn't there",
     todo: "Set \"config\" in test-config/settings.json to \"nowhere\". Then set it back to \"checklist\".",
@@ -645,16 +663,16 @@ const STEPS = [
     expected: "It warns that mods/ at the top of the setup folder isn't read, and says to move it into configs/checklist/mods.",
   },
   {
-    id: "edits_to_a_default_config_are_explained",
-    title: "Edit a copy of a default",
-    todo: "Add a space to test-config/reference/configs/default-modern/layout.json, and run the same check.",
+    id: "edits_to_a_template_are_explained",
+    title: "Edit a copy of a template",
+    todo: "Add a space to test-config/reference/templates/vertical-tabs/layout.json, and run the same check.",
     expected: "It warns at once that an edit in reference/ never runs, and says to edit configs/checklist instead. The next start of the browser writes the file again.",
   },
   {
     id: "a_new_user_gets_a_config_of_their_own",
     title: "Start as a new user",
-    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
-    expected: "The tabs are on the left, with the address above them. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
+    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Choose “Vertical tabs”. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
+    expected: "The window says “This is just the beginning” and asks how to start, with a drawing of each choice. After the click, the browser is in the same window, with the tabs on the left. The folder has configs/my-config/, and settings.json names it. Your change shows within 2 seconds, without a restart.",
   },
   {
     id: "an_editor_explains_the_files",

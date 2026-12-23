@@ -276,10 +276,10 @@ export default { actions: { first: () => runAction("self.second"), second() {} }
 
 /// Beside the buttons of the window, at the top of the list of tabs.
 #[gpui::test]
-fn the_list_of_tabs_of_default_modern_has_a_button_that_hides_and_pins_it(cx: &mut TestAppContext) {
+fn the_list_of_tabs_of_vertical_tabs_has_a_button_that_hides_and_pins_it(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     cx.update(|window, _| window.activate_window());
     let (tabs, pages) = (bounds_of(TABS, cx), bounds_of("pages", cx));

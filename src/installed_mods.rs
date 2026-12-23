@@ -47,6 +47,7 @@ mod tests {
             title: title.into(),
             description: String::new(),
             kind: None,
+            is_enabled: true,
         };
         let told = Rc::new(Cell::new(0));
         let installed = cx.new(|_| InstalledMods::default());

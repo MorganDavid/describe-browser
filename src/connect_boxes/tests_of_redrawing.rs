@@ -128,7 +128,7 @@ fn a_turning_reload_icon_does_not_draw_another_panel(cx: &mut TestAppContext) {
 /// this also notices if something else in it starts to ask for frames.
 #[gpui::test]
 fn a_turning_icon_does_not_draw_its_own_panel(cx: &mut TestAppContext) {
-    let address_bar = include_str!("../../mods/address-bar/main.js")
+    let address_bar = include_str!("../../test-config/configs/checklist/mods/address-bar/main.js")
         .replace("{ View }", "{ View, uniform_list }")
         .replace(
             ".child(renderBackAndForwardButtons())",

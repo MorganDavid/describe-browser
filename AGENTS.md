@@ -8,17 +8,19 @@ Users change their browser with an agent that only sees what we write to their s
 
 Keep them short, with headings and lists instead of tables.
 
-# Edit the default configs
+# Edit the templates
 
-The defaults that ship with the browser are in `configs/`. The user opens them for editing with `./run.sh --config edit-defaults`, a setup folder that links to each of them, and commits the result. When they ask for a change to a default:
+A new config is a copy of a template in `templates/`. The user opens them for editing with `./run.sh --config edit-templates`, a setup folder that links to each of them, and commits the result. When they ask for a change to a template:
 
-- Read `edit-defaults/settings.json` first. Its `"config"` says which default is open: `edit-default-modern` is `configs/default-modern/`. If it names none of the links, the built-in copy is open, where edits don't show: ask the user to choose the one called `edit-…` in Mods → Load Config.
-- Edit the files in `configs/`, in the checkout that the browser was started from. This is the exception to making a worktree and committing: the user looks at the diff and commits.
-- The window updates by itself. Then run `target/debug/change-browse.app/Contents/MacOS/change-browse check --config edit-defaults`.
-- A change to a built-in mod in `mods/` needs `run.sh` again. Ask whether it should be there, for every config, or in a copy in this default's `mods/`.
-- If the default gets or loses a mod, update `src/mod_finder/index_for_agents.md`.
+- Read `edit-templates/settings.json` first. Its `"config"` says which one is open: `edit-vertical-tabs` is `templates/vertical-tabs/`. If it names none of the links, ask the user to choose the one called `edit-…` in Mods → Load Config.
+- Edit the files in `templates/`, in the checkout that the browser was started from. This is the exception to making a worktree and committing: the user looks at the diff and commits.
+- The window updates by itself. Then run `target/debug/change-browse.app/Contents/MacOS/change-browse check --config edit-templates`.
+- Configs that were made before keep what they have. The browser never changes a user's config.
+- A change to an app mod in `mods/` reaches every config with a link to it, and needs `run.sh` again. Ask whether it should be there, or only in a template, with the code in the place of its link.
+- A template has a link to every app mod, and every line of the built-in `shortcuts.json`. If you add either, add it to both templates.
+- If a template gets or loses a mod, update `src/mod_finder/index_for_agents.md`.
 
-For a new default, also add its link: `ln -s ../../configs/<default> edit-defaults/configs/edit-<default>`.
+For a new template, also add it to `TEMPLATES` in `src/mod_finder.rs`, and its link: `ln -s ../../templates/<template> edit-templates/configs/edit-<template>`.
 
 # Build with black boxes
 
