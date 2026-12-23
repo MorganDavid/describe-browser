@@ -507,6 +507,9 @@ impl WebPage for FakePage {
     fn reload(&self) {
         self.call("reload".into());
     }
+    fn open_native_password_manager(&self) {
+        self.call("open native password manager".into());
+    }
     fn zoom(&self) -> f64 {
         self.web.with_page(self.tab, |page| page.zoom)
     }

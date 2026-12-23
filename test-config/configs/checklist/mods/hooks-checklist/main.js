@@ -225,6 +225,12 @@ const STEPS = [
     expected: "The first goes back to the test page, and the second to example.com again. Each press moves one page.",
   },
   {
+    id: "the_native_password_manager_opens_on_a_login_field",
+    title: "Fill in a password",
+    todo: "On the test page, click in “Email” of the pretend login. Click the key in it, and pick any login. Then do the same in “Password”. Reload the page, and press Cmd+Shift+L.",
+    expected: "A key appears once you are in the field. macOS shows your passwords, asks for Touch ID, and fills only the field that you were in. Cmd+Shift+L opens the same list for “Password”. It needs macOS 27.",
+  },
+  {
     id: "add_a_shortcut_of_your_own",
     title: "Add a shortcut of your own",
     todo: "Add \"cmd-3\": \"tab-opener.openNewTab\" to test-config/configs/checklist/shortcuts.json. Click in a page, and press Cmd+3.",
