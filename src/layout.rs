@@ -13,6 +13,7 @@ use crate::{
     problem_list::{About, ProblemList},
     reactivity::when_something_changes,
     tabs::TabId,
+    theme::{Theme, size_of_one_rem},
 };
 use anyhow::Result;
 use gpui::{
@@ -71,6 +72,7 @@ pub struct WindowLayout {
     browser: Entity<Browser>,
     /// Shown above whatever they are about.
     problems: Entity<ProblemList>,
+    theme: Entity<Theme>,
     tree: LayoutTree,
     /// Where `tree` came from. `None` if no file could be used.
     file_in_use: Option<PathBuf>,
@@ -104,6 +106,7 @@ impl WindowLayout {
     pub fn new(
         browser: Entity<Browser>,
         problems: Entity<ProblemList>,
+        theme: Entity<Theme>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -115,6 +118,7 @@ impl WindowLayout {
         let mut this = Self {
             browser,
             problems,
+            theme,
             tree: LayoutTree::with_only_pages(),
             file_in_use: None,
             mod_views: HashMap::new(),
@@ -304,7 +308,7 @@ impl WindowLayout {
                 .flex()
                 .flex_col()
                 .debug_selector(|| format!("panel {}", panel.id))
-                .bg(rgb(0xf4f4f5))
+                .bg(self.theme.read(cx).colors().surface)
                 .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
                 .child(
                     div()
@@ -385,16 +389,18 @@ impl WindowLayout {
         let is_this_line = |drag: &&LineDrag| drag.line.after == line.after;
         let drag = self.line_drag.as_ref().filter(is_this_line);
         let name = format!("line {}", line.after);
+        let colors = self.theme.read(cx).colors();
+        let (line_color, dragged_line_color) = (colors.border, colors.ring);
         div()
             .absolute()
             .size_full()
             .top_0()
             .left_0()
-            .child(place_along(axis, px(0.), px(1.)).bg(rgb(0xd4d4d8)))
+            .child(place_along(axis, px(0.), px(1.)).bg(line_color))
             .children(drag.map(|drag| {
                 place_along(axis, drag.moved_by - px(1.), px(3.))
                     .debug_selector(|| "dragged line".into())
-                    .bg(rgb(0x3b82f6))
+                    .bg(dragged_line_color)
             }))
             .when(can_drag, |area| {
                 area.child(
@@ -516,7 +522,12 @@ fn resize_cursor(axis: Axis) -> CursorStyle {
 }
 
 impl Render for WindowLayout {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme.read(cx);
+        let (background, foreground) = (theme.colors().background, theme.colors().foreground);
+        let font_family = SharedString::from(theme.font().family.clone());
+        // Text sizes such as `text_xs()` follow it, here and in mods.
+        window.set_rem_size(px(size_of_one_rem(theme.font())));
         let entry = self.render_entry(self.tree.root, cx);
         let drag_listeners = self.render_drag_listeners(cx);
         let problems = self.problems.read(cx);
@@ -532,8 +543,10 @@ impl Render for WindowLayout {
             .size_full()
             .flex()
             .flex_col()
+            .bg(background)
             .text_sm()
-            .text_color(rgb(0x18181b))
+            .text_color(foreground)
+            .font_family(font_family)
             .when_some(focus_without_pages, |area, focus| area.track_focus(&focus))
             .on_action(cx.listener(|this, _: &NewTab, window, cx| {
                 this.open_tab(window, cx);
@@ -610,7 +623,7 @@ mod tests {
     ) -> (Entity<WindowLayout>, FakeWeb, &'a mut VisualTestContext) {
         let layout = understand(layout);
         cx.update(|cx| {
-            gpui_shell::init(cx);
+            crate::styled_components_for_mods::init(cx);
             init(cx);
         });
         let (web, events) = FakeWeb::new();
@@ -618,7 +631,8 @@ mod tests {
         let (view, cx) = cx.add_window_view(|window, cx| {
             let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
             let problems = cx.new(|_| ProblemList::new(|_| {}));
-            let mut view = WindowLayout::new(browser, problems, window, cx);
+            let theme = cx.new(|cx| Theme::new(cx));
+            let mut view = WindowLayout::new(browser, problems, theme, window, cx);
             show_layout(&mut view, layout, cx);
             view.open_tab(window, cx);
             view

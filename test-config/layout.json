@@ -1,10 +1,11 @@
 { "row": [
-  { "mod": "vertical-tabs", "size": 200 },
+  { "mod": "vertical-tabs", "size": 240 },
   { "column": [
     { "mod": "address-bar", "size": 44 },
     { "pages": true }
   ] },
   { "size": 420, "column": [
+    { "mod": "theme-toggle-panel", "size": 48 },
     { "mod": "checklist-panel" },
     { "mod": "hook-log-panel", "size": 240 }
   ] }

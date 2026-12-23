@@ -20,6 +20,11 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-fe
 # No default features: "webview" would switch everything to the GPUI Fast fork.
 # gpui-shell's own base library, for its text input.
 gpui-base = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+# The finished parts behind `core/ui`. Only src/theme.rs and
+# src/styled_components_for_mods.rs know them.
+gpui-component = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+# Lucide's icons. Their licence, and that of the font, is in licenses/.
+gpui-kit-assets = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
 gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"

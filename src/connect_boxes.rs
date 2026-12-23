@@ -19,7 +19,9 @@ use crate::{
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     storage::Storage,
+    styled_components_for_mods::make_components_for_mods,
     tab_saver::TabSaver,
+    theme::Theme,
     window_picture::take_picture_of_window,
 };
 use anyhow::Result;
@@ -123,7 +125,14 @@ pub fn connect_boxes(
     });
 
     let_data_mods_decide(&browser, &data_mods, cx);
-    let core_api = core_api_for_mods(&browser, &data_mods, storage, window.window_handle());
+    let theme = cx.new(|cx| Theme::new(cx));
+    let core_api = core_api_for_mods(
+        &browser,
+        &data_mods,
+        storage,
+        &theme,
+        window.window_handle(),
+    );
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {
         if let ModEvent::Froze {
@@ -142,14 +151,15 @@ pub fn connect_boxes(
         }
         listed.update(cx, |problems, cx| list_mod_problems(problems, news, cx));
     };
-    let mod_runtime =
-        ModRuntime::new(core_api, tell, cx).expect("the JavaScript engine should always start");
+    let mod_runtime = ModRuntime::new(core_api, make_components_for_mods(), tell, cx)
+        .expect("the JavaScript engine should always start");
     let redrawn = mod_runtime.clone();
     when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
-        Key::DataMod(_) | Key::DataModResult { .. } => {}
+        // And data mods can't read the theme.
+        Key::DataMod(_) | Key::DataModResult { .. } | Key::Theme => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
@@ -164,7 +174,8 @@ pub fn connect_boxes(
     };
     cx.subscribe(&browser, pass_on_event).detach();
 
-    let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
+    let window_layout =
+        cx.new(|cx| WindowLayout::new(browser, problems.clone(), theme, window, cx));
     let told = data_mods.clone();
     let started = LiveReload::start(
         mod_finder,
@@ -319,7 +330,7 @@ mod tests {
     use super::*;
     use crate::{
         fake_web_engine::{FakeWeb, REFUSED_ADDRESS},
-        layout,
+        layout, styled_components_for_mods,
         tabs::TabId,
         temporary_folder::TemporaryFolder,
     };
@@ -408,7 +419,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) -> (Setup, &mut VisualTestContext) {
         cx.update(|cx| {
-            gpui_shell::init(cx);
+            styled_components_for_mods::init(cx);
             layout::init(cx);
         });
         let (sender, questions) = unbounded();

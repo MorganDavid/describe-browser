@@ -1,0 +1,10 @@
+{
+  "colors": {
+    "background": "#ffffff",
+    "foreground": "#1f1d1a",
+    "primary": "#2f5bea",
+    "surface": "#ece9e4",
+    "secondary": "#d9d6d1",
+    "muted_foreground": "#5e5a54"
+  }
+}

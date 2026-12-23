@@ -8,7 +8,7 @@ use crate::{
     tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
-use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use gpui::{Hsla, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
@@ -92,6 +92,18 @@ fn assert_ticked(expected: &[&str], setup: &Setup, cx: &mut VisualTestContext) {
     let mut all = vec!["browser_start_is_heard"];
     all.extend(expected);
     assert_eq!(read_ticked_steps(setup, cx), all);
+}
+
+/// The colour on top of everything else there, as it was last drawn.
+fn color_at(panel: &'static str, x: f32, y: f32, cx: &mut VisualTestContext) -> Hsla {
+    let at = bounds_of(panel, cx).origin + point(px(x), px(y));
+    cx.update(|window, _| {
+        let at = at.scale(window.scale_factor());
+        let quads = window.painted_quads();
+        let mut quads = quads.iter().filter(|quad| quad.bounds.contains(&at));
+        let seen = quads.rfind(|quad| !quad.background.is_transparent());
+        seen.unwrap().background.as_solid().unwrap()
+    })
 }
 
 const ORDINARY_LINK: &str = "https://example.com/?ordinary-link";
@@ -232,6 +244,45 @@ fn a_mod_chooses_the_next_tab(cx: &mut TestAppContext) {
     assert!(!setup.web.is_open(closing));
     assert_eq!(setup.find_shown_tab(cx), Some(chosen));
     assert_ticked(&["a_mod_chooses_the_next_tab"], &setup, cx);
+}
+
+#[gpui::test]
+fn switch_between_dark_and_light(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    // It would count from one again if it was started again.
+    setup.write_mod("vertical-tabs", &test_mod("", "report(this.renders);"));
+    wait_a_second(cx);
+    let times_drawn = |cx: &mut VisualTestContext| setup.click_and_get_report(cx).as_u64().unwrap();
+    let mut drawn_before = times_drawn(cx);
+
+    let seen = |cx: &mut VisualTestContext| {
+        // Away from the button, so that the mouse doesn't colour it.
+        cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::default());
+        cx.run_until_parked();
+        [
+            color_at("panel theme-toggle-panel", 12., 24., cx),
+            color_at("panel theme-toggle-panel", 300., 24., cx),
+            color_at("panel vertical-tabs", 100., 300., cx),
+        ]
+    };
+    let light = seen(cx);
+    assert_eq!(light[1].to_rgb(), gpui::rgb(0xece9e4));
+    assert_ne!(light[0], light[1], "the button can't be seen");
+    let mut looks = Vec::new();
+    for _ in 0..2 {
+        let button = bounds_of("panel theme-toggle-panel", cx).origin + point(px(40.), px(24.));
+        cx.simulate_mouse_move(button, None, Modifiers::default());
+        click(button, cx);
+        looks.push(seen(cx));
+        let drawn_now = times_drawn(cx);
+        assert!(drawn_now > drawn_before, "{drawn_now} {drawn_before}");
+        drawn_before = drawn_now;
+    }
+    for (dark, light) in looks[0].iter().zip(light) {
+        assert!(dark.l < 0.35 && light.l > 0.7, "{dark:?} {light:?}");
+    }
+    assert_eq!(looks[1], light);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]
