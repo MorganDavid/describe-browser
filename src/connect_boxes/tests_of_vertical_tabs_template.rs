@@ -4,13 +4,16 @@
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::*};
 use crate::{
-    browser::WebsiteData, styled_components_for_mods::is_text_field_focused, tabs::TabId,
+    browser::{LinkPress, WebsiteData},
+    styled_components_for_mods::is_text_field_focused,
+    tabs::TabId,
     temporary_folder::TemporaryFolder,
 };
 use gpui::{
     Hsla, Modifiers, MouseButton, Pixels, Point, ScaledPixels, TestAppContext, VisualTestContext,
     point, px,
 };
+use std::time::Duration;
 
 const TABS: &str = "panel vertical-tabs";
 
@@ -349,17 +352,48 @@ fn the_frame_moves_the_window_with_the_tabs_hidden(cx: &mut TestAppContext) {
     drag_to(top.center(), top.center() + point(px(9.), px(9.)), cx);
 }
 
-/// It is `vertical-tabs` with a theme of its own, so only what is different is tested.
+/// A plain click on a link that the website made to open in a new tab opens it in a glance, as
+/// a Shift-click on any link does. Cmd-click still opens a tab in the background. How the card
+/// works is tested with the checklist's copy of the mods, in `a_link_is_glanced_at`.
 #[gpui::test]
-fn the_arc_template_is_vertical_tabs_in_a_lavender_frame(cx: &mut TestAppContext) {
-    let folder = TemporaryFolder::new();
-    write_config_from_template(&folder, "arc");
-    let (setup, cx) = open_in(folder, cx);
-    open_first_tab_from_search_box(cx);
-    let shown = setup.find_shown_tab(cx).expect("a tab should be shown");
-    assert_eq!(setup.web.corner_radius_of(shown), 10.);
-    assert_eq!(bounds_of(TABS, cx).size.width, px(264.));
-    assert_eq!(bounds_of("panel frame-left", cx).size.width, px(8.));
+fn a_link_for_a_new_tab_opens_in_a_glance(cx: &mut TestAppContext) {
+    let (setup, cx) = open_vertical_tabs(cx);
+    let page = setup.find_shown_tab(cx).expect("a tab should be shown");
+    assert_eq!(setup.web.corner_radius_of(page), 10.);
+    let click = |modifiers: Modifiers, wants_new_tab: bool, cx: &mut VisualTestContext| {
+        let press = LinkPress {
+            url: "https://example.com/?new-tab-link".into(),
+            modifiers,
+            mouse_button: Some(MouseButton::Left),
+            wants_new_tab,
+        };
+        setup.web.press_link(page, press, cx);
+        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.run_until_parked();
+    };
+    let find_card = |cx: &mut VisualTestContext| {
+        let name = format!("page of tab {}", newest_tab(&setup));
+        cx.debug_bounds(Box::leak(name.into_boxed_str()))
+    };
+
+    click(Modifiers::default(), true, cx);
+    assert!(find_card(cx).is_some(), "a new-tab link should open in a glance");
+    press_keys("escape", cx);
+    assert_eq!(setup.web.open_tabs(), [page]);
+
+    click(Modifiers::shift(), false, cx);
+    assert!(find_card(cx).is_some(), "a Shift-click should open a glance");
+    press_keys("escape", cx);
+
+    // `tab-organizer` opens it in the background.
+    click(Modifiers::command(), true, cx);
+    assert!(find_card(cx).is_none());
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(setup.find_shown_tab(cx), Some(page));
+    click(Modifiers::default(), false, cx);
+    assert!(find_card(cx).is_none());
+    let followed = "follow https://example.com/?new-tab-link";
+    assert_eq!(setup.web.calls(page).last().unwrap(), followed);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

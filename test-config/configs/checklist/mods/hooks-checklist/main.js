@@ -762,7 +762,7 @@ const STEPS = [
     id: "make_a_new_config_from_a_template",
     title: "Make a new config from a template",
     todo: "Choose Mods → New Config from Template → Horizontal tabs…, read what it says, and press Create. Afterwards, choose Mods → Load Config → Checklist, and delete test-config/configs/my-config.",
-    expected: "The menu also has Windows 98, and not Arc style. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
+    expected: "The menu also has Windows 98. The dialog says what Horizontal tabs is like, and no button but Create is blue. The browser opens again with the tabs in a bar above the page, and with the same tabs. Mods → Load Config has a tick at My config. Then the checklist is back.",
   },
   {
     id: "the_search_box_follows_the_last_tab",

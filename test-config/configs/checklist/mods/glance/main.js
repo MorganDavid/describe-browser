@@ -1,7 +1,8 @@
-// Glance, like in Zen and Arc. Shift-click a link: its page opens in a tab of its own in the
-// background, and the view mod `glance-card` draws that page in a card over the page you were
-// on. That tab is in front, so Cmd+R, Cmd+W and Cmd+F are about it. Closing the glance closes
-// its tab. Opening it as a tab shows that tab, as if you had opened the link normally.
+// Glance, like in Zen and Arc. Shift-click a link, or click one that the website made to open
+// in a new tab (`target="_blank"`): its page opens in a tab of its own in the background, and
+// the view mod `glance-card` draws that page in a card over the page you were on. That tab is
+// in front, so Cmd+R, Cmd+W and Cmd+F are about it. Closing the glance closes its tab. Opening
+// it as a tab shows that tab, as if you had opened the link normally.
 //
 // Shift and not Alt: WebKit downloads a link that is Alt-clicked before any mod is asked.
 
@@ -19,9 +20,16 @@ let openGlance = null;
 /** The label of a glance's tab, which lists of tabs leave out. The card removes it when it grows into the tab. */
 const GLANCE_LABEL = "glance";
 
-/** @param {{ modifiers: string[], mouseButton: string }} press */
-function isShiftClick({ modifiers, mouseButton }) {
-  return mouseButton === "left" && modifiers.length === 1 && modifiers[0] === "shift";
+/**
+ * Shift-click on any link, or a plain click on one that would open a new tab. Cmd-click and
+ * the middle button still open a tab in the background.
+ * @param {{ modifiers: string[], mouseButton: string, defaultWhere: string }} press
+ */
+function isClickForGlance({ modifiers, mouseButton, defaultWhere }) {
+  if (mouseButton !== "left") return false;
+  const isShiftClick = modifiers.length === 1 && modifiers[0] === "shift";
+  const isPlainClickForNewTab = modifiers.length === 0 && defaultWhere === "newTab";
+  return isShiftClick || isPlainClickForNewTab;
 }
 
 /** Closes the card, if it is open. Its tab is the caller's business. */
@@ -103,12 +111,12 @@ const dataMod = {
   },
   decisions: {
     "link.onPressDecision"(press) {
-      if (isShiftClick(press)) return { where: "nowhere" };
+      if (isClickForGlance(press)) return { where: "nowhere" };
     },
   },
   events: {
     async "link.onPress"(press) {
-      if (press.where === "nowhere" && isShiftClick(press)) await openGlanceAt(press.url, press.tabId);
+      if (press.where === "nowhere" && isClickForGlance(press)) await openGlanceAt(press.url, press.tabId);
     },
     /** Another tab, such as from the list or Cmd+T: the glance was only for the tab behind it. */
     async "tab.onShow"({ tabId }) {
