@@ -2,11 +2,17 @@
 
 The newest first. `release.sh` publishes the section of the version in `Cargo.toml` as the notes of its release.
 
-## Unreleased
+## 0.3.0
 
-- Vertical tabs has Glance: a link for a new tab, or a Shift-click, opens in a card over the page.
-- The Arc template is gone.
+- Vertical tabs has Glance: a link for a new tab, or a Shift-click, opens in a card over the page. Cmd+L types into it.
+- In vertical tabs, Ctrl+Tab goes back through tabs in the order you viewed them, as in Arc. Hold Ctrl and press Tab again to go further back.
+- A line in `shortcuts.json` can run another action when its keys are let go: `whenModifiersAreReleased` and `whenKeyIsReleased`.
+- The window follows macOS light and dark. Mods can choose system, light or dark.
+- The theme has `dimmed`, for what goes back behind something in front.
+- A tab's `label` is now `hiddenTabKind`, and a tab can be left out of tab lists with `isLeftOutOfTabLists`.
 - `link.onPress` says `defaultWhere` too.
+- The Arc template is gone.
+- The guide sends agents to the source on GitHub when a problem needs a change to the browser, and lets them open an issue there if you agree.
 
 ## 0.2.0
 
