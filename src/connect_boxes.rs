@@ -5,48 +5,77 @@
 use crate::{
     browser::{Browser, PageEvent, WebEngine},
     core_api_for_mods::core_api_for_mods,
-    layout::{WindowLayout, choose_layout, reserve_shortcuts},
-    mod_finder::{ModFailure, ModFinder},
-    mod_runtime::ModRuntime,
+    layout::{WindowLayout, reserve_shortcuts},
+    live_reload::LiveReload,
+    mod_finder::ModFinder,
+    mod_runtime::{ModEvent, ModNews, ModRuntime},
+    problem_list::{About, LoadResult, ProblemList},
     reactivity::when_something_changes,
 };
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Entity, Window, prelude::*};
+use std::rc::Rc;
 
-/// Fills `window` with a browser. `report_problem` hears about mods that don't
+/// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, and mistakes in `layout.json`.
 pub fn connect_boxes(
     engine: Box<dyn WebEngine>,
     events: UnboundedReceiver<PageEvent>,
-    mod_finder: &ModFinder,
-    report_problem: impl Fn(&str) + 'static,
+    mod_finder: ModFinder,
+    print_problem: impl Fn(&str) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<WindowLayout> {
-    let layout = choose_layout(mod_finder.read_layout_files());
-    for problem in layout.errors.iter().chain(&layout.warnings) {
-        report_problem(problem);
-    }
-
+    let problems = cx.new(|_| ProblemList::new(print_problem));
     let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
 
     let core_api = core_api_for_mods(&browser, window.window_handle());
-    let report_failure = move |failure: &ModFailure| report_problem(&failure.to_string());
-    let mod_runtime = ModRuntime::new(core_api, report_failure, cx)
-        .expect("the JavaScript engine should always start");
+    let listed = problems.clone();
+    let tell = move |news: ModNews, cx: &mut App| {
+        listed.update(cx, |problems, cx| list_mod_problems(problems, news, cx));
+    };
+    let mod_runtime =
+        ModRuntime::new(core_api, tell, cx).expect("the JavaScript engine should always start");
+    let mod_runtime = Rc::new(mod_runtime);
     let types = mod_runtime.type_declarations();
     if let Err(error) = types.and_then(|types| mod_finder.write_types_for_editors(&types)) {
         eprintln!("could not write types for mods: {error:#}");
     }
-    let mod_views = layout.places().map(|place| {
-        let copies = mod_finder.find_mod_folders(&place.mod_id);
-        let mod_view = mod_runtime.start_mod(copies, window, cx);
-        (place.id.clone(), mod_view)
-    });
-    let mod_views = mod_views.collect();
-    when_something_changes(move |_, cx| mod_runtime.redraw_every_mod(cx), cx);
+    let redrawn = mod_runtime.clone();
+    when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
 
-    cx.new(|cx| WindowLayout::new(browser, layout, mod_views, window, cx))
+    let window_layout = cx.new(|cx| WindowLayout::new(browser, problems.clone(), window, cx));
+    LiveReload::start(
+        mod_finder,
+        mod_runtime,
+        window_layout.clone(),
+        problems,
+        window,
+        cx,
+    );
+    window_layout
+}
+
+/// Puts what the mod runtime says in the list, which knows nothing about mods.
+fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context<ProblemList>) {
+    let about = About::Place(news.place_id.into());
+    match news.event {
+        ModEvent::Loaded {
+            problems: reasons,
+            used_instead,
+            is_new_version,
+        } => {
+            let result = LoadResult {
+                name: news.mod_id.into(),
+                problems: reasons,
+                used_instead,
+                warnings: Vec::new(),
+                is_new_version,
+            };
+            problems.set_load_result(about, result, cx);
+        }
+        ModEvent::Drawn { problems: reasons } => problems.set_draw_problems(about, reasons, cx),
+    }
 }
 
 /// These follow a change all the way round, with only the web engine faked.
@@ -57,7 +86,7 @@ mod tests {
     use gpui::{
         Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
     };
-    use std::{cell::RefCell, path::Path, rc::Rc};
+    use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
     struct Setup {
         web: FakeWeb,
@@ -99,13 +128,7 @@ mod tests {
             setup.folder.write("setup/layout.json", layout);
         }
         for (name, code) in your_mods {
-            let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
-            let write = |file, text| {
-                let path = format!("setup/mods/{name}/{file}");
-                setup.folder.write(&path, text);
-            };
-            write("mod.json", description);
-            write("main.js", code);
+            setup.write_mod(name, code);
         }
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
@@ -114,7 +137,7 @@ mod tests {
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let window_layout = connect_boxes(engine, events, &mod_finder, report, window, cx);
+            let window_layout = connect_boxes(engine, events, mod_finder, report, window, cx);
             OnlyChild(window_layout)
         });
         cx.run_until_parked();
@@ -148,6 +171,21 @@ export default class TestMod extends View {{
     }
 
     impl Setup {
+        fn write_mod(&self, name: &str, code: &str) {
+            let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
+            let write = |file, text| {
+                let path = format!("setup/mods/{name}/{file}");
+                self.folder.write(&path, text);
+            };
+            write("mod.json", description);
+            write("main.js", code);
+        }
+
+        /// Returns what was printed since the last time.
+        fn take_problems(&self) -> Vec<String> {
+            self.problems.take()
+        }
+
         /// Reloads the tab on screen, to see which one it is.
         fn find_shown_tab(&self, cx: &mut VisualTestContext) -> Option<TabId> {
             let tabs = self.web.open_tabs();
@@ -173,6 +211,8 @@ export default class TestMod extends View {{
 
         fn only_problem(&self) -> String {
             let problems = self.problems.borrow();
+            let is_problem = |line: &&String| !line.contains("Using the copy in ");
+            let problems: Vec<_> = problems.iter().filter(is_problem).collect();
             assert_eq!(problems.len(), 1, "{problems:?}");
             problems[0].clone()
         }
@@ -355,7 +395,7 @@ export default class TestMod extends View {{
             let failure = setup.only_problem();
             assert!(failure.starts_with("vertical-tabs: "), "{failure}");
             assert!(failure.contains("setup/mods/vertical-tabs/main.js"));
-            let bounds = cx.debug_bounds("mod-failures").unwrap();
+            let bounds = cx.debug_bounds("mod-problems").unwrap();
 
             cx.simulate_keystrokes("cmd-t");
             let tabs = setup.web.open_tabs();
@@ -389,6 +429,126 @@ export default class TestMod extends View {{
         assert!(setup.folder.read("setup/jsconfig.json").contains("checkJs"));
     }
 
+    /// Waits as long as a save may take to be noticed.
+    fn wait_a_second(cx: &mut VisualTestContext) {
+        for _ in 0..10 {
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+    }
+
+    fn count_loads(setup: &Setup) -> usize {
+        let tabs = setup.web.open_tabs();
+        let calls = tabs.iter().flat_map(|&tab| setup.web.calls(tab));
+        calls.filter(|call| call.contains("duckduckgo")).count()
+    }
+
+    #[gpui::test]
+    fn saving_a_mod_updates_the_window_and_no_page_reloads(cx: &mut TestAppContext) {
+        let (setup, cx) = open(Some(&opens("https://one.example/")), cx);
+        setup.write_mod("vertical-tabs", &opens("https://two.example/"));
+        wait_a_second(cx);
+        click_panel(100., cx);
+        assert_eq!(address_of_newest_tab(&setup), "load https://two.example/");
+        assert_eq!(count_loads(&setup), 1);
+        assert!(setup.take_problems().is_empty());
+
+        // Your copy goes, so the shipped one is back.
+        let yours = setup.folder.path().join("setup/mods/vertical-tabs");
+        std::fs::remove_dir_all(yours).unwrap();
+        wait_a_second(cx);
+        cx.simulate_keystrokes("ctrl-tab");
+        assert_eq!(click_every_row(&setup, cx), setup.web.open_tabs());
+    }
+
+    #[gpui::test]
+    fn saving_broken_code_only_shows_the_error_until_it_is_fixed(cx: &mut TestAppContext) {
+        let (setup, cx) = open(Some(&opens("https://one.example/")), cx);
+        for broken in [
+            "export default class {".to_string(),
+            test_mod(r#"throw new Error("oh no");"#, ""),
+        ] {
+            setup.write_mod("vertical-tabs", &broken);
+            wait_a_second(cx);
+            let problems = setup.take_problems();
+            assert_eq!(problems.len(), 2, "{problems:?}");
+            assert!(problems[0].contains("setup/mods/vertical-tabs/main.js:"));
+            assert!(problems[1].contains("previous version"));
+            let message = bounds_of("mod-problems", cx);
+            click_panel(f32::from(message.bottom()) + 20., cx);
+            assert_eq!(address_of_newest_tab(&setup), "load https://one.example/");
+        }
+        setup.write_mod("vertical-tabs", &opens("https://two.example/"));
+        wait_a_second(cx);
+        assert!(cx.debug_bounds("mod-problems").is_none());
+        assert!(setup.take_problems().is_empty());
+        click_panel(20., cx);
+        assert_eq!(address_of_newest_tab(&setup), "load https://two.example/");
+    }
+
+    #[gpui::test]
+    fn saving_the_layout_moves_mods_without_starting_them_again(cx: &mut TestAppContext) {
+        let counter = test_mod(
+            "",
+            "this.clicks = (this.clicks ?? 0) + 1; core.openTab(`https://${this.clicks}/`);",
+        );
+        let (setup, cx) = open_with(None, &[("vertical-tabs", &counter)], cx);
+        click(bounds_of("place vertical-tabs", cx).center(), cx);
+
+        // It moves, and a mod that is written just after the layout appears.
+        let layout = r#"{ "row": [
+            { "pages": true },
+            { "mod": "notes", "size": 100 },
+            { "mod": "vertical-tabs", "size": 200 }
+        ] }"#;
+        setup.folder.write("setup/layout.json", layout);
+        wait_a_second(cx);
+        assert!(setup.take_problems()[0].contains("notes: not installed"));
+        setup.write_mod("notes", &opens("https://notes.example/"));
+        wait_a_second(cx);
+        assert!(cx.debug_bounds("mod-problems").is_none());
+        click(bounds_of("place notes", cx).center(), cx);
+        assert_eq!(address_of_newest_tab(&setup), "load https://notes.example/");
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+        click(bounds_of("place vertical-tabs", cx).center(), cx);
+        assert_eq!(address_of_newest_tab(&setup), "load https://2/");
+
+        // A broken one changes nothing but says why.
+        setup
+            .folder
+            .write("setup/layout.json", "{ \"row\": [\n oops");
+        wait_a_second(cx);
+        let problems = setup.take_problems();
+        assert!(problems[0].contains("line 2"), "{problems:?}");
+        assert!(problems[1].contains("previous layout"));
+        assert!(cx.debug_bounds("layout-problems").is_some());
+        assert_eq!(bounds_of("place notes", cx).size.width, px(100.));
+
+        setup
+            .folder
+            .write("setup/layout.json", r#"{ "pages": true }"#);
+        wait_a_second(cx);
+        assert!(cx.debug_bounds("layout-problems").is_none());
+        assert!(cx.debug_bounds("place notes").is_none());
+        assert_eq!(count_loads(&setup), 1);
+    }
+
+    #[gpui::test]
+    fn shortcuts_still_work_when_a_mod_with_the_keyboard_is_replaced(cx: &mut TestAppContext) {
+        let field = r#"import { View } from "gpui-kit";
+import { Input, InputState, v_flex } from "gpui-base";
+export default class Field extends View {
+  init() { this.field = InputState.new({}); }
+  render() { return v_flex().child(Input.new(this.field).h(40)); }
+}"#;
+        let (setup, cx) = open(Some(field), cx);
+        click_panel(20., cx);
+        setup.write_mod("vertical-tabs", &test_mod("", ""));
+        wait_a_second(cx);
+        cx.simulate_keystrokes("cmd-t");
+        assert_eq!(setup.web.open_tabs().len(), 2);
+    }
+
     fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
         cx.debug_bounds(name)
             .unwrap_or_else(|| panic!("{name} is not on screen"))
@@ -417,7 +577,7 @@ export default class TestMod extends View {{
         assert_eq!((tabs.left(), tabs.right()), (px(0.), px(240.)));
         assert_eq!(pages.left(), tabs.right());
         assert!(setup.problems.borrow().is_empty());
-        assert!(cx.debug_bounds("layout-errors").is_none());
+        assert!(cx.debug_bounds("layout-problems").is_none());
     }
 
     #[gpui::test]
@@ -500,7 +660,7 @@ export default class TestMod extends View {{
             let problem = setup.only_problem();
             assert!(problem.starts_with("broken: "), "{problem}");
             assert!(problem.contains(expected), "{problem}");
-            let message = bounds_of("mod-failures", cx);
+            let message = bounds_of("mod-problems", cx);
             let place = bounds_of("place broken", cx);
             assert_eq!(message.left(), place.left());
             assert!(message.right() <= place.right());
@@ -523,7 +683,7 @@ export default class TestMod extends View {{
             assert!(problems[0].contains("line 2"));
             assert!(problems[1].starts_with("Using the layout in "));
         }
-        let errors = bounds_of("layout-errors", cx);
+        let errors = bounds_of("layout-problems", cx);
         let tabs = bounds_of("place vertical-tabs", cx);
         assert_eq!(tabs.top(), errors.bottom());
         assert_eq!(tabs.size.width, px(240.));

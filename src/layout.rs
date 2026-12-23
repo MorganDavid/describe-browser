@@ -6,19 +6,24 @@
 
 mod layout_file;
 
-pub use layout_file::{ChosenLayout, choose_layout};
+pub use layout_file::{ChosenLayout, Place, choose_layout};
 
-use crate::{browser::Browser, reactivity::when_something_changes, tabs::TabId};
+use crate::{
+    browser::Browser,
+    problem_list::{About, ProblemList},
+    reactivity::when_something_changes,
+    tabs::TabId,
+};
 use anyhow::Result;
 use gpui::{
     Action, Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, KeyBinding,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, NativeView, Pixels, Point, Render,
     SharedString, Subscription, Window, actions, anchored, canvas, deferred, div, prelude::*, px,
-    rgb,
+    relative, rgb,
 };
 use gpui_base::input::{Escape, Input, InputEvent, InputState};
 use layout_file::{EntryIndex, LayoutTree, Shows};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
 const REACH_OF_LINE: Pixels = px(3.);
@@ -77,9 +82,11 @@ pub fn reserve_shortcuts(view: &NativeView) {
 
 pub struct WindowLayout {
     browser: Entity<Browser>,
+    /// Shown above whatever they are about.
+    problems: Entity<ProblemList>,
     tree: LayoutTree,
-    /// Shown above everything else. Empty if your layout works.
-    layout_errors: Vec<String>,
+    /// Where `tree` came from. `None` if no file could be used.
+    file_in_use: Option<PathBuf>,
     /// By the ID of each mod's place. Hidden places have one too.
     mod_views: HashMap<String, AnyView>,
     /// How long each entry was when it was last drawn.
@@ -113,26 +120,71 @@ struct OpenMenu {
 }
 
 impl WindowLayout {
-    /// `mod_views` has a view for each of the layout's places, by the place's ID.
-    /// Opens the first tab too.
+    /// Shows only the page until [`Self::set_layout`] is called. Opens the first
+    /// tab too.
     pub fn new(
         browser: Entity<Browser>,
-        layout: ChosenLayout,
-        mod_views: HashMap<String, AnyView>,
+        problems: Entity<ProblemList>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.observe(&problems, |_, _, cx| cx.notify()).detach();
+        // A mod that had the keyboard may have gone. Without this, shortcuts
+        // would stop working until the next click.
+        cx.on_focus_lost(window, |this, window, cx| this.focus_page(window, cx))
+            .detach();
         let mut this = Self {
             browser,
-            tree: layout.tree,
-            layout_errors: layout.errors,
-            mod_views,
+            problems,
+            tree: LayoutTree::with_only_pages(),
+            file_in_use: None,
+            mod_views: HashMap::new(),
             drawn_lengths: Rc::default(),
             line_drag: None,
             menu: None,
         };
         this.open_tab(window, cx);
         this
+    }
+
+    /// Every place of the layout on screen, including hidden ones.
+    pub fn places(&self) -> impl Iterator<Item = &Place> {
+        self.tree.places()
+    }
+
+    /// The file that the layout on screen came from, if any could be used.
+    pub fn file_in_use(&self) -> Option<&Path> {
+        self.file_in_use.as_deref()
+    }
+
+    /// The places of `layout` that need a view before it can be shown. The others
+    /// are on screen already, with the same mod.
+    pub fn places_to_fill(&self, layout: &ChosenLayout) -> Vec<Place> {
+        let places = layout.tree.places();
+        places
+            .filter(|place| !self.places().any(|shown| shown == *place))
+            .cloned()
+            .collect()
+    }
+
+    /// Moves everything to where `layout` says. `new_views` has a view for each of
+    /// [`Self::places_to_fill`], by the place's ID. Views that stay are only
+    /// moved. Sizes changed by dragging go back to what the file says.
+    pub fn set_layout(
+        &mut self,
+        layout: ChosenLayout,
+        new_views: HashMap<String, AnyView>,
+        cx: &mut Context<Self>,
+    ) {
+        self.tree = layout.tree;
+        self.file_in_use = layout.file;
+        self.mod_views.extend(new_views);
+        let tree = &self.tree;
+        self.mod_views
+            .retain(|id, _| tree.places().any(|place| place.id == *id));
+        self.drawn_lengths.borrow_mut().clear();
+        self.line_drag = None;
+        cx.notify();
     }
 
     fn open_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,11 +244,16 @@ impl WindowLayout {
         if self.menu.take().is_none() {
             return;
         }
+        self.focus_page(window, cx);
+        cx.notify();
+    }
+
+    /// Gives the keyboard to the page.
+    fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focus = self
             .browser
             .update(cx, |browser, cx| browser.focus_handle(cx));
         window.focus(&focus, cx);
-        cx.notify();
     }
 
     fn go_to(&mut self, address: &str, cx: &mut Context<Self>) {
@@ -344,10 +401,18 @@ impl WindowLayout {
             }
             Shows::Mod(place) => div()
                 .size_full()
+                .flex()
+                .flex_col()
                 .debug_selector(|| format!("place {}", place.id))
                 .bg(rgb(0xf4f4f5))
                 .on_mouse_down(MouseButton::Right, cx.listener(Self::open_menu))
-                .children(self.mod_views.get(&place.id).cloned())
+                .children(self.render_problems(&About::Place(place.id.clone()), "mod-problems", cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .children(self.mod_views.get(&place.id).cloned()),
+                )
                 .into_any_element(),
             Shows::Pages => self.render_pages(cx).into_any_element(),
         }
@@ -495,21 +560,28 @@ impl WindowLayout {
             })
     }
 
-    fn render_layout_errors(&self) -> Option<impl IntoElement + use<>> {
-        let errors = self.layout_errors.join("\n\n");
-        (!errors.is_empty()).then(|| {
+    /// At most half as high as what it is in, so that a mod which still works can
+    /// be used.
+    fn render_problems(
+        &self,
+        about: &About,
+        name: &'static str,
+        cx: &App,
+    ) -> Option<impl IntoElement + use<>> {
+        let text = self.problems.read(cx).text_about(about)?;
+        Some(
             div()
-                .id("layout-errors")
-                .debug_selector(|| "layout-errors".into())
+                .id(name)
+                .debug_selector(|| name.into())
                 .flex_none()
-                .max_h(px(160.))
+                .max_h(relative(0.5))
                 .overflow_y_scroll()
                 .p_2()
                 .text_xs()
                 .text_color(rgb(0x991b1b))
                 .bg(rgb(0xfee2e2))
-                .child(SharedString::from(errors))
-        })
+                .child(SharedString::from(text)),
+        )
     }
 }
 
@@ -569,7 +641,7 @@ impl Render for WindowLayout {
             .on_action(Self::on_shown_tab::<Reload>(cx, |browser, tab, _, _| {
                 report(browser.reload(tab))
             }))
-            .children(self.render_layout_errors())
+            .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .child(div().flex_1().min_h_0().w_full().child(entry))
             .child(drag_listeners)
             .children(menu)
@@ -598,15 +670,20 @@ mod tests {
         open_with_layout(PANEL_AND_PAGES, cx)
     }
 
-    fn open_with_layout<'a>(
-        layout: &str,
-        cx: &'a mut TestAppContext,
-    ) -> (Entity<WindowLayout>, FakeWeb, &'a mut VisualTestContext) {
+    fn understand(layout: &str) -> ChosenLayout {
         let layout = choose_layout(vec![LayoutFile {
             path: "layout.json".into(),
             text: Ok(layout.into()),
         }]);
         assert!(layout.errors.is_empty(), "{:?}", layout.errors);
+        layout
+    }
+
+    fn open_with_layout<'a>(
+        layout: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<WindowLayout>, FakeWeb, &'a mut VisualTestContext) {
+        let layout = understand(layout);
         cx.update(|cx| {
             gpui_shell::init(cx);
             init(cx);
@@ -615,14 +692,28 @@ mod tests {
         let engine = Box::new(web.clone());
         let (view, cx) = cx.add_window_view(|window, cx| {
             let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
-            let places = layout.places();
-            let mod_views = places
-                .map(|place| (place.id.clone(), cx.new(|_| RedrawCounter(0)).into()))
-                .collect();
-            WindowLayout::new(browser, layout, mod_views, window, cx)
+            let problems = cx.new(|_| ProblemList::new(|_| {}));
+            let mut view = WindowLayout::new(browser, problems, window, cx);
+            show_layout(&mut view, layout, cx);
+            view
         });
         cx.run_until_parked();
         (view, web, cx)
+    }
+
+    /// Returns how many places needed a new view.
+    fn show_layout(
+        view: &mut WindowLayout,
+        layout: ChosenLayout,
+        cx: &mut Context<WindowLayout>,
+    ) -> usize {
+        let places = view.places_to_fill(&layout);
+        let views = places
+            .iter()
+            .map(|place| (place.id.clone(), cx.new(|_| RedrawCounter(0)).into()))
+            .collect();
+        view.set_layout(layout, views, cx);
+        places.len()
     }
 
     fn tab_ids(view: &Entity<WindowLayout>, cx: &mut VisualTestContext) -> Vec<TabId> {
@@ -1010,6 +1101,50 @@ mod tests {
         assert_eq!(bounds_of("place panel", cx).left(), px(0.));
         // But its mod is kept.
         assert!(view.read_with(cx, |view, _| view.mod_views.contains_key("hidden")));
+    }
+
+    #[gpui::test]
+    fn a_new_layout_keeps_the_views_that_stay(cx: &mut TestAppContext) {
+        let (view, _, cx) = open(cx);
+        let edge = edge_of("pages", Axis::Horizontal, cx);
+        drag(edge, point(px(50.), px(0.)), cx);
+        assert_eq!(width_of("place panel", cx), 290.);
+        let view_of = |id: &str, cx: &mut VisualTestContext| {
+            view.read_with(cx, |view, _| view.mod_views.get(id).map(AnyView::entity_id))
+        };
+        let panel = view_of("panel", cx);
+
+        let moved = r#"{ "row": [
+            { "pages": true },
+            { "column": [{ "mod": "other" }, { "mod": "panel", "size": 100 }], "size": 200 }
+        ] }"#;
+        let change_to = |layout: &str, cx: &mut VisualTestContext| {
+            let layout = understand(layout);
+            let filled = view.update(cx, |view, cx| show_layout(view, layout, cx));
+            cx.run_until_parked();
+            filled
+        };
+        // Not even in the middle of a drag.
+        press(edge + point(px(50.), px(0.)), cx);
+        assert_eq!(change_to(moved, cx), 1);
+        assert!(cx.debug_bounds("dragged line").is_none());
+        assert_eq!(bounds_of("pages", cx).left(), px(0.));
+        assert_eq!(
+            bounds_of("place panel", cx).left(),
+            bounds_of("pages", cx).right()
+        );
+        assert_eq!(height_of("place panel", cx), 100.);
+        assert_eq!(view_of("panel", cx), panel);
+        assert!(page_is_focused(&view, cx));
+
+        // The same place with another mod is a new view. What was dragged is
+        // forgotten.
+        let other_mod =
+            r#"{ "row": [{ "mod": "new", "id": "panel", "size": 240 }, { "pages": true }] }"#;
+        assert_eq!(change_to(other_mod, cx), 1);
+        assert_ne!(view_of("panel", cx), panel);
+        assert_eq!(view_of("other", cx), None);
+        assert_eq!(width_of("place panel", cx), 240.);
     }
 
     #[gpui::test]
