@@ -41,14 +41,18 @@ declare module "core/data" {
   /** What was saved with this `id`, or `null` if there is nothing. */
   export function getItem(id: string): Promise<any>;
   /**
-   * Everything this data mod saved, in the order it was first saved. At most 10,000. Read it
-   * again each time, rather than keeping a copy. To sort, save a time or position, and never use
-   * the `id`.
+   * Everything this data mod saved, in the order it was first saved. Fails above 10,000 items.
+   * There are no indexes: to find something, filter it here. Read it again each time, unless a
+   * query runs at every key typed: then keep a copy, and change it whenever you save. To sort,
+   * save a time or position, and never use the `id`.
+   *
+   * With `newest`, only that many of the items saved last, still in that order, however many
+   * there are. Saving an item again doesn't make it newer.
    *
    * Old items lack the fields that you add later, so fill those in: `({ colour: null, ...item })`.
    * Never rename a field, or change what it means.
    */
-  export function getAllItems(): Promise<any[]>;
+  export function getAllItems(options?: { newest?: number }): Promise<any[]>;
   /** Deletes one item, or several at once. Only in actions and events. One that has gone is fine. */
   export function deleteItem(id: string | string[]): Promise<void>;
   /**

@@ -129,8 +129,9 @@ fn add_functions_for_data_mods(module: HostModule, caller: &Caller) -> HostModul
         })
         .async_function("getAllItems", {
             let caller = caller.clone();
-            move |_| {
-                let items = caller.storage.get_all_items(&caller.calling_mod.id);
+            move |arguments| {
+                let newest = read_newest(&read_optional_arguments("getAllItems", arguments, 0)?)?;
+                let items = caller.storage.get_all_items(&caller.calling_mod.id, newest);
                 Ok(async move {
                     let items = wait_for_storage(items).await?.into_iter();
                     Ok(HostValue::Array(items.map(plain_item).collect()))
@@ -154,6 +155,34 @@ impl Caller {
              `await` everything that it does"
         )))
     }
+}
+
+/// `getAllItems({ newest })`. Nothing else may be given, so that a typo isn't ignored.
+fn read_newest(options: &Value) -> Result<Option<usize>, HostError> {
+    let Value::Object(options) = options else {
+        return Ok(None);
+    };
+    if let Some(other) = options.keys().find(|name| *name != "newest") {
+        return Err(HostError::new(format!(
+            "getAllItems() takes only {{ newest }}, but got `{other}`"
+        )));
+    }
+    match options.get("newest") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => match number.as_u64() {
+            Some(newest @ 1..) => Ok(Some(usize::try_from(newest).unwrap_or(usize::MAX))),
+            _ => Err(say_newest_is_wrong(number)),
+        },
+        Some(other) => Err(say_newest_is_wrong(other)),
+    }
+}
+
+fn say_newest_is_wrong(given: impl std::fmt::Display) -> HostError {
+    HostError::new(format!(
+        "`newest` is how many of the last items saved to read, a whole number from 1 to {}, but \
+         got {given}",
+        crate::storage::MOST_ITEMS
+    ))
 }
 
 fn read_waiting_time(milliseconds: f64) -> Result<Duration, HostError> {

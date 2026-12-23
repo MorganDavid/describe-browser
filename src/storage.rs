@@ -166,17 +166,29 @@ impl Storage {
         })
     }
 
-    /// In the order they were first saved. Fails if there are more than [`MOST_ITEMS`].
-    pub fn get_all_items(&self, mod_id: &str) -> Later<Vec<Item>> {
-        self.read(Owner::Mod(mod_id.into()), |connection| {
+    /// In the order they were first saved. With `newest`, only that many of the last
+    /// ones saved, however many there are. Fails if it would be more than [`MOST_ITEMS`].
+    pub fn get_all_items(&self, mod_id: &str, newest: Option<usize>) -> Later<Vec<Item>> {
+        self.read(Owner::Mod(mod_id.into()), move |connection| {
+            if let Some(newest) = newest.filter(|newest| *newest > MOST_ITEMS) {
+                bail!("{newest} items can't be read at once, only {MOST_ITEMS}");
+            }
             let count = connection.prepare_cached("SELECT count(*) FROM item")?;
             let count: i64 = { count }.query_row([], |row| row.get(0))?;
             let count = usize::try_from(count)?;
-            if count > MOST_ITEMS {
-                bail!("there are {count} items, and at most {MOST_ITEMS} can be read at once");
+            if newest.is_none() && count > MOST_ITEMS {
+                bail!(
+                    "there are {count} items, and at most {MOST_ITEMS} can be read at once. To \
+                     read only the last ones saved, use getAllItems({{ newest: {MOST_ITEMS} }})"
+                );
             }
-            let mut find = connection.prepare_cached("SELECT id, value FROM item ORDER BY row")?;
-            let mut rows = find.query([])?;
+            let count = newest.map_or(count, |newest| newest.min(count));
+            // The last rows, but in the order they were saved.
+            let mut find = connection.prepare_cached(
+                "SELECT id, value FROM (SELECT row, id, value FROM item ORDER BY row DESC LIMIT ?1) \
+                 ORDER BY row",
+            )?;
+            let mut rows = find.query([i64::try_from(count)?])?;
             let mut items = Vec::with_capacity(count);
             while let Some(row) = rows.next()? {
                 let value: String = row.get(1)?;
@@ -809,7 +821,7 @@ mod tests {
     }
 
     fn values(storage: &Storage, mod_id: &str) -> Vec<Value> {
-        let items = block_on(storage.get_all_items(mod_id)).unwrap().unwrap();
+        let items = block_on(storage.get_all_items(mod_id, None)).unwrap().unwrap();
         items.into_iter().map(|item| item.fields.into()).collect()
     }
 
@@ -929,10 +941,43 @@ mod tests {
         block_on(storage.save_items("notes", many(1)))
             .unwrap()
             .unwrap();
-        let error = block_on(storage.get_all_items("notes"))
+        let error = block_on(storage.get_all_items("notes", None))
             .unwrap()
             .unwrap_err();
         assert!(error.contains("10001 items"), "{error}");
+
+        // Only the last ones can still be read, in the order they were saved.
+        save(&storage, "notes", None, json!({ "text": "last" })).unwrap();
+        let newest = block_on(storage.get_all_items("notes", Some(2)))
+            .unwrap()
+            .unwrap();
+        let texts: Vec<_> = newest.iter().map(|item| item.fields.get("text")).collect();
+        assert_eq!(texts, [None, Some(&json!("last"))]);
+        let error = block_on(storage.get_all_items("notes", Some(MOST_ITEMS + 1)))
+            .unwrap()
+            .unwrap_err();
+        assert!(error.contains("only 10000"), "{error}");
+    }
+
+    #[test]
+    fn the_newest_items_are_the_last_saved_even_after_some_were_deleted() {
+        let folder = TemporaryFolder::new();
+        let (storage, _) = open(&folder);
+        let [first, second, third] = ["a", "b", "c"]
+            .map(|text| save(&storage, "notes", None, json!({ "text": text })).unwrap());
+        save(&storage, "notes", Some(first.id), json!({ "text": "a again" })).unwrap();
+        block_on(storage.delete_items("notes", vec![third.id]))
+            .unwrap()
+            .unwrap();
+        save(&storage, "notes", None, json!({ "text": "d" })).unwrap();
+        let newest = block_on(storage.get_all_items("notes", Some(2)))
+            .unwrap()
+            .unwrap();
+        let ids: Vec<_> = newest.iter().map(|item| item.id).collect();
+        assert_eq!(ids[0], second.id);
+        assert_eq!(newest[1].fields["text"], "d");
+        let all = block_on(storage.get_all_items("notes", Some(10))).unwrap();
+        assert_eq!(all.unwrap().len(), 3);
     }
 
     #[test]
