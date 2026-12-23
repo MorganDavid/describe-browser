@@ -626,6 +626,12 @@ const STEPS = [
     todo: "Write “Always answer in French.” in test-config/AGENTS.user.md. Quit the browser and open it again. Then start claude in test-config and ask it something. Delete the file afterwards.",
     expected: "The file still says what you wrote, and the answer is in French.",
   },
+  {
+    id: "the_app_has_its_own_icon",
+    title: "See the app's icon",
+    todo: "Look at the browser in the Dock, and press Cmd+Tab.",
+    expected: "Both show the logo: a blue bar and two blue boxes on black, with rounded corners and as large as the other icons.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */
