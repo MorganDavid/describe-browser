@@ -75,9 +75,8 @@ pub fn make_components_for_mods() -> FrozenComponentRegistry {
         components.register(list_row::describe_list_row())?;
         components.register(site_icon::describe_site_icon())?;
         components.register(image::describe_image())?;
-        components.register(
-            system_traffic_light_buttons::describe_system_traffic_light_buttons(),
-        )?;
+        components
+            .register(system_traffic_light_buttons::describe_system_traffic_light_buttons())?;
         components.register_state(inputs::describe_state_of_text_field())?;
         components.register(inputs::describe_text_field())?;
         components.register(inputs::describe_switch())?;

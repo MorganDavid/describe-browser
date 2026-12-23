@@ -129,6 +129,12 @@ const STEPS = [
     expected: "The window has the dark theme now. With a misspelled name, the window says so and stays as it was.",
   },
   {
+    id: "copy_an_error_for_an_agent",
+    title: "Copy an error for an agent",
+    todo: "Misspell the theme in test-config/configs/checklist/config.json, as in “Choose themes in config.json”. Click “Copy for agent” beside the error at the top, and paste it in a text editor. Then fix the theme.",
+    expected: "The button says “Copied” for 2 seconds. The text has the error, the setup folder with AGENTS.md, and everything that config-problems says.",
+  },
+  {
     id: "the_config_in_use_is_named",
     title: "See which config is in use",
     todo: "In a terminal, run target/debug/Describe.app/Contents/MacOS/describe-browser config-problems --config test-config.",
