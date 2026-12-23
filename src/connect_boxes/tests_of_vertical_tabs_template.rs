@@ -144,7 +144,8 @@ fn the_history_page_shows_searches_and_opens_visited_pages(cx: &mut TestAppConte
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-/// “Clear…” asks first, and only the history goes with “History”.
+/// “Clear…” opens a menu, and each choice asks once more. Only the history goes with “Clear
+/// history”.
 #[gpui::test]
 fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppContext) {
     const VISITED_ICON: &str = "letter of https://apple.example/visited";
@@ -154,24 +155,31 @@ fn the_history_page_clears_history_cookies_or_all_website_data(cx: &mut TestAppC
     let pages = bounds_of("pages", cx);
     let half_width = (f32::from(pages.size.width) - 48.).min(820.) / 2.;
     let right = f32::from(pages.center().x) + half_width;
-    let press = |from_right: f32, cx: &mut VisualTestContext| {
-        click(point(px(right - from_right), pages.top() + px(58.)), cx);
+    let click_at = |from_right: f32, from_top: f32, cx: &mut VisualTestContext| {
+        click(point(px(right - from_right), pages.top() + px(from_top)), cx);
         cx.run_until_parked();
     };
+    // “Clear…”, a choice in its menu, and then the button that does it, where “Clear…” was.
+    let clear = |choice: usize, cx: &mut VisualTestContext| {
+        click_at(10., 58., cx);
+        click_at(60., 96. + 36. * choice as f32, cx);
+    };
+    let confirm = |cx: &mut VisualTestContext| click_at(10., 58., cx);
     let website_data = setup.web.website_data.clone();
-    press(10., cx);
+    clear(1, cx);
     assert!(website_data.cleared().is_empty());
-    press(200., cx);
+    confirm(cx);
     assert_eq!(website_data.cleared(), [WebsiteData::Cookies]);
     website_data.finish(cx);
-    press(10., cx);
-    press(70., cx);
+    clear(2, cx);
+    confirm(cx);
     let both = [WebsiteData::Cookies, WebsiteData::Everything];
     assert_eq!(website_data.cleared(), both);
     website_data.finish(cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_some());
-    press(10., cx);
-    press(290., cx);
+    clear(0, cx);
+    assert!(cx.debug_bounds(VISITED_ICON).is_some());
+    confirm(cx);
     wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds(VISITED_ICON).is_none());
     assert_eq!(website_data.cleared(), both);
