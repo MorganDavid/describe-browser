@@ -4,7 +4,7 @@
 
 - Adapting is fine, but stays as close to the original as possible.
 - The agent always explains and asks before it adds anything from other people, whole or adapted. So adapting needs a yes too. This comes before the pop-up of plan 13.
-- The skill is in `reference/changing-websites.md`, and the index and the guide point to it.
+- The skill is in `reference/adding-or-building-site-mods.md`, and the index and the guide point to it.
 - There is no `check-before-adding`. The agent reads the manifest in a temporary folder, the guide says what is refused, and `check` decides. So `.gitignore` didn't change either.
 - `"source"` in `mod.json` is only an address.
 - `fontSettings`, `menus` and `notifications` are ignored with a warning instead of refused.

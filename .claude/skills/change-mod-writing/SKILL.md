@@ -318,7 +318,7 @@ A data mod can't read another data mod. It saves with `saveItem()`, not in files
 
 ## Site mods
 
-**First read all of `reference/changing-websites.md`.** Someone has usually made it already, and it says how to find that and when to ask the user. This section is only about the files.
+**First read all of `reference/adding-or-building-site-mods.md`.** Someone has usually made it already, and it says how to find that and when to ask the user. This section is only about the files.
 
 A site mod is a web extension, manifest version 3, plus a `mod.json`. It needs macOS 15.4, and runs as soon as its folder is in `configs/<config>/mods/`. This one hides something on one website:
 

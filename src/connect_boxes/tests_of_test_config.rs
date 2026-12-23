@@ -3400,7 +3400,7 @@ fn your_own_instructions_for_agents_are_kept(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_agent_looks_for_a_site_mod_and_asks(cx: &mut TestAppContext) {
     let (setup, _) = open_test_config(cx);
-    let file = "reference/changing-websites.md";
+    let file = "reference/adding-or-building-site-mods.md";
     for pointer in ["setup/AGENTS.md", "setup/SKILL.md"] {
         assert!(setup.folder.read(pointer).contains(file), "{pointer}");
     }
