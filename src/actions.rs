@@ -23,8 +23,7 @@ use std::{
 };
 
 /// What the browser can do without any mod, so that you can always close a tab and go
-/// back. Each is about the tab on screen, and does nothing without one. Besides these, it
-/// has [`SHOW_LOG_FOLDER`].
+/// back. Each is about the tab on screen, and does nothing without one.
 const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 8] = [
     ("closeShownTab", |browser, tab, cause, window, cx| {
         browser.close(tab, cause, window, cx);
@@ -61,12 +60,6 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 8] = [
         },
     ),
 ];
-
-/// What the browser can do without a tab.
-const SHOW_LOG_FOLDER: &str = "showLogFolder";
-
-/// Opens the folder with the browser's log and crash reports.
-pub type ShowLogFolder = Rc<dyn Fn(&App)>;
 
 /// The browser gives this one to every view mod in `floating` in `layout.json`. The mod
 /// can't have it itself, because its own run only while it is on screen.
@@ -161,7 +154,6 @@ pub struct Actions {
     mod_runtime: Rc<ModRuntime>,
     window_layout: Entity<WindowLayout>,
     mod_finder: ModFinder,
-    show_log_folder: ShowLogFolder,
     window: AnyWindowHandle,
     /// By the ID of the mod that asked.
     asked_lately: Rc<RefCell<BTreeMap<Rc<str>, AskedLately>>>,
@@ -174,7 +166,6 @@ impl Actions {
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
         mod_finder: ModFinder,
-        show_log_folder: ShowLogFolder,
         window: AnyWindowHandle,
     ) -> Self {
         Self {
@@ -183,7 +174,6 @@ impl Actions {
             mod_runtime,
             window_layout,
             mod_finder,
-            show_log_folder,
             window,
             asked_lately: Rc::default(),
         }
@@ -231,7 +221,7 @@ impl Actions {
     fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
         let (mod_id, action) = split_name(name)?;
         if mod_id == NAME_OF_THE_BROWSER {
-            let names = list_actions_of_the_browser();
+            let names = ACTIONS_OF_THE_BROWSER.map(|(known, _)| known.to_string());
             return match names.iter().any(|known| known == action) {
                 true => Ok(FoundAction::Exists {
                     needs_arguments: false,
@@ -466,13 +456,9 @@ impl Actions {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(), String> {
-        if action == SHOW_LOG_FOLDER {
-            (self.show_log_folder)(cx);
-            return Ok(());
-        }
         let mut known = ACTIONS_OF_THE_BROWSER.iter();
         let Some((_, act)) = known.find(|(known, _)| *known == action) else {
-            let names = list_actions_of_the_browser();
+            let names = ACTIONS_OF_THE_BROWSER.map(|(known, _)| known.to_string());
             return Err(say_what_there_is("the browser", action, &names));
         };
         let acted = self.browser.update(cx, |browser, cx| {
@@ -507,14 +493,6 @@ pub fn list_actions_given_to_panels() -> impl Iterator<Item = (&'static str, &'s
     [(OPEN_FLOATING_PANEL, "every mod in \"floating\"")]
         .into_iter()
         .chain(of_docked)
-}
-
-fn list_actions_of_the_browser() -> Vec<String> {
-    let about_tabs = ACTIONS_OF_THE_BROWSER.iter().map(|(name, _)| *name);
-    about_tabs
-        .chain([SHOW_LOG_FOLDER])
-        .map(String::from)
-        .collect()
 }
 
 fn find_action_of_docked_panel(action: &str) -> Option<ActOnDockedPanel> {

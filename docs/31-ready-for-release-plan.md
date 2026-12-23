@@ -121,9 +121,9 @@ Chrome and Firefox need servers to receive reports. We have none, and an open-so
    - `tracing` already has a global subscriber, `MessageKeeper` in `src/mod_runtime/messages_from_mods.rs`, which collects what mods print. There can only be one, so it becomes one layer of a subscriber that also writes the file. This is a new small box, **Logging**, which owns the folder and the file.
 4. **When a page's process crashes.** WebKit runs each page in its own process. Implement `webViewWebContentProcessDidTerminate:` in `src/web.rs` to write it to the log. WebKit reloads the page by itself when this isn't handled (read in WebKit's source, `WebPageProxy::dispatchProcessDidTerminate`), so we only log it and then reload as before.
 5. **Tell you after a crash.** At the next start, if there is a crash file that is newer than the last start, the problem list shows "change-browse quit unexpectedly. The report is in …", once.
-6. **A way to find them.** A core action, `browser.showLogFolder`, opens the folder in Finder. Every template puts **Mods → Show Crash Reports and Logs…** in the menu, until there is a menu Help (step 2).
+6. **A way to find them.** No menu item: other browsers have none either. The crash notice gives the path, Console lists the folder, and the README says where it is.
 
-**Test:** unit tests for the log file (turning over at 5 MB, no addresses), and for the crash notice (a fake crash file). A step in `test-config/` that runs `browser.showLogFolder`. To try the real thing, an argument `--crash-on-purpose` in debug builds only.
+**Test:** unit tests for the log file (turning over at 5 MB, no addresses), and for the crash notice (a fake crash file). A step in `test-config/` that crashes on purpose and looks for the notice. To try the real thing, an argument `--crash-on-purpose` in debug builds only.
 
 ## 4. A page when a page fails
 
@@ -225,7 +225,7 @@ If you'd rather have a licence that forces changes to stay open (MPL-2.0 or GPL-
 
 - **Layout and Menu bar:** a third menu, Help, from `layout.json`.
 - **Core API for mods:** the version of the browser, if we choose that.
-- **Actions → Browser → Web:** `clear_website_data`, and `browser.showLogFolder`.
+- **Actions → Browser → Web:** `clear_website_data`.
 - **Web → Page questions:** two new questions, `TypeText` and `SignIn`.
 - **New box, Logging:** owns the log folder. `main.rs` sets it up first. The Mod runtime keeps the messages of mods as one layer of it. The Problem list gets the crash notice from it.
 

@@ -2137,23 +2137,6 @@ fn a_website_asks_you_to_type_text(cx: &mut TestAppContext) {
     assert!(!cx.has_pending_prompt());
 }
 
-#[gpui::test]
-fn show_crash_reports_and_logs(cx: &mut TestAppContext) {
-    let (setup, cx) = open_test_config(cx);
-    choose_menu_item("Mods", "Show Crash Reports and Logs…", cx);
-    assert_eq!(setup.log_folder_was_shown.get(), 1);
-    for template in ["horizontal-tabs", "vertical-tabs", "windows-98"] {
-        let layout = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("templates")
-            .join(template);
-        let layout = fs::read_to_string(layout.join("layout.json")).unwrap();
-        assert!(
-            layout.contains(r#""action": "browser.showLogFolder""#),
-            "{template}"
-        );
-    }
-}
-
 /// Which crash is new is tested in src/logging.rs.
 #[gpui::test]
 fn a_crash_is_reported_at_the_next_start(cx: &mut TestAppContext) {

@@ -35,7 +35,7 @@
   "additionalProperties": {
     "anyOf": [
       {
-        "description": "`<mod>.<action>`, for any view or data mod that runs. Its actions are in the `actions` of its `main.js`. If no mod has the action, write one. Never use `cx.bind_keys` in a mod. View mods also have `showPanel`, `hidePanel` and `showOrHidePanel` if they are in a `row` or `column`, and `openFloatingPanel` if they are in `floating` in `layout.json`. The browser has `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom`, `browser.openNativePasswordManager`, which opens the passwords of macOS on a login field, and `browser.showLogFolder`, which opens the folder with the log and crash reports in Finder.",
+        "description": "`<mod>.<action>`, for any view or data mod that runs. Its actions are in the `actions` of its `main.js`. If no mod has the action, write one. Never use `cx.bind_keys` in a mod. View mods also have `showPanel`, `hidePanel` and `showOrHidePanel` if they are in a `row` or `column`, and `openFloatingPanel` if they are in `floating` in `layout.json`. The browser has `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom` and `browser.openNativePasswordManager`, which opens the passwords of macOS on a login field.",
         "type": "string",
         "pattern": "^.+\\.[^.]+$"
       },

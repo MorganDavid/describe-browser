@@ -180,11 +180,6 @@ fn main() -> ExitCode {
                     storage_news,
                     open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
                     memory_levels,
-                    show_log_folder: Rc::new(move |cx: &App| {
-                        if let Some(folder) = &log_folder {
-                            cx.open_with_system(folder);
-                        }
-                    }),
                     notice_about_last_run,
                 };
                 let report_problem = |problem: &str| eprintln!("{problem}");

@@ -483,12 +483,6 @@ const STEPS = [
     expected: "First the website says that it may not. Then macOS may ask too, and you see yourself.",
   },
   {
-    id: "show_crash_reports_and_logs",
-    title: "Find crash reports and logs",
-    todo: "Choose Mods → Show Crash Reports and Logs….",
-    expected: "Finder opens the folder Library/Logs/change-browse in your home folder, with browser.log in it. Its last lines are what the terminal shows, with the time, and with only the website of each address.",
-  },
-  {
     id: "a_crash_is_reported_at_the_next_start",
     title: "Hear about a crash",
     todo: "Quit, and run ./open-test-config.sh --crash-on-purpose, which crashes at once. Then run ./open-test-config.sh.",
