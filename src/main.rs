@@ -1,4 +1,5 @@
 mod browser;
+mod commands_for_agents;
 mod connect_boxes;
 mod core_api_for_mods;
 #[cfg(test)]
@@ -14,25 +15,37 @@ mod tabs;
 mod temporary_folder;
 mod web;
 
+use anyhow::Result;
+use commands_for_agents::{
+    COULD_NOT_TELL, Command, listen_for_questions, run_command, understand_arguments,
+};
 use connect_boxes::connect_boxes;
 use gpui::{
     App, KeyBinding, Menu, MenuItem, OsAction, QuitMode, TitlebarOptions, WindowOptions, actions,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use mod_finder::ModFinder;
+use std::process::ExitCode;
 use web::WebKit;
 
 actions!(change_browse, [Quit]);
 
-fn main() {
-    let mod_finder = match ModFinder::from_command_line() {
-        Ok(mod_finder) => mod_finder,
+fn main() -> ExitCode {
+    let (command, mod_finder) = match understand_command_line() {
+        Ok(understood) => understood,
         Err(error) => {
             eprintln!("{error:#}");
-            std::process::exit(2);
+            return ExitCode::from(COULD_NOT_TELL);
         }
     };
-    mod_runtime::print_messages_from_mods();
+    if let Some(command) = command {
+        return ExitCode::from(run_command(command, mod_finder.setup_folder()));
+    }
+    let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
+        eprintln!("commands such as `errors` can't reach this browser: {error:#}");
+        // One that never has a question.
+        futures::channel::mpsc::unbounded().1
+    });
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
@@ -51,7 +64,15 @@ fn main() {
                 let (sender, events) = futures::channel::mpsc::unbounded();
                 let engine = Box::new(WebKit::new(sender));
                 let report_problem = |problem: &str| eprintln!("{problem}");
-                connect_boxes(engine, events, mod_finder, report_problem, window, cx)
+                connect_boxes(
+                    engine,
+                    events,
+                    questions,
+                    mod_finder,
+                    report_problem,
+                    window,
+                    cx,
+                )
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = window.await {
@@ -62,6 +83,13 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+    ExitCode::SUCCESS
+}
+
+fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
+    let arguments = understand_arguments(std::env::args_os().skip(1))?;
+    let mod_finder = ModFinder::for_setup_folder(arguments.setup_folder)?;
+    Ok((arguments.command, mod_finder))
 }
 
 fn set_up_menus(cx: &mut App) {

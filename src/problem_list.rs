@@ -3,7 +3,11 @@
 //! mod or a layout is, only which of them a problem is about.
 
 use gpui::Context;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+
+const MOST_MESSAGES: usize = 30;
+/// For each mod. The first ones usually explain the rest.
+const MOST_OTHER_PROBLEMS: usize = 10;
 
 /// What a problem is about. The layout comes first in the list.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,6 +31,14 @@ pub struct LoadResult {
     /// Whether something else runs now. If so, what went wrong while the one
     /// before it ran no longer matters.
     pub is_new_version: bool,
+    /// Where what runs now came from, if anything does.
+    pub running_from: Option<String>,
+}
+
+/// The whole list, written for a terminal.
+pub struct Report {
+    pub text: String,
+    pub has_problems: bool,
 }
 
 type PrintLine = Box<dyn Fn(&str)>;
@@ -34,6 +46,8 @@ type PrintLine = Box<dyn Fn(&str)>;
 /// Tell the views that show it with `cx.observe`.
 pub struct ProblemList {
     entries: BTreeMap<About, Entry>,
+    /// What mods said lately, oldest first. These aren't problems.
+    messages: VecDeque<Message>,
     print: PrintLine,
 }
 
@@ -44,11 +58,19 @@ struct Entry {
     used_instead: Option<String>,
     warnings: Vec<String>,
     drawing: Vec<String>,
+    other: Vec<String>,
+    running_from: Option<String>,
+}
+
+struct Message {
+    text: String,
+    /// How often it came in a row.
+    times: usize,
 }
 
 impl Entry {
     fn problems(&self) -> impl Iterator<Item = &String> {
-        self.loading.iter().chain(&self.drawing)
+        self.loading.iter().chain(&self.drawing).chain(&self.other)
     }
 
     fn with_name(&self, text: &str) -> String {
@@ -64,6 +86,7 @@ impl ProblemList {
     pub fn new(print: impl Fn(&str) + 'static) -> Self {
         Self {
             entries: BTreeMap::new(),
+            messages: VecDeque::new(),
             print: Box::new(print),
         }
     }
@@ -77,6 +100,7 @@ impl ProblemList {
             used_instead,
             warnings,
             is_new_version,
+            running_from,
         } = result;
         entry.name = name;
         let has_news = print_new_ones(&self.print, entry, &entry.loading, &problems);
@@ -87,8 +111,10 @@ impl ProblemList {
         entry.loading = problems;
         entry.used_instead = used_instead;
         entry.warnings = warnings;
+        entry.running_from = running_from;
         if is_new_version {
             entry.drawing.clear();
+            entry.other.clear();
         }
         cx.notify();
     }
@@ -108,6 +134,77 @@ impl ProblemList {
             print_new_ones(&self.print, entry, &entry.drawing, &problems);
             entry.drawing = problems;
             cx.notify();
+        }
+    }
+
+    /// Adds a problem that stays until a new version runs, such as with a click.
+    pub fn add_problem(&mut self, about: About, problem: String, cx: &mut Context<Self>) {
+        let Some(entry) = self.entries.get_mut(&about) else {
+            return;
+        };
+        if !entry.other.contains(&problem) && entry.other.len() < MOST_OTHER_PROBLEMS {
+            (self.print)(&entry.with_name(&problem));
+            entry.other.push(problem);
+            cx.notify();
+        }
+    }
+
+    /// Adds something a mod said, which isn't a problem.
+    pub fn add_message(&mut self, text: String) {
+        (self.print)(&text);
+        if let Some(last) = self.messages.back_mut()
+            && last.text == text
+        {
+            last.times += 1;
+            return;
+        }
+        if self.messages.len() == MOST_MESSAGES {
+            self.messages.pop_front();
+        }
+        self.messages.push_back(Message { text, times: 1 });
+    }
+
+    /// Everything there is to know, for someone who can't see the window.
+    pub fn write_report(&self) -> Report {
+        let abouts = self.entries.keys();
+        let problems: Vec<_> = abouts.filter_map(|about| self.text_about(about)).collect();
+        let has_problems = !problems.is_empty();
+        let mut parts = match has_problems {
+            true => problems,
+            false => vec!["No errors.".into()],
+        };
+        let mut add_part = |title: &str, lines: Vec<String>| {
+            if !lines.is_empty() {
+                parts.push(format!("{title}\n  {}", lines.join("\n  ")));
+            }
+        };
+        let entries = || self.entries.iter();
+        let warnings = entries().flat_map(|(_, entry)| {
+            let warnings = entry.warnings.iter();
+            warnings.map(|warning| entry.with_name(warning))
+        });
+        add_part("Warnings:", warnings.collect());
+        let running = entries().map(|(about, entry)| {
+            let name = match about {
+                About::Layout => "layout".into(),
+                About::Place(place) if *place == entry.name => place.clone(),
+                About::Place(place) => format!("{} (in the place \"{place}\")", entry.name),
+            };
+            let running_from = entry.running_from.as_deref().unwrap_or("nothing");
+            format!("{name}: {running_from}")
+        });
+        add_part("Running now:", running.collect());
+        let messages = self.messages.iter().map(|message| match message.times {
+            1 => message.text.clone(),
+            times => format!("{} ({times} times)", message.text),
+        });
+        add_part(
+            "Recent messages from mods, which aren't errors, oldest first:",
+            messages.collect(),
+        );
+        Report {
+            text: parts.join("\n\n"),
+            has_problems,
         }
     }
 
@@ -204,6 +301,55 @@ mod tests {
             list.set_load_result(tabs(), new_version, cx);
             assert_eq!(list.text_about(&tabs()), None);
         });
+    }
+
+    #[gpui::test]
+    fn the_report_has_everything(cx: &mut TestAppContext) {
+        let (list, printed) = new_list(cx);
+        list.update(cx, |list, cx| {
+            let layout = LoadResult {
+                running_from: Some("/layout.json".into()),
+                warnings: vec!["odd".into()],
+                ..Default::default()
+            };
+            list.set_load_result(About::Layout, layout, cx);
+            for _ in 0..3 {
+                list.add_message("tabs info: hello".into());
+            }
+            let report = list.write_report();
+            assert!(!report.has_problems);
+            assert_eq!(
+                report.text,
+                "No errors.\n\nWarnings:\n  odd\n\nRunning now:\n  layout: /layout.json\n\n\
+                 Recent messages from mods, which aren't errors, oldest first:\n  \
+                 tabs info: hello (3 times)"
+            );
+
+            list.set_load_result(tabs(), LoadResult::default(), cx);
+            for _ in 0..2 {
+                list.add_problem(tabs(), "bad click".into(), cx);
+            }
+            let report = list.write_report();
+            assert!(report.has_problems);
+            assert!(report.text.starts_with("bad click\n\nWarnings:"));
+            for number in 0..100 {
+                list.add_problem(tabs(), format!("{number}"), cx);
+                list.add_message(format!("{number}"));
+            }
+            assert!(list.write_report().text.lines().count() < 80);
+
+            list.set_load_result(tabs(), failed("can't load"), cx);
+            assert!(list.text_about(&tabs()).unwrap().contains("bad click"));
+            let new_version = LoadResult {
+                is_new_version: true,
+                ..Default::default()
+            };
+            list.set_load_result(tabs(), new_version, cx);
+            assert!(!list.write_report().has_problems);
+        });
+        let printed = printed.take();
+        let clicks = printed.iter().filter(|line| line.contains("bad click"));
+        assert_eq!(clicks.count(), 1);
     }
 
     #[gpui::test]

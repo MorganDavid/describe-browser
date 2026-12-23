@@ -1,23 +1,51 @@
 //! gpui-shell writes `console.log()` and errors from clicks to `tracing`, which
-//! drops them unless something is listening. This prints them.
+//! drops them unless something is listening. This keeps them until the mod
+//! runtime collects them.
 
-use std::fmt::{self, Write as _};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gpui_shell::Capabilities;
+use std::{
+    cell::RefCell,
+    fmt::{self, Write as _},
+};
 use tracing::{
     Event, Level, Metadata, Subscriber,
     field::{Field, Visit},
     span,
 };
 
-/// Prints what mods log, and errors outside `render()`, for as long as the app
-/// runs.
-pub fn print_messages_from_mods() {
-    // Fails only if something is already listening.
-    tracing::subscriber::set_global_default(MessagePrinter).ok();
+pub(super) struct Message {
+    pub level: Level,
+    /// Whether a mod wrote it with `console`, rather than gpui-shell.
+    pub is_from_console: bool,
+    pub text: String,
+    /// What the code that was running may do, which tells whose code it was.
+    pub capabilities: Capabilities,
 }
 
-struct MessagePrinter;
+thread_local! {
+    // Mods run on one thread. In tests, each has a thread of its own.
+    static MESSAGES: RefCell<Vec<Message>> = const { RefCell::new(Vec::new()) };
+    static WAKE: RefCell<Option<UnboundedSender<()>>> = const { RefCell::new(None) };
+}
 
-impl Subscriber for MessagePrinter {
+/// Starts keeping messages from mods on this thread. Something arrives each time
+/// there is one to collect.
+pub(super) fn listen() -> UnboundedReceiver<()> {
+    // Fails only if something is already listening, such as this.
+    tracing::subscriber::set_global_default(MessageKeeper).ok();
+    let (sender, receiver) = unbounded();
+    WAKE.set(Some(sender));
+    receiver
+}
+
+pub(super) fn take_messages() -> Vec<Message> {
+    MESSAGES.take()
+}
+
+struct MessageKeeper;
+
+impl Subscriber for MessageKeeper {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         metadata.is_event()
             && metadata.target().starts_with("gpui_shell")
@@ -25,9 +53,21 @@ impl Subscriber for MessagePrinter {
     }
 
     fn event(&self, event: &Event<'_>) {
-        let mut message = MessageText(String::new());
-        event.record(&mut message);
-        eprintln!("mod {}: {}", event.metadata().level(), message.0);
+        let mut text = MessageText(String::new());
+        event.record(&mut text);
+        MESSAGES.with_borrow_mut(|messages| {
+            messages.push(Message {
+                level: *event.metadata().level(),
+                is_from_console: event.metadata().target() == "gpui_shell::script",
+                text: text.0,
+                capabilities: gpui_shell::current_capabilities(),
+            });
+        });
+        WAKE.with_borrow(|wake| {
+            if let Some(wake) = wake {
+                wake.unbounded_send(()).ok();
+            }
+        });
     }
 
     // Only events are enabled, so there are no spans to keep.
