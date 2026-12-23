@@ -1,0 +1,195 @@
+# 10. MVP build plan
+
+The MVP answers one question: **can you ask an agent to change the browser, and see it change, without touching Rust?**
+
+It is three mods and the smallest core that supports them. Where this document and the [roadmap](08-roadmap.md) differ, follow this one first. It covers most of prototypes A and C; data mods (prototype B) come straight after.
+
+## What it includes
+
+| Part | Does |
+|---|---|
+| **Core (Rust)** | Keeps tabs in memory, runs WebKit pages, loads mods, redraws everything on any change |
+| **`window` mod** | Places the sidebar next to the page |
+| **`vertical-tabs` mod** | Address field, tab list, switch, close |
+| **`browser-view` mod** | Shows the current tab's page |
+
+**Not included:** data mods, SQLite, folders, dragging, horizontal tabs, split view, bookmarks, history, downloads, site permission prompts, recovery screen, terminal. Tabs are listed in the order they were opened and are lost when you quit.
+
+## The stages
+
+```mermaid
+flowchart TB
+    s0["0. Set up: an empty GPUI window"] --> s1["1. One live web page"]
+    s1 --> s2["2. A menu over the page"]
+    s2 --> g{"Menu, clicks and typing all work?"}
+    g -->|"no"| fix["Try the fallbacks before going on"]
+    fix --> s3
+    g -->|"yes"| s3["3. Several tabs, in Rust"]
+    s3 --> s4["4. The first mod"]
+    s4 --> s5["5. Mods inside mods"]
+    s5 --> s6["6. Live reload"]
+    s6 --> s7["7. Finish the tabs mod"]
+    s7 --> s8["8. The agent test"]
+```
+
+The riskiest things come first. Stages 1 to 3 use no JavaScript, so a problem there is clearly about GPUI or WebKit.
+
+Sizes are rough guesses: **S** is a day or two, **M** is several days to two weeks.
+
+### Stage 0: set up (S)
+
+**Build**
+- Install Rust. Full Xcode isn't needed.
+- A Rust project in this repository that opens an empty GPUI window.
+- Run it as a real `.app` with a fixed bundle ID, because WebKit's storage location depends on it.
+- Pin one GPUI version that has the `NativeView` click fix **and** works with gpui-shell. Add both now, even though gpui-shell isn't used until stage 4.
+
+**Done when** one command builds and opens the window, with GPUI, `NativeView` and gpui-shell all compiling together.
+
+**If it fails:** if no single version suits both, patch gpui-shell to use the newer GPUI. Find this out now, not in stage 4.
+
+### Stage 1: one live web page (M)
+
+**Build**
+- A `WKWebView`, called directly from Rust, shown through `NativeView` in the right-hand part of the window.
+- An empty GPUI panel on the left, where the sidebar will go.
+- One fixed address.
+
+**Done when**
+- The page loads, scrolls, plays video and accepts typing.
+- Resizing the window keeps the page in the right place.
+- You can sign in to a site, quit, reopen and still be signed in.
+
+**If it fails:** run GPUI's own `native_view` example and compare.
+
+### Stage 2: a menu over the page (S–M)
+
+The most important test in the MVP.
+
+**Build**
+- A menu drawn by GPUI, written in Rust for now, that opens on a right-click in the left panel and overlaps the page.
+- A text field in the menu, just for this test.
+
+**Done when**
+- The menu is drawn above the page.
+- Clicking the menu doesn't click the page underneath.
+- Clicking outside closes it.
+- Typing goes to the menu's field, then back to the page's field after the menu closes.
+- A shortcut such as Cmd+T reaches us while the page has focus.
+
+**If it fails:** patch GPUI's focus handling, or use a separate small window for menus. If neither works, stop and reconsider Swift.
+
+### Stage 3: several tabs, in Rust (M)
+
+**Build**
+- The tab store: `id`, `url`, `title`, `live`, `openedAt`, `lastViewedAt`, and which tab is showing.
+- Open, close, show, navigate, back, forward and reload.
+- One page per tab. Hidden pages stay loaded.
+- Links that ask for a new window open a new tab.
+- All reads go through `read(key)` and all changes through `publish(key)`. For now, `publish` redraws everything, at most once per frame. See [Reactivity](09-reactivity.md#build-it-in-three-stages).
+- Temporary shortcuts to open, close and switch.
+
+**Done when** you can switch between five real sites without any of them reloading, and closing one shows another.
+
+### Stage 4: the first mod (M)
+
+**Build**
+- Run gpui-shell inside our window.
+- `core/tabs`: `useTabs()`, `useActiveTab()` and the `tabs` operations.
+- A first `vertical-tabs` mod in the left panel, listing tab titles. Click to switch.
+
+```js
+export default class VerticalTabs extends View {
+  render(cx) {
+    return v_flex().gap(4).children(useTabs().map((t) =>
+      div().id(t.id).child(t.title).on_click(() => tabs.show(t.id))));
+  }
+}
+```
+
+**Done when** titles update by themselves as pages load, and clicking a title switches the page.
+
+**Watch for:** the cost of redrawing while pages load. Write down the time per redraw with 5 and with 50 tabs.
+
+### Stage 5: mods inside mods (M)
+
+**Build**
+- `Mod.new(id, props)`, which places another mod.
+- `Page.new(tabId)`, which places a live page.
+- The `window` and `browser-view` mods. The Rust code now draws only `window`.
+
+```js
+export default class Window extends View {
+  render(cx) {
+    return h_flex().size_full()
+      .child(Mod.new("vertical-tabs").w(240))
+      .child(Mod.new("browser-view").flex_1());
+  }
+}
+```
+
+**Done when**
+- The whole window comes from the three mods.
+- Swapping the two lines in `window` moves the sidebar to the right.
+- An error in `vertical-tabs` shows an error box there, and the page keeps working.
+- A mod that includes itself is refused with an error.
+
+**If it fails:** let Rust place the mods from a simple layout file, as Herdr does. The window would then not be a mod, which is a real loss, so try hard here first.
+
+### Stage 6: live reload (S–M)
+
+**Build**
+- Watch the mod folders and reload a mod when its files change.
+- Keep the last working version on screen when a new one fails.
+- Show the error in the window and print it with file and line.
+
+**Done when**
+- Saving a change updates the window within a second, and no page reloads.
+- Saving broken code changes nothing except to show the error.
+- Fixing it clears the error.
+- An endless loop in a mod is stopped, and you can still use the browser.
+
+### Stage 7: finish the tabs mod (S–M)
+
+**Build**, as mod code apart from any missing general abilities:
+- An address field that opens or navigates, and treats other text as a search.
+- A close button on each row, and a highlight on the current tab.
+- The right-click menu from stage 2, now drawn by the mod, with "Close tab".
+- Shortcuts: new tab, close tab, address field, reload, back and forward.
+
+**Done when** you can browse normally for 30 minutes using only this browser.
+
+### Stage 8: the agent test (S)
+
+**Build**
+- A short `AGENTS.md`: what each mod does, the `core` functions, and how to check a change.
+- Type files for editors and agents.
+
+**Then ask Claude Code, with no changes to Rust allowed:**
+
+1. Put more space between tabs
+2. Add a star to tabs I haven't read today
+3. Move the sidebar to the right
+4. Show each site's name under the tab title
+5. Put Notion tabs under a heading
+6. Make the sidebar narrower
+7. Make the current tab more obvious
+8. Show how many tabs are open
+
+**Done when** at least 7 of 8 work. For any that fail, write down whether a **fact**, an **action** or a **building block** was missing, or the guide was unclear.
+
+## Rules while building
+
+- **No features in Rust.** If you are about to write "sidebar", "folder" or "star" in Rust, it belongs in a mod. Stage 2's temporary menu is the one exception, and stage 7 removes it.
+- **Finish each stage's checks before starting the next.**
+- **Commit at the end of each stage**, so there is always a working version to return to.
+- **Take shortcuts in mods, not in the core API.** Mods are easy to rewrite later; names that mods depend on are not.
+
+## After the MVP
+
+1. **Data mods:** one data mod with no view, read by two views (prototype B). This is the largest unproven piece left.
+2. **`organizer`** with SQLite, so order and folders are kept, and tabs survive quitting.
+3. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
+4. Dragging, then horizontal tabs.
+
+Then continue with the [roadmap](08-roadmap.md).
