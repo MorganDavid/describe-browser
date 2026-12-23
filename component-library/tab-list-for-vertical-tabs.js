@@ -145,7 +145,8 @@ const CORNERS_OF_PINNED_ROW = 10;
 const SPACE_BEFORE_ICON = 10;
 /** The part at the left that goes back to the pinned page. It darkens under the mouse. */
 const WIDTH_OF_PART_THAT_GOES_BACK = 35;
-const SPACE_AFTER_ICON_AND_BEFORE_SLASH = 4;
+const SPACE_AFTER_ICON_AND_BEFORE_SLASH = 2;
+const SPACE_AFTER_SLASH = 4;
 /** Under the mouse, the title moves up, to make room for "Back to Pinned URL" below it. */
 const HOW_FAR_TITLE_MOVES_UP = 7;
 const SIZE_OF_CLOSE_BUTTON = 24;
@@ -207,7 +208,7 @@ function renderPinnedTabRowForVerticalTabs(row, { isShown, change }) {
   return h_flex().id(row.id).group(GROUP_OF_PINNED_ROW).relative().flex_none().w_full()
     .h(HEIGHT_OF_PINNED_ROW).rounded(CORNERS_OF_PINNED_ROW).pr(6).items_center()
     .when(isShown, (pin) => pin.bg(theme.background)
-      .shadow([{ y: 1, blur: 2, color: "#00000014" }]))
+      .shadow([{ y: 1, blur: 3, color: "#0000001f" }]))
     .when(!isShown, (pin) => pin.hover((style) => style.bg(theme.accent)))
     .on_click((event, cx) => showTabInVerticalTabs(row, change, cx))
     .child(row.hasLeftPinnedPage
@@ -230,11 +231,12 @@ function renderPartThatGoesBackToPinnedPage(row, change, isUnderMouse, colorOfRo
       change(cx, () => runAction("tab-organizer.goBackToPinnedPage", { id: row.id }));
     })
     .child(SiteIcon.new(row.url))
-    .child(div().flex_none().ml(SPACE_AFTER_ICON_AND_BEFORE_SLASH).text_size(15)
+    // Large and thin, so that it is as high as the icon.
+    .child(div().flex_none().ml(SPACE_AFTER_ICON_AND_BEFORE_SLASH).text_size(19).font_weight(300)
       .text_color(mixColors(theme.muted_foreground, colorOfRow, 0.5))
       .opacity(isUnderMouse ? 0 : 1)
       .child("/"));
-  return renderWithoutPressOnRow(`place-of-back-to-pinned-page-${row.id}`, part).mr(3);
+  return renderWithoutPressOnRow(`place-of-back-to-pinned-page-${row.id}`, part).mr(SPACE_AFTER_SLASH);
 }
 
 /** The title, and "Back to Pinned URL" below it, which fades in while it can be clicked. */
