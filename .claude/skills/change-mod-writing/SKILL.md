@@ -150,7 +150,7 @@ So a frame around a rounded page is a view mod on each side of it, in that colou
 
 ```js
 render() {
-  const edges = ["left", "right", "top", "bottom"];
+  const edges = /** @type {const} */ (["left", "right", "top", "bottom"]);
   const handles = edges.map((edge) => renderPanelResizeHandle({ edge, thickness: 8 }));
   return renderWindowDragArea().relative().size_full().bg(getTheme().behind_page_web_view)
     .children(handles.filter(Boolean));

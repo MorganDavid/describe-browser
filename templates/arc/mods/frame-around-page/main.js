@@ -17,7 +17,7 @@ export default class FrameAroundPage extends View {
   render() {
     // Along an edge on a line that can be dragged, such as the one beside the tabs, it resizes,
     // so that the edge of the page is where the line seems to be.
-    const edges = ["left", "right", "top", "bottom"];
+    const edges = /** @type {const} */ (["left", "right", "top", "bottom"]);
     const handles = edges.map((edge) => renderPanelResizeHandle({ edge, thickness: THICKNESS_OF_FRAME }));
     // All the rest moves the window, so that it can be held when the tabs are hidden.
     return renderWindowDragArea().relative().size_full().bg(getTheme().behind_page_web_view)
