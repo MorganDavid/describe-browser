@@ -7,7 +7,7 @@
     <!-- Never change this: WebKit's storage folder is named after it. -->
     <key>CFBundleIdentifier</key>
     <string>com.describebrowser.browser</string>
-    <!-- Drawn after logo.png, with the margin that macOS expects around it. -->
+    <!-- Drawn from logo.svg, which has the margin that macOS expects around it. logo.png is it without the margin. -->
     <key>CFBundleIconFile</key>
     <string>describe-browser.icns</string>
     <key>CFBundleInfoDictionaryVersion</key>
