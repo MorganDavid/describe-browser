@@ -281,7 +281,7 @@ fn a_mod_that_others_use_can_be_missing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn any_mod_can_be_turned_off_without_an_error(cx: &mut TestAppContext) {
+fn any_mod_but_the_one_with_the_window_buttons_can_be_turned_off_without_an_error(cx: &mut TestAppContext) {
     for template in ["vertical-tabs", "horizontal-tabs"] {
         let mut cx = cx.new_app();
         let folder = TemporaryFolder::new();
@@ -302,8 +302,10 @@ fn any_mod_can_be_turned_off_without_an_error(cx: &mut TestAppContext) {
             let mod_id = folder.file_name().into_string().unwrap();
             turn(&mod_id, false);
             let (text, exit_code) = setup.ask_for_problems(cx);
-            // That one is in a tab, which says so.
-            let expected = u8::from(mod_id == "new-tab");
+            // That one is in a tab, which says so. The window has no buttons without the
+            // one with the tabs.
+            let has_the_buttons = ["vertical-tabs", "horizontal-tabs"].contains(&mod_id.as_str());
+            let expected = u8::from(mod_id == "new-tab" || has_the_buttons);
             assert_eq!(exit_code, expected, "{mod_id}: {text}");
             turn(&mod_id, true);
             let (text, exit_code) = setup.ask_for_problems(cx);

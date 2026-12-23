@@ -19,7 +19,7 @@ use crate::{
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
     first_start_screen::FirstStartScreen,
     installed_mods::InstalledMods,
-    layout::{WindowLayout, find_window_buttons},
+    layout::WindowLayout,
     live_reload::{FrozenMod, LiveReload},
     menu_bar::{
         MenuBar, OpenAgainAfterQuitting, OpenPageToCheckForUpdates, ShowModifyYourBrowserPage,
@@ -393,10 +393,15 @@ fn connect_boxes(
     let mod_runtime = ModRuntime::new(core_api, make_components_for_mods(), tell, cx)
         .expect("the JavaScript engine should always start");
     let asked = Rc::downgrade(&mod_runtime);
+    let asked_for_buttons = asked.clone();
     window_layout.update(cx, |layout, _| {
         layout.ask_for_open_popovers_with(move |panel_id, cx| {
             let runtime = asked.upgrade();
             runtime.is_some_and(|runtime| runtime.has_open_popover(panel_id, cx))
+        });
+        layout.ask_for_system_traffic_light_buttons_with(move |panel_id, cx| {
+            let runtime = asked_for_buttons.upgrade()?;
+            runtime.find_system_traffic_light_buttons(panel_id, cx)
         });
     });
     let redrawn = mod_runtime.clone();
@@ -528,8 +533,10 @@ fn connect_boxes(
     );
     live_reload.set(Rc::downgrade(&started)).ok();
     let window = window.window_handle();
+    let asked_layout = window_layout.downgrade();
     cx.spawn(async move |cx| {
-        answer_questions(questions, &started, &site_mods, &problems, window, cx).await
+        let layout = &asked_layout;
+        answer_questions(questions, &started, &site_mods, &problems, layout, window, cx).await
     })
     .detach();
     window_layout
@@ -541,6 +548,7 @@ async fn answer_questions(
     live_reload: &LiveReload,
     site_mods: &Entity<SiteMods>,
     problems: &Entity<ProblemList>,
+    window_layout: &gpui::WeakEntity<WindowLayout>,
     window: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<()> {
@@ -561,8 +569,11 @@ async fn answer_questions(
                 }
             }
             Request::Picture => {
-                let picture = window.update(cx, |_, window, _| {
-                    take_picture_of_window(window, &find_window_buttons(window))
+                let picture = window.update(cx, |_, window, cx| {
+                    let buttons = window_layout.read_with(cx, |layout, _| {
+                        layout.find_system_traffic_light_buttons(window)
+                    });
+                    take_picture_of_window(window, &buttons.unwrap_or_default())
                 })?;
                 match picture {
                     Ok(picture) => Answer {
@@ -781,6 +792,8 @@ mod tests_of_schemas;
 mod tests_of_shortcuts;
 #[cfg(test)]
 mod tests_of_site_mods;
+#[cfg(test)]
+mod tests_of_system_traffic_light_buttons;
 #[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]
@@ -1035,6 +1048,20 @@ mod tests {
 
     /// Test windows need a view made on the spot.
     struct OnlyChild(Entity<WindowContents>);
+
+    /// Where the browser put the first of the red, yellow and green buttons in the window.
+    /// `None` while they are hidden.
+    pub(super) fn find_system_traffic_light_buttons(
+        cx: &mut VisualTestContext,
+    ) -> Option<Point<Pixels>> {
+        cx.update(|window, cx| {
+            let only_child = window.root::<OnlyChild>().flatten()?;
+            let contents = only_child.read(cx).0.read(cx).0.clone();
+            let layout = contents.downcast::<WindowLayout>().ok()?;
+            let buttons = layout.read(cx).find_system_traffic_light_buttons(window);
+            buttons.first().map(|button| button.origin)
+        })
+    }
 
     impl Render for OnlyChild {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
