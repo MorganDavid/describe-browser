@@ -124,7 +124,7 @@ The store is a list in Rust, held in memory. It is the only place that knows whi
 flowchart LR
     mod["A mod or shortcut: showTab(12)"] --> store["Tab store: update the tab"]
     webkit["WebKit: the title changed"] --> store
-    store -->|"only if something really changed"| pub["publish(tab:12)"]
+    store -->|"only if something really changed"| pub["publish(tab:id)"]
     pub --> views["Views redraw and read the tabs again"]
 ```
 
@@ -249,9 +249,9 @@ Live reload shows you a change at once. The commands let an agent see it too, so
 - Fixing it clears the error.
 - An endless loop in a mod is stopped, and you can still use the browser.
 
-#### Part 2: `errors`
+#### Part 2: `config-problems`
 
-`change-browse errors --config <folder>` asks the running browser what is wrong now, and prints it.
+`change-browse config-problems --config <folder>` asks the running browser what is wrong now, and prints it.
 
 **Build**
 - A local socket that only you can access, never a network port (ARC-7). Each setup folder has its own, so two browsers don't mix. `shot` uses it too.
@@ -264,7 +264,7 @@ Live reload shows you a change at once. The commands let an agent see it too, so
 - Exit with 0 if there are no errors and 1 if there are. If the browser isn't running, say so and exit with 2, so that silence never looks like success.
 
 **Done when**
-- An agent can break a mod, read the error, fix it and see `errors` come back empty, with nobody pasting anything.
+- An agent can break a mod, read the error, fix it and see `config-problems` come back empty, with nobody pasting anything.
 - The same works for `layout.json`.
 - Saving a broken file and asking at once always reports the error.
 - It answers while a mod is stuck in an endless loop, or soon after the loop is stopped.
@@ -273,7 +273,7 @@ Live reload shows you a change at once. The commands let an agent see it too, so
 
 #### Part 3: `check`
 
-`change-browse check --config <folder>` is the one command an agent runs after every change. It checks the types in all your mods, then does what `errors` does.
+`change-browse check --config <folder>` is the one command an agent runs after every change. It checks the types in all your mods, then does what `config-problems` does.
 
 Types catch mistakes in code that hasn't run yet, such as a misspelled function in a click. A trial with TypeScript 5.9.3 took 0.3 seconds. It found a wrong import, event name, tab field, method, argument type and argument count. It missed a misspelled theme colour, because `cx` has no type in plain JavaScript.
 
@@ -354,8 +354,8 @@ If it needs a patched GPUI, stop, write down why, and leave `shot` until after t
 
 1. **More for agents:** `check` without a running browser, which loads and draws each mod once. Also a setting that hides errors in the window while an older version still works. A mod with nothing to draw always shows a message.
 2. **Basic sharing:** `browser add`, which gives a new mod a place [where it suggests](05-ui.md#how-a-mod-says-where-it-goes), and `--config` to try someone's whole setup. See [Sharing mods](06-mod-language.md#sharing-mods).
-3. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. This is the largest unproven piece left.
-4. **Saving:** switch WebKit to its normal data store so logins last, then SQLite for the tab store, then databases for data mods. Resizing with the pointer also saves to `layout.json`.
+3. **Data mods:** one data mod with no view, read by two views (prototype B). Its data can stay in memory at first. See the [build plan](11-data-mods-plan.md), which also covers saving and `tab-organizer`.
+4. **Saving:** switch WebKit to its normal data store, which [saves logins by itself](11-data-mods-plan.md#staying-logged-in). Then SQLite, for data mods and the tab store. Logins never go in SQLite. Resizing with the pointer also saves to `layout.json`.
 5. **`tab-organizer`**, so order and folders are kept, and `props`, so one mod can show different lists.
 6. **Redraw by source** (stage 2 of [Reactivity](09-reactivity.md#build-it-in-three-stages)).
 7. [Panes and splits](05-ui.md#panes-and-splits), with dragging, building on the stage 5 test.

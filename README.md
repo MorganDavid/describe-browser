@@ -34,7 +34,7 @@ With the browser open, run these in another terminal:
 ```sh
 browser=target/debug/change-browse.app/Contents/MacOS/change-browse
 $browser check              # run this after every change: types, then errors
-$browser errors             # what is wrong now, with file and line
+$browser config-problems    # errors and warnings now, with file and line
 $browser shot [file.png]    # a picture of the window, without web pages
 ```
 
@@ -110,6 +110,7 @@ Otherwise, it is a mod.
 8. [Roadmap](docs/08-roadmap.md): prototypes, build order, risks, open questions
 9. [Reactivity](docs/09-reactivity.md): how a change anywhere reaches the screen
 10. [MVP build plan](docs/10-mvp.md): what to build first, in stages
+11. [Data mods build plan](docs/11-data-mods-plan.md): how to build them, IDs and SQLite, in steps
 
 Short on time? Read 1, 9 and 10. For the code as it is built, see the [black box map](docs/architecture.html) and [how the window layout works](docs/stage-5-how-it-works.md).
 

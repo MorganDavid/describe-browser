@@ -18,7 +18,7 @@ The mod's code is **the same in every stage**. Only the core gets more selective
 |---|---|---|---|
 | **1. Everything** | Rerun the queries in use and redraw every visible view, once per frame | Nothing; one shared version number | Prototype B |
 | **2. By source** | Redraw only views that read that source | A name: `tabs`, `panes`, `layout`, `kv:vertical-tabs`, `data:bookmarks` | First real version |
-| **3. By item** | Redraw only views that read that item or result | `tab:12`, `db:bookmarks/bookmarks`, one query's result | Only where measurements show a need |
+| **3. By item** | Redraw only views that read that item or result | `tab:<id>`, `db:bookmarks/bookmarks`, one query's result | Only where measurements show a need |
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ flowchart LR
     s -->|"3"| few["Views that read this item"]
 ```
 
-**The gap we leave for later** is two functions in the core, `read(key)` and `publish(key)`. From day one, every read and every change passes its detailed key, such as `tab:12`. Stage 1 ignores the key, stage 2 uses only the first part, and stage 3 uses all of it. Moving up a stage changes those two functions and no mods.
+**The gap we leave for later** is two functions in the core, `read(key)` and `publish(key)`. From day one, every read and every change passes its detailed key, such as `tab:<id>`. Stage 1 ignores the key, stage 2 uses only the first part, and stage 3 uses all of it. Moving up a stage changes those two functions and no mods.
 
 **Stage 2 may be enough for good.** "Redraw all the tabs when any tab changes" is perfectly acceptable if it takes a millisecond or two. Herdr works at about this level.
 
@@ -139,7 +139,7 @@ Everything readable has a **key** and a **version number**. The key is made of w
 | Key | Changes when |
 |---|---|
 | `tabs` | A tab opens, closes or has any visible change |
-| `tab:12` | That tab changes |
+| `tab:<id>` | That tab changes |
 | `panes:w1` | A pane in window 1 changes |
 | `layout` | A place moves, or is resized, shown or hidden |
 | `kv:vertical-tabs/openFolders` | That setting changes |
