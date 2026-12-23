@@ -1,0 +1,8 @@
+{ "row": [
+  { "mod": "vertical-tabs", "size": 200 },
+  { "column": [
+    { "mod": "address-bar", "size": 44 },
+    { "pages": true }
+  ] },
+  { "mod": "hook-log-panel", "size": 380 }
+] }

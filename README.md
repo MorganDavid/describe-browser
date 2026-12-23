@@ -38,6 +38,12 @@ To try a data mod, open the example with two bookmark panels that share one list
 ./run.sh --config examples/bookmarks-test
 ```
 
+To see every [hook](docs/12-hooks-plan.md#the-hooks) happen while you browse, open this one. It lists them in a panel, and its mod `hook-log` is a short example of all of them:
+
+```sh
+./run.sh --config examples/hooks-test
+```
+
 If your mods break the browser, choose **Restart Without Your Mods** in the menu bar, or start it with `--without-your-mods`. Your files and data stay as they are.
 
 ### For agents
