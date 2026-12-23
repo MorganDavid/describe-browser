@@ -429,6 +429,18 @@ const STEPS = [
     expected: "describebrowser.com opens in a new tab each time, and is shown.",
   },
   {
+    id: "make_describe_the_default_browser",
+    title: "Make Describe the default browser",
+    todo: "Open the browser with ./run.sh, not open-test-config.sh, which isn't in the app. Choose Tabs → Make Describe the Default Browser…, and choose Describe in the dialog of macOS. Then open System Settings → Desktop & Dock.",
+    expected: "macOS asks first. Describe is the default web browser there, and in its menu. If you keep the other browser in the dialog, nothing changes, and no problem is listed.",
+  },
+  {
+    id: "a_link_from_another_app_opens_in_a_new_tab",
+    title: "Open a link from another app",
+    todo: "With Describe as the default browser, run `open https://example.com` in Terminal twice. Then quit Describe and run it once more.",
+    expected: "Each time example.com opens in a new tab of the window, and is shown. After quitting, Describe opens with your tabs from before, and example.com in a new tab on screen.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",

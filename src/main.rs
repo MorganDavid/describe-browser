@@ -7,6 +7,7 @@ mod connect_boxes;
 mod core_api_for_mods;
 mod data_mods;
 mod deciding_which_tabs_to_unload;
+mod default_browser;
 mod downloads;
 #[cfg(test)]
 mod fake_web_engine;
@@ -132,69 +133,81 @@ fn main() -> ExitCode {
         // One that never has a question.
         futures::channel::mpsc::unbounded().1
     });
-    gpui_platform::application()
+    let application = gpui_platform::application()
         .with_assets(Icons)
-        .with_quit_mode(QuitMode::LastWindowClosed)
-        .run(move |cx: &mut App| {
-            styled_components_for_mods::init(cx);
-            layout::init(cx);
+        .with_quit_mode(QuitMode::LastWindowClosed);
+    // Before it runs, because macOS sends the link that opened the app while it starts.
+    let (link_sender, links_from_other_apps) = futures::channel::mpsc::unbounded();
+    application.on_open_urls(move |links| {
+        for link in links {
+            // Fails only once the window has closed, and then nobody would see it.
+            link_sender.unbounded_send(link).ok();
+        }
+    });
+    application.run(move |cx: &mut App| {
+        styled_components_for_mods::init(cx);
+        layout::init(cx);
 
-            let options = WindowOptions {
-                titlebar: Some(layout::describe_title_bar("Describe")),
-                // Otherwise macOS moves the window when you drag something at the top, such as
-                // to select text in the address bar.
-                app_owns_titlebar_drag: true,
-                ..Default::default()
+        let options = WindowOptions {
+            titlebar: Some(layout::describe_title_bar("Describe")),
+            // Otherwise macOS moves the window when you drag something at the top, such as
+            // to select text in the address bar.
+            app_owns_titlebar_drag: true,
+            ..Default::default()
+        };
+        let window = cx.open_window(options, move |window, cx| {
+            let (sender, page_events) = futures::channel::mpsc::unbounded();
+            let (site_mod_sender, site_mod_events) = futures::channel::mpsc::unbounded();
+            let (icon_sender, icon_events) = futures::channel::mpsc::unbounded();
+            let (question_sender, page_questions) = futures::channel::mpsc::unbounded();
+            let (file_sender, file_events) = futures::channel::mpsc::unbounded();
+            let (memory_level_sender, memory_levels) = futures::channel::mpsc::unbounded();
+            // For as long as the browser runs.
+            std::mem::forget(MemoryPressure::listen(memory_level_sender));
+            let engine = WebKit::new(
+                sender,
+                icon_sender,
+                question_sender,
+                file_sender,
+                site_mod_sender,
+                id_of_setup,
+            );
+            let outside_world = OutsideWorld {
+                site_mod_engine: Box::new(engine.site_mod_engine()),
+                site_mod_events,
+                engine: Box::new(engine),
+                page_events,
+                icon_events,
+                page_questions,
+                ask_for_text: Rc::new(page_questions::ask_for_text_with_appkit),
+                file_events,
+                folders_for_downloads,
+                show_file: Box::new(|file, cx| cx.reveal_path(file)),
+                icon_downloader: Rc::new(DownloadWithoutCookies),
+                questions,
+                mod_finder,
+                storage,
+                storage_news,
+                open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
+                memory_levels,
+                notice_about_last_run,
+                links_from_other_apps,
+                make_default_browser: Rc::new(
+                    default_browser::ask_macos_to_make_this_app_the_default_browser,
+                ),
             };
-            let window = cx.open_window(options, move |window, cx| {
-                let (sender, page_events) = futures::channel::mpsc::unbounded();
-                let (site_mod_sender, site_mod_events) = futures::channel::mpsc::unbounded();
-                let (icon_sender, icon_events) = futures::channel::mpsc::unbounded();
-                let (question_sender, page_questions) = futures::channel::mpsc::unbounded();
-                let (file_sender, file_events) = futures::channel::mpsc::unbounded();
-                let (memory_level_sender, memory_levels) = futures::channel::mpsc::unbounded();
-                // For as long as the browser runs.
-                std::mem::forget(MemoryPressure::listen(memory_level_sender));
-                let engine = WebKit::new(
-                    sender,
-                    icon_sender,
-                    question_sender,
-                    file_sender,
-                    site_mod_sender,
-                    id_of_setup,
-                );
-                let outside_world = OutsideWorld {
-                    site_mod_engine: Box::new(engine.site_mod_engine()),
-                    site_mod_events,
-                    engine: Box::new(engine),
-                    page_events,
-                    icon_events,
-                    page_questions,
-                    ask_for_text: Rc::new(page_questions::ask_for_text_with_appkit),
-                    file_events,
-                    folders_for_downloads,
-                    show_file: Box::new(|file, cx| cx.reveal_path(file)),
-                    icon_downloader: Rc::new(DownloadWithoutCookies),
-                    questions,
-                    mod_finder,
-                    storage,
-                    storage_news,
-                    open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
-                    memory_levels,
-                    notice_about_last_run,
-                };
-                let report_problem = |problem: &str| eprintln!("{problem}");
-                fill_window(outside_world, report_problem, window, cx)
-            });
-            cx.spawn(async move |cx| {
-                if let Err(error) = window.await {
-                    eprintln!("could not open the window: {error:#}");
-                    cx.update(|cx| cx.quit());
-                }
-            })
-            .detach();
-            cx.activate(true);
+            let report_problem = |problem: &str| eprintln!("{problem}");
+            fill_window(outside_world, report_problem, window, cx)
         });
+        cx.spawn(async move |cx| {
+            if let Err(error) = window.await {
+                eprintln!("could not open the window: {error:#}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
     ExitCode::SUCCESS
 }
 
