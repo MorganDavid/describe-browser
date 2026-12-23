@@ -1,6 +1,6 @@
 # 27. Passwords without Apple's approval: plan
 
-Written on 16 December 2026. Nothing is built yet. Two more plans go further: [passwords, properly](28-passwords-with-apples-browser-list-plan.md) and [passkeys](29-passkeys-plan.md).
+Written on 16 December 2026, and built on the same day: the key in login fields, and `browser.openNativePasswordManager` with Cmd+Shift+L. Two more plans go further: [passwords, properly](28-passwords-with-apples-browser-list-plan.md) and [passkeys](29-passkeys-plan.md).
 
 **The goal: click the key in a login field, pick a login from Apple Passwords, confirm with Touch ID, and it is filled in.** No Apple developer account, no entitlement and no approval.
 
@@ -42,10 +42,10 @@ With a small app that was signed like ours, ad hoc and without entitlements:
 
 | Part | Where | Why there |
 |---|---|---|
-| Finding login fields, the key, the focus and the panel | **Web engine**, in a new file `src/web/password_panel.rs` | Only this box knows WebKit |
-| Asking for the panel on the page on screen | **Browser**, through one new function of `WebPage`: `open_password_panel()` | It knows which page that is |
-| `browser.openPasswordPanel` | **Actions** | So that a key, a menu item or a mod can open it |
-| A menu item and a key | The default configs | You can change them |
+| Finding login fields, the key, the focus and the panel | **Web engine**, in `src/web/native_password_manager.rs` | Only this box knows WebKit |
+| Asking for the panel on the page on screen | **Browser**, through one new function of `WebPage`: `open_native_password_manager()` | It knows which page that is |
+| `browser.openNativePasswordManager` | **Actions** | So that a key, a menu item or a mod can open it |
+| Cmd+Shift+L | `shortcuts.json` | You can change it |
 
 **One small interface change, and nothing for mods to read.** A mod can open the panel, but never learns what was picked.
 
@@ -57,11 +57,11 @@ Tested by the user with real logins on 16 December 2026: the username field and 
 
 **Decided: macOS fills the page directly, and a login takes two picks.** One pick can fill both if the browser hides two native fields over the page and copies the login from them. The user rejected that: the browser would handle the password itself, with the trick that fake login pages use. Zigzag has it for older versions of macOS. Don't build it.
 
-### Step 1: a key or menu item opens the panel (S)
+### Step 1: a key opens the panel (S)
 
-`browser.openPasswordPanel` opens the panel on the login field that has the focus, and otherwise on the first visible password field of the page.
+`browser.openNativePasswordManager` opens the panel on the login field that has the focus, and otherwise on the first visible password field of the page.
 
-**Done when** the menu item opens the panel on a real login page, and does nothing on a page without a login field.
+Tested in the real browser: it opens on a login page, and does nothing on a page without a login field.
 
 ### Step 2: the key in login fields (S)
 
@@ -106,12 +106,10 @@ document.addEventListener("focusin", (event) => {
 | **Our own list in the Mac's local keychain**, filled from an export of Passwords | Works offline and knows the website. But it is a copy that gets old, and we would have to build a password manager |
 | **Bitwarden or 1Password, as an extension or through their command-line tools** | Could work fully, also with saving. A good later plan for people who use those. It doesn't give you Apple Passwords |
 
-## Decisions for you
+## Decided
 
-| Question | Suggestion |
-|---|---|
-| Key for `browser.openPasswordPanel` | `cmd-shift-l`. It is free in our defaults, and 1Password and Bitwarden users know it from there |
-| Should the key icon be on by default? | Yes, with a setting to turn it off |
+- The action is called `browser.openNativePasswordManager`, with Cmd+Shift+L.
+- The key icon is on by default. There is no setting to turn it off, because nothing in `settings.json` reaches pages today, so it would need new interfaces between boxes.
 
 ## Sources
 
