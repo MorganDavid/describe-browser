@@ -54,6 +54,13 @@ fn click_down_the_page(
     copied
 }
 
+fn write_command_to_open(setup: &Setup, number: usize) -> String {
+    let folder = setup.folder.path().join("setup");
+    let name = &list_values_of("name")[number];
+    let note = format!(": 'For Terminal, not an AI chat. Opens {name} to modify my browser.'");
+    format!("{note}\ncd '{}' && {}", folder.display(), AGENTS[number])
+}
+
 fn write_message_for_any_agent(setup: &Setup) -> String {
     let folder = setup.folder.path().join("setup");
     let folder = folder.display();
@@ -68,12 +75,10 @@ pub(super) fn copy_what_is_at_the_right(cx: &mut VisualTestContext) -> BTreeSet<
 
 /// Presses everything on the page except the links, and returns all that it copied.
 fn copy_everything(setup: &Setup, cx: &mut VisualTestContext) -> BTreeSet<String> {
-    let folder = setup.folder.path().join("setup");
-    let command = |agent: &str| format!("cd '{}' && {agent}", folder.display());
     let first = click_down_the_page(RIGHT_BUTTONS, cx);
     // The sweep may have chosen another agent on its way, so the command can be anyone's.
     let message = write_message_for_any_agent(setup);
-    let commands = AGENTS.map(command);
+    let commands = [0, 1, 2, 3].map(|number| write_command_to_open(setup, number));
     let is_for_agent = |text: &String| *text == message || commands.contains(text);
     let found = first.iter().find(|(text, _)| is_for_agent(text));
     let copies_command = found.expect("one of the agents is chosen").1;
@@ -92,12 +97,10 @@ fn copy_everything(setup: &Setup, cx: &mut VisualTestContext) -> BTreeSet<String
         .map(|y| point(pages.center().x + px(LEFT_BUTTONS), y))
         .find(|at| {
             // Clicking something else leaves the one that the last try chose.
-            [(0, "claude"), (1, "codex")]
-                .into_iter()
-                .all(|(number, agent)| {
-                    choose_agent(*at, number, cx);
-                    read_command(cx) == Some(command(agent))
-                })
+            [0, 1].into_iter().all(|number| {
+                choose_agent(*at, number, cx);
+                read_command(cx) == Some(write_command_to_open(setup, number))
+            })
         })
         .expect("the agents are above the command");
 
@@ -156,11 +159,9 @@ fn list_values_of(name: &str) -> Vec<String> {
 
 /// All that should be copied, from the same file as the page.
 pub(super) fn list_everything_to_copy(setup: &Setup) -> BTreeSet<String> {
-    let folder = setup.folder.path().join("setup");
-    let folder = folder.display();
     let mut all: BTreeSet<_> = list_values_of("request").into_iter().collect();
     assert_eq!(all.len(), 8);
-    all.extend(AGENTS.map(|agent| format!("cd '{folder}' && {agent}")));
+    all.extend((0..AGENTS.len()).map(|number| write_command_to_open(setup, number)));
     all.insert(write_message_for_any_agent(setup));
     all
 }

@@ -139,7 +139,10 @@ export default class HowToModifyBrowser extends View {
         .child(copyButton.primary().min_w(WIDTH_OF_COPY_BUTTON)))
       .child(div().p(PADDING_OF_BOX).whitespace_normal().text_size(14).line_height("22px")
         .when(font !== "", (shown) => shown.font_family(font))
-        .child(text));
+        .children(text.split("\n").map((line) => div()
+          // A note, which does nothing in Terminal.
+          .when(line.startsWith(": "), (note) => note.text_color(theme.muted_foreground))
+          .child(line))));
   }
 
   renderLinkToDocumentation({ id, name, documentation }) {
