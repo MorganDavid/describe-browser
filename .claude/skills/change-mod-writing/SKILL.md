@@ -181,7 +181,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 ### Modules for view and data mods
 
 - `core/tabs`: read, open, show, close, load, reload and navigate tabs, go back and forward, and whether a tab can.
-- `core/actions`: `runAction`, for the actions of mods and of the browser. The browser's `clearCookies` and `clearSiteData` don't ask first, so a mod that offers them should, as `history-page` does.
+- `core/actions`: `runAction`, for the actions of mods and of the browser. The browser's `clearCookies` and `clearSiteData` don't ask first, so a mod that offers them should, as `history-page` does. `makeDefaultBrowser` asks macOS to make Describe the default browser, and macOS asks the user.
 - `core/data`: `readFromDataMod` for views. Saving, events and decisions for data mods.
 - `core/page`: find, colour and scroll to text on a page.
 

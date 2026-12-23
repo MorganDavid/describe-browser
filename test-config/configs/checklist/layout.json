@@ -35,6 +35,7 @@
       { "title": "Close Tab", "action": "browser.closeShownTab" },
       { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
       { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" },
+      { "title": "Make Describe the Default Browser…", "action": "browser.makeDefaultBrowser" },
       { "title": "Open example.com", "action": "tab-opener.openTypedText", "arguments": { "text": "example.com" } }
     ],
     "mods": [

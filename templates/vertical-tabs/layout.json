@@ -24,7 +24,8 @@
       { "title": "Close Tab", "action": "browser.closeShownTab" },
       { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
       { "title": "Show History", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history" } },
-      { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
+      { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" },
+      { "title": "Make Describe the Default Browser…", "action": "browser.makeDefaultBrowser" }
     ],
     "mods": [
       { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" }
