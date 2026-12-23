@@ -15,6 +15,7 @@ use crate::{
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
+    storage::Storage,
     window_picture::take_picture_of_window,
 };
 use anyhow::Result;
@@ -25,20 +26,36 @@ use std::{
     rc::{Rc, Weak},
 };
 
+/// What a browser needs from outside. Tests have their own.
+pub struct OutsideWorld {
+    pub engine: Box<dyn WebEngine>,
+    pub page_events: UnboundedReceiver<PageEvent>,
+    /// From agents.
+    pub questions: UnboundedReceiver<Question>,
+    pub mod_finder: ModFinder,
+    pub storage: Storage,
+    pub storage_news: UnboundedReceiver<String>,
+}
+
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
-/// work, mistakes in `layout.json`, and what mods say. `questions` come from
-/// agents.
+/// work, mistakes in `layout.json`, and what mods say.
 pub fn connect_boxes(
-    engine: Box<dyn WebEngine>,
-    events: UnboundedReceiver<PageEvent>,
-    questions: UnboundedReceiver<Question>,
-    mod_finder: ModFinder,
+    outside_world: OutsideWorld,
     print_problem: impl Fn(&str) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<WindowLayout> {
+    let OutsideWorld {
+        engine,
+        page_events,
+        questions,
+        mod_finder,
+        storage,
+        storage_news,
+    } = outside_world;
     let problems = cx.new(|_| ProblemList::new(print_problem));
-    let browser = cx.new(|cx| Browser::new(engine, events, reserve_shortcuts, window, cx));
+    list_storage_news(storage_news, &problems, cx);
+    let browser = cx.new(|cx| Browser::new(engine, page_events, reserve_shortcuts, window, cx));
 
     let listed = problems.clone();
     // Live reload needs the boxes that tell it about freezes, so it is made last.
@@ -70,7 +87,7 @@ pub fn connect_boxes(
         })
     });
 
-    let core_api = core_api_for_mods(&browser, &data_mods, window.window_handle());
+    let core_api = core_api_for_mods(&browser, &data_mods, storage, window.window_handle());
     let listed = problems.clone();
     let tell = move |news: ModNews, cx: &mut App| {
         if let ModEvent::Froze {
@@ -164,6 +181,30 @@ async fn answer_questions(
     Ok(())
 }
 
+/// What happened to your data stays in the list until the browser closes, because
+/// nothing can undo it.
+fn list_storage_news(
+    mut storage_news: UnboundedReceiver<String>,
+    problems: &Entity<ProblemList>,
+    cx: &mut App,
+) {
+    problems.update(cx, |problems, cx| {
+        problems.set_load_result(About::Storage, LoadResult::default(), cx);
+    });
+    let problems = problems.downgrade();
+    cx.spawn(async move |cx| {
+        while let Some(news) = storage_news.next().await {
+            let listed = problems.update(cx, |problems, cx| {
+                problems.add_problem(About::Storage, news, cx);
+            });
+            if listed.is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
+}
+
 fn who_it_is_about(place_id: Option<&str>, mod_id: &str) -> About {
     match place_id {
         Some(place) => About::Place(place.into()),
@@ -232,6 +273,7 @@ mod tests {
         pub(super) folder: TemporaryFolder,
         questions: UnboundedSender<Question>,
         problems: Rc<RefCell<Vec<String>>>,
+        storage: Storage,
     }
 
     /// Opens a browser with the real shipped mods and layout and, if there is
@@ -268,17 +310,35 @@ mod tests {
         folder: TemporaryFolder,
         cx: &mut TestAppContext,
     ) -> (Setup, &mut VisualTestContext) {
+        let (storage, news) = Storage::open_without_thread(&folder.path().join("data"));
+        open_with_storage(folder, storage, news, cx)
+    }
+
+    /// Opens another browser with the same files, as after a forced quit: the first
+    /// one isn't told.
+    fn open_again(setup: Setup, cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+        // Otherwise the storage box would see a second browser.
+        open_with_storage(setup.folder, setup.storage, unbounded().1, cx)
+    }
+
+    fn open_with_storage(
+        folder: TemporaryFolder,
+        storage: Storage,
+        storage_news: UnboundedReceiver<String>,
+        cx: &mut TestAppContext,
+    ) -> (Setup, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_shell::init(cx);
             layout::init(cx);
         });
-        let (web, events) = FakeWeb::new();
+        let (web, page_events) = FakeWeb::new();
         let (sender, questions) = unbounded();
         let setup = Setup {
             web,
             questions: sender,
             folder,
             problems: Rc::default(),
+            storage: storage.clone(),
         };
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
@@ -287,9 +347,15 @@ mod tests {
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
-            let window_layout =
-                connect_boxes(engine, events, questions, mod_finder, report, window, cx);
-            OnlyChild(window_layout)
+            let outside_world = OutsideWorld {
+                engine,
+                page_events,
+                questions,
+                mod_finder,
+                storage,
+                storage_news,
+            };
+            OnlyChild(connect_boxes(outside_world, report, window, cx))
         });
         cx.run_until_parked();
         (setup, cx)
@@ -1651,5 +1717,199 @@ export default class Counter extends View {
         wait_a_second(cx);
         assert!(cx.debug_bounds("mod-problems").is_none());
         assert_eq!(setup.ask_for_problems(cx).1, 0);
+    }
+
+    #[gpui::test]
+    fn bookmarks_are_still_there_after_a_forced_quit(cx: &mut TestAppContext) {
+        let page = "load https://example.com/";
+        let mut first = cx.new_app();
+        let (setup, window) = open_bookmarks_example(|_| {}, &mut first);
+        click_in(LEFT, 60., 20., window);
+        click_in(LEFT, 60., 20., window);
+        assert_eq!(open_each_bookmark(RIGHT, &setup, window), [page, page]);
+        click_in(RIGHT, 240. - 8. - 12., 55., window);
+
+        let (setup, cx) = open_again(setup, cx);
+        assert_eq!(open_each_bookmark(LEFT, &setup, cx), [page]);
+        assert_eq!(setup.ask_for_problems(cx).1, 0);
+    }
+
+    /// A data mod whose action `add` runs `code`, and whose query `count` returns
+    /// what it said last.
+    fn data_mod_that_runs(code: &str) -> String {
+        format!(
+            r#"import {{ saveItem, getItem, getAllItems, deleteItem }} from "core/data";
+let said = 0;
+const fails = async (act) => {{ try {{ await act(); return "worked"; }} catch (error) {{ return error.message; }} }};
+export default {{
+  queries: {{ count: () => said }},
+  actions: {{ async add() {{ {code} }} }},
+}};"#
+        )
+    }
+
+    #[gpui::test]
+    fn a_data_mod_saves_finds_and_deletes_items(cx: &mut TestAppContext) {
+        let code = r#"
+            const one = await saveItem({ type: "a", list: [1, { deep: null }] });
+            const [two, three] = await saveItem([{ type: "b" }, { type: "c" }]);
+            await saveItem({ ...one, type: "changed" });
+            await deleteItem([two.id]);
+            await deleteItem(two.id);
+            const all = await getAllItems();
+            said = [
+              all.length, all[0].id === one.id, all[0].type, all[0].list[1].deep, all[1].id === three.id,
+              await getItem(two.id), (await getItem(three.id)).type,
+              (await saveItem([])).length, two.id.length,
+            ];"#;
+        let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
+        click_add(cx);
+        let expected = serde_json::json!([2, true, "changed", null, true, null, "c", 0, 36]);
+        assert_eq!(last_seen(&setup, cx)[1], expected);
+    }
+
+    #[gpui::test]
+    fn an_item_that_makes_no_sense_is_refused(cx: &mut TestAppContext) {
+        let code = r#"
+            const gone = await saveItem({});
+            await deleteItem(gone.id);
+            said = [
+              await fails(() => saveItem("text")),
+              await fails(() => saveItem({ id: null })),
+              await fails(() => saveItem({ id: "7" })),
+              await fails(() => saveItem([{ title: "a" }, gone])),
+              await fails(() => getItem("7")),
+              await fails(() => getItem(undefined)),
+              await fails(() => deleteItem(7)),
+              (await getAllItems()).length,
+            ];"#;
+        let (setup, cx) = open_counter(&data_mod_that_runs(code), cx);
+        click_add(cx);
+        let said = last_seen(&setup, cx)[1].clone();
+        for (index, expected) in [
+            "must be an object",
+            "leave `id` out for a new item",
+            "the GUID that saveItem() returned",
+            "has no item with the ID",
+            "the GUID that saveItem() returned",
+            "the `id` of an item is text",
+            "the `id` of an item is text",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let error = said[index].as_str().unwrap();
+            assert!(error.contains(expected), "{index}: {error}");
+        }
+        assert_eq!(said[7], 0);
+    }
+
+    #[gpui::test]
+    fn only_actions_can_save(cx: &mut TestAppContext) {
+        // Otherwise saving in a query would run it again, forever.
+        let data_mod = r#"import { saveItem, getAllItems, deleteItem } from "core/data";
+const errors = [];
+const note = (name) => (error) => { errors.push(`${name}: ${error.message}`); };
+let late;
+export default {
+  queries: {
+    async count() {
+      try { await saveItem({}); } catch (error) { note("at once")(error); }
+      const { length } = await getAllItems();
+      try { await saveItem({}); } catch (error) { note("later")(error); }
+      try { await deleteItem([]); } catch (error) { note("delete")(error); }
+      return [length, errors];
+    },
+  },
+  actions: {
+    add() { late = getAllItems().then(() => getAllItems()).then(() => saveItem({})).catch(note("too late")); },
+  },
+};"#;
+        let (setup, cx) = open_counter(data_mod, cx);
+        let seen = last_seen(&setup, cx)[1].clone();
+        assert_eq!(seen[0], 0);
+        for (index, expected) in ["at once: ", "later: ", "delete: "].iter().enumerate() {
+            let error = seen[1][index].as_str().unwrap();
+            assert!(error.starts_with(expected), "{error}");
+            assert!(error.contains("action"), "{error}");
+        }
+        click_add(cx);
+        click_add(cx);
+        let seen = last_seen(&setup, cx)[1].clone();
+        assert_eq!(seen[0], 0);
+        let errors = seen[1].as_array().unwrap().iter();
+        let mut late = errors.filter(|error| error.as_str().unwrap().starts_with("too late"));
+        assert!(
+            late.next()
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .contains("until an action has finished")
+        );
+    }
+
+    #[gpui::test]
+    fn two_actions_at_once_both_count(cx: &mut TestAppContext) {
+        let data_mod = r#"import { saveItem, getAllItems } from "core/data";
+export default {
+  queries: { count: async () => (await getAllItems())[0]?.count ?? 0 },
+  actions: {
+    async add({ amount }) {
+      const [saved = { count: 0 }] = await getAllItems();
+      await saveItem({ ...saved, count: saved.count + amount });
+    },
+  },
+};"#;
+        let (setup, cx) = open_with_data_mod(
+            data_mod,
+            r#"this.count = readFromDataMod("numbers", "count").data;"#,
+            r#"if (this.count) report(this.count);
+               else for (let i = 0; i < 20; i++) runDataModAction("numbers", "add", { amount: 1 });"#,
+            cx,
+        );
+        click_panel(50., cx);
+        assert_eq!(
+            setup.click_at_and_get_report(50., cx),
+            serde_json::json!(20)
+        );
+    }
+
+    #[gpui::test]
+    fn a_new_field_does_not_break_old_bookmarks(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open_bookmarks_example(|_| {}, &mut first);
+        click_in(LEFT, 60., 20., window);
+        let file = "setup/mods/bookmarks/main.js";
+        let code = setup.folder.read(file);
+        let code = code
+            .replace("{ title: bookmark.url, ...", r#"{ colour: "none", title: bookmark.url, ..."#)
+            .replace("saveItem({ url, title })", r#"saveItem({ url, title, colour: "red" })"#)
+            .replace("return bookmarks.map(", "const all = bookmarks.map(")
+            .replace("...bookmark }));", "...bookmark }));\n  console.log(all.map((one) => one.colour).join());\n  return all;");
+        setup.folder.write(file, &code);
+        let (setup, cx) = open_again(setup, cx);
+        click_in(LEFT, 60., 20., cx);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(text.contains("bookmarks info: none,red"), "{text}");
+    }
+
+    #[gpui::test]
+    fn data_that_was_damaged_is_told_in_the_window(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        folder.write("data/core.db", "nonsense that isn't a database at all");
+        write_mod_of_kind(
+            &folder,
+            "data",
+            "numbers",
+            r#"import { getAllItems } from "core/data";
+               getAllItems();
+               export default {};"#,
+        );
+        let (setup, cx) = open_in(folder, cx);
+        assert!(cx.debug_bounds("storage-problems").is_some());
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1);
+        assert!(text.contains("was damaged. There was no backup"), "{text}");
     }
 }

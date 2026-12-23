@@ -245,7 +245,7 @@ impl LiveReload {
                 self.mod_runtime.reload_mods(mods, self.window, cx)?;
                 Ok(self.mod_runtime.is_shown(place_id, cx))
             }
-            About::Types | About::Layout => Ok(false),
+            About::Types | About::Storage | About::Layout => Ok(false),
         }
     }
 

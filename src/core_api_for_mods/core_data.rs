@@ -6,13 +6,14 @@ use super::{Caller, with_app};
 use crate::{
     data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind, say_it_froze},
     mod_runtime::CallingMod,
+    storage::{Item, Later},
 };
 use futures::channel::oneshot;
 use gpui::{Context, WeakEntity};
 use gpui_shell::{
     HostArguments, HostError, HostModule, HostObject, HostResult, HostValue, with_current_app,
 };
-use serde_json::{Number, Value};
+use serde_json::{Map, Number, Value};
 use std::{cell::Cell, rc::Rc};
 use uuid::Uuid;
 
@@ -84,7 +85,22 @@ const TYPES_FOR_DATA_MODS: &str = r#"
     actions?: { [name: string]: (actionArguments: any) => any };
   }
 
-  /** A new GUID, for something that the data mod keeps. Don't sort by it. */
+  /**
+   * Saves one object, or several at once. Several are all saved, or none of them.
+   * Only in actions. `await` it, or you won't hear that it failed.
+   *
+   * Without an `id` it is new, and what you get back has one. With an `id` it
+   * replaces what was saved, so include the fields that stay the same.
+   */
+  export function saveItem<Item extends object>(items: Item[]): Promise<(Item & { id: string })[]>;
+  export function saveItem<Item extends object>(item: Item): Promise<Item & { id: string }>;
+  /** What was saved with this `id`, or `null` if there is nothing. */
+  export function getItem(id: string): Promise<any>;
+  /** Everything this data mod saved, in the order it was first saved. At most 10,000. */
+  export function getAllItems(): Promise<any[]>;
+  /** Deletes one item, or several at once. Only in actions. One that has gone is fine. */
+  export function deleteItem(id: string | string[]): Promise<void>;
+  /** A new GUID, for something inside an item. Don't sort by it. */
   export function newId(): string;
 "#;
 
@@ -94,14 +110,14 @@ pub(super) fn make_core_data_for_view_mods(caller: &Caller) -> HostModule {
 }
 
 /// For data mods.
-pub(super) fn make_core_data_for_data_mods() -> HostModule {
-    add_functions_for_data_mods(new_core_data()).declarations(TYPES_FOR_DATA_MODS)
+pub(super) fn make_core_data_for_data_mods(caller: &Caller) -> HostModule {
+    add_functions_for_data_mods(new_core_data(), caller).declarations(TYPES_FOR_DATA_MODS)
 }
 
 /// Editors and `check` have one file of types for all mods, so it has both.
 pub(super) fn make_core_data_for_types(caller: &Caller) -> HostModule {
     let module = add_functions_for_view_mods(new_core_data(), caller);
-    add_functions_for_data_mods(module)
+    add_functions_for_data_mods(module, caller)
         .declarations(format!("{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}"))
 }
 
@@ -129,8 +145,140 @@ fn add_functions_for_view_mods(module: HostModule, caller: &Caller) -> HostModul
         })
 }
 
-fn add_functions_for_data_mods(module: HostModule) -> HostModule {
-    module.function("newId", |_| Ok(Uuid::now_v7().to_string().into()))
+fn add_functions_for_data_mods(module: HostModule, caller: &Caller) -> HostModule {
+    module
+        .function("newId", |_| Ok(Uuid::now_v7().to_string().into()))
+        .async_function("saveItem", {
+            let caller = caller.clone();
+            move |arguments| {
+                caller.refuse_outside_actions("saveItem")?;
+                let (items, is_list) = read_one_or_several(arguments, read_item_to_save)?;
+                let saved = caller.storage.save_items(&caller.calling_mod.id, items);
+                Ok(async move {
+                    let saved = wait_for_storage(saved).await?.into_iter();
+                    let mut saved = saved.map(plain_item);
+                    Ok(match is_list {
+                        true => HostValue::Array(saved.collect()),
+                        false => saved.next().unwrap_or(HostValue::Null),
+                    })
+                })
+            }
+        })
+        .async_function("deleteItem", {
+            let caller = caller.clone();
+            move |arguments| {
+                caller.refuse_outside_actions("deleteItem")?;
+                let (ids, _) = read_one_or_several(arguments, read_item_id)?;
+                let deleted = caller.storage.delete_items(&caller.calling_mod.id, ids);
+                Ok(async move {
+                    wait_for_storage(deleted).await?;
+                    Ok(HostValue::Null)
+                })
+            }
+        })
+        .async_function("getItem", {
+            let caller = caller.clone();
+            move |arguments| {
+                let id = read_item_id(arguments.value(0)?)?;
+                let found = caller.storage.get_item(&caller.calling_mod.id, id);
+                Ok(async move {
+                    let found = wait_for_storage(found).await?;
+                    Ok(found.map_or(HostValue::Null, plain_item))
+                })
+            }
+        })
+        .async_function("getAllItems", {
+            let caller = caller.clone();
+            move |_| {
+                let items = caller.storage.get_all_items(&caller.calling_mod.id);
+                Ok(async move {
+                    let items = wait_for_storage(items).await?.into_iter();
+                    Ok(HostValue::Array(items.map(plain_item).collect()))
+                })
+            }
+        })
+}
+
+impl Caller {
+    fn refuse_outside_actions(&self, function: &str) -> Result<(), HostError> {
+        self.refuse_while_only_reading(function)?;
+        let (id, version) = (&self.calling_mod.id, self.calling_mod.version());
+        let is_in_action = with_data_mods(&self.data_mods, |data_mods, _| {
+            data_mods.is_running_action(id, version)
+        })?;
+        if is_in_action {
+            return Ok(());
+        }
+        Err(HostError::new(format!(
+            "{function}() works only until an action has finished. Call it in an action, and \
+             `await` everything that the action does"
+        )))
+    }
+}
+
+async fn wait_for_storage<Output>(later: Later<Output>) -> Result<Output, HostError> {
+    let answer = later.await;
+    let answer = answer.map_err(|_| HostError::new("the browser is closing"))?;
+    answer.map_err(HostError::new)
+}
+
+/// Reads the first argument. Also returns whether it was a list.
+fn read_one_or_several<Output>(
+    arguments: &HostArguments,
+    read: impl Fn(&HostValue) -> Result<Output, HostError>,
+) -> Result<(Vec<Output>, bool), HostError> {
+    match arguments.value(0)? {
+        HostValue::Array(several) => {
+            let several: Result<_, _> = several.iter().map(read).collect();
+            Ok((several?, true))
+        }
+        one => Ok((vec![read(one)?], false)),
+    }
+}
+
+fn read_item_to_save(item: &HostValue) -> Result<(Option<Uuid>, Map<String, Value>), HostError> {
+    let Value::Object(mut fields) = to_json(item) else {
+        return Err(HostError::new(format!(
+            "an item must be an object, such as {{ title: \"GitHub\" }}, but got {}",
+            item.describe()
+        )));
+    };
+    let id = match fields.remove("id") {
+        None => None,
+        Some(Value::String(id)) => Some(understand_item_id(&id)?),
+        // Saving it as a new one would be a copy that nobody asked for.
+        Some(other) => {
+            return Err(HostError::new(format!(
+                "the `id` of an item is {other}. Use the one that saveItem() returned, or leave \
+                 `id` out for a new item"
+            )));
+        }
+    };
+    Ok((id, fields))
+}
+
+fn read_item_id(id: &HostValue) -> Result<Uuid, HostError> {
+    let text = id.as_str().ok_or_else(|| {
+        HostError::new(format!(
+            "the `id` of an item is text, but got {}",
+            id.describe()
+        ))
+    })?;
+    understand_item_id(text)
+}
+
+fn understand_item_id(text: &str) -> Result<Uuid, HostError> {
+    Uuid::parse_str(text).map_err(|_| {
+        HostError::new(format!(
+            "the `id` of an item is the GUID that saveItem() returned, but got {text:?}"
+        ))
+    })
+}
+
+fn plain_item(item: Item) -> HostValue {
+    let mut fields = item.fields;
+    fields.insert("id".into(), item.id.to_string().into());
+    to_host_value(Value::Object(fields))
 }
 
 fn read_from_data_mod(caller: &Caller, arguments: &HostArguments) -> HostResult {

@@ -9,6 +9,7 @@ use crate::{
     data_mods::DataMods,
     mod_finder::ModKind,
     mod_runtime::{CallingMod, CoreApi},
+    storage::Storage,
     tabs::{Live, Tab, TabId, TabStore},
 };
 use anyhow::Result;
@@ -72,10 +73,11 @@ const TYPES_FOR_CORE_TABS: &str = r#"
   export function reloadTab(id: string): void;
 "#;
 
-/// The functions for mods in `window`. They all act on `browser` and `data_mods`.
+/// The functions for mods in `window`. They all act on these three.
 pub fn core_api_for_mods(
     browser: &Entity<Browser>,
     data_mods: &Entity<DataMods>,
+    storage: Storage,
     window: AnyWindowHandle,
 ) -> CoreApi {
     let make_caller = {
@@ -84,6 +86,7 @@ pub fn core_api_for_mods(
             calling_mod,
             browser: browser.clone(),
             data_mods: data_mods.clone(),
+            storage: storage.clone(),
             window,
             is_in_query: Rc::default(),
         })
@@ -98,7 +101,7 @@ pub fn core_api_for_mods(
                 match caller.calling_mod.kind {
                     ModKind::View => modules.push(make_core_data_for_view_mods(&caller)),
                     ModKind::Data => modules.extend([
-                        make_core_data_for_data_mods(),
+                        make_core_data_for_data_mods(&caller),
                         make_run_data_mod(
                             &caller.calling_mod,
                             &caller.data_mods,
@@ -197,6 +200,7 @@ struct Caller {
     calling_mod: CallingMod,
     browser: WeakEntity<Browser>,
     data_mods: WeakEntity<DataMods>,
+    storage: Storage,
     window: AnyWindowHandle,
     /// Whether one of a data mod's queries runs now. Like `render()`, it may only
     /// read.

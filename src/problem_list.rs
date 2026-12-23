@@ -16,6 +16,9 @@ pub enum About {
     /// The types that `check` and editors use. Only the report has these, because
     /// the browser works without them.
     Types,
+    /// What is saved on disk. Whoever lists a problem with it must have set a load
+    /// result first, like for everything else.
+    Storage,
     Layout,
     /// The data mod with this ID. It has no place, so only the report has these.
     DataMod(String),
@@ -248,7 +251,7 @@ impl ProblemList {
         add_part("Warnings:", warnings.collect());
         let running = entries().filter_map(|(about, entry)| {
             let name = match about {
-                About::Types => return None,
+                About::Types | About::Storage => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
                 About::Place(place) if *place == entry.name => place.clone(),
@@ -275,7 +278,7 @@ impl ProblemList {
     /// Drops everything about places that have gone.
     pub fn keep_only_places(&mut self, keep: impl Fn(&str) -> bool, cx: &mut Context<Self>) {
         self.entries.retain(|about, _| match about {
-            About::Types | About::Layout | About::DataMod(_) => true,
+            About::Types | About::Storage | About::Layout | About::DataMod(_) => true,
             About::Place(place) => keep(place),
         });
         cx.notify();

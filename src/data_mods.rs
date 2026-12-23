@@ -418,6 +418,19 @@ impl DataMods {
         self.tell_failing_queries_if_changed(data_mod, cx);
     }
 
+    /// Whether this version has an action that it hasn't answered. Only then may it
+    /// change its data. A query that did would run again because of it, forever.
+    pub fn is_running_action(&self, data_mod: &str, version: &str) -> bool {
+        self.data_mods.get(data_mod).is_some_and(|data_mod| {
+            let is_this_one = match &data_mod.state {
+                State::Running(running) => *running.id == *version,
+                State::New | State::Broken | State::Stopped => false,
+            };
+            let mut given = data_mod.given.values();
+            is_this_one && given.any(|given| given.kind == RequestKind::Action)
+        })
+    }
+
     /// Notes that a data mod read something that it doesn't own, such as tabs.
     pub fn note_that_facts_were_read(&mut self, data_mod: &str, version: &str) {
         if let Some(reader) = self.version(data_mod, version) {

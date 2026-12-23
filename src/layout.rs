@@ -643,6 +643,7 @@ impl Render for WindowLayout {
             .on_action(Self::on_shown_tab::<Reload>(cx, |browser, tab, _, _| {
                 report(browser.reload(tab))
             }))
+            .children(self.render_problems(&About::Storage, "storage-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .child(div().flex_1().min_h_0().w_full().child(entry))
             .child(drag_listeners)
