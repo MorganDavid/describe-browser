@@ -3540,7 +3540,7 @@ fn the_app_has_its_own_icon(cx: &mut TestAppContext) {
     let names_it = format!("<key>CFBundleIconFile</key>\n    <string>{name}</string>");
     assert!(details.contains(&names_it));
     let copies_it = format!("cp macos/{name} \"$app/Contents/Resources/{name}\"");
-    assert!(include_str!("../../run.sh").contains(&copies_it));
+    assert!(include_str!("../../make-app.sh").contains(&copies_it));
     assert!(include_bytes!("../../macos/change-browse.icns").starts_with(b"icns"));
 }
 
