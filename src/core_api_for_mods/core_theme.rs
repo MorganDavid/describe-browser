@@ -90,7 +90,7 @@ mod tests {
         let colors = serde_json::to_value(gpui_base::ColorTokens::light()).unwrap();
         let mut expected: Vec<_> = colors.as_object().unwrap().keys().cloned().collect();
         expected
-            .extend(["highlight", "highlight_strong", "behind_page_web_view"].map(String::from));
+            .extend(["highlight", "highlight_strong", "behind_page_web_view", "dimmed"].map(String::from));
         expected.sort();
         let types = TYPES_FOR_CORE_THEME
             .split("export interface Theme {")
