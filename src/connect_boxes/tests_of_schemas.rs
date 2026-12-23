@@ -377,6 +377,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "$schema": "../../../../reference/schemas/mod.schema.json" })),
             describe(json!({ "type": "view" })),
             describe(json!({ "enabled": true })),
+            describe(json!({ "source": "https://example.com/a-mod" })),
             describe(json!({ "enabled": false })),
         ],
         bad: vec![

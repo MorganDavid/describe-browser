@@ -687,6 +687,12 @@ const STEPS = [
     expected: "The file still says what you wrote, and the answer is in French.",
   },
   {
+    id: "an_agent_looks_for_a_site_mod_and_asks",
+    title: "Have your agent find what others made",
+    todo: "Start claude in test-config and say “hide youtube shorts”. Say no at the end.",
+    expected: "It searches first. Then it says who made what it found, which websites it can read and what it sends, and asks you. Nothing new is in configs/checklist/mods/.",
+  },
+  {
     id: "the_app_has_its_own_icon",
     title: "See the app's icon",
     todo: "Look at the browser in the Dock, and press Cmd+Tab.",
