@@ -12,13 +12,16 @@
 // with `transition()`, without running this file at each frame. A web page can't fade or move by
 // itself, so the card is empty then. Growing into the tab is in percentages, which `transition()`
 // can't do, so a timer does that, and the page grows with the card.
+//
+// The page fades in once it has loaded: a cover in the card's colour is over it until then, and
+// fades out. What is drawn after a page covers it, and it can be see-through.
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import { readFromDataMod } from "core/data";
 import { closeFloatingPanel } from "core/panel";
-import { putTabInFront, setTabLabel, showTab } from "core/tabs";
+import { getOpenTabs, putTabInFront, setTabLabel, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { getCornerRadiusOfPages } from "core/window";
 import { IconButton, TabPage } from "core/ui";
@@ -32,6 +35,9 @@ const EXPANDING_TAKES = 240;
 /** How far below its place the card is before it rises, and after it sinks, in pixels. */
 const RISE = 24;
 const SINK = 12;
+/** How long the page takes to fade in once it has loaded, and how long it may take to load first. */
+const PAGE_FADES_IN_FOR = 150;
+const PAGE_MAY_LOAD_FOR = 1500;
 /** Long enough for GPUI to draw the card once where it starts, so that it moves from there. */
 const ONE_FRAME = 32;
 /** One step of growing into the tab. The steps are counted, not timed, so a slow one doesn't skip. */
@@ -80,6 +86,7 @@ export default class GlanceCard extends View {
     playOpening: () => {
       this.stopMoving();
       this.movement = "hidden";
+      this.hasWaitedForPage = false;
       this.cx.notify();
       this.later(ONE_FRAME, () => {
         this.movement = "open";
@@ -87,6 +94,10 @@ export default class GlanceCard extends View {
           const tabId = await runAction("glance.openGlancedPage");
           // Once the card draws the page, so that its keys, such as Escape, pass through the card.
           if (tabId) this.later(ONE_FRAME, () => putTabInFront(tabId));
+          // A page that keeps loading, such as one with many ads, shows anyway.
+          this.later(PAGE_MAY_LOAD_FOR, () => {
+            this.hasWaitedForPage = true;
+          });
         });
       });
     },
@@ -125,6 +136,8 @@ export default class GlanceCard extends View {
     /** @type {"hidden" | "open" | "closing" | "expanding"} */
     this.movement = "open";
     this.grown = 0;
+    /** Whether the page shows although it is still loading. */
+    this.hasWaitedForPage = false;
     /** While it grows into the tab, which the data mod has let go of then. */
     this.expandingTabId = null;
     /** @type {import("gpui-kit").Task[]} */
@@ -170,6 +183,8 @@ export default class GlanceCard extends View {
     const look = lookAt(this.movement, easeOut(this.grown));
     /** @type {import("gpui-shell").TransitionPolicy} */
     const motion = { duration: this.movement === "closing" ? CLOSING_TAKES : OPENING_TAKES, easing: "ease-out" };
+    const tab = getOpenTabs().find(({ id }) => id === tabId);
+    const isPageReady = tab?.live === "ready" || this.hasWaitedForPage || this.movement === "expanding";
     const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${DIMMING}`);
     const close = () => {
       if (this.isSteady()) runAction("glance.closeGlance");
@@ -188,9 +203,13 @@ export default class GlanceCard extends View {
       .child(div().id("glance-place").relative().w(`${look.widthPercent}%`).h_full()
         .top(look.below).transition("top", motion)
         .opacity(this.movement === "expanding" ? 1 : look.shown).transition("opacity", motion)
-        .child(div().id("glance-card").size_full().overflow_hidden().bg(theme.background).shadow_lg()
+        .child(div().id("glance-card").relative().size_full().overflow_hidden().bg(theme.background).shadow_lg()
           .on_mouse_down("left", keepPress)
-          .when(look.showsPage && tabId !== null, (card) => card.child(TabPage.new(tabId).size_full())))
+          .when(look.showsPage && tabId !== null, (card) => card
+            .child(TabPage.new(tabId).size_full())
+            // After the page, so that it covers it, until the page has loaded.
+            .child(div().id("glance-page-cover").absolute().top(0).left(0).size_full().bg(theme.background)
+              .opacity(isPageReady ? 0 : 1).transition("opacity", { duration: PAGE_FADES_IN_FOR, easing: "ease-out" }))))
         // Beside the card, on a solid background, or the page behind shows through the icons.
         .when(this.movement !== "expanding", (place) => place
           .child(v_flex().absolute().top(0).right(-48).gap(4).p(4).rounded(10)
