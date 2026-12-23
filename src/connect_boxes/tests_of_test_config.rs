@@ -1631,7 +1631,10 @@ fn read_keys(file: &str) -> BTreeSet<String> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     let shortcuts: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
     let keys = shortcuts.as_object().unwrap().keys();
-    keys.filter(|key| *key != "$schema").cloned().collect()
+    let not_keys = ["$schema", "shortcutsThatAlsoWorkInsideTerminals"];
+    keys.filter(|key| !not_keys.contains(&key.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Presses a key of the list, and looks whether it does what the list says.

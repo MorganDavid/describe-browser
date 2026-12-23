@@ -12,11 +12,25 @@
     "cmd-x": false,
     "cmd-c": false,
     "cmd-v": false,
-    "cmd-a": false
+    "cmd-a": false,
+    "shortcutsThatAlsoWorkInsideTerminals": {
+      "description": "Not a key. While you type in a terminal (`terminalId` in layout.json), a key with `cmd` runs its shortcut, and the shell gets every other key, such as Ctrl+R and Ctrl+C, unless it is in this list. The shipped file lists Ctrl+Tab and Ctrl+Shift+Tab. Your list replaces the shipped one; `[]` gives the shell every key without `cmd`.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "anyOf": [
+          { "pattern": "^((ctrl|alt|shift)-)*ctrl-((ctrl|alt|shift)-)*([a-z]|tab|enter|space|escape|backspace|delete|insert|up|down|left|right|home|end|pageup|pagedown|f([1-9]|[12][0-9]|3[0-5]))$" },
+          { "pattern": "^((ctrl|alt)-)*ctrl-((ctrl|alt)-)*[^a-zA-Z\\s]$" },
+          { "pattern": "^((alt|shift)-)*f([1-9]|[12][0-9]|3[0-5])$" }
+        ]
+      },
+      "uniqueItems": true
+    }
   },
   "propertyNames": {
     "anyOf": [
       { "const": "$schema" },
+      { "const": "shortcutsThatAlsoWorkInsideTerminals" },
       {
         "description": "A letter or a named key.",
         "pattern": "^((cmd|ctrl|alt|shift)-)*(cmd|ctrl)-((cmd|ctrl|alt|shift)-)*([a-z]|tab|enter|space|escape|backspace|delete|insert|up|down|left|right|home|end|pageup|pagedown|f([1-9]|[12][0-9]|3[0-5]))$"
@@ -35,7 +49,7 @@
   "additionalProperties": {
     "anyOf": [
       {
-        "description": "`<mod>.<action>`, for any view or data mod that runs. Its actions are in the `actions` of its `main.js`. If no mod has the action, write one. Never use `cx.bind_keys` in a mod. View mods also have `showPanel`, `hidePanel` and `showOrHidePanel` if they are in a `row` or `column`, and `openFloatingPanel` if they are in `floating` in `layout.json`. The browser has `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom`, `browser.openNativePasswordManager`, which opens the passwords of macOS on a login field, and `browser.clearCookies` and `browser.clearSiteData`, which clear cookies, or everything that websites keep, for every website without asking, and `browser.makeDefaultBrowser`, which asks macOS to make Describe the default browser.",
+        "description": "`<mod>.<action>`, for any view or data mod that runs. Its actions are in the `actions` of its `main.js`. If no mod has the action, write one. Never use `cx.bind_keys` in a mod. View mods also have `showPanel`, `hidePanel` and `showOrHidePanel` if they are in a `row` or `column`, and `openFloatingPanel` if they are in `floating` in `layout.json`. The browser has `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom`, `browser.openNativePasswordManager`, which opens the passwords of macOS on a login field, and `browser.clearCookies` and `browser.clearSiteData`, which clear cookies, or everything that websites keep, for every website without asking, and `browser.makeDefaultBrowser`, which asks macOS to make Describe the default browser. A terminal in a `row` or `column` has `terminal.giveKeyboard`, which shows it if it is hidden, and `terminal.showPanel`, `terminal.hidePanel` and `terminal.showOrHidePanel`, each with `{ \"terminalId\": \"main\" }` as `arguments`.",
         "type": "string",
         "pattern": "^.+\\.[^.]+$"
       },

@@ -236,3 +236,78 @@ fn no_mod_can_be_called_terminal(cx: &mut TestAppContext) {
     let (text, _) = setup.ask_for_problems(cx);
     assert!(text.contains("no mod can be called \"terminal\""), "{text}");
 }
+
+#[gpui::test]
+fn in_a_terminal_keys_with_cmd_run_their_shortcut_and_the_shell_gets_the_others(
+    cx: &mut TestAppContext,
+) {
+    let shortcuts = r#"{
+      "cmd-j": { "action": "terminal.giveKeyboard", "arguments": { "terminalId": "main" } },
+      "cmd-n": "tab-opener.openNewTab",
+      "ctrl-r": "browser.zoomIn",
+      "cmd-f": null
+    }"#;
+    let (setup, cx) = open_with_layout_and_shortcuts(TERMINAL_AT_THE_RIGHT, shortcuts, cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    press_keys("cmd-n cmd-n", cx);
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 3);
+    let shell = setup.terminals.newest();
+    // Ctrl+R zooms, outside a terminal.
+    let zooms = |cx: &mut VisualTestContext| {
+        let shown = setup.find_shown_tab(cx).unwrap();
+        let calls = setup.web.calls(shown);
+        calls.iter().filter(|call| call.starts_with("zoom")).count()
+    };
+
+    // Outside the terminal, Ctrl+R zooms.
+    let before = zooms(cx);
+    press_keys("ctrl-r", cx);
+    let zoomed = zooms(cx);
+    assert!(zoomed > before);
+
+    press_keys("cmd-j", cx);
+    assert!(has_keyboard(&shell, cx));
+    cx.update(|_, cx| shell.state.update(cx, |state, _| state.keys.clear()));
+    press_keys("ctrl-r", cx);
+    assert_eq!(zooms(cx), zoomed, "the shell searches instead");
+    let keys = cx.update(|_, cx| shell.read(cx).keys.clone());
+    assert_eq!(keys, ["ctrl-r with no text"]);
+
+    // Listed in the shipped file.
+    let shown = setup.find_shown_tab(cx);
+    press_keys("ctrl-tab", cx);
+    assert_ne!(setup.find_shown_tab(cx), shown);
+    // As anywhere, the page that is shown now gets the keyboard.
+    assert!(!has_keyboard(&shell, cx));
+    press_keys("cmd-j", cx);
+
+    press_keys("cmd-w", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // Closing a tab gives the keyboard to the next one.
+    press_keys("cmd-j", cx);
+    cx.simulate_input("ls");
+    // Shortcuts that ran typed nothing. GPUI's typing in tests also sends keys without a name.
+    let keys = cx.update(|_, cx| shell.read(cx).keys.clone());
+    let keys: Vec<_> = keys.iter().filter(|key| !key.starts_with(' ')).collect();
+    assert_eq!(keys, ["ctrl-r with no text", "l \"l\"", "s \"s\""]);
+
+    // Your list replaces the shipped one.
+    let shortcuts = shortcuts.replace(
+        "\"cmd-f\": null",
+        "\"cmd-f\": null, \"shortcutsThatAlsoWorkInsideTerminals\": [\"ctrl-r\"]",
+    );
+    setup
+        .folder
+        .write("setup/configs/test/shortcuts.json", &shortcuts);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(has_keyboard(&shell, cx));
+    let shown = setup.find_shown_tab(cx);
+    press_keys("ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), shown);
+    let keys = cx.update(|_, cx| shell.read(cx).keys.clone());
+    assert_eq!(keys.last().unwrap(), "ctrl-tab with no text");
+    let before = zooms(cx);
+    press_keys("ctrl-r", cx);
+    assert!(zooms(cx) > before, "listed, so it zooms");
+}

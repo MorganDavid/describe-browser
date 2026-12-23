@@ -240,6 +240,11 @@ fn the_schema_of_shortcuts_agrees_with_the_browser(cx: &mut TestAppContext) {
                     json!("../../reference/schemas/shortcuts.schema.json"),
                 ),
                 with("cmd-r", json!(null)),
+                with(
+                    "shortcutsThatAlsoWorkInsideTerminals",
+                    json!(["ctrl-tab", "ctrl-shift-tab", "ctrl-alt-[", "f5"]),
+                ),
+                with("shortcutsThatAlsoWorkInsideTerminals", json!([])),
                 with("cmd-b", json!({ "action": "browser.zoomIn" })),
                 with(
                     "cmd-b",
@@ -252,6 +257,14 @@ fn the_schema_of_shortcuts_agrees_with_the_browser(cx: &mut TestAppContext) {
             .into_iter()
             .chain([
                 with("cmd-b", json!(5)),
+                with("shortcutsThatAlsoWorkInsideTerminals", json!("ctrl-tab")),
+                with("shortcutsThatAlsoWorkInsideTerminals", json!(["cmd-w"])),
+                with("shortcutsThatAlsoWorkInsideTerminals", json!(["tab"])),
+                with(
+                    "shortcutsThatAlsoWorkInsideTerminals",
+                    json!(["mouse-back"]),
+                ),
+                with("shortcutsThatAlsoWorkInsideTerminals", json!([5])),
                 with("cmd-b", json!("zoomIn")),
                 with("cmd-b", json!({ "arguments": {} })),
                 with(
