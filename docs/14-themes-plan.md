@@ -10,8 +10,8 @@ It covers those three things, a [redesign of `vertical-tabs`](#the-redesign-of-v
 |---|---|---|
 | 1. [One theme, buttons and icons](#step-1-one-theme-buttons-and-icons-m) | M | Not started |
 | 2. [The other components, and new vertical tabs](#step-2-the-other-components-and-new-vertical-tabs-l) | L | Not started |
-| 3. [Presets and your own themes](#step-3-presets-and-your-own-themes-m) | M | Not started |
-| Later: [theme picker, more components](#later) | | Not planned in detail |
+| 3. [Your own themes](#step-3-your-own-themes-m) | M | Not started |
+| Later: [more components](#later) | | Not planned in detail |
 
 ## The idea
 
@@ -135,7 +135,9 @@ In `settings.json`, in your setup folder:
 { "theme": { "light": "default-light", "dark": "default-dark" } }
 ```
 
-A pair follows macOS. One name, such as `"theme": "ink"`, is used always. Without the setting, it is the pair above.
+It follows macOS. Without the setting, it is the pair above. To look the same always, give the same name twice.
+
+**Themes are only files.** There is no way to choose or change one in the window.
 
 ### Switching between light and dark
 
@@ -148,19 +150,19 @@ A mod can do it, with two functions in `core/theme`:
   export function setAppearance(appearance: "light" | "dark" | "system"): void;
 ```
 
-It chooses between the two themes of the pair. With one theme that is always used, it changes nothing and says so in the log. The browser remembers the choice itself, so a mod never edits your `settings.json`.
+It chooses between the two themes of the pair. The browser remembers the choice itself, so a mod never edits your `settings.json`.
 
-### Changing a preset
+### Changing a standard theme
 
 It works like changing a shipped mod: copy `default-dark.json` into your own `themes/` and edit it. Yours is used instead. So there is one way to change a theme, and no separate list of changed colours in the settings.
 
-### Presets
+### The two standard themes
 
 `default-light` is light, and has the colours of the design: `background` `#ffffff`, `surface` `#ece9e4`, `foreground` `#1f1d1a`, `muted_foreground` `#5e5a54` and `primary` `#2f5bea`.
 
 `default-dark` is our dark version of it. The design has none yet, so pictures must show whether it fits. It starts from the colours in [the example above](#a-theme-file).
 
-`ink` and `moss` are dark too, with the main colours of Herdr's.
+No others ship with the app. More can be added later as files in `themes/`.
 
 ## Which colour for what
 
@@ -184,7 +186,7 @@ These are the 18 names gpui-base already has. Agents know most of them from shad
 | A button that deletes | `destructive`, with `destructive_foreground` text |
 | Selected text | `selection`. gpui-base uses it by itself |
 
-`surface_foreground`, `secondary_foreground` and `accent_foreground` are for text on those three. Presets make them the same as `foreground`.
+`surface_foreground`, `secondary_foreground` and `accent_foreground` are for text on those three. The standard themes make them the same as `foreground`.
 
 **The table is for us.** Agents get the same words as comments in the [types](#coretheme), and the guide for mods says only this:
 
@@ -202,7 +204,7 @@ Each is a mix, starting from `surface`, so that it can be seen on a panel. That 
 
 | Colour | From |
 |---|---|
-| `surface` | `background`, 30% towards black in dark themes, 4.5% towards `foreground` in light ones |
+| `surface` | `background`, 50% towards black in dark themes, 4.5% towards `foreground` in light ones |
 | `accent` | `surface`, 55% towards `background`, as in the design |
 | `muted`, `secondary` | `surface`, 4% and 14% towards `foreground` |
 | `border`, `input` | The same, 18% and 28% |
@@ -445,16 +447,15 @@ Only if it is easy: 8 between panels instead of the line of 1, and 8 around the 
 
 **Then the real test:** give an agent with only the guide and the types three requests, such as "add a panel with my recent downloads". Anything ugly is a fault in our components, the comments or the guide.
 
-### Step 3: presets and your own themes (M)
+### Step 3: your own themes (M)
 
-- `ink` and `moss`, `settings.json`, your `themes/`, extra colours, live reload, following macOS, and remembering `setAppearance`.
-- A test that text in every preset has a contrast of at least 4.5.
+- `settings.json`, your `themes/`, extra colours, live reload, following macOS, and remembering `setAppearance`.
+- A test that text in both standard themes has a contrast of at least 4.5.
 
 **Done when** saving a theme changes the open window, with half-typed text still there. Look at the panels the agent made in step 2 in `default-light` and `default-dark`.
 
 ### Later
 
-- **A theme picker**, as a normal view mod. `core/theme` would list themes and choose one. Until then, an agent edits `settings.json`.
 - **More components**, when mods need them.
 - **Icons of websites**, in `vertical-tabs` and for every mod.
 
@@ -482,7 +483,7 @@ We also worked out four presets with a script, with Herdr's colours, before the 
 | Is a colour outside the theme an error in `check`? | **Decided on 13 December 2026: no.** The guide says to always use the theme |
 | Are the names fixed? | **18 fixed names, and extra ones kept apart**, each with a fallback in the mod |
 | Do we keep gpui-base's names, though `accent` is easy to misread? | **Yes.** Our own names would mean two lists, because gpui-base's parts use theirs |
-| Is the font only in the theme, so that using your own font with a preset means copying the preset? | **Decided on 13 December 2026: yes** |
+| Is the font only in the theme, so that using your own font with a standard theme means copying that theme? | **Decided on 13 December 2026: yes** |
 | How do mods name a colour? | **Decided on 13 December 2026:** `theme.primary`, after `const theme = getTheme()` |
 | Does a change of theme need a restart? | **Decided on 13 December 2026: not if we can help it.** A restart is acceptable if something can't work without it |
 | Does `check` warn when a mod keeps the result of `getTheme()`? | **Decided on 13 December 2026: no.** The guide says it |
@@ -492,5 +493,6 @@ We also worked out four presets with a script, with Herdr's colours, before the 
 | What are the two standard themes called? | **Decided on 13 December 2026:** `default-light` and `default-dark` |
 | Can a mod switch between light and dark? | **Yes**, with `setAppearance`. `test-config/` gets a button for it in step 1 |
 | Does the guide list common mistakes? | **Decided on 13 December 2026: not yet.** We don't know them |
+| Do other themes ship with the app? | **Decided on 13 December 2026: no.** Only the two standard ones, and nothing in the window to choose one |
 | Which mods are redesigned? | **Decided on 13 December 2026: only `vertical-tabs`** |
 | What stands in for the icons of websites? | **A tile with the first letter** |

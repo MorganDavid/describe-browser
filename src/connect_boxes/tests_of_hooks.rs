@@ -609,23 +609,13 @@ fn the_address_bar_has_buttons(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-fn right_click_at(x: f32, y: f32, cx: &mut VisualTestContext) {
-    let at = gpui::point(gpui::px(x), gpui::px(y));
-    let (none, right) = (gpui::Modifiers::default(), gpui::MouseButton::Right);
-    cx.simulate_mouse_down(at, right, none);
-    cx.simulate_mouse_up(at, right, none);
-    cx.run_until_parked();
-}
-
 #[gpui::test]
 fn the_shipped_tabs_have_a_menu(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_data_mods(&[], cx);
     let tab = setup.web.open_tabs()[0];
-    let first_row = 20.;
-    // The choices, from the top, are below the row.
+    let first_row = middle_of_row(0);
     let choose = |number: usize, cx: &mut VisualTestContext| {
-        right_click_at(60., first_row, cx);
-        click_panel(50. + 22. * number as f32, cx);
+        choose_in_menu(number, 60., first_row + 18., cx);
     };
     choose(0, cx);
     assert_eq!(setup.web.calls(tab)[1..], ["reload"]);
@@ -633,12 +623,13 @@ fn the_shipped_tabs_have_a_menu(cx: &mut TestAppContext) {
     assert_eq!(setup.web.open_tabs().len(), 2);
     // Escape and a click outside close it.
     for outside in [None, Some(500.)] {
-        right_click_at(60., first_row, cx);
+        right_click(gpui::point(gpui::px(60.), gpui::px(first_row)), cx);
         match outside {
             None => cx.simulate_keystrokes("escape"),
             Some(y) => click_panel(y, cx),
         }
-        click_panel(50. + 22. * 3., cx);
+        // Where "Close" was.
+        click_panel(first_row + 41. + 36. * 3., cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
     }
     choose(4, cx);

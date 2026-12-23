@@ -6,6 +6,8 @@
 mod buttons;
 mod describe_to_mods;
 mod icons;
+mod inputs;
+mod list_row;
 
 pub use icons::Icons;
 
@@ -42,7 +44,43 @@ pub fn make_components_for_mods() -> FrozenComponentRegistry {
                 .with_initializer(gpui_component::init);
         components.register(buttons::describe_button())?;
         components.register(buttons::describe_icon_button())?;
+        components.register(list_row::describe_list_row())?;
+        components.register_state(inputs::describe_state_of_text_field())?;
+        components.register(inputs::describe_text_field())?;
+        components.register(inputs::describe_switch())?;
         components.freeze()
     };
     describe().expect("a test makes every component")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::Path};
+
+    /// Agents copy from them. Theirs may have colours and signs of their own.
+    #[test]
+    fn our_views_take_their_colours_and_icons_from_here() {
+        let mut views = 0;
+        for mods in ["mods", "examples/bookmarks-test/mods", "test-config/mods"] {
+            let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
+            for folder in fs::read_dir(mods).unwrap() {
+                let read = |file| fs::read_to_string(folder.as_ref().unwrap().path().join(file));
+                if !read("mod.json").is_ok_and(|text| text.contains("\"view\"")) {
+                    continue;
+                }
+                views += 1;
+                let code = read("main.js").unwrap();
+                for text in code
+                    .lines()
+                    .flat_map(|line| line.split('"').skip(1).step_by(2))
+                {
+                    let is_color = text.starts_with('#');
+                    let is_sign = matches!(text, "+" | "<" | ">")
+                        || !text.is_ascii() && !text.contains(char::is_alphanumeric);
+                    assert!(!is_color && !is_sign, "{text:?} in {:?}", folder.unwrap());
+                }
+            }
+        }
+        assert!(views >= 6, "{views}");
+    }
 }

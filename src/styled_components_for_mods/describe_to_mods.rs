@@ -1,7 +1,7 @@
 //! Short ways to describe a component to gpui-shell: what makes one, and its methods.
 //! The descriptions end up in the types, where agents read them.
 
-use gpui::{AnyElement, App, Window};
+use gpui::{AnyElement, App, IntoElement, Refineable as _, Styled, Window};
 use gpui_shell::{
     ArgumentDescriptor, ArgumentSchema, ComponentArgument, ComponentDescriptor,
     ComponentMaterializer, ComponentPayload, ConstructorDescriptor, MaterializeRequest,
@@ -56,6 +56,25 @@ pub fn component<Made: Any + Send + Sync>(
         .with_documentation(description)
 }
 
+/// `name.new(state)`, for a component whose state the mod keeps.
+pub fn component_of_state(
+    name: &'static str,
+    description: &'static str,
+    state: &'static str,
+    methods: Vec<MethodDescriptor>,
+    draw: fn(MaterializeRequest<'_>) -> anyhow::Result<AnyElement>,
+) -> ComponentDescriptor {
+    let expected = vec![ArgumentDescriptor::new(
+        "state",
+        ArgumentSchema::Entity(state),
+    )];
+    let make = |given: &[ComponentArgument]| Ok(ComponentPayload::new(given[0].clone()));
+    ComponentDescriptor::new(name, Arc::new(DrawWith(draw)))
+        .with_constructors(vec![ConstructorDescriptor::new(name, expected, make)])
+        .with_methods(methods)
+        .with_documentation(description)
+}
+
 /// A method without arguments, such as `.primary()`.
 pub fn method<Change: Any + Clone + Send + Sync>(
     name: &'static str,
@@ -97,16 +116,49 @@ pub fn method_with_switch<Change: Any + Send + Sync>(
     .with_documentation(description)
 }
 
+pub fn method_with_element<Change: Any + Send + Sync>(
+    name: &'static str,
+    description: &'static str,
+    change: fn(ComponentArgument) -> Change,
+) -> MethodDescriptor {
+    let expected = vec![ArgumentDescriptor::new("element", ArgumentSchema::Element)];
+    MethodDescriptor::new(name, expected, move |given| match given {
+        [element @ ComponentArgument::Element(_)] => {
+            Ok(ComponentPayload::new(change(element.clone())))
+        }
+        _ => Err(format!("{name}() needs an element")),
+    })
+    .with_documentation(description)
+}
+
+/// `types` describes the function, such as `(isOn: boolean, cx: Context) => void`.
+pub fn method_with_listener<Change: Any + Send + Sync>(
+    name: &'static str,
+    description: &'static str,
+    types: &'static str,
+    change: fn(ComponentArgument) -> Change,
+) -> MethodDescriptor {
+    let listener = ArgumentSchema::Callback(types);
+    let expected = vec![ArgumentDescriptor::new("listener", listener)];
+    MethodDescriptor::new(name, expected, move |given| match given {
+        [listener @ ComponentArgument::Callback(_)] => {
+            Ok(ComponentPayload::new(change(listener.clone())))
+        }
+        _ => Err(format!("{name}() needs a function")),
+    })
+    .with_documentation(description)
+}
+
 /// gpui-shell handles the next ones itself, and only asks that they are listed.
 struct HandledByShell;
 
-pub fn on_click_method() -> MethodDescriptor {
+pub fn on_click_method(description: &'static str) -> MethodDescriptor {
     let listener = ArgumentSchema::Callback("(event: ClickEvent, cx: Context) => void");
     let expected = vec![ArgumentDescriptor::new("listener", listener)];
     MethodDescriptor::new("on_click", expected, |_| {
         Ok(ComponentPayload::new(HandledByShell))
     })
-    .with_documentation("Called when it is clicked, or pressed with Enter or Space.")
+    .with_documentation(description)
 }
 
 pub fn disabled_method() -> MethodDescriptor {
@@ -115,6 +167,10 @@ pub fn disabled_method() -> MethodDescriptor {
         "Faded, and can't be clicked. Default: `false`.",
         |_| HandledByShell,
     )
+}
+
+pub fn selected_method(description: &'static str) -> MethodDescriptor {
+    method_with_switch("selected", description, |_| HandledByShell)
 }
 
 /// What was given to `new()`.
@@ -138,4 +194,17 @@ pub fn read_on_click(request: &MaterializeRequest<'_>) -> Option<OnClick> {
     Some(Box::new(move |event, window, cx| {
         callback.invoke(event, window, cx);
     }))
+}
+
+/// Applies the mod's own style. For components that nothing can be put in.
+pub fn finish_without_children(
+    request: &mut MaterializeRequest<'_>,
+    mut drawn: impl Styled + IntoElement,
+) -> anyhow::Result<AnyElement> {
+    anyhow::ensure!(
+        request.children_len() == 0,
+        "nothing can be put in this component"
+    );
+    drawn.style().refine(&request.take_style());
+    Ok(drawn.into_any_element())
 }

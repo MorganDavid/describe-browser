@@ -97,6 +97,48 @@ const STEPS = [
     todo: "Press “Switch to dark”, at the top right. Then press it again.",
     expected: "The whole window turns dark, and then light again. Only the page stays as it is.",
   },
+  {
+    id: "hide_the_steps_that_work",
+    title: "Hide the steps that work",
+    todo: "Turn on “Hide what works”, above.",
+    expected: "The first step is gone, until you turn it off.",
+  },
+  {
+    id: "open_a_tab_from_the_list",
+    title: "Open a tab from the list",
+    todo: "Press “New tab”, above the tabs on the left.",
+    expected: "A new tab opens, at the end of the list.",
+  },
+  {
+    id: "close_a_tab_in_the_list",
+    title: "Close a tab in the list",
+    todo: "Put the mouse on a tab that isn't on screen, and press its ×.",
+    expected: "That tab closes, and the one on screen stays.",
+  },
+  {
+    id: "pin_tabs_as_tiles",
+    title: "Pin tabs",
+    todo: "Right-click a tab and choose “Pin”, twice. Then drag the first tile behind the second.",
+    expected: "Pinned tabs are tiles at the top. A line shows where the tile will go.",
+  },
+  {
+    id: "put_a_tab_in_a_folder",
+    title: "Put a tab in a folder",
+    todo: "Press the folder at the bottom left. Click its name, change it and press Enter. Drag a tab onto it, and click it.",
+    expected: "The tab moves in below the folder, and is hidden when you click it.",
+  },
+  {
+    id: "a_loading_tab_has_a_turning_circle",
+    title: "See that a tab is loading",
+    todo: "Open a slow website, and look at its tab.",
+    expected: "A circle turns at the end of its row until the page is there.",
+  },
+  {
+    id: "reopen_a_closed_tab",
+    title: "Reopen a closed tab",
+    todo: "Close a tab. Then press the arrow at the bottom of the list.",
+    expected: "The tab comes back.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */

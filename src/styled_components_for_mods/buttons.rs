@@ -7,10 +7,11 @@ use super::{
     },
     icons::find_icon,
 };
-use gpui::{AnyElement, SharedString, Styled as _, px};
+use gpui::{AnyElement, InteractiveElement as _, SharedString, Styled as _, px};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size,
     button::{self, ButtonCustomVariant, ButtonVariants as _},
+    tooltip::Tooltip,
 };
 use gpui_shell::{ComponentDescriptor, MaterializeRequest, anyhow};
 
@@ -24,6 +25,7 @@ const SMALL_ICON_BUTTON: (f32, f32) = (28., 14.);
 /// How much of a button gpui-component fills with its icon.
 const SHARE_OF_ICON: f32 = 0.75;
 
+const CALLED_WHEN_CLICKED: &str = "Called when it is clicked, or pressed with Enter or Space.";
 const WHAT_VOICE_OVER_SAYS: &str = "What VoiceOver says. Give one to every button without text.";
 
 #[derive(Clone)]
@@ -75,7 +77,7 @@ pub(super) fn describe_button() -> ComponentDescriptor {
                 Ok(ButtonChange::AccessibilityLabel(text))
             }),
             disabled_method(),
-            on_click_method(),
+            on_click_method(CALLED_WHEN_CLICKED),
         ],
         draw_button,
     )
@@ -113,6 +115,7 @@ struct MadeIconButton {
 #[derive(Clone)]
 enum IconButtonChange {
     Small,
+    Tooltip(String),
     AccessibilityLabel(String),
 }
 
@@ -134,11 +137,17 @@ pub(super) fn describe_icon_button() -> ComponentDescriptor {
                 "28 high instead of 36, so that it fits in a `ListRow`.",
                 IconButtonChange::Small,
             ),
+            method_with_text(
+                "tooltip",
+                "What it does, in a few words. Shown when the mouse rests on it, and VoiceOver \
+                 says it.",
+                |text| Ok(IconButtonChange::Tooltip(text)),
+            ),
             method_with_text("accessibility_label", WHAT_VOICE_OVER_SAYS, |text| {
                 Ok(IconButtonChange::AccessibilityLabel(text))
             }),
             disabled_method(),
-            on_click_method(),
+            on_click_method(CALLED_WHEN_CLICKED),
         ],
         draw_icon_button,
     )
@@ -157,6 +166,7 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
             .active(under_the_mouse(0.14)))
     })?;
     let mut sizes = ICON_BUTTON;
+    let (mut tooltip, mut label) = (None, None);
     let mut drawn = button::Button::new(id)
         .custom(look)
         .icon(Icon::empty().path(icon))
@@ -165,8 +175,18 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
     for change in read_changes(&request) {
         match change {
             IconButtonChange::Small => sizes = SMALL_ICON_BUTTON,
-            IconButtonChange::AccessibilityLabel(text) => drawn = drawn.accessibility_label(text),
+            IconButtonChange::Tooltip(text) => tooltip = Some(text),
+            IconButtonChange::AccessibilityLabel(text) => label = Some(text),
         }
+    }
+    if let Some(text) = label.or_else(|| tooltip.clone()) {
+        drawn = drawn.accessibility_label(text);
+    }
+    if let Some(text) = tooltip {
+        // Not with gpui-component's own way, which needs its `Root` around the window.
+        drawn
+            .interactivity()
+            .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
     }
     let (side, icon_side) = sizes;
     drawn = drawn

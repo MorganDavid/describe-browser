@@ -1,0 +1,201 @@
+//! `TextField`, with the `TextFieldState` that keeps its text, and `Switch`.
+
+use super::describe_to_mods::{
+    component, component_of_state, disabled_method, finish_without_children, method_with_listener,
+    method_with_switch, method_with_text, read_changes, read_made,
+};
+use gpui::{AnyElement, AppContext as _, Entity, ParentElement as _, Styled, div, px};
+use gpui_component::{
+    Disableable as _,
+    input::{self, InputMode, InputState},
+    switch,
+};
+use gpui_shell::{
+    ArgumentDescriptor, ArgumentSchema, ComponentArgument, ComponentCallbackArgument,
+    ComponentDataValue, ComponentDescriptor, MaterializeRequest, StateDescriptor,
+    StateMethodDescriptor, anyhow,
+};
+
+const TEXT_FIELD_HEIGHT: f32 = 32.;
+const TEXT_FIELD_PADDING: f32 = 10.;
+const TEXT_FIELD_CORNERS: f32 = 8.;
+
+const STATE_OF_TEXT_FIELD: &str = "TextFieldState";
+
+pub(super) fn describe_state_of_text_field() -> StateDescriptor {
+    let optional_text = |name| {
+        ArgumentDescriptor::new(
+            name,
+            ArgumentSchema::Optional(Box::new(ArgumentSchema::String)),
+        )
+    };
+    let arguments = vec![optional_text("placeholder"), optional_text("text")];
+    StateDescriptor::new(
+        STATE_OF_TEXT_FIELD,
+        STATE_OF_TEXT_FIELD,
+        arguments,
+        |given, window, cx| {
+            let text = |index: usize| match given.get(index) {
+                Some(ComponentArgument::Optional(Some(text))) => match text.as_ref() {
+                    ComponentArgument::String(text) => text.clone(),
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            };
+            let (placeholder, text) = (text(0), text(1));
+            Ok(Box::new(cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(placeholder)
+                    .default_value(text)
+            })))
+        },
+    )
+    .with_methods(vec![
+        describe_state_method("value", "(): string", |state, _, _, cx| {
+            let text = state.read(cx).value().to_string();
+            Ok(ComponentDataValue::String(text))
+        }),
+        // Views fill in text while they draw, such as the address of another tab.
+        describe_state_method(
+            "set_value",
+            "(text: string): void",
+            |state, given, window, cx| {
+                let [ComponentDataValue::String(text)] = given else {
+                    anyhow::bail!("set_value() needs text");
+                };
+                state.update(cx, |state, cx| state.set_value(text.clone(), window, cx));
+                Ok(ComponentDataValue::Null)
+            },
+        ),
+        describe_state_method("select_all", "(): void", |state, _, _, cx| {
+            state.update(cx, |state, cx| {
+                // In UTF-8, unlike in JavaScript.
+                let end = state.value().len();
+                state.set_selected_range(0..end, cx);
+            });
+            Ok(ComponentDataValue::Null)
+        }),
+    ])
+    .with_input_events::<InputMode>()
+    .with_documentation(
+        "The text in a `TextField`. Make it in `init()` and keep it on `this`: \
+         `this.name = TextFieldState.new(\"Name\")`, with the text to show while it is empty. \
+         `value()` reads the text. `set_value()` changes it, sends no event, and also works in \
+         `render()`. `select_all()` selects everything.",
+    )
+}
+
+type StateCall = fn(
+    &Entity<InputState>,
+    &[ComponentDataValue],
+    &mut gpui::Window,
+    &mut gpui::App,
+) -> anyhow::Result<ComponentDataValue>;
+
+fn describe_state_method(
+    name: &'static str,
+    types: &'static str,
+    call: StateCall,
+) -> StateMethodDescriptor {
+    // gpui-shell lets only these run in `render()`. Filling in text there is fine,
+    // because it doesn't draw the mod again.
+    let works_in_render = matches!(name, "value" | "set_value");
+    StateMethodDescriptor::new::<Entity<InputState>>(name, types, call)
+        .with_readonly(works_in_render)
+}
+
+pub(super) fn describe_text_field() -> ComponentDescriptor {
+    component_of_state(
+        "TextField",
+        "A field for one line of text: `TextField.new(this.name)`, with a `TextFieldState` that \
+         `init()` made.",
+        STATE_OF_TEXT_FIELD,
+        vec![
+            method_with_text(
+                "accessibility_label",
+                "What VoiceOver says. Give one if nothing beside the field does.",
+                |text| Ok(TextFieldChange::AccessibilityLabel(text)),
+            ),
+            disabled_method(),
+        ],
+        draw_text_field,
+    )
+}
+
+#[derive(Clone)]
+enum TextFieldChange {
+    AccessibilityLabel(String),
+}
+
+fn draw_text_field(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
+    let state: ComponentArgument = read_made(&request)?;
+    let state = request.with_state::<Entity<InputState>, _>(&state, Clone::clone)?;
+    let mut drawn = input::Input::new(&state).disabled(request.disabled());
+    for TextFieldChange::AccessibilityLabel(text) in read_changes(&request) {
+        drawn = drawn.aria_label(text);
+    }
+    let drawn = Styled::h(drawn, px(TEXT_FIELD_HEIGHT))
+        .px(px(TEXT_FIELD_PADDING))
+        .rounded(px(TEXT_FIELD_CORNERS));
+    finish_without_children(&mut request, drawn)
+}
+
+#[derive(Clone)]
+struct MadeSwitch {
+    id: String,
+}
+
+#[derive(Clone)]
+enum SwitchChange {
+    Label(String),
+    Checked(bool),
+    OnChange(ComponentArgument),
+}
+
+pub(super) fn describe_switch() -> ComponentDescriptor {
+    component(
+        "Switch",
+        "Turns something on or off at once: \
+         `Switch.new(\"sound\").label(\"Sound\").checked(this.hasSound).on_change((isOn, cx) => …)`.",
+        &["id"],
+        |arguments| {
+            Ok(MadeSwitch {
+                id: arguments[0].clone(),
+            })
+        },
+        vec![
+            method_with_text("label", "The text after it.", |text| {
+                Ok(SwitchChange::Label(text))
+            }),
+            method_with_switch("checked", "Whether it is on.", SwitchChange::Checked),
+            method_with_listener(
+                "on_change",
+                "Called with what it should become. It changes only when `checked()` does, so \
+                 keep that on `this` and call `cx.notify()`.",
+                "(isOn: boolean, cx: Context) => void",
+                SwitchChange::OnChange,
+            ),
+            disabled_method(),
+        ],
+        draw_switch,
+    )
+}
+
+fn draw_switch(request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
+    let MadeSwitch { id } = read_made(&request)?;
+    let mut drawn = switch::Switch::new(id).disabled(request.disabled());
+    for change in read_changes(&request) {
+        drawn = match change {
+            SwitchChange::Label(text) => drawn.label(text),
+            SwitchChange::Checked(is_on) => drawn.checked(is_on),
+            SwitchChange::OnChange(listener) => {
+                let listener = request.resolve_callback(&listener)?;
+                drawn.on_click(move |is_on, window, cx| {
+                    let is_on = [ComponentCallbackArgument::Boolean(*is_on)];
+                    listener.invoke_and_report_with("Switch.on_change", &is_on, window, cx);
+                })
+            }
+        };
+    }
+    request.finish(div().flex_none().child(drawn))
+}

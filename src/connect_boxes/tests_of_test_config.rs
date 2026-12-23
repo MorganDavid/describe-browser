@@ -131,13 +131,8 @@ fn a_shown_tab_is_heard(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let first = setup.web.open_tabs()[0];
     press_open_test_page(&setup, cx);
-    // Down the list, until the first row.
-    let mut y = 4.;
-    while setup.find_shown_tab(cx) != Some(first) {
-        assert!(y < 200., "the first tab is not in the list");
-        click_in("panel vertical-tabs", 60., y, cx);
-        y += 6.;
-    }
+    click_in("panel vertical-tabs", 60., middle_of_row(0), cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
     assert_ticked(&[TEST_PAGE, "a_shown_tab_is_heard"], &setup, cx);
 }
 
@@ -260,13 +255,14 @@ fn switch_between_dark_and_light(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::default());
         cx.run_until_parked();
         [
+            color_at("panel address-bar", 2., 2., cx),
             color_at("panel theme-toggle-panel", 12., 24., cx),
             color_at("panel theme-toggle-panel", 300., 24., cx),
             color_at("panel vertical-tabs", 100., 300., cx),
         ]
     };
     let light = seen(cx);
-    assert_eq!(light[1].to_rgb(), gpui::rgb(0xece9e4));
+    assert_eq!(light[0].to_rgb(), gpui::rgb(0xece9e4));
     assert_ne!(light[0], light[1], "the button can't be seen");
     let mut looks = Vec::new();
     for _ in 0..2 {
@@ -283,6 +279,132 @@ fn switch_between_dark_and_light(cx: &mut TestAppContext) {
     }
     assert_eq!(looks[1], light);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn hide_the_steps_that_work(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    // Then it is blue. Everything else up there is nearly grey.
+    let is_on = |cx: &mut VisualTestContext| {
+        (200..410).any(|x| color_at(CHECKLIST, x as f32, 22., cx).s > 0.5)
+    };
+    for expected in [true, false] {
+        assert_ne!(is_on(cx), expected);
+        click_in(CHECKLIST, 400., 22., cx);
+        wait_a_second(cx);
+        assert_eq!(is_on(cx), expected);
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+const TABS: &str = "panel vertical-tabs";
+/// The middle of the buttons at the end of a row, and at the right of the bottom bar.
+const LAST_BUTTON: f32 = 212.;
+
+/// The tabs and folders in the list, from the top. A tab is named by its place in
+/// `tabs`, with `*` if it is pinned and `/` if it is in a folder.
+fn read_list(tabs: &[TabId], setup: &Setup, cx: &mut VisualTestContext) -> Vec<String> {
+    let items = read_from("tab-organizer", "items", setup, cx);
+    let describe = |item: &Value| {
+        let place = tabs.iter().position(|tab| item["id"] == tab.to_string());
+        match place {
+            None => item["name"].as_str().unwrap().to_string(),
+            Some(place) if item["pinned"] == true => format!("*{place}"),
+            Some(place) if item["folder"].is_null() => place.to_string(),
+            Some(place) => format!("/{place}"),
+        }
+    };
+    items.as_array().unwrap().iter().map(describe).collect()
+}
+
+/// The middle of the buttons below the list.
+fn middle_of_bottom_bar(cx: &mut VisualTestContext) -> f32 {
+    f32::from(bounds_of(TABS, cx).size.height) - 28.
+}
+
+#[gpui::test]
+fn open_a_tab_from_the_list(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    click_in(TABS, 60., 30., cx);
+    wait_a_second(cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn close_a_tab_in_the_list(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.simulate_keystrokes("cmd-t");
+    let shown = setup.find_shown_tab(cx).unwrap();
+    click_in(TABS, LAST_BUTTON, middle_of_row(0), cx);
+    assert_eq!(setup.web.open_tabs(), [shown]);
+    assert_eq!(setup.find_shown_tab(cx), Some(shown));
+}
+
+#[gpui::test]
+fn pin_tabs_as_tiles(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.simulate_keystrokes("cmd-t cmd-t");
+    let tabs = setup.web.open_tabs();
+    let pin = 2;
+    choose_in_menu(pin, 60., middle_of_row(0) + 18., cx);
+    let height_of_tiles = 73.;
+    choose_in_menu(pin, 60., height_of_tiles + middle_of_row(0) + 18., cx);
+    let in_tile = |x| point(px(x), px(36.));
+    // Onto the right half of the second.
+    drag_to(in_tile(34.), in_tile(105.), cx);
+    click(in_tile(34.), cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    assert_eq!(read_list(&tabs, &setup, cx), ["*1", "*0", "2"]);
+}
+
+#[gpui::test]
+fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.simulate_keystrokes("cmd-t");
+    let tabs = setup.web.open_tabs();
+    let bottom_bar = middle_of_bottom_bar(cx);
+    click_in(TABS, 28., bottom_bar, cx);
+    wait_a_second(cx);
+    click_in(TABS, 100., middle_of_row(0), cx);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("Work");
+    cx.simulate_keystrokes("enter");
+    let (folder, first_tab) = (middle_of_row(0), middle_of_row(1));
+    drag_to(
+        point(px(60.), px(first_tab)),
+        point(px(60.), px(folder)),
+        cx,
+    );
+    // Hidden, so the second tab is there now.
+    click_in(TABS, 60., folder, cx);
+    click_in(TABS, 60., middle_of_row(1), cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+    assert_eq!(read_list(&tabs, &setup, cx), ["Work", "/0", "1"]);
+}
+
+#[gpui::test]
+fn a_loading_tab_has_a_turning_circle(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(cx.debug_bounds("loading").is_none());
+    setup.web.pages_keep_loading.set(true);
+    cx.simulate_keystrokes("cmd-t");
+    let circle = cx.debug_bounds("loading").unwrap();
+    let row = middle_of_row(1);
+    assert!(circle.top() < px(row) && circle.bottom() > px(row));
+}
+
+#[gpui::test]
+fn reopen_a_closed_tab(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    cx.simulate_keystrokes("cmd-t cmd-w");
+    wait_a_second(cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    let bottom_bar = middle_of_bottom_bar(cx);
+    click_in(TABS, LAST_BUTTON, bottom_bar, cx);
+    wait_a_second(cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
 }
 
 #[gpui::test]
