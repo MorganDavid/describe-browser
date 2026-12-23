@@ -2,7 +2,10 @@
   "$schema": "../../reference/schemas/layout.schema.json",
   "column": [
     { "mod": "horizontal-tabs", "size": 44, "resizable": false, "autoShowOnHoverIfHidden": true },
-    { "pages": true }
+    { "row": [
+      { "pages": true },
+      { "terminalId": "main", "size": 480, "min": 240, "hidden": true }
+    ] }
   ],
   "floating": [
     { "mod": "installed-mods-list", "position": "center", "width": 480, "height": 640 },

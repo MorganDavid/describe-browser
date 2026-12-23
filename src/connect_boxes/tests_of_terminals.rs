@@ -108,6 +108,7 @@ fn a_hidden_terminal_keeps_its_shell_and_comes_with_its_actions(cx: &mut TestApp
     press_keys("cmd-k", cx);
     stop_motion(cx);
     assert!(is_shown(&shell, cx));
+    assert!(has_keyboard(&shell, cx), "you show it to type into it");
     assert_eq!(setup.terminals.count(), 1);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -368,4 +369,41 @@ fn terminals_are_off_until_you_allow_them_in_the_browser(cx: &mut TestAppContext
     assert_eq!(setup.terminals.count_kept(), 1);
     assert!(has_keyboard(&setup.terminals.newest(), cx));
     assert!(is_ticked(cx));
+}
+
+/// The templates with tabs have a terminal at the right of the page, hidden, and Cmd+J. It
+/// still needs your permission.
+#[gpui::test]
+fn the_templates_with_tabs_have_a_hidden_terminal_that_cmd_j_shows(cx: &mut TestAppContext) {
+    for template in ["vertical-tabs", "horizontal-tabs"] {
+        let mut cx = cx.new_app();
+        let folder = TemporaryFolder::new();
+        write_config_from_template(&folder, template);
+        let (setup, cx) = open_in(folder, &mut cx);
+        stop_motion(cx);
+        if template == "vertical-tabs" {
+            // Without a tab, its search box has the keyboard.
+            super::tests_of_vertical_tabs_template::open_first_tab_from_search_box(cx);
+        }
+        assert_eq!(setup.ask_for_problems(cx).1, 0, "{template}");
+        assert!(cx.debug_bounds("terminal main").is_none(), "{template}");
+        let pages = bounds_of("pages", cx);
+        press_keys("cmd-j", cx);
+        let terminal = bounds_of("terminal main", cx);
+        assert_eq!(f32::from(terminal.size.width), 480., "{template}");
+        assert_eq!(
+            terminal.right(),
+            cx.update(|window, _| window.viewport_size().width)
+        );
+        assert!(
+            bounds_of("pages", cx).right() <= terminal.left(),
+            "{template}"
+        );
+        let shell = setup.terminals.newest();
+        assert!(has_keyboard(&shell, cx), "{template}");
+        press_keys("cmd-j", cx);
+        assert!(cx.debug_bounds("terminal main").is_none(), "{template}");
+        assert_eq!(bounds_of("pages", cx), pages, "{template}");
+        assert!(shell.is_kept(), "{template}");
+    }
 }

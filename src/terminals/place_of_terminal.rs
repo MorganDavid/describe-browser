@@ -298,8 +298,9 @@ impl PlaceOfTerminal {
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(TERMINALS_ARE_OFF),
             )
-            .child(div().opacity(0.8).child(WHAT_ALLOWING_TERMINALS_MEANS))
+            // Before the text, so that it can be pressed also in a small terminal.
             .child(button)
+            .child(div().opacity(0.8).child(WHAT_ALLOWING_TERMINALS_MEANS))
     }
 }
 

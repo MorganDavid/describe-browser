@@ -519,6 +519,12 @@ const STEPS = [
     expected: "Each time example.com opens in a new tab of the window, and is shown. After quitting, Describe opens with your tabs from before, and example.com in a new tab on screen.",
   },
   {
+    id: "terminals_need_your_permission",
+    title: "Allow terminals, and take it back",
+    todo: "Look at the terminal at the right, above the hook log. If it runs a shell, choose Describe → Allow Terminals first. Press Turn On Terminals. Then choose Describe → Allow Terminals, and choose it again.",
+    expected: "Until you press the button, it says that terminals are off, and what turning them on means. Then your shell starts, and Allow Terminals has a tick. Choosing it ends the shell at once, without asking. Choosing it again asks first.",
+  },
+  {
     id: "type_into_the_terminal",
     title: "Type into the terminal",
     todo: "Click the terminal at the right, above the hook log. Type `ls` and Enter. Then press Ctrl+R, type `ls`, and press Escape. Press Shift+Enter. Then press Cmd+L, and Cmd+J.",

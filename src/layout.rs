@@ -483,6 +483,12 @@ impl WindowLayout {
         self.show_docked_panel(wanted, cx)
     }
 
+    /// Whether the docked panel with this mod or terminal is on screen, or sliding in to stay.
+    pub fn is_docked_panel_shown(&self, wanted: DockedEntryToFind) -> bool {
+        let panel = self.tree.find_docked_entry(wanted);
+        panel.is_some_and(|panel| self.is_docked_or_will_be(panel))
+    }
+
     /// Shows the docked panel with this mod or terminal, if it is hidden. One that only shows at
     /// its edge now is docked. Returns whether there is one.
     pub fn show_docked_panel(&mut self, wanted: DockedEntryToFind, cx: &mut Context<Self>) -> bool {

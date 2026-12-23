@@ -51,7 +51,22 @@ fn open_test_config_that_may_unload_tabs(
     may_unload_tabs: bool,
     cx: &mut TestAppContext,
 ) -> (Setup, &mut VisualTestContext) {
-    let folder = TemporaryFolder::new();
+    open_test_config_in_folder(TemporaryFolder::new(), may_unload_tabs, cx)
+}
+
+/// With what is in the folder already, such as [`TERMINALS_NOT_ALLOWED`].
+fn open_test_config_in(
+    folder: TemporaryFolder,
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
+    open_test_config_in_folder(folder, false, cx)
+}
+
+fn open_test_config_in_folder(
+    folder: TemporaryFolder,
+    may_unload_tabs: bool,
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config");
     let copy = |file: &Path| {
         let relative = file.strip_prefix(&config).unwrap();
@@ -4585,5 +4600,30 @@ fn a_terminal_keeps_its_shell_while_hidden(cx: &mut TestAppContext) {
     assert_eq!(setup.terminals.count(), 2);
     let new_shell = setup.terminals.newest();
     assert!(has_keyboard(&new_shell, cx));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn terminals_need_your_permission(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write(TERMINALS_NOT_ALLOWED, "");
+    let (setup, cx) = open_test_config_in(folder, cx);
+    assert_eq!(setup.terminals.count(), 0);
+    let terminal = bounds_of("terminal main", cx);
+    let button = bounds_of("Turn On Terminals", cx);
+    assert!(terminal.contains(&button.center()));
+    click(button.center(), cx);
+    assert_eq!(setup.terminals.count_kept(), 1);
+    assert!(has_keyboard(&setup.terminals.newest(), cx));
+    choose_menu_item("Describe", "Allow Terminals", cx);
+    assert!(!cx.has_pending_prompt());
+    assert_eq!(setup.terminals.count_kept(), 0);
+    choose_menu_item("Describe", "Allow Terminals", cx);
+    assert_eq!(
+        cx.pending_prompt().map(|(title, _)| title).as_deref(),
+        Some("Allow terminals?")
+    );
+    press_in_dialog("Allow", cx);
+    assert_eq!(setup.terminals.count_kept(), 1);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

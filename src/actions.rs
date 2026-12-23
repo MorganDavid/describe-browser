@@ -562,8 +562,16 @@ impl Actions {
             let names = list_names_of_terminal_actions();
             return Err(say_what_there_is("a terminal", action, &names));
         };
-        self.window_layout
-            .update(cx, |layout, cx| act(layout, wanted, cx));
+        let is_shown = self.window_layout.update(cx, |layout, cx| {
+            act(layout, wanted, cx);
+            layout.is_docked_panel_shown(wanted)
+        });
+        // You show a terminal to type into it.
+        if is_shown && action != "hidePanel" {
+            self.terminals.update(cx, |terminals, cx| {
+                terminals.give_keyboard_to_terminal(id, window, cx)
+            })?;
+        }
         Ok(())
     }
 
