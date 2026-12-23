@@ -3298,36 +3298,83 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_new_user_gets_a_config_of_their_own(cx: &mut TestAppContext) {
+    const VERTICAL: [&str; 3] = [
+        "vertical-tabs",
+        "template vertical-tabs",
+        "panel vertical-tabs",
+    ];
+    const HORIZONTAL: [&str; 3] = [
+        "horizontal-tabs",
+        "template horizontal-tabs",
+        "panel horizontal-tabs",
+    ];
+    for ([template, card, panel], [_, other_card, other_panel]) in
+        [(HORIZONTAL, VERTICAL), (VERTICAL, HORIZONTAL)]
+    {
+        let mut cx = cx.new_app();
+        let folder = TemporaryFolder::new();
+        folder.write(NEW_USER, "");
+        let (setup, cx) = open_in(folder, &mut cx);
+        // No browser yet, and nothing is written before you choose.
+        assert!(cx.debug_bounds("pages").is_none());
+        assert_eq!(read_menus(cx).len(), 1);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 2, "{text}");
+        assert!(text.contains("asking how to start"), "{text}");
+        let folder = setup.folder.path().join("setup");
+        assert!(!folder.join("configs").exists() && !folder.join("settings.json").exists());
+
+        // Two quick clicks are one choice.
+        let left = bounds_of("template vertical-tabs", cx);
+        let right = bounds_of("template horizontal-tabs", cx);
+        assert!(left.right() < right.left() && left.top() == right.top());
+        let at = bounds_of(card, cx).center();
+        cx.simulate_click(at, Modifiers::default());
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds(card).is_none() && cx.debug_bounds(other_card).is_none());
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 0, "{text}");
+        assert!(
+            text.starts_with("Config in use: My config (configs/my-config)"),
+            "{text}"
+        );
+        let mine = folder.join("configs/my-config");
+        for file in ["layout.json", &format!("mods/{template}")] {
+            let file = mine.join(file).display().to_string();
+            assert!(text.contains(&file), "{file}: {text}");
+        }
+        assert!(cx.debug_bounds(panel).is_some() && cx.debug_bounds(other_panel).is_none());
+        assert!(!folder.join("configs/my-config-2").exists());
+        for nothing in ["layout.json", "mods"] {
+            assert!(!folder.join(nothing).exists(), "{nothing}");
+        }
+
+        // The first change is used at once, without a restart.
+        setup.folder.write(
+            "setup/configs/my-config/layout.json",
+            r#"{ "pages": true }"#,
+        );
+        wait_until_saves_are_noticed(cx);
+        assert!(cx.debug_bounds(panel).is_none());
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.starts_with("Config in use: My config"), "{text}");
+    }
+}
+
+#[gpui::test]
+fn a_new_user_hears_why_a_config_can_not_be_made(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
     folder.write(NEW_USER, "");
+    // A file where the folder should be.
+    folder.write("setup/configs", "");
     let (setup, cx) = open_in(folder, cx);
-    let (text, exit_code) = setup.ask_for_problems(cx);
-    assert_eq!(exit_code, 0, "{text}");
-    assert!(
-        text.starts_with("Config in use: My config (configs/my-config)"),
-        "{text}"
-    );
-    let folder = setup.folder.path().join("setup");
-    let mine = folder.join("configs/my-config");
-    for file in ["layout.json", "mods/vertical-tabs"] {
-        let file = mine.join(file).display().to_string();
-        assert!(text.contains(&file), "{file}: {text}");
-    }
-    assert!(cx.debug_bounds("panel address-bar").is_none());
+    click(bounds_of("template vertical-tabs", cx).center(), cx);
+    assert!(cx.debug_bounds("problem of first start").is_some());
+    assert!(!setup.folder.path().join("setup/settings.json").exists());
+    fs::remove_file(setup.folder.path().join("setup/configs")).unwrap();
+    click(bounds_of("template vertical-tabs", cx).center(), cx);
     assert!(cx.debug_bounds("panel vertical-tabs").is_some());
-    for nothing in ["layout.json", "mods"] {
-        assert!(!folder.join(nothing).exists(), "{nothing}");
-    }
-
-    // The first change is used at once, without a restart.
-    setup.folder.write(
-        "setup/configs/my-config/layout.json",
-        r#"{ "pages": true }"#,
-    );
-    wait_until_saves_are_noticed(cx);
-    assert!(cx.debug_bounds("panel vertical-tabs").is_none());
-    let (text, _) = setup.ask_for_problems(cx);
-    assert!(text.starts_with("Config in use: My config"), "{text}");
 }
 
 /// Every JSON file names its schema by a path that leads there.

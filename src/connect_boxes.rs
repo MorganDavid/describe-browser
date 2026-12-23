@@ -15,10 +15,11 @@ use crate::{
     },
     data_mods::{DataModNews, DataMods},
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
+    first_start_screen::FirstStartScreen,
     installed_mods::InstalledMods,
     layout::{WindowLayout, find_window_buttons},
     live_reload::{FrozenMod, LiveReload},
-    menu_bar::{MenuBar, OpenAgainAfterQuitting},
+    menu_bar::{MenuBar, OpenAgainAfterQuitting, show_only_quit},
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{PageQuestion, ask_questions_of_pages},
@@ -39,9 +40,11 @@ use futures::{
     channel::mpsc::{UnboundedReceiver, unbounded},
     stream::select,
 };
-use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Task, Window, prelude::*};
+use gpui::{
+    AnyView, AnyWindowHandle, App, AsyncApp, Context, Entity, Render, Task, Window, prelude::*,
+};
 use std::{
-    cell::OnceCell,
+    cell::{Cell, OnceCell},
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -76,9 +79,94 @@ pub struct OutsideWorld {
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
      To use them again, choose Mods → Restart With Your Config.";
 
+const NOBODY_HAS_CHOSEN_YET: &str = "The browser is asking how to start, so there is no config yet. Ask the user to choose one \
+     of the cards in its window.";
+
+/// What is in the window: a browser, or the first start screen until a template is chosen.
+pub struct WindowContents(AnyView);
+
+impl Render for WindowContents {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+/// Fills `window` with a browser. A new user chooses a template first, and then gets the
+/// browser in the same window.
+pub fn fill_window(
+    mut outside_world: OutsideWorld,
+    print_problem: impl Fn(&str) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<WindowContents> {
+    if !outside_world.mod_finder.has_no_config_yet() {
+        let browser = connect_boxes(outside_world, print_problem, window, cx);
+        return cx.new(|_| WindowContents(browser.into()));
+    }
+    show_only_quit(cx);
+    let mod_finder = outside_world.mod_finder.clone();
+    let has_chosen = Rc::new(Cell::new(false));
+    outside_world.questions =
+        answer_until_there_is_a_browser(outside_world.questions, has_chosen.clone(), cx);
+    let waiting = Cell::new(Some((outside_world, print_problem)));
+    cx.new(|cx: &mut Context<WindowContents>| {
+        let contents = cx.entity().downgrade();
+        let templates = mod_finder.list_templates();
+        let use_template = move |template: &str, window: &mut Window, cx: &mut App| {
+            if has_chosen.get() {
+                return Ok(()); // A second click.
+            }
+            mod_finder.create_config_from_template(template)?;
+            has_chosen.set(true);
+            let Some((outside_world, print_problem)) = waiting.take() else {
+                return Ok(());
+            };
+            let contents = contents.clone();
+            // Later, because the screen is still using the window.
+            window.defer(cx, move |window, cx| {
+                let browser = connect_boxes(outside_world, print_problem, window, cx);
+                let show = |contents: &mut WindowContents, cx: &mut Context<WindowContents>| {
+                    contents.0 = browser.into();
+                    cx.notify();
+                };
+                contents.update(cx, show).ok();
+            });
+            Ok(())
+        };
+        let theme = cx.new(|cx| Theme::new(cx));
+        let screen = cx.new(|_| FirstStartScreen::new(templates, Box::new(use_template), theme));
+        WindowContents(screen.into())
+    })
+}
+
+/// Until then, says why there is nothing to check, so that no agent waits. Returns the
+/// questions from after that.
+fn answer_until_there_is_a_browser(
+    mut questions: UnboundedReceiver<Question>,
+    is_there: Rc<Cell<bool>>,
+    cx: &mut App,
+) -> UnboundedReceiver<Question> {
+    let (pass_on, for_the_browser) = unbounded();
+    cx.spawn(async move |_| {
+        while let Some(question) = questions.next().await {
+            if !is_there.get() {
+                question.answer(Answer {
+                    text: NOBODY_HAS_CHOSEN_YET.into(),
+                    exit_code: COULD_NOT_TELL,
+                    picture: Vec::new(),
+                });
+            } else if pass_on.unbounded_send(question).is_err() {
+                return;
+            }
+        }
+    })
+    .detach();
+    for_the_browser
+}
+
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
-pub fn connect_boxes(
+fn connect_boxes(
     outside_world: OutsideWorld,
     print_problem: impl Fn(&str) + 'static,
     window: &mut Window,
@@ -769,14 +857,14 @@ mod tests {
                 storage_news,
                 open_again_after_quitting: Rc::new(open_again),
             };
-            OnlyChild(connect_boxes(outside_world, report, window, cx))
+            OnlyChild(fill_window(outside_world, report, window, cx))
         });
         cx.run_until_parked();
         (setup, cx)
     }
 
     /// Test windows need a view made on the spot.
-    struct OnlyChild(Entity<WindowLayout>);
+    struct OnlyChild(Entity<WindowContents>);
 
     impl Render for OnlyChild {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {

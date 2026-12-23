@@ -75,8 +75,6 @@ pub struct LiveReload {
     offered_restart_into: RefCell<Option<String>>,
     /// The mods that are off, when the layout was last shown.
     turned_off: RefCell<BTreeSet<String>>,
-    /// Why a new user has no config of their own, or an old version of it.
-    problem_with_config_of_a_new_user: RefCell<Option<String>>,
 }
 
 impl LiveReload {
@@ -116,15 +114,7 @@ impl LiveReload {
             restarts: RefCell::default(),
             offered_restart_into: RefCell::default(),
             turned_off: RefCell::default(),
-            problem_with_config_of_a_new_user: RefCell::default(),
         });
-        // Until new users choose a template themselves.
-        let prepared = match this.mod_finder.has_no_config_yet() {
-            true => (this.mod_finder).create_config_from_template("vertical-tabs"),
-            false => Ok(()),
-        };
-        let problem = prepared.err().map(|error| format!("{error:#}"));
-        this.problem_with_config_of_a_new_user.replace(problem);
         // Before anything is read, because everything is in it.
         this.mod_finder.choose_config_from_settings();
         this.write_types(cx);
@@ -291,10 +281,8 @@ impl LiveReload {
             true => format!("the template {}, from the app", in_use.name),
             false => format!("configs/{}", in_use.name),
         };
-        let mut problems = named.problems;
-        problems.extend(self.problem_with_config_of_a_new_user.borrow().clone());
         let result = LoadResult {
-            problems,
+            problems: named.problems,
             warnings,
             is_new_version: true,
             running_from: Some(format!(

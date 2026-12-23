@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "settings.json",
-  "description": "What is personal, and the same in every config: which config is in use, and where site mods stay off. It is at the top of the setup folder. The browser writes it for a new user, with the config `my-config`. `config` must be there.",
+  "description": "What is personal, and the same in every config: which config is in use, and where site mods stay off. It is at the top of the setup folder. The browser writes it once a new user has chosen a template, with the config `my-config`. `config` must be there.",
   "type": "object",
   "properties": {
     "$schema": {
