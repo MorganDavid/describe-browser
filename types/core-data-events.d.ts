@@ -35,9 +35,9 @@ declare module "core/data" {
      */
     "tab.onUnload"?(event: { tabId: string, because: "notShownForAWhile" | "memoryIsShort" | "tooManyLoaded" }): void | Promise<void>;
     /**
-     * A link was clicked. `url` and `where` are what was decided. With `nowhere`, `url` is the
-     * link's own. `defaultWhere` is where the website meant it to open: `newTab` for a link
-     * with `target="_blank"`.
+     * A link was clicked. `url`, `where`, `newHiddenTabKind` and `newTabIsLeftOutOfTabLists`
+     * are what was decided. With `nowhere`, `url` is the link's own. `defaultWhere` is where the
+     * website meant it to open: `newTab` for a link with `target="_blank"`.
      */
     "link.onPress"?(event: {
       tabId: string,
@@ -46,6 +46,9 @@ declare module "core/data" {
       mouseButton: "left" | "middle",
       defaultWhere: "here" | "newTab",
       where: LinkPlace | "nowhere",
+      /** The new tab's `hiddenTabKind`, if the decision gave it one. */
+      newHiddenTabKind?: string,
+      newTabIsLeftOutOfTabLists: boolean,
     }): void | Promise<void>;
     /**
      * A tab has another address than before. Also if the website changed it without loading

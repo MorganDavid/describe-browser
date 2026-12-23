@@ -783,6 +783,43 @@ fn a_link_can_open_nowhere(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_decision_can_give_the_new_tab_a_kind_and_leave_it_out_of_tab_lists(cx: &mut TestAppContext) {
+    let yours = decider(
+        "link.onPressDecision",
+        r#"return { where: "backgroundTab", url: question.url, newHiddenTabKind: "glance", newTabIsLeftOutOfTabLists: true };"#,
+    );
+    // What the tab is in the event, and in `getOpenTabs()` then.
+    let ears = r#"import { getOpenTabs } from "core/tabs";
+        export default { events: {
+          "link.onPress": (event) => console.log("link.onPress", JSON.stringify(event)),
+          "tab.onOpen": (event) => console.log("tab.onOpen", JSON.stringify([event.tab, getOpenTabs().find((tab) => tab.id === event.tab.id)])),
+        } };"#;
+    let (setup, cx) = open_with_data_mods(&[("glance", &yours), ("ears", ears)], cx);
+    let first = setup.web.open_tabs()[0];
+    setup.take_problems();
+    setup.web.press_link(first, press_of(LINK), cx);
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 2);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    assert_eq!(calls_since_load(&setup, first)[0], format!("refuse {LINK}"));
+    assert_eq!(setup.web.calls(tabs[1])[0], format!("load {LINK}"));
+    let heard = take_heard(&setup);
+    let pressed = heard.iter().find(|(_, event, _)| event == "link.onPress");
+    let pressed = &pressed.expect("link.onPress should be heard").2;
+    assert_eq!(pressed["where"], "backgroundTab");
+    assert_eq!(pressed["newHiddenTabKind"], "glance");
+    assert_eq!(pressed["newTabIsLeftOutOfTabLists"], true);
+    let opened = heard.iter().find(|(_, event, _)| event == "tab.onOpen");
+    let opened = &opened.expect("tab.onOpen should be heard").2;
+    for tab in [&opened[0], &opened[1]] {
+        assert_eq!(tab["id"], tabs[1].to_string());
+        assert_eq!(tab["openerId"], first.to_string());
+        assert_eq!(tab["hiddenTabKind"], "glance");
+        assert_eq!(tab["isLeftOutOfTabLists"], true);
+    }
+}
+
+#[gpui::test]
 fn a_useless_decision_is_a_problem_and_counts_as_none(cx: &mut TestAppContext) {
     let cases = [
         (r#"throw new Error("oops");"#, "oops"),
@@ -801,6 +838,14 @@ fn a_useless_decision_is_a_problem_and_counts_as_none(cx: &mut TestAppContext) {
         (
             r#"openTab("https://example.com");"#,
             "can't be used in a decision",
+        ),
+        (
+            r#"return { where: "here", url: question.url, newHiddenTabKind: "glance" };"#,
+            "they don't go with `where: \"here\"`",
+        ),
+        (
+            r#"return { where: "newTab", url: question.url, newTabIsLeftOutOfTabLists: 1 };"#,
+            "`newTabIsLeftOutOfTabLists` must be true or false",
         ),
     ];
     for (code, expected) in cases {
