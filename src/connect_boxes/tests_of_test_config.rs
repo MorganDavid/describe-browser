@@ -3,8 +3,12 @@
 //! browser itself, and then at whether the checklist says the same.
 
 use super::{
-    tests::*, tests_of_floating_panels::*, tests_of_how_to_modify_browser::*,
-    tests_of_shortcuts::*, tests_of_vertical_tabs_template::*,
+    tests::*,
+    tests_of_floating_panels::*,
+    tests_of_how_to_modify_browser::*,
+    tests_of_shortcuts::*,
+    tests_of_terminals::{has_keyboard, is_shown},
+    tests_of_vertical_tabs_template::*,
 };
 use crate::{
     browser::{LinkPress, PageEvent, WebsiteData},
@@ -14,6 +18,7 @@ use crate::{
     styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
+    terminals::fake_terminal_engine::FakeShell,
     theme::Appearance,
 };
 use gpui::{
@@ -4510,4 +4515,75 @@ export default class WideLine extends View {
             .any(|said| said.ends_with("pressed beside pages")),
         "{said:?}"
     );
+}
+
+/// What the shell got, without what GPUI's typing in tests sends without a name.
+fn read_keys_of_shell(shell: &FakeShell, cx: &mut VisualTestContext) -> Vec<String> {
+    let keys = cx.update(|_, cx| shell.read(cx).keys.clone());
+    keys.into_iter()
+        .filter(|key| !key.starts_with(' '))
+        .collect()
+}
+
+#[gpui::test]
+fn type_into_the_terminal(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let shell = setup.terminals.newest();
+    let terminal = bounds_of("terminal main", cx);
+    let hook_log = bounds_of("panel hook-log-panel", cx);
+    assert_eq!(terminal.bottom(), hook_log.top());
+    click(terminal.center(), cx);
+    assert!(has_keyboard(&shell, cx));
+    cx.simulate_input("ls");
+    press_keys("enter ctrl-r escape shift-enter", cx);
+    assert_eq!(
+        read_keys_of_shell(&shell, cx),
+        [
+            "l \"l\"",
+            "s \"s\"",
+            "enter \"\\n\"",
+            "ctrl-r with no text",
+            "escape with no text",
+            // So that Ghostty sends what Shift gives, and zsh doesn't run the line.
+            "shift-enter with no text",
+        ]
+    );
+    let shown = setup.find_shown_tab(cx).unwrap();
+    assert!(
+        !setup
+            .web
+            .calls(shown)
+            .iter()
+            .any(|call| call.starts_with("zoom"))
+    );
+
+    press_keys("cmd-l", cx);
+    assert!(!has_keyboard(&shell, cx));
+    assert!(cx.update(|window, _| is_text_field_focused(window)));
+    press_keys("cmd-j", cx);
+    assert!(has_keyboard(&shell, cx));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_terminal_keeps_its_shell_while_hidden(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    stop_motion(cx);
+    let shell = setup.terminals.newest();
+    choose_menu_item("Mods", "Show or Hide the Terminal", cx);
+    assert!(cx.debug_bounds("terminal main").is_none());
+    assert!(!is_shown(&shell, cx));
+    choose_menu_item("Mods", "Show or Hide the Terminal", cx);
+    assert!(is_shown(&shell, cx));
+    assert!(shell.is_kept());
+    assert_eq!(setup.terminals.count(), 1);
+
+    cx.update(|_, cx| shell.end(cx));
+    watch_for(500, cx);
+    click(bounds_of("terminal main", cx).center(), cx);
+    press_keys("enter", cx);
+    assert_eq!(setup.terminals.count(), 2);
+    let new_shell = setup.terminals.newest();
+    assert!(has_keyboard(&new_shell, cx));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

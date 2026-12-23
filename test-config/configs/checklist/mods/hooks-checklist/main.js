@@ -519,6 +519,18 @@ const STEPS = [
     expected: "Each time example.com opens in a new tab of the window, and is shown. After quitting, Describe opens with your tabs from before, and example.com in a new tab on screen.",
   },
   {
+    id: "type_into_the_terminal",
+    title: "Type into the terminal",
+    todo: "Click the terminal at the right, above the hook log. Type `ls` and Enter. Then press Ctrl+R, type `ls`, and press Escape. Press Shift+Enter. Then press Cmd+L, and Cmd+J.",
+    expected: "Your files are listed, in the colours of the theme. Ctrl+R searches what you typed before, and nothing in the browser happens. Shift+Enter starts a new line in zsh without running it. Cmd+L selects the address, and Cmd+J gives the keyboard back to the terminal.",
+  },
+  {
+    id: "a_terminal_keeps_its_shell_while_hidden",
+    title: "Hide the terminal and show it again",
+    todo: "In the terminal, run `cd /tmp`. Choose Mods → Show or Hide the Terminal twice. Then type `exit` and Enter in it, and press Enter.",
+    expected: "It goes and comes back, still in /tmp. After `exit` it says that the shell ended, and Enter starts a new one in your home folder.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
