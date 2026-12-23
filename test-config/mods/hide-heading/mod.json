@@ -1,1 +1,5 @@
-{ "type": "site" }
+{
+  "title": "Hide the heading",
+  "description": "Adds a button to example.com that hides and shows its heading.",
+  "type": "site"
+}
