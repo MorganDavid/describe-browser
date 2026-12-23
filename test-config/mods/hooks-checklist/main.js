@@ -153,6 +153,12 @@ const STEPS = [
     expected: "The frame is empty at first. Without the mod, it shows “Example Domain”. Move the folder back, and the next test page has an empty frame again.",
   },
   {
+    id: "the_browser_comes_with_an_ad_blocker",
+    title: "Block real ads",
+    todo: "Some seconds after the browser opened, go to https://adblock-tester.com and wait for its points.",
+    expected: "About 90 points of 100. That is uBlock Origin Lite, which comes with the browser.",
+  },
+  {
     id: "site_mods_stay_away_from_a_site",
     title: "Keep site mods away from a website",
     todo: "Save { \"siteMods\": { \"neverOn\": [\"example.com\"] } } as test-config/settings.json. On the test page, click “Ordinary link”.",

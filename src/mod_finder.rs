@@ -371,7 +371,9 @@ impl ModFinder {
     }
 
     /// Notes what the layout, the shortcuts, the themes and these mods look like now, yours and the shipped
-    /// ones. Look before reading them, so that a save in between isn't missed.
+    /// ones. Look before reading them, so that a save in between isn't missed. A shipped
+    /// site mod can have a thousand files, which don't change while the app runs, so this
+    /// only looks at two of them.
     pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
         let mut seen = FilesSeen::default();
         for folder in self.folders_to_search() {
@@ -388,9 +390,13 @@ impl ModFinder {
             if is_mod_name(&mod_id) {
                 for folder in self.folders_with_mods() {
                     let mod_folder = folder.join(&mod_id);
-                    match is_site_mod_folder(&mod_folder) {
-                        true => stamps.add_every_file_in(&mod_folder),
-                        false => stamps.add_folder(&mod_folder, 0),
+                    if !is_site_mod_folder(&mod_folder) {
+                        stamps.add_folder(&mod_folder, 0);
+                    } else if self.is_in_your_folder(&mod_folder) {
+                        stamps.add_every_file_in(&mod_folder);
+                    } else {
+                        stamps.add_file(mod_folder.join("mod.json"));
+                        stamps.add_file(mod_folder.join(MANIFEST_OF_SITE_MODS));
                     }
                 }
             }
@@ -786,7 +792,7 @@ mod tests {
     }
 
     #[test]
-    fn every_file_of_a_site_mod_is_watched() {
+    fn every_file_of_your_site_mod_is_watched() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
         let look = || finder.look_at_files(["blocker".into()]);
@@ -803,6 +809,14 @@ mod tests {
         }
         folder.write("setup/mods/blocker/.DS_Store", "");
         assert_eq!(look(), before);
+
+        // Of a shipped one, only what says which version it is.
+        folder.write("shipped/mods/blocker/mod.json", "{}");
+        folder.write("shipped/mods/blocker/manifest.json", "{}");
+        let with_shipped = look();
+        assert_ne!(with_shipped, before);
+        folder.write("shipped/mods/blocker/style.css", "");
+        assert_eq!(look(), with_shipped);
     }
 
     #[test]

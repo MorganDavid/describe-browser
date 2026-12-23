@@ -12,7 +12,7 @@ Written on 13 December 2026. The prototype is done, and [its answers](#what-the-
 |---|---|---|
 | 1. [Prototype](#step-1-prototype-s) | S | Done |
 | 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Done |
-| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Works, also with uBlock Origin Lite. **Not shipped with the browser yet. YouTube ads are still open** |
+| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Done. uBlock Origin Lite comes with the browser. **YouTube ads are still open** |
 | 4. [Site mods and view mods together](#step-4-site-mods-and-view-mods-together-l) | L | Not started |
 | 5. [Site mods from other people](#step-5-site-mods-from-other-people-m) | M | Not started |
 | Later: [turning site mods on and off](#later-turning-site-mods-on-and-off) | Not sized | Wanted, but not now |
@@ -67,11 +67,11 @@ We read its Safari version, 2026.1210.1510, without running it:
 | A repair for [a WebKit bug](https://bugs.webkit.org/show_bug.cgi?id=300236), which waits for a window to get focus | We may need to tell WebKit about our window already in step 3 |
 | Filter lists inside the extension | Only a new version brings new lists. There were 15 from 30 September to 10 December 2026 |
 | Safari 18.6 or newer, says its manifest | It may need a newer macOS than the 15.4 that site mods need |
-| GPL version 3 licence | Check what this means before we ship it ourselves |
+| GPL version 3 licence | It ships with its licence, and [a note](../licenses/ublock-origin-lite.txt) says where its source is. **Check this before other people get the browser** |
 
 **If it doesn't work**, we build our own: Brave's [adblock-rust](https://github.com/brave/adblock-rust) turns filter lists into WebKit's own content rules. That gives no extension access to your pages. But those rules only block and hide, so YouTube would also need scripts that we add and keep up to date.
 
-**The first version has no controls of its own**: no switch for one site, no count, no choice of lists. If it breaks a page, remove its folder.
+**The first version has no controls of its own**: no switch for one site, no count, no choice of lists. If it breaks a page, name that site in `neverOn`.
 
 ## The main security facts
 
@@ -317,7 +317,9 @@ You or an agent write a site mod in the mods folder, and it runs.
 **What is there:**
 
 - Ads are blocked on the first page with small lists, and with 113,000 simple rules. Pages wait for mods to load, at most 2 seconds. WebKit keeps what it made of the rules. **After rules change, pages can have ads for some seconds**, until WebKit has prepared them again. It doesn't say when, and we don't try to find out.
-- **uBlock Origin Lite works** (version 2026.1210.1510, tried on 14 December 2026). adblock-tester.com gave 91 points instead of 41, and the ad spaces of CNN and Speedtest were gone.
+- **uBlock Origin Lite comes with the browser**, and is on from the start. `get-ublock-origin-lite.sh` downloads one exact version and checks it, and `run.sh` puts it in the app. To update it, change the version and the checksum there. It also runs after "Restart Without Your Mods".
+- **What it costs:** about 75 MB of memory, and about 11 seconds of processor time after each start. While nothing happens, almost nothing, because the browser doesn't watch the files of shipped site mods.
+- **It works** (version 2026.1210.1510, tried on 14 December 2026). adblock-tester.com gave 91 points instead of 41, and the ad spaces of CNN and Speedtest were gone.
 - The list is `{ "siteMods": { "neverOn": ["mybank.com"] } }`, and means subdomains too. **With a mistake in `settings.json`, the list before it stays. If the browser starts with one, no site mod runs.**
 - Rule files with a mistake or a header change are refused, with the file and the number of the rule.
 - **Only documented parts of WebKit**, and standard rules. On a site from the "never" list, Apple's site permissions stop scripts, and an `allowAllRequests` rule in every rule list of the copy stops blocking.
@@ -325,7 +327,7 @@ You or an agent write a site mod in the mods folder, and it runs.
 **What isn't:**
 
 - **With uBlock Origin Lite, pages can have ads for 4 to 5 seconds after each start.** WebKit needs 1.3 seconds for its 117,669 rules, also when they stayed the same. The rest comes from its own code, which loads its lists again at each start because of [a WebKit bug](https://bugs.webkit.org/show_bug.cgi?id=300236).
-- You add uBlock Origin Lite by hand, as the [skill](../.claude/skills/change-mod-writing/SKILL.md#blocking-ads) says. Whether YouTube plays without ads is open: the video we tried had none without it either.
+- Whether YouTube plays without ads is open: the video we tried had none without uBlock either.
 - The "never" list is about the page you are on. Inside that page, a frame from another website still gets scripts, but no blocking. The frame can't read the page around it.
 - A mod that turns off all its rule lists and adds rules while it runs can still block on a "never" site. It can't read or change the page there.
 - **WebKit forgets which rule lists are on** (seen on macOS 27.2.1). If a mod turns one list on or off, the next start only has the lists that it ever turned on or off. So a mod that does this must check all its lists at each start.
@@ -360,7 +362,7 @@ Today there are only two ways to stop one:
 - Move its folder out of `mods`. That doesn't work for a mod that ships with the browser.
 - Name sites in `neverOn` in `settings.json`. That stops every site mod there, not just one.
 
-**It matters most for a blocker that ships with the browser.** You can't remove that one, and "Restart Without Your Mods" would keep it running.
+**It matters most for uBlock Origin Lite, which ships with the browser.** You can't remove it, and "Restart Without Your Mods" keeps it running.
 
 Still to decide, when we build it:
 
@@ -468,7 +470,7 @@ Each uses real WebKit and two local test sites, unless it says otherwise.
 | 6 | Do only site mods run code in pages, instead of [data mods too](#how-this-fits-the-hooks-plan)? | **Decided: yes** |
 | 7 | When? | Step 1 can start now, since it changes nothing |
 | 8 | Is this plan only for ad blocking? | **Decided: no.** A full system for making your own site mods comes first, and ad blocking runs on it |
-| 9 | How do you get the blocker: offered at first start, on from the start, or added by hand? | **Decided: on from the start**, shipped with the browser. Not built yet. Until then, by hand. Its licence must be checked before other people get the browser |
-| 10 | How does it update: you click, by itself after some days, or with the browser? | You click. A hijacked update could read every page |
+| 9 | How do you get the blocker: offered at first start, on from the start, or added by hand? | **Decided: on from the start**, shipped with the browser. Built. Its licence must be checked before other people get the browser |
+| 10 | How does it update: you click, by itself after some days, or with the browser? | **With the browser**, while it is shipped. We choose the version, and a hijacked update can't get in by itself |
 | 11 | Which controls does the blocker get? | **Decided: none of its own yet** |
 | 12 | What happens to the popup and settings that an extension brings, as uBlock does? | Leave them out at first. Later, perhaps a view mod's button opens them in a tab |

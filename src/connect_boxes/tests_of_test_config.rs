@@ -10,7 +10,7 @@ use crate::{
 };
 use gpui::{Hsla, Modifiers, MouseButton, Rgba, TestAppContext, VisualTestContext, point, px};
 use serde_json::Value;
-use std::{collections::BTreeSet, fs, path::Path, time::Duration};
+use std::{collections::BTreeSet, fs, path::Path, process::Command, time::Duration};
 
 const CHECKLIST: &str = "panel checklist-panel";
 
@@ -490,6 +490,30 @@ fn a_site_mod_blocks_an_ad(cx: &mut TestAppContext) {
     fs::remove_dir_all(folder).unwrap();
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert!(find_blocker().is_none());
+}
+
+/// Needs the internet the first time. That the shipped one does block is tested in
+/// tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("get-ublock-origin-lite.sh");
+    let output = Command::new(script).output().unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    let ad_blocker = String::from_utf8(output.stdout).unwrap();
+
+    let (setup, cx) = open_test_config(cx);
+    let mut copy = Command::new("cp");
+    copy.args(["-R", ad_blocker.trim()]);
+    copy.arg(setup.folder.path().join("setup/mods/ublock-origin-lite"));
+    assert!(copy.status().unwrap().success());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let running = setup.web.site_mods.running.borrow();
+    let permissions = &running["ublock-origin-lite"].permissions;
+    for needed in ["declarativeNetRequestWithHostAccess", "scripting"] {
+        assert!(permissions.iter().any(|it| it == needed), "{permissions:?}");
+    }
 }
 
 /// That they do stay away is also tested in tests/site_mods_in_webkit.rs.
