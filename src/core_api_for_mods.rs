@@ -1,6 +1,6 @@
 //! The only door between JavaScript and the browser: the functions that mods
 //! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
-//! `core/page`, `core/downloads` and `core/actions`. Only plain data goes through. Also
+//! `core/page`, `core/downloads`, `core/setup-folder` and `core/actions`. Only plain data goes through. Also
 //! `core/component-library`, which is JavaScript that uses those. See
 //! docs/03-tabs.md and docs/11-data-mods-plan.md.
 
@@ -11,6 +11,7 @@ mod core_downloads;
 mod core_mods;
 mod core_page;
 mod core_panel;
+mod core_setup_folder;
 mod core_theme;
 mod decisions;
 mod events;
@@ -41,6 +42,7 @@ use core_mods::make_core_mods;
 pub use core_page::list_highlight_colors;
 use core_page::make_core_page;
 use core_panel::make_core_panel;
+use core_setup_folder::make_core_setup_folder;
 use core_theme::make_core_theme;
 use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
@@ -50,6 +52,7 @@ use gpui_shell::{
 use serde_json::Value;
 use std::{
     cell::Cell,
+    path::Path,
     rc::Rc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -76,6 +79,7 @@ pub struct WhatModsActOn<'a> {
     pub installed_mods: &'a Entity<InstalledMods>,
     pub window_layout: &'a Entity<WindowLayout>,
     pub run_action: RunAction,
+    pub setup_folder: &'a Path,
     pub window: AnyWindowHandle,
 }
 
@@ -90,6 +94,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
         installed_mods,
         window_layout,
         run_action,
+        setup_folder,
         window,
     } = acts_on;
     let make_caller = {
@@ -97,6 +102,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
         let (downloads, theme) = (downloads.downgrade(), theme.downgrade());
         let installed_mods = installed_mods.downgrade();
         let window_layout = window_layout.downgrade();
+        let setup_folder: Rc<Path> = setup_folder.into();
         Rc::new(move |calling_mod| Caller {
             calling_mod,
             browser: browser.clone(),
@@ -107,6 +113,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             installed_mods: installed_mods.clone(),
             window_layout: window_layout.clone(),
             run_action: run_action.clone(),
+            setup_folder: setup_folder.clone(),
             window,
             only_reads_in: Rc::default(),
             removes_highlights_at_end: Rc::default(),
@@ -131,6 +138,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                         make_core_downloads(caller.clone()),
                         make_core_mods(caller.clone()),
                         make_core_panel(caller.clone()),
+                        make_core_setup_folder(caller.clone()),
                         make_core_theme(caller),
                     ]),
                     ModKind::Data => modules.extend([
@@ -156,6 +164,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                 make_core_mods(caller.clone()),
                 make_core_page(caller.clone()),
                 make_core_panel(caller.clone()),
+                make_core_setup_folder(caller.clone()),
                 make_core_tabs(caller),
             ]
         }),
@@ -334,6 +343,7 @@ struct Caller {
     installed_mods: WeakEntity<InstalledMods>,
     window_layout: WeakEntity<WindowLayout>,
     run_action: RunAction,
+    setup_folder: Rc<Path>,
     window: AnyWindowHandle,
     /// What a data mod does now if it may only read, like `render()`: a query or a
     /// decision.

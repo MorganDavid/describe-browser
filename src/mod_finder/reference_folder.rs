@@ -2,7 +2,7 @@
 //! change the browser. `check` and editors use parts of it too. The browser itself never
 //! reads it.
 
-use super::{is_site_mod_folder, write_file};
+use super::{START_OF_APP_MODS, is_site_mod_folder, write_file};
 use anyhow::{Context as _, Result};
 use std::{
     fs,
@@ -50,6 +50,10 @@ const NOTE_IN_LIBRARY: &str = "\
 /// Inside the folder itself, so that Git ignores it whatever your own `.gitignore` says.
 const GIT_IGNORE: &str = "# change-browse writes this folder again at every start.\n*\n";
 
+/// How to change websites. Beside the guide, because it is long and few requests need it.
+const GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS: &str =
+    include_str!("../../.claude/skills/change-site-mod-finding/SKILL.md");
+
 /// For an agent that comes here without having read the index in the folder above.
 const NOTE_FOR_AGENTS: &str = include_str!("note_in_reference_folder.md");
 /// Claude Code reads this file, and not `AGENTS.md`.
@@ -73,19 +77,23 @@ impl ReferenceFolder {
     }
 
     /// Replaces everything from the last start. Each file has a name and its text. Each of
-    /// `default_configs` is copied from the app's `configs/`.
+    /// `templates` is copied from the app's `templates/`.
     pub fn write(
         &self,
         types: &[(String, String)],
         component_library: &[(&str, &str)],
         shipped_folder: &Path,
-        default_configs: &[&str],
+        templates: &[&str],
     ) -> Result<()> {
         fs::create_dir_all(&self.folder)
             .with_context(|| format!("could not create {}", self.folder.display()))?;
         write_file(&self.folder.join(".gitignore"), GIT_IGNORE)?;
         write_file(&self.folder.join("AGENTS.md"), NOTE_FOR_AGENTS)?;
         write_file(&self.folder.join("CLAUDE.md"), NOTE_FOR_CLAUDE)?;
+        write_file(
+            &self.folder.join("adding-or-building-site-mods.md"),
+            GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS,
+        )?;
 
         let api = self.make_empty_folder("api")?;
         for (name, text) in types {
@@ -105,36 +113,38 @@ impl ReferenceFolder {
             &defaults.join("shortcuts.json"),
         )?;
         copy_if_there(&shipped_folder.join("themes"), &defaults.join("themes"))?;
-        let built_in_mods = self.make_empty_folder("built-in-mods")?;
+        let app_mods = self.make_empty_folder("app-mods")?;
+        let links = self.make_empty_folder("app-mod-links")?;
         for mod_folder in list_folder(&shipped_folder.join("mods"))? {
+            let name = mod_folder.file_name().unwrap_or_default();
+            let is_site_mod = is_site_mod_folder(&mod_folder);
             // Those are large, and nobody should change the ad blocker.
-            if !is_site_mod_folder(&mod_folder) {
-                let name = mod_folder.file_name().unwrap_or_default();
-                let copy = built_in_mods.join(name);
+            if !is_site_mod {
+                let copy = app_mods.join(name);
                 copy_if_there(&mod_folder, &copy)?;
                 put_schema_of_a_mod_in_a_config(&copy.join("mod.json"))?;
             }
+            write_link(&links.join(name), &name.to_string_lossy(), is_site_mod)?;
         }
         // Their `$schema` paths are those of `configs/<name>/`, so that a copy works as it is.
-        let configs = self.make_empty_folder("configs")?;
-        for name in default_configs {
+        let copies = self.make_empty_folder("templates")?;
+        for name in templates {
             copy_if_there(
-                &shipped_folder.join("configs").join(name),
-                &configs.join(name),
+                &shipped_folder.join("templates").join(name),
+                &copies.join(name),
             )?;
+        }
+        // From earlier versions, so that no agent reads old ones.
+        for old in ["configs", "built-in-mods"] {
+            fs::remove_dir_all(self.folder.join(old)).ok();
         }
         Ok(())
     }
 
-    /// A file in `reference/configs/` that isn't the same as in the app, because someone
+    /// A file in `reference/templates/` that isn't the same as in `original`, because someone
     /// edited it, or `None`. Such edits never run.
-    pub fn find_edit_of_default_config(
-        &self,
-        shipped_folder: &Path,
-        name: &str,
-    ) -> Option<PathBuf> {
-        let copy = self.folder.join("configs").join(name);
-        find_difference(&shipped_folder.join("configs").join(name), &copy)
+    pub fn find_edit_of_template(&self, original: &Path, name: &str) -> Option<PathBuf> {
+        find_difference(original, &self.folder.join("templates").join(name))
     }
 
     /// Another version of the browser may have had other files in it.
@@ -153,7 +163,29 @@ impl ReferenceFolder {
     }
 }
 
-/// The built-in mods are at `mods/<name>/` in the app, and their copies should work in
+/// Writes a folder that a config can have in its `mods/` to run this mod of the app.
+fn write_link(folder: &Path, name: &str, is_site_mod: bool) -> Result<()> {
+    fs::create_dir(folder).with_context(|| format!("could not create {}", folder.display()))?;
+    let description = format!(
+        "{{\n  \"$schema\": \"../../../../reference/schemas/mod.schema.json\",\n  \
+         \"use\": \"{START_OF_APP_MODS}{name}\"\n}}\n"
+    );
+    let note = match is_site_mod {
+        false => format!(
+            "This runs `{name}` from the app, so there is no code here. To change it, overwrite \
+             this folder with its code:\n`rm -rf configs/<config>/mods/{name} && cp -R \
+             reference/app-mods/{name} configs/<config>/mods/{name}`\n"
+        ),
+        true => format!(
+            "This runs `{name}` from the app, so there is no code here. It can't be changed.\n"
+        ),
+    };
+    write_file(&folder.join("mod.json"), &description)?;
+    write_file(&folder.join("AGENTS.md"), &note)?;
+    write_file(&folder.join("CLAUDE.md"), &note)
+}
+
+/// The app mods are at `mods/<name>/` in the app, and their copies should work in
 /// `configs/<config>/mods/<name>/`.
 fn put_schema_of_a_mod_in_a_config(description: &Path) -> Result<()> {
     let Ok(text) = fs::read_to_string(description) else {

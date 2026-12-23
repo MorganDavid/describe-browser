@@ -1,7 +1,7 @@
 //! Opens this browser again after it has quit. Two can't run with the same setup at
 //! once, so something else must wait in between.
 
-use crate::commands_for_agents::WITHOUT_YOUR_MODS;
+use crate::commands_for_agents::SAFE_MODE;
 use anyhow::{Context as _, Result};
 use std::{
     ffi::OsString,
@@ -21,11 +21,11 @@ exec "$@"
 "#;
 
 /// Call `cx.quit()` after this. The setup folder stays the same.
-pub fn open_again_after_quitting(setup_folder: &Path, without_your_mods: bool) -> Result<()> {
+pub fn open_again_after_quitting(setup_folder: &Path, in_safe_mode: bool) -> Result<()> {
     let program = std::env::current_exe().context("could not find the app")?;
     let mut arguments = vec!["--config".into(), setup_folder.into()];
-    if without_your_mods {
-        arguments.push(WITHOUT_YOUR_MODS.into());
+    if in_safe_mode {
+        arguments.push(SAFE_MODE.into());
     }
     run_after_exit_of(std::process::id(), &program, &arguments)?;
     Ok(())

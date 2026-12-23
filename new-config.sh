@@ -36,8 +36,8 @@ cat <<MESSAGE
 
 New config: $trial_config_folder
 
-When the window is open, start an agent in another terminal. The browser has
-written its guide in that folder by then:
+When the window is open, choose how to start. Then start an agent in another
+terminal. The browser has written its guide in that folder by then:
     cd "$trial_config_folder" && claude
 
 To open this browser again later:

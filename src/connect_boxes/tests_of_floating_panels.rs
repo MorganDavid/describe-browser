@@ -150,11 +150,15 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
         (
             "Mods",
             items(&[
+                "How to Modify Your Browser…",
+                "-",
                 "Show All Mods…",
                 "-",
                 "Load Config",
+                "New Config from Template",
+                "-",
                 "Restart Browser",
-                "Restart Without Your Mods",
+                "Restart in Safe Mode",
             ]),
         ),
     ];
@@ -176,11 +180,15 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     let names: Vec<_> = menus.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(names, ["change-browse", "Edit", "Mods"]);
     let fixed = [
+        "How to Modify Your Browser…",
+        "-",
         "Load Config",
+        "New Config from Template",
+        "-",
         "Restart Browser",
-        "Restart Without Your Mods",
+        "Restart in Safe Mode",
     ];
-    assert_eq!(menus[2].1, fixed.map(|title| (title.into(), true)));
+    assert_eq!(menus[2].1, fixed.map(|title| (title.into(), title != "-")));
 }
 
 #[gpui::test]
@@ -190,11 +198,15 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
     folder.write(IGNORE_YOUR_FILES, "");
     let (_setup, cx) = open_in(folder, cx);
     let expected = [
+        ("How to Modify Your Browser…".into(), true),
+        ("-".into(), false),
         ("Show All Mods…".into(), true),
         ("-".into(), false),
         ("Load Config".into(), true),
+        ("New Config from Template".into(), true),
+        ("-".into(), false),
         ("Restart Browser".into(), true),
-        ("Restart With Your Mods".into(), true),
+        ("Restart With Your Config".into(), true),
     ];
     assert_eq!(read_menus(cx)[3].1, expected);
 }
@@ -653,11 +665,11 @@ fn an_invisible_edge_around_a_frameless_mod_is_a_warning(cx: &mut TestAppContext
 
 /// The mouse leaves the list of tabs for the list of downloads, and neither goes.
 #[gpui::test]
-fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut TestAppContext) {
+fn the_downloads_of_vertical_tabs_open_beside_a_peeking_list_of_tabs(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
     const DOWNLOADS: &str = "floating panel";
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     cx.update(|window, _| window.activate_window());
     let hover = |at, cx: &mut VisualTestContext| {
@@ -693,12 +705,12 @@ fn the_downloads_of_default_modern_open_beside_a_peeking_list_of_tabs(cx: &mut T
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-/// The address field of default-modern is in its list of tabs.
+/// The address field of the template vertical-tabs is in its list of tabs.
 #[gpui::test]
 fn typing_in_the_list_of_tabs_holds_it_until_you_click_a_blank_part(cx: &mut TestAppContext) {
     const TABS: &str = "panel vertical-tabs";
     let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
+    write_config_from_template(&folder, "vertical-tabs");
     let (setup, cx) = open_in(folder, cx);
     cx.update(|window, _| window.activate_window());
     let hover = |at, cx: &mut VisualTestContext| {

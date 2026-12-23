@@ -1,7 +1,7 @@
 declare module "core/mods" {
   // For view mods only.
 
-  /** A mod that is in the config in use or built into the browser. It may not work. */
+  /** A mod of the config in use. It may not work. */
   export interface InstalledMod {
     /** The name of its folder. */
     readonly id: string;
@@ -12,6 +12,6 @@ declare module "core/mods" {
     /** `null` if its `mod.json` can't be read. */
     readonly type: "view" | "data" | "site" | null;
   }
-  /** Every installed mod, by title. Your view draws again by itself when this changes. */
+  /** Every installed mod that isn't turned off, by title. Your view draws again by itself when this changes. */
   export function getInstalledMods(): readonly InstalledMod[];
 }

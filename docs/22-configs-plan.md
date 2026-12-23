@@ -1,6 +1,6 @@
 # 22. Configs: plan
 
-Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [below](#decided).
+Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [below](#decided). On 17 December 2026, [templates and app mods](#templates-and-app-mods) replaced part of it.
 
 **The goal: a config is one complete, shareable folder that says how the browser looks and behaves.** People have several, and switch between them. Only the one in use runs.
 
@@ -13,7 +13,42 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 | 1. [Configs, chosen at the start](#step-1-configs-chosen-at-the-start-l) | L | **Done** |
 | 2. [Switch by restarting](#step-2-switch-by-restarting-s) | S | **Done** |
 | 3. [Explain old habits](#step-3-explain-old-habits-s) | S | **Done** |
-| Later: [default-traditional, sharing](#later) | | Not planned in detail |
+| 4. [Templates and app mods](#templates-and-app-mods) | L | **Done** |
+| Later: [sharing](#later) | | Not planned in detail |
+
+## Templates and app mods
+
+**The rule: the app's code is ours to update, and a config is the user's. A mod runs only if it has a folder in `configs/<config>/mods/`.** Decided on 17 December 2026. It replaces everything below about `default-modern`, `default-traditional`, built-in mods that run by themselves, and the copy behind yours: decisions 1, 5, 11, 13 and 16, and the defaults in decision 12.
+
+**A mod folder is one of these:**
+
+- **The user's own code.**
+- **A link to an app mod:** a `mod.json` with only `"use": "core/history"`, and an `AGENTS.md` and `CLAUDE.md` that say how to put the code there instead. The folder has the name of the app mod.
+
+Either can have `"enabled": false` in its own `mod.json`, which turns it off in that config. Only files do this: there is no switch in the window, and mods can't turn each other off. Nothing of the mod runs, its panels and menu items are gone, and shortcuts for it do nothing.
+
+**Where each shipped mod is:**
+
+- **App mods, linked:** `ublock-origin-lite`, `history`, `downloads`, `tab-organizer`, `find-in-page`, `installed-mods-list`. They are in `mods/`.
+- **Code in the templates:** `vertical-tabs`, `search-box`, `horizontal-tabs`, `new-tab`, `tab-opener`, `downloads-list`, `history-page`.
+- **Only in the tests and `test-config/`:** `address-bar`, and the old `vertical-tabs`, `search-box`, `tab-opener` and `downloads-list`.
+
+**Templates** are whole configs in `templates/`: `vertical-tabs` and `horizontal-tabs`. Each has its code, its links, and every shortcut.
+
+- The browser copies one to make a config, and never changes a config after that.
+- **First start:** a new user sees "This is just the beginning", with a card and a drawing for each template. The choice is copied to `configs/my-config/`, and the browser opens in the same window, showing the page "How to Modify Your Browser". Until then nothing is written, and `check` says that the user has to choose.
+- If `settings.json` names no config that can be used, `horizontal-tabs` runs from the app, with an error that says so.
+- `reference/templates/`, `reference/app-mods/` and `reference/app-mod-links/` are for reading and copying. They replace `reference/configs/` and `reference/built-in-mods/`.
+
+**The menu Mods** has, below the items of the config: Load Config, with only the user's configs; Create New Config from Template…, which asks for one, copies it to `configs/my-config-2/` or the next free name, and restarts; Restart Browser; and Restart in Safe Mode (`--safe-mode`), which runs `horizontal-tabs` from the app. In Safe Mode, the last one is Restart With Your Config.
+
+**Names are a contract.** The app mod `downloads` opens `downloads-list`, and the component library calls `tab-opener`. Both are the user's code. If one is missing, the caller says so in `check` and carries on.
+
+**The built-in `shortcuts.json`** has only keys of the browser and of app mods. A line is skipped if the config has no folder for its mod.
+
+**A config needs a `layout.json`.** Without one, that is an error, and only the page shows.
+
+**Configs from before this** have no links, so `history` and the others don't run in them. Nothing moves them: make a new one from a template.
 
 ## The setup folder afterwards
 
@@ -21,16 +56,17 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 ~/.config/change-browse/            the setup folder; the agent is opened here
   AGENTS.md, SKILL.md, CLAUDE.md    written by the browser, as now
   reference/                        written by the browser at every start, never edited
-    configs/default-modern/         a copy of the default, to copy from
+    templates/                      a copy of each template, to copy from
+    app-mods/, app-mod-links/       the code of each app mod, and a link to it
   jsconfig.json                     written by the browser, for the config in use
   settings.json                     personal: "config", and siteMods.neverOn
   configs/                          only the user's own configs
     my-config/
       config.json                   name, description, theme (light and dark)
       layout.json
-      shortcuts.json                only what differs from the built-in shortcuts
+      shortcuts.json
       themes/
-      mods/                         view, data and site mods that aren't built in, or are changed
+      mods/                         every mod that runs: its code, or a link to an app mod
 ```
 
 ```json
@@ -41,7 +77,7 @@ Written on 15 December 2026. Steps 1 to 3 are built. What the owner decided is [
 { "$schema": "../../reference/schemas/config.schema.json", "name": "My config", "description": "Tabs on the left.", "theme": { "dark": "my-dark" } }
 ```
 
-`config` is the name of a folder in `configs/`, or of a default: `default-modern`, and later `default-traditional`. Without it, the config is `default-modern`. A default runs from the app. A folder in `configs/` whose name starts with `default-` is refused, with an error that says to rename it.
+`config` is the name of a folder in `configs/`.
 
 ## Decided
 
@@ -68,14 +104,12 @@ By the owner, before this plan:
 
 | What | First | Then |
 |---|---|---|
-| A mod | `configs/<in use>/mods/<name>/` | The built-in `mods/<name>/` in the app |
-| `layout.json` | The config's | default-modern's, in the app |
+| A mod | `configs/<in use>/mods/<name>/` | Nowhere. If that is a link, `mods/<name>/` in the app |
+| `layout.json` | The config's | Nowhere |
 | `shortcuts.json` | The config's, for the keys it has | The built-in one, for every other key |
 | A theme | The config's `themes/` | The built-in `default-light` and `default-dark` |
 | Which themes | `theme` in `config.json` | `default-light` and `default-dark` |
-| Which config, `neverOn` | `settings.json` | default-modern, no sites |
-
-**Built-in mods run in every config**, also data and site mods such as `history` and the ad blocker. A config can replace one with a copy of the same name, but can't leave it out ([decided](#decided)).
+| Which config, `neverOn` | `settings.json` | The template `horizontal-tabs`, no sites |
 
 ## Saved data
 
@@ -110,17 +144,18 @@ If agents get rule 3 wrong in practice, storage could later keep unknown fields 
 
 | Case | At the start | While open |
 |---|---|---|
-| No `config` in `settings.json`, or no `settings.json` | default-modern. Not an error | If another config is in use, the notice offers default-modern |
-| `config` names no folder, or isn't a folder name | default-modern, and an error: "There is no `configs/foo`. There are: …" | That error, and no notice to restart |
-| `settings.json` isn't JSON | default-modern, and an error | That error, and no notice. Site mods keep their `neverOn`, as today |
+| No `config` in `settings.json` | The template `horizontal-tabs`, and an error | That error, and no notice to restart |
+| `config` names no folder, or isn't a folder name | The same, and an error: "There is no `configs/foo`. There are: …" | That error, and no notice |
+| `settings.json` isn't JSON | The same, and an error | That error, and no notice. Site mods keep their `neverOn`, as today |
+| No `layout.json`, or one with a mistake | Only the page, and an error | The last one that worked stays, and an error |
 | No `config.json`, or no `name` | Fine. The folder's name is used | |
 | `config.json` isn't JSON, or has a wrong `theme` | The config runs. The theme is chosen as for a wrong theme today | |
 | A wrong layout, mod or shortcut | As today | As today |
 | `theme` still in `settings.json` | A warning: it is in `config.json` now | |
 
-**Mods → Restart Without Your Mods** (`--without-your-mods`) runs default-modern from the app, with only built-in mods, and ignores `settings.json`, as today. Nothing is moved or written into configs.
+**Mods → Restart in Safe Mode** (`--safe-mode`) runs the template `horizontal-tabs` from the app, and ignores `settings.json` and the user's configs. Nothing is moved or written into configs.
 
-**A new user** (no `settings.json`, and no configs) gets `configs/my-config/`, a copy of default-modern, and a `settings.json` that names it. See [decision 16](#decided). If that can't be written, default-modern runs, with an error.
+**A new user** (no `settings.json`, and no configs) sees the [first start screen](#templates-and-app-mods), not a browser. If the copy can't be written, the screen says why and stays.
 
 ## The shipped defaults
 
@@ -245,9 +280,7 @@ The tests check the notice, the menu item and the dialog with the fake web engin
 
 Not planned here:
 
-- **default-traditional**, Chrome-like, with tabs on top. It is in the repository, in `configs/default-traditional/`, with its mods `horizontal-tabs` and `new-tab`, but the browser doesn't offer it yet. Once it is in `DEFAULT_CONFIGS` in `src/mod_finder.rs`, the finder writes it like default-modern. Then `src/mod_finder/index_for_agents.md` must list it and its mods. Until then, open it with `./run.sh --config edit-defaults`.
-- **default-windows-98**, which works like default-traditional and looks like Internet Explorer on Windows 98. It is in the repository, in `configs/default-windows-98/`, with its mods `horizontal-tabs`, `new-tab` and `status-bar`, its theme, and the pictures of its buttons in `images/`. The browser doesn't offer it yet either. Microsoft owns the pictures (see `SOURCES.md` beside them), so decide about those before the browser is given to others.
-- **The choice between the two defaults** at the first launch.
+- **The pictures of the template windows-98** belong to Microsoft (see `SOURCES.md` beside them in `templates/windows-98/images/`). Decide about those before the browser is given to others.
 - **Sharing configs on GitHub**, with a warning before using someone else's, and that the same mod name means the same data.
 
 ## Open questions

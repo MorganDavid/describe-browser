@@ -242,15 +242,15 @@ pub struct ModNews<'a> {
 pub enum ModEvent {
     /// Loading was tried.
     Loaded {
-        /// Why copies or new versions were refused. Empty if all is well.
+        /// Why it, or a new version of it, was refused. Empty if all is well.
         problems: Vec<String>,
         /// What runs because of those problems.
         used_instead: Option<String>,
-        /// About what is ignored in the copy that runs.
+        /// About what is ignored in the version that runs.
         warnings: Vec<String>,
         /// Whether the panel has something else in it now.
         is_new_version: bool,
-        /// The folder of the copy that runs, if any.
+        /// The folder that it runs from, if it does.
         running_from: Option<PathBuf>,
     },
     /// It was drawn. These are all the problems with that, usually none, and what looks
@@ -329,24 +329,16 @@ impl RunningDataMod {
         &self.running_mod.version
     }
 
-    /// Where the copy that runs is.
+    /// Where its code is.
     pub fn folder(&self) -> &Path {
-        &self.running_mod.source.folder
+        &self.running_mod.folder
     }
 }
 
 struct KnownDataMod {
     version: String,
-    source: RunningFrom,
-    is_running: Weak<()>,
-}
-
-/// Which copy of a mod runs.
-#[derive(Clone)]
-struct RunningFrom {
     folder: PathBuf,
-    /// Whether a copy that comes before this one was refused.
-    is_fallback: bool,
+    is_running: Weak<()>,
 }
 
 impl ModRuntime {
@@ -392,17 +384,17 @@ impl ModRuntime {
         Ok(this)
     }
 
-    /// Runs the first copy of a mod that loads. There is always a view to place,
-    /// but it is empty if no copy works. The mod stops when the view is dropped.
+    /// Runs a mod. There is always a view to place, but it is empty if the mod doesn't
+    /// load. The mod stops when the view is dropped.
     pub fn start_mod(
         &self,
         panel_id: &str,
         size: SizeOfPanel,
-        copies: Vec<Result<FoundMod, ModFailure>>,
+        found: Result<FoundMod, ModFailure>,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
-        self.start_mod_in_panel(panel_id, size, copies, true, window, cx)
+        self.start_mod_in_panel(panel_id, size, found, true, window, cx)
     }
 
     /// Like [`Self::start_mod`], for a panel whose mod worked and should begin again,
@@ -412,28 +404,27 @@ impl ModRuntime {
         &self,
         panel_id: &str,
         size: SizeOfPanel,
-        copies: Vec<Result<FoundMod, ModFailure>>,
+        found: Result<FoundMod, ModFailure>,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
-        self.start_mod_in_panel(panel_id, size, copies, false, window, cx)
+        self.start_mod_in_panel(panel_id, size, found, false, window, cx)
     }
 
     fn start_mod_in_panel(
         &self,
         panel_id: &str,
         size: SizeOfPanel,
-        copies: Vec<Result<FoundMod, ModFailure>>,
+        found: Result<FoundMod, ModFailure>,
         is_new_version: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
-        let mod_id = match copies.first() {
-            Some(Ok(found_mod)) => found_mod.id.clone(),
-            Some(Err(failure)) => failure.mod_id.clone(),
-            None => String::new(),
+        let mod_id = match &found {
+            Ok(found_mod) => found_mod.id.clone(),
+            Err(failure) => failure.mod_id.clone(),
         };
-        let (shown, problems) = self.load_first_that_works(Some(panel_id), copies, window, cx);
+        let (shown, problem) = self.load_if_found(Some(panel_id), found, window, cx);
         let panel = cx.new(|_| ModPanel {
             panel_id: panel_id.into(),
             mod_id,
@@ -450,35 +441,30 @@ impl ModRuntime {
         panels.insert(panel_id.into(), panel.downgrade());
         drop(panels);
         panel.update(cx, |panel, cx| {
-            panel.tell_loaded(problems, is_new_version, cx)
+            panel.tell_loaded(problem.into_iter().collect(), is_new_version, cx)
         });
         panel.into()
     }
 
-    /// Runs the first copy of a data mod that loads, with no panel. `None` if no copy
-    /// works. Drop what this returns to stop it.
-    ///
-    /// If a version of it runs already, that one isn't touched. It can stay, so then
-    /// only the first copy is tried.
+    /// Runs a data mod, with no panel. `None` if it doesn't load. Drop what this returns to
+    /// stop it. If a version of it runs already, that one isn't touched.
     pub fn start_data_mod(
         &self,
         mod_id: &str,
-        mut copies: Vec<Result<FoundMod, ModFailure>>,
+        found: Result<FoundMod, ModFailure>,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<RunningDataMod> {
         let old = {
             let mut data_mods = self.data_mods.borrow_mut();
             data_mods.retain(|_, known| known.is_running.strong_count() > 0);
-            data_mods.get(mod_id).map(|known| known.source.clone())
+            data_mods.get(mod_id).map(|known| known.folder.clone())
         };
-        if old.is_some() {
-            copies.truncate(1);
-        }
-        let (running_mod, problems) = self.load_first_that_works(None, copies, window, cx);
+        let (running_mod, problem) = self.load_if_found(None, found, window, cx);
         let is_new_version = running_mod.is_some() || old.is_none();
-        let source = running_mod.as_ref().map(|running_mod| &running_mod.source);
-        let event = describe_loading(source.or(old.as_ref()), problems, is_new_version);
+        let folder = running_mod.as_ref().map(|running_mod| &running_mod.folder);
+        let problems = problem.into_iter().collect();
+        let event = describe_loading(folder.or(old.as_ref()), problems, is_new_version);
         let news = ModNews {
             panel_id: None,
             mod_id,
@@ -489,7 +475,7 @@ impl ModRuntime {
         let is_running = Rc::new(());
         let known = KnownDataMod {
             version: running_mod.version.clone(),
-            source: running_mod.source.clone(),
+            folder: running_mod.folder.clone(),
             is_running: Rc::downgrade(&is_running),
         };
         self.data_mods.borrow_mut().insert(mod_id.into(), known);
@@ -506,37 +492,32 @@ impl ModRuntime {
         })
     }
 
-    /// Loads mods again: the panel of each, and the copies of its mod.
+    /// Loads mods again: the panel of each, and its mod.
     ///
     /// A new version takes over only after it was loaded, and drawn out of sight.
     /// Until then, and if it fails, the one before it stays. When this returns,
     /// every problem has been told.
     pub fn reload_mods(
         &self,
-        mods: Vec<(String, Vec<Result<FoundMod, ModFailure>>)>,
+        mods: Vec<(String, Result<FoundMod, ModFailure>)>,
         window: AnyWindowHandle,
         cx: &mut AsyncApp,
     ) -> Result<()> {
         let mut tried = Vec::new();
-        for (panel_id, mut copies) in mods {
+        for (panel_id, found) in mods {
             let panel = self.panels.borrow().get(&panel_id).cloned();
             let Some(panel) = panel.and_then(|panel| panel.upgrade()) else {
                 continue;
             };
-            let problems = window.update(cx, |_, window, cx| {
-                if panel.read(cx).has_something_to_show(cx) {
-                    // What is there can stay, so there is no need for a fallback.
-                    copies.truncate(1);
-                }
-                let (trial, problems) =
-                    self.load_first_that_works(Some(&panel_id), copies, window, cx);
+            let problem = window.update(cx, |_, window, cx| {
+                let (trial, problem) = self.load_if_found(Some(&panel_id), found, window, cx);
                 panel.update(cx, |panel, cx| {
                     panel.trial = trial;
                     cx.notify();
                 });
-                problems
+                problem
             })?;
-            tried.push((panel, problems));
+            tried.push((panel, problem.into_iter().collect()));
         }
         self.draw_now(window, cx)?;
         for (panel, problems) in tried {
@@ -720,26 +701,18 @@ impl ModRuntime {
         })
     }
 
-    /// Also returns why the copies before it were refused. Without a panel, it must be
-    /// a data mod.
-    fn load_first_that_works(
+    /// Also returns why it couldn't be loaded. Without a panel, it must be a data mod.
+    fn load_if_found(
         &self,
         panel_id: Option<&str>,
-        copies: Vec<Result<FoundMod, ModFailure>>,
+        found: Result<FoundMod, ModFailure>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (Option<RunningMod>, Vec<String>) {
-        let mut problems = Vec::new();
-        for copy in copies {
-            match copy.and_then(|found_mod| self.load_mod(panel_id, found_mod, window, cx)) {
-                Ok(mut running_mod) => {
-                    running_mod.source.is_fallback = !problems.is_empty();
-                    return (Some(running_mod), problems);
-                }
-                Err(failure) => problems.push(failure.message),
-            }
+    ) -> (Option<RunningMod>, Option<String>) {
+        match found.and_then(|found_mod| self.load_mod(panel_id, found_mod, window, cx)) {
+            Ok(running_mod) => (Some(running_mod), None),
+            Err(failure) => (None, Some(failure.message)),
         }
-        (None, problems)
     }
 
     fn load_mod(
@@ -836,10 +809,7 @@ impl ModRuntime {
         Ok(RunningMod {
             version: version.name.clone(),
             calling_mod,
-            source: RunningFrom {
-                folder: found_mod.folder.clone(),
-                is_fallback: false,
-            },
+            folder: found_mod.folder.clone(),
             script_view,
             actions,
             other_problems: Vec::new(),
@@ -851,7 +821,7 @@ impl ModRuntime {
     /// Loading uses gpui-shell's default policy, and a view keeps the one it was
     /// loaded with, as do the views it makes. So this makes one mod's policy the
     /// default for a moment. It allows no files, network or programs, only the
-    /// core functions.
+    /// core functions and what [`Version::capabilities`] says.
     fn with_policy_for<Output>(
         &self,
         version: &Version,
@@ -921,24 +891,19 @@ fn explain_failed_import(problem: String) -> String {
 
 /// What to say after trying to load a mod. `running` is what runs now.
 fn describe_loading(
-    running: Option<&RunningFrom>,
+    running: Option<&PathBuf>,
     problems: Vec<String>,
     is_new_version: bool,
 ) -> ModEvent {
     let because_of_problems = running.filter(|_| !problems.is_empty());
-    let used_instead = because_of_problems.map(|source| match source.is_fallback {
-        true => format!(
-            "Using the copy in {} until this is fixed.",
-            source.folder.display()
-        ),
-        false => "The previous version keeps running until this is fixed.".into(),
-    });
+    let used_instead = because_of_problems
+        .map(|_| "The previous version keeps running until this is fixed.".into());
     ModEvent::Loaded {
         problems,
         used_instead,
         warnings: Vec::new(),
         is_new_version,
-        running_from: running.map(|source| source.folder.clone()),
+        running_from: running.cloned(),
     }
 }
 
@@ -956,9 +921,14 @@ impl Version {
     /// gpui-shell says what running code may do, but not whose code it is. So each
     /// version may reach a network address of its own. It leads nowhere: names
     /// that end in `.invalid` are reserved for that.
+    ///
+    /// A view mod may also put text on the clipboard, the same one that Cmd+C uses. None may
+    /// read it, or it could see every password that you copy.
     fn capabilities(&self) -> Capabilities {
         let address = Some(self.name.clone()).filter(|name| !name.is_empty());
-        Capabilities::new().network_hosts(address)
+        Capabilities::new()
+            .network_hosts(address)
+            .clipboard_write(self.panel_id.is_some())
     }
 
     fn owns(&self, capabilities: &Capabilities) -> bool {
@@ -1057,7 +1027,7 @@ struct RunningMod {
     /// The name of its [`Version`]. Also in the policy of its views.
     version: String,
     calling_mod: CallingMod,
-    source: RunningFrom,
+    folder: PathBuf,
     script_view: Entity<ScriptView>,
     /// Empty for a data mod, which has a box for that.
     actions: Rc<ActionsOfView>,
@@ -1149,8 +1119,8 @@ impl ModPanel {
     }
 
     fn tell_loaded(&self, problems: Vec<String>, is_new_version: bool, cx: &mut Context<Self>) {
-        let source = self.shown.as_ref().map(|running_mod| &running_mod.source);
-        let mut event = describe_loading(source, problems, is_new_version);
+        let folder = self.shown.as_ref().map(|running_mod| &running_mod.folder);
+        let mut event = describe_loading(folder, problems, is_new_version);
         if let (ModEvent::Loaded { warnings, .. }, Some(shown)) = (&mut event, &self.shown) {
             let offered = shown.actions.offered();
             for (name, gets_it) in list_actions_given_to_panels() {
@@ -1600,19 +1570,19 @@ export default class TestMod extends View {{
             }
         }
 
-        /// Opens a window filled by the first of these that works.
+        /// Opens a window filled by this mod.
         fn start<'a>(
             &self,
-            copies: Vec<Result<FoundMod, ModFailure>>,
+            found: Result<FoundMod, ModFailure>,
             cx: &'a mut TestAppContext,
         ) -> &'a mut VisualTestContext {
             let runtime = self.runtime.clone();
-            let panel_id = match &copies[0] {
+            let panel_id = match &found {
                 Ok(found_mod) => found_mod.id.clone(),
                 Err(failure) => failure.mod_id.clone(),
             };
             let (_, cx) = cx.add_window_view(move |window, cx| TestWindow {
-                mod_view: runtime.start_mod(&panel_id, SizeOfPanel::Given, copies, window, cx),
+                mod_view: runtime.start_mod(&panel_id, SizeOfPanel::Given, found, window, cx),
             });
             cx
         }
@@ -1633,10 +1603,10 @@ export default class TestMod extends View {{
             problems[0].clone()
         }
 
-        /// Loads the mod again, from the first of these that works.
-        fn reload(&self, copies: Vec<Result<FoundMod, ModFailure>>, cx: &mut VisualTestContext) {
+        /// Loads the mod again, from this.
+        fn reload(&self, found: Result<FoundMod, ModFailure>, cx: &mut VisualTestContext) {
             let window = cx.window_handle();
-            let mods = vec![("test-mod".to_string(), copies)];
+            let mods = vec![("test-mod".to_string(), found)];
             self.runtime
                 .reload_mods(mods, window, &mut cx.to_async())
                 .unwrap();
@@ -1675,7 +1645,7 @@ export default class TestMod extends View {{
     fn many_changes_run_render_once_and_drawing_again_does_not(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod("mod", r#"note("drew");"#, "");
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         assert_eq!(setup.take_notes(), ["test-mod drew"]);
 
         cx.update(|_, cx| {
@@ -1698,8 +1668,8 @@ export default class TestMod extends View {{
             id: "other-mod".into(),
             ..setup.write_mod("second", code, "")
         };
-        setup.start(vec![Ok(second)], cx);
-        let cx = setup.start(vec![Ok(first)], cx);
+        setup.start(Ok(second), cx);
+        let cx = setup.start(Ok(first), cx);
         setup.take_notes();
 
         click(cx);
@@ -1714,13 +1684,13 @@ export default class TestMod extends View {{
     fn a_change_works_in_a_click_but_not_in_render(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod("mod", "", r#"change(); note("changed");"#);
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         click(cx);
         assert_eq!(setup.take_notes(), ["test-mod changed"]);
         assert!(setup.problems().is_empty());
 
         let found_mod = setup.write_mod("bad", "change();", "");
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         cx.run_until_parked();
         let failure = setup.only_problem();
         assert!(failure.contains("not while drawing"), "{failure}");
@@ -1736,7 +1706,7 @@ export default class TestMod extends View {{
                if (this.draws === 2) throw new Error("oh no");"#,
             r#"note("clicked");"#,
         );
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         assert!(setup.problems().is_empty());
 
         cx.update(|_, cx| setup.change_fact(FACT, cx));
@@ -1760,7 +1730,7 @@ export default class TestMod extends View {{
                if (this.draws === 1) throw new Error("oh no");"#,
             r#"note("clicked");"#,
         );
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         cx.run_until_parked();
         assert!(setup.only_problem().contains("oh no"));
         let contents = cx.debug_bounds("mod-contents").unwrap();
@@ -1775,7 +1745,7 @@ export default class TestMod extends View {{
     }
 
     #[gpui::test]
-    fn a_copy_that_does_not_load_gives_way_to_the_next(cx: &mut TestAppContext) {
+    fn a_mod_that_does_not_load_says_why(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let wrong_version = FoundMod {
             code: Some(ModCode {
@@ -1795,7 +1765,7 @@ export default class TestMod extends View {{
         };
         let start_error = "import { View } from \"gpui-kit\";\n\
                            export default class extends View { init() { throw new Error(\"no\"); } }";
-        let bad_copies = [
+        let bad_mods = [
             (
                 setup.write_mod_file("syntax", "const fine = 1;\nconst = 2;"),
                 "syntax/main.js:2",
@@ -1813,24 +1783,14 @@ export default class TestMod extends View {{
             (downloads, "gpui-shell.json"),
             (no_entry, "missing.js"),
         ];
-        let working = setup.write_mod("working", r#"note("drew");"#, "");
-        let mut copies: Vec<_> = bad_copies
-            .iter()
-            .map(|(copy, _)| Ok(copy.clone()))
-            .collect();
-        copies.push(Ok(working));
-        setup.start(copies, cx);
-
-        assert_eq!(setup.take_notes(), ["test-mod drew"]);
-        let problems = setup.problems();
-        assert_eq!(problems.len(), bad_copies.len());
-        for (problem, (copy, expected)) in problems.iter().zip(&bad_copies) {
+        for (found_mod, expected) in bad_mods {
+            let folder = found_mod.folder.display().to_string();
+            setup.start(Ok(found_mod), cx);
+            let problem = setup.only_problem();
             assert!(problem.contains(expected), "{problem}");
-            let folder = copy.folder.display().to_string();
             assert!(problem.contains(&folder), "{problem}");
+            assert_eq!(setup.told.borrow().used_instead, None);
         }
-        let used_instead = setup.told.borrow().used_instead.clone().unwrap();
-        assert!(used_instead.contains("/working "), "{used_instead}");
     }
 
     #[gpui::test]
@@ -1843,7 +1803,7 @@ export default class Mod extends View {
   render() { return div().id("area").size_full().on_click(() => fail()); }
 }"#;
         let found_mod = setup.write_mod_file("mod", code);
-        setup.start(vec![Ok(found_mod)], cx);
+        setup.start(Ok(found_mod), cx);
         assert_eq!(setup.told.borrow().loading, [""; 0]);
         assert_eq!(*setup.notes.borrow(), ["test-mod hi", "test-mod hi"]);
     }
@@ -1854,7 +1814,7 @@ export default class Mod extends View {
         setup.folder.write("other/row.js", "export const row = 1;");
         let code = r#"import { row } from "../other/row.js";"#;
         let found_mod = setup.write_mod_file("mod", code);
-        setup.start(vec![Ok(found_mod)], cx);
+        setup.start(Ok(found_mod), cx);
         let told = setup.told.borrow();
         let problem = &told.loading[0];
         assert!(
@@ -1865,19 +1825,19 @@ export default class Mod extends View {
     }
 
     #[gpui::test]
-    fn a_mod_with_no_working_copy_says_why(cx: &mut TestAppContext) {
+    fn a_mod_that_is_not_installed_says_why(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let not_installed = ModFailure {
             mod_id: "test-mod".into(),
             message: "not installed".into(),
         };
-        let cx = setup.start(vec![Err(not_installed)], cx);
+        let cx = setup.start(Err(not_installed), cx);
         assert_eq!(setup.only_problem(), "not installed");
         assert_eq!(setup.told.borrow().used_instead, None);
 
         // Then someone adds it.
         let found_mod = setup.write_mod("mod", "", r#"note("clicked");"#);
-        setup.reload(vec![Ok(found_mod)], cx);
+        setup.reload(Ok(found_mod), cx);
         assert!(setup.problems().is_empty());
         click(cx);
         assert_eq!(setup.take_notes(), ["test-mod clicked"]);
@@ -1887,9 +1847,9 @@ export default class Mod extends View {
     fn a_new_version_takes_over_once_it_has_drawn(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let old = setup.write_mod("mod", "", r#"note("old");"#);
-        let cx = setup.start(vec![Ok(old)], cx);
+        let cx = setup.start(Ok(old), cx);
         let new = setup.write_mod("mod", r#"note("drew");"#, r#"note("new");"#);
-        setup.reload(vec![Ok(new)], cx);
+        setup.reload(Ok(new), cx);
         assert_eq!(setup.take_notes(), ["test-mod drew"]);
         assert!(setup.problems().is_empty());
         assert!(setup.told.borrow().is_new_version);
@@ -1905,8 +1865,7 @@ export default class Mod extends View {
             "this.clicks ??= 0;",
             r#"this.clicks += 1; note(`${this.clicks}`);"#,
         );
-        let cx = setup.start(vec![Ok(old.clone())], cx);
-        let shipped = setup.write_mod("shipped", "", r#"note("shipped");"#);
+        let cx = setup.start(Ok(old.clone()), cx);
         let inner_view = r#"import { View, div } from "gpui-kit";
 class Inner extends View { render() { throw new Error("oh no"); } }
 export default class Outer extends View {
@@ -1928,7 +1887,7 @@ export default class Outer extends View {
         .enumerate()
         {
             setup.write_mod_file("mod", code);
-            setup.reload(vec![Ok(old.clone()), Ok(shipped.clone())], cx);
+            setup.reload(Ok(old.clone()), cx);
             let problem = setup.only_problem();
             assert!(problem.contains(expected), "{problem}");
             let told = setup.told.borrow();
@@ -1942,7 +1901,7 @@ export default class Outer extends View {
         }
 
         let fixed = setup.write_mod("mod", "", r#"note("fixed");"#);
-        setup.reload(vec![Ok(fixed), Ok(shipped)], cx);
+        setup.reload(Ok(fixed), cx);
         assert!(setup.problems().is_empty());
         click(cx);
         assert_eq!(setup.take_notes(), ["test-mod fixed"]);
@@ -1960,7 +1919,7 @@ export default class Outer extends View {
             id: "other-mod".into(),
             ..setup.write_mod("other", "", r#"throw "no stack";"#)
         };
-        let cx = setup.start(vec![Ok(bad)], cx);
+        let cx = setup.start(Ok(bad), cx);
         click(cx);
         cx.run_until_parked();
         let problem = setup.only_problem();
@@ -1971,11 +1930,11 @@ export default class Outer extends View {
         assert_eq!(said, ["test-mod info: clicked 1", "test-mod error: hm"]);
 
         let fixed = setup.write_mod("mod", "", "");
-        setup.reload(vec![Ok(fixed)], cx);
+        setup.reload(Ok(fixed), cx);
         assert!(setup.problems().is_empty());
 
         // Even something without a file or line comes from the right mod.
-        let cx = setup.start(vec![Ok(other)], cx);
+        let cx = setup.start(Ok(other), cx);
         click(cx);
         cx.run_until_parked();
         assert!(setup.only_problem().contains("no stack"));
@@ -1985,7 +1944,7 @@ export default class Outer extends View {
     fn a_new_version_whose_rows_fail_is_refused(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let old = setup.write_mod("mod", "", r#"note("old");"#);
-        let cx = setup.start(vec![Ok(old.clone())], cx);
+        let cx = setup.start(Ok(old.clone()), cx);
         setup.write_mod_file(
             "mod",
             r#"import { View, uniform_list, div } from "gpui-kit";
@@ -1995,7 +1954,7 @@ export default class Rows extends View {
   }
 }"#,
         );
-        setup.reload(vec![Ok(old)], cx);
+        setup.reload(Ok(old), cx);
         assert!(
             setup.problems()[0].contains("bad row"),
             "{:?}",
@@ -2003,27 +1962,6 @@ export default class Rows extends View {
         );
         click(cx);
         assert_eq!(setup.take_notes(), ["test-mod old"]);
-    }
-
-    #[gpui::test]
-    fn a_fallback_stays_until_your_copy_works(cx: &mut TestAppContext) {
-        let setup = Setup::new(cx);
-        let shipped = setup.write_mod("shipped", "", r#"note("shipped");"#);
-        let yours = setup.write_mod_file("yours", "broken 1");
-        let cx = setup.start(vec![Ok(yours.clone()), Ok(shipped.clone())], cx);
-        setup.write_mod_file("yours", "broken 2");
-        setup.reload(vec![Ok(yours), Ok(shipped.clone())], cx);
-        assert_eq!(setup.problems().len(), 1);
-        let used_instead = setup.told.borrow().used_instead.clone().unwrap();
-        assert!(used_instead.contains("/shipped "), "{used_instead}");
-        click(cx);
-        assert_eq!(setup.take_notes(), ["test-mod shipped"]);
-
-        let yours = setup.write_mod("yours", "", r#"note("yours");"#);
-        setup.reload(vec![Ok(yours), Ok(shipped)], cx);
-        assert!(setup.problems().is_empty());
-        click(cx);
-        assert_eq!(setup.take_notes(), ["test-mod yours"]);
     }
 
     #[gpui::test]
@@ -2039,7 +1977,7 @@ export default class Rows extends View {
             (loops_when_drawn, "render() ran for"),
             (loops_when_clicked, "click/main.js:6"),
         ] {
-            let cx = setup.start(vec![Ok(found_mod)], cx);
+            let cx = setup.start(Ok(found_mod), cx);
             click(cx);
             cx.run_until_parked();
             let frozen = std::mem::take(&mut setup.told.borrow_mut().frozen);
@@ -2062,13 +2000,13 @@ export default class Rows extends View {
 
             // Trying it again shows nothing if it freezes while it loads.
             let stuck = setup.write_mod("mod", "while (true) {}", "");
-            setup.reload(vec![Ok(stuck.clone())], cx);
+            setup.reload(Ok(stuck.clone()), cx);
             let frozen = std::mem::take(&mut setup.told.borrow_mut().frozen);
             assert_eq!(frozen.len(), 1);
             assert!(frozen[0].1);
 
             let fixed = setup.write_mod("mod", r#"note("drew");"#, "");
-            setup.reload(vec![Ok(fixed)], cx);
+            setup.reload(Ok(fixed), cx);
             assert!(setup.problems().is_empty());
             setup.take_notes();
             cx.update(|_, cx| setup.change_fact(FACT, cx));
@@ -2076,7 +2014,7 @@ export default class Rows extends View {
 
             // Now there is something to keep.
             setup.write_mod("mod", "while (true) {}", "");
-            setup.reload(vec![Ok(stuck)], cx);
+            setup.reload(Ok(stuck), cx);
             assert!(!setup.told.borrow().is_new_version);
             assert!(setup.only_problem().contains("was stopped"));
             assert!(setup.told.borrow().frozen.is_empty());
@@ -2096,7 +2034,7 @@ export default class Outer extends View {
     fn views_inside_a_mod_are_drawn_again_too(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod_file("mod", VIEW_INSIDE_A_VIEW);
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         for name in ["of outer", "of inner", "of outer"] {
             setup.take_notes();
             cx.update(|_, cx| setup.change_fact(name, cx));
@@ -2113,7 +2051,7 @@ export default class Outer extends View {
             r#"note("drew"); if (!this.isClosed) readFact("open section");"#,
             "this.isClosed = true; cx.notify();",
         );
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         click(cx);
         setup.take_notes();
         // After the click only one view ran, and another may still show the fact.
@@ -2143,7 +2081,7 @@ export default class Rows extends View {
   }
 }"#,
         );
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         cx.run_until_parked();
         for _ in 0..3 {
             setup.take_notes();
@@ -2163,8 +2101,8 @@ export default class Rows extends View {
         let both = ["test-mod outer", "test-mod inner"];
         cx.update(|window, cx| {
             let runtime = &setup.runtime;
-            let copies = vec![Ok(found_mod)];
-            let mod_view = runtime.start_mod("test-mod", SizeOfPanel::Given, copies, window, cx);
+            let mod_view =
+                runtime.start_mod("test-mod", SizeOfPanel::Given, Ok(found_mod), window, cx);
             window.replace_root(cx, |_, _| TestWindow { mod_view });
             window.draw(cx).clear(cx);
             assert_eq!(setup.take_notes(), both);
@@ -2184,7 +2122,7 @@ export default class Rows extends View {
     fn a_drawing_lasts_until_all_of_the_mod_is_drawn_again(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod("mod", "", "cx.notify();");
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         let panel = setup.runtime.panels.borrow()["test-mod"].clone();
         let calling_mod = cx.update(|_, cx| {
             let panel = panel.upgrade().unwrap();
@@ -2226,30 +2164,33 @@ export default () => { note(text); console.log(text); };"#,
             .folder
             .write("good/parts/text.js", "export const text = 'started';");
 
-        let in_a_panel = setup.start(vec![Ok(good.clone())], cx);
+        let in_a_panel = setup.start(Ok(good.clone()), cx);
         assert!(setup.only_problem().contains("can't be in the layout"));
-        let copies = [throws, draws, view, good.clone()].map(Ok).to_vec();
-        let start = |window: &mut Window, cx: &mut App| {
+        let start = |found_mod: FoundMod, cx: &mut VisualTestContext| {
             let runtime = &setup.runtime;
-            runtime.start_data_mod("test-mod", copies, window, cx)
+            cx.update(|window, cx| runtime.start_data_mod("test-mod", Ok(found_mod), window, cx))
         };
-        let running = in_a_panel.update(start);
+        for (found_mod, expected) in [
+            (throws, "/throws/main.js:2"),
+            (
+                draws,
+                "/draws/main.js:1: a data mod can't import \"gpui-kit\"",
+            ),
+            (view, "it is a view mod"),
+        ] {
+            assert!(start(found_mod, in_a_panel).is_none());
+            let problem = setup.told.borrow().loading.join("\n");
+            assert!(problem.contains(expected), "{problem}");
+            assert!(!problem.contains("change-browse-mods-"), "{problem}");
+        }
+        let running = start(good.clone(), in_a_panel);
         in_a_panel.run_until_parked();
         assert_eq!(setup.take_notes(), ["test-mod started"]);
         assert_eq!(
             setup.told.borrow().said,
             ["test-mod info: started".to_string()]
         );
-        let problems = setup.told.borrow().loading.clone();
-        for (problem, expected) in problems.iter().zip([
-            "/throws/main.js:2",
-            "/draws/main.js:1: a data mod can't import \"gpui-kit\"",
-            "it is a view mod",
-        ]) {
-            assert!(problem.contains(expected), "{problem}");
-            assert!(!problem.contains("change-browse-mods-"), "{problem}");
-        }
-        assert_eq!(problems.len(), 3);
+        assert_eq!(setup.told.borrow().loading, [""; 0]);
 
         let copy = &running.as_ref().unwrap().running_mod._copy;
         let copied_to = copy.folder().to_path_buf();
@@ -2268,7 +2209,7 @@ export default () => { note(text); console.log(text); };"#,
         // When the app quits, nothing is dropped.
         let running = in_a_panel.update(|window, cx| {
             let runtime = &setup.runtime;
-            runtime.start_data_mod("test-mod", vec![Ok(good)], window, cx)
+            runtime.start_data_mod("test-mod", Ok(good), window, cx)
         });
         let copies = setup.runtime.folder_for_copies.path().to_path_buf();
         assert!(copies.exists());
@@ -2304,9 +2245,13 @@ export default class TestMod extends View {{
             let runtime = setup.runtime.clone();
             let window = cx
                 .open_window(size(px(400.), px(200.)), |window, cx| {
-                    let copies = vec![Ok(found_mod)];
-                    let mod_view =
-                        runtime.start_mod("test-mod", SizeOfPanel::Given, copies, window, cx);
+                    let mod_view = runtime.start_mod(
+                        "test-mod",
+                        SizeOfPanel::Given,
+                        Ok(found_mod),
+                        window,
+                        cx,
+                    );
                     cx.new(|_| TestWindow { mod_view })
                 })
                 .unwrap()
@@ -2374,8 +2319,7 @@ export default class TestMod extends View {{
             let runtime = setup.runtime.clone();
             let views = cx.update(|window, cx| {
                 [("test-mod", found_mod), ("other", other)].map(|(panel, found_mod)| {
-                    let copies = vec![Ok(found_mod)];
-                    runtime.start_mod(panel, SizeOfPanel::Given, copies, window, cx)
+                    runtime.start_mod(panel, SizeOfPanel::Given, Ok(found_mod), window, cx)
                 })
             });
             cx.update(|window, cx| {
@@ -2422,7 +2366,7 @@ export default class TestMod extends View {{
         let setup = Setup::new(cx);
         // This one changes the popovers, for the other one too.
         let first = setup.write_mod("first", "", "");
-        setup.start(vec![Ok(first)], cx);
+        setup.start(Ok(first), cx);
         // What gpui-shell itself says about each.
         let undefined = ("undefined", "cannot read property '__id' of undefined");
         let text = ("'text'", "content(element) expects an element");
@@ -2435,7 +2379,7 @@ export default class TestMod extends View {{
 }}"#
             );
             let found_mod = setup.write_mod_file("second", &code);
-            setup.start(vec![Ok(found_mod)], cx);
+            setup.start(Ok(found_mod), cx);
             let problem = setup.only_problem();
             assert!(problem.contains(expected), "{problem}");
             assert!(problem.contains("second/main.js:4"), "{problem}");
@@ -2461,7 +2405,7 @@ export default class TestMod extends View {
   render() { return div(); }
 }"#,
         );
-        let cx = setup.start(vec![Ok(found_mod)], cx);
+        let cx = setup.start(Ok(found_mod), cx);
         cx.run_until_parked();
         assert_eq!(setup.take_notes(), ["test-mod refused"]);
     }
@@ -2471,7 +2415,7 @@ export default class TestMod extends View {
         let setup = Setup::new(cx);
         let found_mod = setup.write_mod("mod", "", "");
         let mod_folder = found_mod.folder.clone();
-        setup.start(vec![Ok(found_mod)], cx);
+        setup.start(Ok(found_mod), cx);
 
         let types = setup.runtime.type_declarations().unwrap();
         let find = |name: &str| &types.iter().find(|(file, _)| file == name).unwrap().1;

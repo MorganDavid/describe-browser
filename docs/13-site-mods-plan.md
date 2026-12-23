@@ -183,6 +183,7 @@ A permission we don't know is refused, with an error that names it. We pass on o
 | **Blocking** | `declarativeNetRequest`, `declarativeNetRequestWithHostAccess` | Step 3. No header changes |
 | **Wide access** | Every site, such as `<all_urls>` or `*://*/*`, and very broad patterns such as `*://*.com/*` | Step 2. Needs `site:access:all` in `mod.json` |
 | **Needs a click** | `activeTab`, `contextMenus`, `clipboardWrite` | Step 4. Until then they are not granted, but the mod still loads |
+| **Left out** | `fontSettings`, `menus`, `notifications` | Not planned. They are not granted, but the mod still loads, so that extensions from other people run without them |
 | **Shows where you go** | `tabs`, `webNavigation`, `webRequest` | Step 4 |
 | **Refused** | `cookies`, `nativeMessaging`, `externally_connectable`, `file:` | No plan to allow. Each needs its own decision |
 

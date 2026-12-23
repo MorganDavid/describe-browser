@@ -1,4 +1,5 @@
-//! `core/mods`: which mods there are, for a view that lists them.
+//! `core/mods`: which mods are on, for a view that lists them. Turning one on or off is only
+//! for the user's files, so no mod can do it to another.
 
 use super::{Caller, read_types_inside_module, with_app};
 use crate::{
@@ -18,7 +19,8 @@ pub(super) fn make_core_mods(caller: Caller) -> HostModule {
                 let installed = caller.installed_mods.upgrade();
                 let installed =
                     installed.ok_or_else(|| HostError::new("the browser is closing"))?;
-                let mods = installed.read(cx).list().iter().map(describe_mod);
+                let mods = installed.read(cx).list().iter();
+                let mods = mods.filter(|it| it.is_enabled).map(describe_mod);
                 Ok(mods.collect::<Vec<_>>().into())
             })
         })
