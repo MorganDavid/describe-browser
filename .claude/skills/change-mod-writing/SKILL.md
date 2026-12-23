@@ -68,6 +68,7 @@ This saves a picture of the window and prints its path. It loads what you saved 
 
 - It works while the window is covered, and needs no permission to record the screen.
 - The page's area is always blank. That isn't a mistake.
+- Look at it in light and dark. For the dark picture, call `setAppearance("dark")` from `core/theme` in `init()` for a moment. Afterwards, call it with `"light"` once, and then take it out.
 - If it fails, tell the user that you haven't seen the change.
 
 ## Try actions without clicking
@@ -131,11 +132,25 @@ Write the mod first. Otherwise the window says that it isn't installed until you
 
 ## How it looks
 
-Make it look polished. Build the UI with the components in `core/ui`, such as `Button`, and with Lucide icons: `svg("icons/<name>.svg")`.
+Make it look polished. Build the UI with the finished components in `core/ui`, and with [Lucide icons](https://lucide.dev/icons): `svg("icons/<name>.svg")`.
+
+| Component | For |
+|---|---|
+| `Button` | A button with text, and perhaps an icon |
+| `IconButton` | A button with only an icon. Give it a `tooltip` |
+| `ListRow` | One line of a list or a menu. For two lines, build your own with `h_flex()` |
+| `TextField` | Typing one line of text. Its `TextFieldState` is made in `init()` |
+| `Switch` | Something that is on or off |
+
+They take sizes and margins, such as `.flex_1()`, but nothing can be put in them.
+
+Make a panel look like the ones that are there: 12 of room at its sides, rows of 36, 2 between rows, 8 between other things, corners of 8 to 12. Text is 14, and less important text 12 in `muted_foreground`. Text and icons are the only things with strong colours, except one `primary` button.
 
 You must always use theme colours, with `getTheme()` from `core/theme`, called inside `render()`. Its types say what each colour is for.
 
-The themes are in `themes/<name>.json`, and `settings.json` says which one is for light and which for dark: `{ "theme": { "light": "default-light", "dark": "default-dark" } }`. Both are in the setup folder. To change a shipped theme, copy it there from `themes/` in this repository, or from `Contents/Resources/themes/` inside the app. Yours is used instead.
+The themes are in `themes/<name>.json`, and `settings.json` says which one is for light and which for dark: `{ "theme": { "light": "default-light", "dark": "default-dark" } }`. Both are in the setup folder. A mod can switch between them with `setAppearance("dark")`, in a click or in `init()`. It lasts until the browser is closed, also after the mod is reloaded.
+
+To change a shipped theme, copy it there from `themes/` in this repository, or from `Contents/Resources/themes/` inside the app. Yours is used instead.
 
 ## Files
 
