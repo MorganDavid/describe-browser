@@ -1,9 +1,11 @@
-//! What the user has allowed the browser to do: run terminals, and let each terminal use page
-//! tools on some sites. It is the only box that knows `permissions.json`, which is in the
+//! What the user has allowed the browser to do: run terminals, let each terminal use page
+//! tools on some sites, and let site mods run the programs they declared. It is the only box
+//! that knows `permissions.json`, which is in the
 //! browser's own data folder, not in the setup folder, so that no config, mod or agent that
 //! edits the setup changes it. Only the user changes it, with what the browser itself draws:
 //! the button in a terminal, the menu bar, the dialog that asks about a site, and the bar of a
-//! terminal. Without the file, or with one that can't be read, nothing is allowed.
+//! terminal. Without the file, or with one that can't be read, nothing is allowed. The
+//! commands of site mods are never written: every restart forgets them.
 //!
 //! Goes in: the data folder, once, and what the user chose. Comes out: whether each is allowed
 //! now, and a notification when that changes. It owns the rule for which sites may be allowed.
@@ -67,7 +69,30 @@ pub struct Permissions {
     written: Map<String, Value>,
     /// Only those that pass the rules.
     sites: BTreeMap<TerminalOfConfig, SitesOfTerminal>,
+    /// Only in memory. `None` until the browser quits, or when the while ends.
+    commands_of_site_mods: BTreeMap<CommandOfSiteMod, Option<SystemTime>>,
     clock: Clock,
+}
+
+/// A command that a site mod declared, with the program it starts. Allowing one never allows
+/// another program: if `mod.json` names a new one, the user is asked again.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CommandOfSiteMod {
+    /// The name of the config's folder.
+    pub config: String,
+    pub mod_id: String,
+    /// Its name in `commandsOnThisMac`.
+    pub command: String,
+    /// The whole path, as the dialog showed it.
+    pub program: PathBuf,
+}
+
+/// How long the user allowed a command of a site mod.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HowLongACommandMayRun {
+    UntilTheBrowserQuits,
+    /// For [`A_WHILE`] from now.
+    ForAWhile,
 }
 
 /// Which terminal, as `layout.json` names it, in which config. Two configs may each have a
@@ -158,6 +183,7 @@ impl Permissions {
             file,
             written,
             sites,
+            commands_of_site_mods: BTreeMap::new(),
             clock,
         })
     }
@@ -320,6 +346,31 @@ impl Permissions {
             true => MayTerminalUseAddress::Yes,
             false if !ends.is_empty() => MayTerminalUseAddress::NoMoreBecauseTheTimeRanOut,
             false => MayTerminalUseAddress::No,
+        }
+    }
+
+    /// Call this only for what the user chose, in the dialog the browser draws. It is kept
+    /// only in memory. Returns when a while ends.
+    pub fn allow_command_of_site_mod(
+        &mut self,
+        command: &CommandOfSiteMod,
+        how_long: HowLongACommandMayRun,
+        cx: &mut Context<Self>,
+    ) -> Option<SystemTime> {
+        let until = match how_long {
+            HowLongACommandMayRun::UntilTheBrowserQuits => None,
+            HowLongACommandMayRun::ForAWhile => Some(self.clock.now(cx) + A_WHILE),
+        };
+        self.commands_of_site_mods.insert(command.clone(), until);
+        cx.notify();
+        until
+    }
+
+    pub fn may_command_of_site_mod_run(&self, command: &CommandOfSiteMod, cx: &App) -> bool {
+        match self.commands_of_site_mods.get(command) {
+            None => false,
+            Some(None) => true,
+            Some(Some(until)) => *until > self.clock.now(cx),
         }
     }
 
@@ -627,6 +678,44 @@ mod tests {
         let written: Value =
             serde_json::from_str(&folder.read(NAME_OF_THE_FILE_OF_PERMISSIONS)).unwrap();
         assert_eq!(written[SITES_THAT_TERMINALS_MAY_USE], json!({}));
+    }
+
+    #[gpui::test]
+    fn commands_of_site_mods_are_allowed_only_in_memory(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        folder.write(NAME_OF_THE_FILE_OF_PERMISSIONS, r#"{ "allowTerminals": true }"#);
+        let permissions = cx.update(|cx| Permissions::open(folder.path(), cx));
+        let zed = CommandOfSiteMod {
+            config: "work".into(),
+            mod_id: "open-in-zed".into(),
+            command: "openInZed".into(),
+            program: "/usr/local/bin/zed".into(),
+        };
+        let other_program = CommandOfSiteMod { program: "/bin/bash".into(), ..zed.clone() };
+        let other_config = CommandOfSiteMod { config: "play".into(), ..zed.clone() };
+        let touch = CommandOfSiteMod { command: "touch".into(), ..zed.clone() };
+        let may = |permissions: &Entity<Permissions>, command: &CommandOfSiteMod, cx: &mut TestAppContext| {
+            cx.read(|cx| permissions.read(cx).may_command_of_site_mod_run(command, cx))
+        };
+        assert!(!may(&permissions, &zed, cx));
+        permissions.update(cx, |permissions, cx| {
+            let until = HowLongACommandMayRun::UntilTheBrowserQuits;
+            assert_eq!(permissions.allow_command_of_site_mod(&zed, until, cx), None);
+            let until = permissions.allow_command_of_site_mod(&touch, HowLongACommandMayRun::ForAWhile, cx);
+            assert!(until.is_some());
+        });
+        assert!(may(&permissions, &zed, cx));
+        assert!(!may(&permissions, &other_program, cx));
+        assert!(!may(&permissions, &other_config, cx));
+        assert!(may(&permissions, &touch, cx));
+        cx.executor().advance_clock(A_WHILE + Duration::from_secs(1));
+        assert!(!may(&permissions, &touch, cx));
+        assert!(may(&permissions, &zed, cx));
+        // Nothing of it in the file, so a restart forgets it.
+        assert_eq!(folder.read(NAME_OF_THE_FILE_OF_PERMISSIONS), r#"{ "allowTerminals": true }"#);
+        let again = cx.update(|cx| Permissions::open(folder.path(), cx));
+        assert!(!may(&again, &zed, cx));
+        assert!(cx.read(|cx| again.read(cx).allows_terminals()));
     }
 
     #[gpui::test]
