@@ -791,7 +791,7 @@ impl ModRuntime {
     /// Loading uses gpui-shell's default policy, and a view keeps the one it was
     /// loaded with, as do the views it makes. So this makes one mod's policy the
     /// default for a moment. It allows no files, network or programs, only the
-    /// core functions.
+    /// core functions and what [`Version::capabilities`] says.
     fn with_policy_for<Output>(
         &self,
         version: &Version,
@@ -891,9 +891,14 @@ impl Version {
     /// gpui-shell says what running code may do, but not whose code it is. So each
     /// version may reach a network address of its own. It leads nowhere: names
     /// that end in `.invalid` are reserved for that.
+    ///
+    /// A view mod may also put text on the clipboard, the same one that Cmd+C uses. None may
+    /// read it, or it could see every password that you copy.
     fn capabilities(&self) -> Capabilities {
         let address = Some(self.name.clone()).filter(|name| !name.is_empty());
-        Capabilities::new().network_hosts(address)
+        Capabilities::new()
+            .network_hosts(address)
+            .clipboard_write(self.panel_id.is_some())
     }
 
     fn owns(&self, capabilities: &Capabilities) -> bool {

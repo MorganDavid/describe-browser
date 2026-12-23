@@ -307,6 +307,7 @@ fn connect_boxes(
         installed_mods: &installed_mods,
         window_layout: &window_layout,
         run_action,
+        setup_folder: mod_finder.setup_folder(),
         window: window.window_handle(),
     });
     let listed = problems.clone();
@@ -624,6 +625,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> Vec<(String, String)> {
     files.collect()
 }
 
+#[cfg(test)]
+mod tests_of_copying_text;
 #[cfg(test)]
 mod tests_of_core_actions;
 #[cfg(test)]

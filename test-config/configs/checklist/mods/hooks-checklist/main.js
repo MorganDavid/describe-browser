@@ -369,6 +369,12 @@ const STEPS = [
     expected: "It turns evenly. Then it slows down and stops upright. If you click while it slows down, it turns on from where it is.",
   },
   {
+    id: "a_mod_copies_the_path_of_the_setup_folder",
+    title: "Copy text from a mod",
+    todo: "In the panel with the small buttons, press the copy button, after the three dots. Paste into the address bar.",
+    expected: "The icon is a check mark for a moment. What you paste is the full path of this test config.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
