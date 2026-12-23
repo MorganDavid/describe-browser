@@ -4,23 +4,29 @@
 //!
 //! Site mods have no connection to other mods or the core.
 
+mod block_rules;
 mod copy_of_site_mod;
 mod errors_of_site_mods;
 mod sites;
+mod sites_to_leave_alone;
 mod what_is_allowed;
 
 use crate::{
-    mod_finder::{FoundMod, MANIFEST_OF_SITE_MODS, ModFailure, ModKind, read_mod_description},
+    mod_finder::{
+        FoundMod, MANIFEST_OF_SITE_MODS, ModFailure, ModKind, TextFile, read_mod_description,
+    },
     problem_list::{About, LoadResult, ProblemList},
     storage::Storage,
 };
+use block_rules::check_rules_and_add_ours;
 use copy_of_site_mod::{CopyOfSiteMod, FolderForCopies};
 use errors_of_site_mods::{describe_for_terminal, describe_without_its_message};
 use futures::{
     StreamExt,
     channel::{mpsc::UnboundedReceiver, oneshot},
 };
-use gpui::{AppContext as _, AsyncApp, Context, Entity};
+use gpui::{App, AppContext as _, AsyncApp, Context, Entity};
+use sites_to_leave_alone::read_sites_to_leave_alone;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -32,8 +38,15 @@ use what_is_allowed::decide_what_is_allowed;
 
 /// Someone who asks what is wrong waits this long for mods that are still starting.
 const LONGEST_WAIT_FOR_AN_ANSWER: Duration = Duration::from_secs(5);
+/// Pages wait this long for mods when the browser opens. Otherwise the first ones would
+/// load without them, and have ads.
+const LONGEST_WAIT_FOR_PAGES: Duration = Duration::from_secs(2);
 /// For each time a mod is loaded. A website could cause errors without end.
 const MOST_ERRORS_IN_TERMINAL: usize = 50;
+
+const CAN_NOT_LEAVE_SITES_ALONE: &str = "on this macOS, block rules can't be kept away \
+     from the sites in \"neverOn\" in settings.json. So a mod that blocks only runs while \
+     that list is empty";
 
 /// What runs site mods. Every answer comes later, as a [`SiteModEvent`].
 pub trait SiteModEngine {
@@ -44,6 +57,14 @@ pub trait SiteModEngine {
     fn run_site_mod(&self, site_mod: SiteModToRun);
     /// Also stops a version that is still starting. Does nothing if there is none.
     fn stop_site_mod(&self, mod_id: &str);
+    /// No page loads anything before this is called once. Until then, pages wait.
+    fn let_pages_load(&self);
+    /// No mod may touch these sites and their subdomains, whatever it was allowed. Replaces
+    /// the ones before. A page that is open now changes when it loads again.
+    fn leave_sites_alone(&self, sites: &[String]);
+    /// Whether [`Self::leave_sites_alone`] also stops block rules. WebKit does that in a
+    /// way that Apple hasn't promised to keep.
+    fn can_leave_sites_alone_when_blocking(&self) -> bool;
 }
 
 /// A mod that was checked, and everything it may do.
@@ -60,6 +81,8 @@ pub struct SiteModToRun {
     pub sites: Vec<String>,
     /// The only permissions it has, by their names in a manifest.
     pub permissions: Vec<String>,
+    /// The mod is ready once loading this is blocked. Nothing else uses it.
+    pub address_blocked_when_ready: Option<String>,
 }
 
 pub struct SiteModEvent {
@@ -71,7 +94,7 @@ pub struct SiteModEvent {
 pub enum SiteModNews {
     /// It runs, and the version before it has stopped.
     Runs,
-    /// Its background code has started too, or never will.
+    /// Its background code has started and its block rules work, or never will.
     IsReady,
     /// It doesn't run. If another version did, that one still does.
     Refused { problem: String },
@@ -90,6 +113,8 @@ pub struct SiteMods {
     print: Box<dyn Fn(&str)>,
     /// They want to know when nothing is starting.
     waiting: Vec<oneshot::Sender<()>>,
+    /// Which sites no mod may touch. `None` until that could be read, and then no mod runs.
+    sites_to_leave_alone: Option<Vec<String>>,
 }
 
 /// Every one that was found, also if it can't run.
@@ -98,6 +123,10 @@ struct SiteMod {
     /// The newest version, until it runs or is refused.
     starting: Option<Starting>,
     running: Option<Running>,
+    /// Pages loaded without it, because it took too long.
+    was_too_late: bool,
+    /// Runs once `settings.json` can be read.
+    waits_for_settings: Option<FoundMod>,
 }
 
 struct Starting {
@@ -119,6 +148,8 @@ struct CheckedMod {
     copy: CopyOfSiteMod,
     sites: Vec<String>,
     permissions: Vec<String>,
+    can_block: bool,
+    address_blocked_when_ready: Option<String>,
     warnings: Vec<String>,
 }
 
@@ -156,7 +187,104 @@ impl SiteMods {
             mods: BTreeMap::new(),
             print: Box::new(print),
             waiting: Vec::new(),
+            sites_to_leave_alone: None,
         }
+    }
+
+    /// Call this before the first mod, and again when the file changed. With a mistake in
+    /// it, the list before it stays. Without one before it, no mod runs.
+    pub fn read_settings(&mut self, settings: Option<&TextFile>, cx: &mut Context<Self>) {
+        let sites = read_sites_to_leave_alone(settings);
+        let result = LoadResult {
+            problems: sites.as_ref().err().cloned().into_iter().collect(),
+            used_instead: Some(match &self.sites_to_leave_alone {
+                Some(_) => "Site mods still stay away from the sites of the list before.".into(),
+                None => "No site mod runs until this is fixed, because it may say where they \
+                         must never run."
+                    .into(),
+            }),
+            is_new_version: sites.is_ok(),
+            ..Default::default()
+        };
+        self.problems.update(cx, |problems, cx| {
+            problems.set_load_result(About::SiteModSettings, result, cx);
+        });
+        let Ok(sites) = sites else { return };
+        if self.sites_to_leave_alone.as_ref() == Some(&sites) {
+            return;
+        }
+        if self.engine.can_run_site_mods() {
+            self.engine.leave_sites_alone(&sites);
+        }
+        self.sites_to_leave_alone = Some(sites);
+        self.stop_mods_that_would_block_everywhere(cx);
+        let mods = self.mods.iter_mut();
+        let waited = mods.filter_map(|(id, it)| Some((id.clone(), it.waits_for_settings.take()?)));
+        for (mod_id, found_mod) in waited.collect::<Vec<_>>() {
+            self.load(&mod_id, Ok(found_mod), cx);
+        }
+    }
+
+    /// Call this once, after the mods that were there when the browser opened. Pages wait
+    /// until those are ready, but not longer than [`LONGEST_WAIT_FOR_PAGES`].
+    pub fn let_pages_load_when_ready(site_mods: &Entity<Self>, cx: &mut App) {
+        if !site_mods.read(cx).engine.can_run_site_mods() {
+            return; // Then pages never wait.
+        }
+        if site_mods.read(cx).have_all_started() {
+            return site_mods.read(cx).engine.let_pages_load();
+        }
+        let site_mods = site_mods.clone();
+        cx.spawn(async move |cx| {
+            Self::wait_until_started(&site_mods, LONGEST_WAIT_FOR_PAGES, cx).await;
+            site_mods.update(cx, |site_mods, cx| {
+                site_mods.engine.let_pages_load();
+                site_mods.note_who_is_too_late(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn note_who_is_too_late(&mut self, cx: &mut Context<Self>) {
+        let mut late_but_running = Vec::new();
+        for (mod_id, site_mod) in &mut self.mods {
+            if !site_mod.has_started() {
+                site_mod.was_too_late = true;
+                if site_mod.starting.is_none() {
+                    late_but_running.push(mod_id.clone());
+                }
+            }
+        }
+        for mod_id in late_but_running {
+            self.list_what_runs(&mod_id, false, cx);
+        }
+    }
+
+    /// Without the switch in WebKit, block rules work on every site.
+    fn stop_mods_that_would_block_everywhere(&mut self, cx: &mut Context<Self>) {
+        let stopped = self.mods.iter().filter(|(_, site_mod)| {
+            let running = site_mod.running.as_ref().map(|it| &it.checked);
+            let starting = site_mod.starting.as_ref();
+            let starting = starting.and_then(|it| it.checked.as_ref());
+            let mut versions = running.into_iter().chain(starting);
+            versions.any(|checked| self.would_block_everywhere(checked))
+        });
+        let stopped: Vec<_> = stopped.map(|(mod_id, _)| mod_id.clone()).collect();
+        for mod_id in stopped {
+            self.engine.stop_site_mod(&mod_id);
+            if let Some(site_mod) = self.mods.get_mut(&mod_id) {
+                site_mod.running = None;
+            }
+            self.refuse(&mod_id, vec![CAN_NOT_LEAVE_SITES_ALONE.into()], cx);
+        }
+    }
+
+    fn would_block_everywhere(&self, checked: &CheckedMod) -> bool {
+        let has_sites = self
+            .sites_to_leave_alone
+            .as_ref()
+            .is_some_and(|sites| !sites.is_empty());
+        has_sites && checked.can_block && !self.engine.can_leave_sites_alone_when_blocking()
     }
 
     /// Every site mod that was found and not removed, also if it can't run.
@@ -177,13 +305,23 @@ impl SiteMods {
             version,
             checked: None,
         };
-        self.mods.entry(mod_id.into()).or_default().starting = Some(starting);
+        let site_mod = self.mods.entry(mod_id.into()).or_default();
+        site_mod.starting = Some(starting);
+        site_mod.was_too_late = false;
+        site_mod.waits_for_settings = None;
         let found_mod = match found {
             Ok(found_mod) => found_mod,
             Err(failure) => return self.refuse(mod_id, vec![failure.message], cx),
         };
         if !self.engine.can_run_site_mods() {
             let problem = "site mods need macOS 15.4 or newer. Everything else works".into();
+            return self.refuse(mod_id, vec![problem], cx);
+        }
+        if self.sites_to_leave_alone.is_none() {
+            if let Some(site_mod) = self.mods.get_mut(mod_id) {
+                site_mod.waits_for_settings = Some(found_mod);
+            }
+            let problem = "it waits until the mistake in settings.json is fixed".into();
             return self.refuse(mod_id, vec![problem], cx);
         }
         let mod_id = mod_id.to_string();
@@ -223,13 +361,21 @@ impl SiteMods {
 
     /// Waits until nothing is starting any more, but not forever. Then the problem list
     /// has whatever is wrong with loading.
-    pub async fn wait_until_started(site_mods: &Entity<Self>, cx: &mut AsyncApp) {
+    pub async fn wait_until_all_started(site_mods: &Entity<Self>, cx: &mut AsyncApp) {
+        Self::wait_until_started(site_mods, LONGEST_WAIT_FOR_AN_ANSWER, cx).await;
+    }
+
+    async fn wait_until_started(
+        site_mods: &Entity<Self>,
+        longest_wait: Duration,
+        cx: &mut AsyncApp,
+    ) {
         let (sender, all_have_started) = oneshot::channel();
         site_mods.update(cx, |site_mods, _| {
             site_mods.waiting.push(sender);
             site_mods.look_whether_all_have_started();
         });
-        let timer = cx.background_executor().timer(LONGEST_WAIT_FOR_AN_ANSWER);
+        let timer = cx.background_executor().timer(longest_wait);
         futures::future::select(all_have_started, timer).await;
     }
 
@@ -255,6 +401,9 @@ impl SiteMods {
             Some(Err(problem)) => return self.refuse(mod_id, vec![problem], cx),
             None => return self.refuse(mod_id, vec!["the storage has stopped".into()], cx),
         };
+        if self.would_block_everywhere(&checked) {
+            return self.refuse(mod_id, vec![CAN_NOT_LEAVE_SITES_ALONE.into()], cx);
+        }
         let site_mod = SiteModToRun {
             mod_id: mod_id.into(),
             version,
@@ -262,6 +411,7 @@ impl SiteMods {
             folder: checked.copy.folder().into(),
             sites: checked.sites.clone(),
             permissions: checked.permissions.clone(),
+            address_blocked_when_ready: checked.address_blocked_when_ready.clone(),
         };
         let starting = self
             .mods
@@ -287,7 +437,7 @@ impl SiteMods {
                 Some(_) => "Your change failed, so the previous version is still running.".into(),
                 None => "It doesn't run.".into(),
             }),
-            warnings: running.map_or(Vec::new(), |running| running.checked.warnings.clone()),
+            warnings: site_mod.list_warnings(),
             is_new_version: false,
             running_from: running.map(|running| running.checked.source.display().to_string()),
         };
@@ -340,13 +490,6 @@ impl SiteMods {
         else {
             return;
         };
-        let result = LoadResult {
-            name: mod_id.into(),
-            warnings: checked.warnings.clone(),
-            is_new_version: true,
-            running_from: Some(checked.source.display().to_string()),
-            ..Default::default()
-        };
         // The copy of the version before it goes away with this.
         site_mod.running = Some(Running {
             version,
@@ -354,6 +497,21 @@ impl SiteMods {
             errors_in_terminal: 0,
             checked,
         });
+        self.list_what_runs(mod_id, true, cx);
+    }
+
+    fn list_what_runs(&self, mod_id: &str, is_new_version: bool, cx: &mut Context<Self>) {
+        let Some(site_mod) = self.mods.get(mod_id) else {
+            return;
+        };
+        let running = site_mod.running.as_ref();
+        let result = LoadResult {
+            name: mod_id.into(),
+            warnings: site_mod.list_warnings(),
+            is_new_version,
+            running_from: running.map(|running| running.checked.source.display().to_string()),
+            ..Default::default()
+        };
         self.list_load_result(mod_id, result, cx);
     }
 
@@ -384,16 +542,40 @@ impl SiteMods {
         });
     }
 
+    fn have_all_started(&self) -> bool {
+        self.mods.values().all(SiteMod::has_started)
+    }
+
     fn look_whether_all_have_started(&mut self) {
-        let has_started = |site_mod: &SiteMod| {
-            let is_ready = site_mod.running.as_ref().is_none_or(|it| it.is_ready);
-            site_mod.starting.is_none() && is_ready
-        };
-        if self.mods.values().all(has_started) {
+        if self.have_all_started() {
             for waiting in self.waiting.drain(..) {
                 waiting.send(()).ok();
             }
         }
+    }
+}
+
+impl SiteMod {
+    /// Or it was refused.
+    fn has_started(&self) -> bool {
+        let is_ready = self.running.as_ref().is_none_or(|it| it.is_ready);
+        self.starting.is_none() && is_ready
+    }
+
+    /// About the version that runs.
+    fn list_warnings(&self) -> Vec<String> {
+        let Some(running) = &self.running else {
+            return Vec::new();
+        };
+        let mut warnings = running.checked.warnings.clone();
+        if self.was_too_late {
+            let seconds = LONGEST_WAIT_FOR_PAGES.as_secs();
+            warnings.push(format!(
+                "it wasn't ready {seconds} seconds after the browser opened, so the first pages \
+                 may have loaded without it. Reload them"
+            ));
+        }
+        warnings
     }
 }
 
@@ -425,12 +607,22 @@ fn check_mod(mod_id: &str, source: &Path, copies: &Path) -> Result<CheckedMod, V
     if !missing.is_empty() {
         return Err(missing);
     }
+    let address_blocked_when_ready = check_rules_and_add_ours(&allowed.files_with_rules, &copy);
+    let address_blocked_when_ready = address_blocked_when_ready.map_err(|mistakes| {
+        let name_file = |mistake: String| {
+            let mistake = mistake.trim_start_matches('/');
+            format!("{}/{mistake}", source.display())
+        };
+        mistakes.into_iter().map(name_file).collect::<Vec<_>>()
+    })?;
     copy.replace_manifest(&allowed.manifest).map_err(describe)?;
     Ok(CheckedMod {
         source: source.into(),
         copy,
         sites: allowed.sites,
         permissions: allowed.permissions,
+        can_block: allowed.can_block,
+        address_blocked_when_ready,
         warnings: allowed.warnings.into_iter().map(name_file).collect(),
     })
 }

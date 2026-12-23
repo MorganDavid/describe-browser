@@ -1,7 +1,7 @@
 //! Decides what a site mod may do, from what its two files ask for. A mod gets only what
 //! both allow, and only what is known here. See docs/13-site-mods-plan.md#the-rules.
 
-use super::sites::SitePattern;
+use super::{block_rules::FileWithRules, sites::SitePattern};
 use serde_json::{Map, Value};
 
 /// In `mod.json`: lets a mod ask for every site in its manifest. It isn't your approval,
@@ -10,6 +10,11 @@ const ACCESS_TO_EVERY_SITE: &str = "site:access:all";
 
 /// They add nothing beyond the sites that a mod may change.
 const ALLOWED: [&str; 4] = ["storage", "unlimitedStorage", "alarms", "scripting"];
+/// Block rules work on every site, whatever the manifest says about sites.
+const FOR_BLOCK_RULES: [&str; 2] = [
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess",
+];
 /// The mod runs without these.
 const NOT_YET: [&str; 6] = [
     "activeTab",
@@ -37,6 +42,10 @@ pub(super) struct Allowed {
     pub manifest: String,
     /// The files that the manifest names.
     pub files: Vec<String>,
+    /// Those of them with block rules. Nobody has looked into them.
+    pub files_with_rules: Vec<FileWithRules>,
+    /// Whether it can block what any page loads, also with rules that it adds later.
+    pub can_block: bool,
     /// About what was ignored, and what is unusual.
     pub warnings: Vec<String>,
 }
@@ -64,8 +73,14 @@ pub(super) fn decide_what_is_allowed(
     let permissions = checking.check_permissions();
     checking.check_sites();
     checking.check_what_is_never_allowed();
-    let files = checking.list_files();
-    if checking.may_have_every_site && !checking.has_every_site && checking.errors.is_empty() {
+    let can_block = permissions
+        .iter()
+        .any(|permission| FOR_BLOCK_RULES.contains(&&**permission));
+    let files_with_rules = checking.check_files_with_rules(can_block);
+    let mut files = checking.list_files();
+    files.extend(files_with_rules.iter().map(|file| file.path.clone()));
+    let needs_every_site = checking.has_every_site || can_block;
+    if checking.may_have_every_site && !needs_every_site && checking.errors.is_empty() {
         checking.warnings.push(format!(
             "mod.json asks for \"{ACCESS_TO_EVERY_SITE}\", which this mod doesn't need"
         ));
@@ -78,6 +93,8 @@ pub(super) fn decide_what_is_allowed(
         permissions,
         manifest: Value::Object(checking.manifest).to_string(),
         files,
+        files_with_rules,
+        can_block,
         warnings: checking.warnings,
     })
 }
@@ -122,6 +139,14 @@ impl Checking {
         let mut allowed = Vec::new();
         for permission in self.read_list("permissions") {
             if ALLOWED.contains(&&*permission) {
+                allowed.push(permission);
+            } else if FOR_BLOCK_RULES.contains(&&*permission) {
+                if !self.may_have_every_site {
+                    self.errors.push(format!(
+                        "the permission {permission:?} blocks on every site, so mod.json must \
+                         have \"{ACCESS_TO_EVERY_SITE}\""
+                    ));
+                }
                 allowed.push(permission);
             } else if NOT_YET.contains(&&*permission) {
                 self.warnings.push(format!(
@@ -250,6 +275,34 @@ impl Checking {
                     .into(),
             );
         }
+    }
+
+    fn check_files_with_rules(&mut self, can_block: bool) -> Vec<FileWithRules> {
+        let Some(rules) = self.manifest.get("declarative_net_request") else {
+            return Vec::new();
+        };
+        if !can_block {
+            self.errors.push(
+                "\"declarative_net_request\" needs the permission \"declarativeNetRequest\"".into(),
+            );
+            return Vec::new();
+        }
+        let read = |file: &Value| {
+            Some(FileWithRules {
+                path: file.get("path")?.as_str()?.into(),
+                is_enabled: file.get("enabled")?.as_bool()?,
+            })
+        };
+        let files = rules.get("rule_resources").and_then(Value::as_array);
+        let files = files.and_then(|files| files.iter().map(read).collect());
+        files.unwrap_or_else(|| {
+            self.errors.push(
+                "\"declarative_net_request\" needs \"rule_resources\", a list in which each has \
+                 \"id\", \"enabled\" and \"path\""
+                    .into(),
+            );
+            Vec::new()
+        })
     }
 
     /// WebKit only says that one is missing after the mod has replaced the one before it.
@@ -405,6 +458,34 @@ mod tests {
         assert!(only_error(&["site:read:all"], json!({})).contains("site:read:all"));
         assert!(decide_what_is_allowed("{", &[]).unwrap_err()[0].contains("line 1"));
         assert!(decide_what_is_allowed("[]", &[]).is_err());
+    }
+
+    #[test]
+    fn blocking_needs_the_permission_for_every_site() {
+        let rules = json!({ "rule_resources": [
+            { "id": "ads", "enabled": true, "path": "ads.json" },
+            { "id": "more", "enabled": false, "path": "/more.json" },
+        ] });
+        for permission in FOR_BLOCK_RULES {
+            let manifest = json!({
+                "permissions": [permission], "declarative_net_request": rules,
+            });
+            let error = only_error(&[], manifest.clone());
+            assert!(error.contains("site:access:all"), "{error}");
+            let allowed = decide(ALL, manifest).unwrap();
+            assert_eq!(allowed.files, ["ads.json", "/more.json"]);
+            let is_enabled = allowed.files_with_rules.iter().map(|file| file.is_enabled);
+            assert_eq!(is_enabled.collect::<Vec<_>>(), [true, false]);
+            assert!(allowed.can_block && allowed.sites.is_empty());
+            assert!(allowed.warnings.is_empty(), "{:?}", allowed.warnings);
+        }
+        let without_permission = json!({ "declarative_net_request": rules });
+        assert!(only_error(ALL, without_permission).contains("needs the permission"));
+        let misspelled = json!({
+            "permissions": ["declarativeNetRequest"],
+            "declarative_net_request": { "rule_resources": [{ "file": "ads.json" }] },
+        });
+        assert!(only_error(ALL, misspelled).contains("rule_resources"));
     }
 
     #[test]
