@@ -114,7 +114,7 @@ const dataMod = {
       // Not an empty page, or one that is in its own address, which can be very long.
       if (!/^(https?|file):/.test(url)) return;
       await loadVisitsOnce();
-      const visit = await saveItem({ type: "visit", url, title: "", visitedAt: Date.now() });
+      const visit = await saveItem({ type: /** @type {const} */ ("visit"), url, title: "", visitedAt: Date.now() });
       visits.push(visit);
       addToItsPage(visit);
       lastVisits.set(tabId, { id: visit.id, url });
