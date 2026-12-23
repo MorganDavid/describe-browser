@@ -7,8 +7,10 @@ mod core_api_for_mods;
 mod data_mods;
 #[cfg(test)]
 mod fake_web_engine;
+mod installed_mods;
 mod layout;
 mod live_reload;
+mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
 mod problem_list;
@@ -31,21 +33,12 @@ use commands_for_agents::{
     COULD_NOT_TELL, Command, listen_for_questions, run_command, understand_arguments,
 };
 use connect_boxes::{OutsideWorld, connect_boxes};
-use gpui::{
-    App, KeyBinding, Menu, MenuItem, OsAction, QuitMode, TitlebarOptions, WindowOptions, actions,
-};
-use gpui_base::input::{Copy, Cut, Paste, SelectAll};
+use gpui::{App, QuitMode, TitlebarOptions, WindowOptions};
 use mod_finder::ModFinder;
-use restart::open_again_after_quitting;
 use std::process::ExitCode;
 use storage::{IsInUse, Storage};
 use styled_components_for_mods::Icons;
 use web::WebKit;
-
-actions!(
-    change_browse,
-    [Quit, RestartWithoutYourMods, RestartWithYourMods]
-);
 
 fn main() -> ExitCode {
     let (command, mod_finder) = match understand_command_line() {
@@ -97,7 +90,6 @@ fn main() -> ExitCode {
         .run(move |cx: &mut App| {
             styled_components_for_mods::init(cx);
             layout::init(cx);
-            set_up_menus(&mod_finder, cx);
 
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
@@ -142,45 +134,4 @@ fn understand_command_line() -> Result<(Option<Command>, ModFinder)> {
         mod_finder = mod_finder.ignoring_your_files();
     }
     Ok((arguments.command, mod_finder))
-}
-
-fn set_up_menus(mod_finder: &ModFinder, cx: &mut App) {
-    cx.on_action(|_: &Quit, cx| cx.quit());
-    // In the menu bar, because no mod can break that.
-    let setup_folder = mod_finder.setup_folder().to_path_buf();
-    let restart = move |without_your_mods, cx: &mut App| match open_again_after_quitting(
-        &setup_folder,
-        without_your_mods,
-    ) {
-        Ok(()) => cx.quit(),
-        Err(error) => eprintln!("{error:#}"),
-    };
-    let restart_too = restart.clone();
-    cx.on_action(move |_: &RestartWithoutYourMods, cx| restart(true, cx));
-    cx.on_action(move |_: &RestartWithYourMods, cx| restart_too(false, cx));
-    let restart_item = match mod_finder.ignores_your_files() {
-        true => MenuItem::action("Restart With Your Mods", RestartWithYourMods),
-        false => MenuItem::action("Restart Without Your Mods", RestartWithoutYourMods),
-    };
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-x", Cut, None),
-        KeyBinding::new("cmd-c", Copy, None),
-        KeyBinding::new("cmd-v", Paste, None),
-        KeyBinding::new("cmd-a", SelectAll, None),
-    ]);
-    cx.set_menus([
-        Menu::new("change-browse").items([
-            restart_item,
-            MenuItem::separator(),
-            MenuItem::action("Quit change-browse", Quit),
-        ]),
-        // macOS sends these to whatever has focus, including the page.
-        Menu::new("Edit").items([
-            MenuItem::os_action("Cut", Cut, OsAction::Cut),
-            MenuItem::os_action("Copy", Copy, OsAction::Copy),
-            MenuItem::os_action("Paste", Paste, OsAction::Paste),
-            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
-        ]),
-    ]);
 }

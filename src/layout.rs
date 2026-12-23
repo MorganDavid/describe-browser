@@ -3,20 +3,22 @@
 
 mod layout_file;
 
-pub use layout_file::{ChosenLayout, Panel, choose_layout};
+pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
 
 use crate::{
     browser::Browser,
+    installed_mods::InstalledMods,
     problem_list::{About, ProblemList},
     reactivity::when_something_changes,
+    styled_components_for_mods::{draw_floating_panel, is_text_field_focused},
     theme::{Theme, size_of_one_rem},
 };
 use gpui::{
-    Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, SharedString, Window,
-    canvas, deferred, div, prelude::*, px, relative, rgb,
+    Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, EventEmitter,
+    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    Point, Render, SharedString, Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
-use layout_file::{EntryIndex, LayoutTree, Shows};
+use layout_file::{EntryIndex, FloatingPanel, LayoutTree, Shows};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -24,6 +26,10 @@ const REACH_OF_LINE: Pixels = px(3.);
 /// Dragging leaves at least this much, unless the layout says otherwise, so that
 /// nothing gets lost.
 const USUAL_MIN: Pixels = px(40.);
+
+/// Looking for a text field in a floating panel stops after this many things that Tab
+/// reaches.
+const MOST_STOPS_BEFORE_A_TEXT_FIELD: usize = 200;
 
 /// Redraws every window when something that one shows has changed.
 pub fn init(cx: &mut App) {
@@ -35,6 +41,8 @@ pub struct WindowLayout {
     /// Shown above whatever they are about.
     problems: Entity<ProblemList>,
     theme: Entity<Theme>,
+    /// For the titles of floating panels.
+    installed_mods: Entity<InstalledMods>,
     tree: LayoutTree,
     /// Where `tree` came from. `None` if no file could be used.
     file_in_use: Option<PathBuf>,
@@ -43,6 +51,22 @@ pub struct WindowLayout {
     /// How long each entry was when it was last drawn.
     drawn_lengths: Rc<RefCell<HashMap<EntryIndex, Pixels>>>,
     line_drag: Option<LineDrag>,
+    open_floating_panel: Option<OpenFloatingPanel>,
+}
+
+/// A floating panel was open, and isn't any more. Its view has been used, so the next time
+/// needs a fresh one: see [`WindowLayout::replace_view`].
+pub struct FloatingPanelClosed(pub Panel);
+
+impl EventEmitter<FloatingPanelClosed> for WindowLayout {}
+
+/// The one that is on screen. While it is, it has the keyboard.
+struct OpenFloatingPanel {
+    panel: Panel,
+    /// Of the whole box, with everything in it.
+    focus: FocusHandle,
+    /// What gets the keyboard when it closes.
+    focus_afterwards: Option<FocusHandle>,
 }
 
 /// The line between two entries that are beside or above each other.
@@ -69,23 +93,31 @@ impl WindowLayout {
         browser: Entity<Browser>,
         problems: Entity<ProblemList>,
         theme: Entity<Theme>,
+        installed_mods: Entity<InstalledMods>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&problems, |_, _, cx| cx.notify()).detach();
         // A mod that had the keyboard may have gone. Without this, shortcuts
         // would stop working until the next click.
-        cx.on_focus_lost(window, |this, window, cx| this.focus_page(window, cx))
-            .detach();
+        cx.on_focus_lost(window, |this, window, cx| {
+            // A floating panel takes it back by itself.
+            if this.open_floating_panel.is_none() {
+                this.focus_page(window, cx);
+            }
+        })
+        .detach();
         let mut this = Self {
             browser,
             problems,
             theme,
+            installed_mods,
             tree: LayoutTree::with_only_pages(),
             file_in_use: None,
             mod_views: HashMap::new(),
             drawn_lengths: Rc::default(),
             line_drag: None,
+            open_floating_panel: None,
         };
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
         // shortcuts wouldn't work in a window without tabs.
@@ -93,14 +125,107 @@ impl WindowLayout {
         this
     }
 
-    /// Every panel of the layout on screen, including hidden ones.
+    /// Every panel of the layout on screen, including hidden ones and closed floating ones.
     pub fn panels(&self) -> impl Iterator<Item = &Panel> {
         self.tree.panels()
     }
 
-    /// Those that you can see, in the order of the layout.
+    /// Those that you can see, in the order of the layout. An open floating one is last.
     pub fn panels_on_screen(&self) -> Vec<&Panel> {
-        self.tree.panels_on_screen()
+        let mut panels = self.tree.panels_on_screen();
+        panels.extend(self.open_floating_panel.iter().map(|open| &open.panel));
+        panels
+    }
+
+    /// Whether the layout has a floating panel with this mod.
+    pub fn can_float(&self, mod_id: &str) -> bool {
+        self.find_floating_panel(mod_id).is_some()
+    }
+
+    /// If it floats twice, the first in the file.
+    fn find_floating_panel(&self, mod_id: &str) -> Option<&FloatingPanel> {
+        let mut floating = self.tree.floating.iter();
+        floating.find(|floating| floating.panel.mod_id == mod_id)
+    }
+
+    /// Opens the floating panel with this mod, and gives it the keyboard. If another is
+    /// open, that one closes. Returns whether there is one.
+    pub fn open_floating_panel(
+        &mut self,
+        mod_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(FloatingPanel { panel, .. }) = self.find_floating_panel(mod_id) else {
+            return false;
+        };
+        let panel = panel.clone();
+        let mut focus_afterwards = window.focused(cx);
+        if let Some(open) = self.open_floating_panel.take() {
+            if open.panel == panel {
+                // It has the keyboard already, or takes it when it is drawn again.
+                self.open_floating_panel = Some(open);
+                return true;
+            }
+            if open.focus.contains_focused(window, cx) {
+                focus_afterwards = open.focus_afterwards;
+            }
+            cx.emit(FloatingPanelClosed(open.panel));
+        }
+        self.open_floating_panel = Some(OpenFloatingPanel {
+            panel,
+            focus: cx.focus_handle(),
+            focus_afterwards,
+        });
+        cx.notify();
+        true
+    }
+
+    /// Closes the panel with this ID. Does nothing if it isn't an open floating one.
+    pub fn close_floating_panel(
+        &mut self,
+        panel_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = &mut self.open_floating_panel;
+        let Some(open) = open.take_if(|open| open.panel.id == panel_id) else {
+            return;
+        };
+        // Otherwise something else took it, such as the page of a tab that the mod opened.
+        if open.focus.contains_focused(window, cx) {
+            match open.focus_afterwards {
+                Some(before) if before.is_rendered(window) => window.focus(&before, cx),
+                _ => self.focus_page(window, cx),
+            }
+        }
+        cx.emit(FloatingPanelClosed(open.panel));
+        cx.notify();
+    }
+
+    /// Call this after the open floating panel was drawn. Whatever else has the keyboard
+    /// gets it back later, or Escape would go to the page and not close the panel.
+    fn keep_keyboard_in_floating_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.open_floating_panel else {
+            return;
+        };
+        if open.focus.contains_focused(window, cx) || !open.focus.is_rendered(window) {
+            return;
+        }
+        // What has gone from the screen can't have it later.
+        let focused = window.focused(cx);
+        if let Some(focused) = focused.filter(|focused| focused.is_rendered(window)) {
+            open.focus_afterwards = Some(focused);
+        }
+        focus_first_text_field_in(&open.focus, window, cx);
+    }
+
+    /// Puts another view in a panel. Does nothing if the panel has gone.
+    pub fn replace_view(&mut self, panel: &Panel, view: AnyView, cx: &mut Context<Self>) {
+        if self.panels().any(|known| known == panel) {
+            self.mod_views.insert(panel.id.clone(), view);
+            cx.notify();
+        }
     }
 
     /// The file that the layout on screen came from, if any could be used.
@@ -133,6 +258,11 @@ impl WindowLayout {
         let tree = &self.tree;
         self.mod_views
             .retain(|id, _| tree.panels().any(|panel| panel.id == *id));
+        let can_stay = |open: &OpenFloatingPanel| {
+            let mut floating = tree.floating.iter();
+            floating.any(|floating| floating.panel == open.panel)
+        };
+        self.open_floating_panel = self.open_floating_panel.take().filter(can_stay);
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
         cx.notify();
@@ -233,22 +363,85 @@ impl WindowLayout {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
             }
-            Shows::Mod(panel) => div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .debug_selector(|| format!("panel {}", panel.id))
-                .bg(self.theme.read(cx).colors().surface)
-                .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .children(self.mod_views.get(&panel.id).cloned()),
-                )
-                .into_any_element(),
+            Shows::Mod(panel) => self.render_panel(panel, cx).into_any_element(),
             Shows::Pages => self.render_pages(cx).into_any_element(),
         }
+    }
+
+    /// A mod, and above it what is wrong with it.
+    fn render_panel(&self, panel: &Panel, cx: &App) -> impl IntoElement + use<> {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .debug_selector(|| format!("panel {}", panel.id))
+            .bg(self.theme.read(cx).colors().surface)
+            .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .children(self.mod_views.get(&panel.id).cloned()),
+            )
+    }
+
+    /// The floating panel that is open, and a shield between it and everything else.
+    fn render_floating_panel(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let open = self.open_floating_panel.as_ref()?;
+        let mut floating = self.tree.floating.iter();
+        let size = floating.find(|it| it.panel == open.panel)?.size;
+        // The text fields in it are only known once it has been drawn.
+        cx.defer_in(window, Self::keep_keyboard_in_floating_panel);
+        let close = {
+            let (layout, id) = (cx.weak_entity(), open.panel.id.clone());
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                let close = |this: &mut Self, cx: &mut Context<Self>| {
+                    this.close_floating_panel(&id, window, cx);
+                };
+                layout.update(cx, close).ok();
+            })
+        };
+        let (close_with_button, close_with_key) = (close.clone(), close.clone());
+        let title = self.installed_mods.read(cx).title_of(&open.panel.mod_id);
+        let title = SharedString::from(title.to_string());
+        let contents = self.render_panel(&open.panel, cx);
+        let on_close = move |window: &mut Window, cx: &mut App| close_with_button(window, cx);
+        let panel = draw_floating_panel(title, contents, on_close, cx)
+            .id("floating panel")
+            .debug_selector(|| "floating panel".into())
+            .flex_none()
+            .w(size.width)
+            .h(size.height)
+            .max_w_full()
+            .max_h_full()
+            .occlude()
+            .track_focus(&open.focus)
+            .tab_group()
+            // A mod hears it first, so that Escape can close its own menu.
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+                    cx.stop_propagation();
+                    close_with_key(window, cx);
+                }
+            });
+        let shield = div()
+            .id("around the floating panel")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .p_4()
+            .flex()
+            .items_center()
+            .justify_center()
+            // The page never hears of a click here.
+            .occlude()
+            .on_any_mouse_down(move |_, window, cx| close(window, cx));
+        Some(shield.child(panel))
     }
 
     fn render_split(
@@ -419,6 +612,22 @@ impl WindowLayout {
     }
 }
 
+/// Or else the box itself, which also hears Escape.
+fn focus_first_text_field_in(panel: &FocusHandle, window: &mut Window, cx: &mut App) {
+    window.focus(panel, cx);
+    for _ in 0..MOST_STOPS_BEFORE_A_TEXT_FIELD {
+        window.focus_next(cx);
+        let next = window.focused(cx);
+        if next.is_none_or(|next| next == *panel || !panel.contains(&next, window)) {
+            break;
+        }
+        if is_text_field_focused(window) {
+            return;
+        }
+    }
+    window.focus(panel, cx);
+}
+
 fn render_problem_text(text: String, name: &'static str) -> gpui::Stateful<Div> {
     div()
         .id(name)
@@ -460,6 +669,7 @@ impl Render for WindowLayout {
         window.set_rem_size(px(size_of_one_rem(theme.font())));
         let entry = self.render_entry(self.tree.root, cx);
         let drag_listeners = self.render_drag_listeners(cx);
+        let floating_panel = self.render_floating_panel(window, cx);
         let problems = self.problems.read(cx);
         let notice = problems.notice().map(str::to_string);
         let frozen = problems.text_about_frozen_data_mods();
@@ -487,9 +697,13 @@ impl Render for WindowLayout {
             .children(self.render_problems(&About::Theme, "theme-problems", cx))
             .children(self.render_problems(&About::Shortcuts, "shortcuts-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
+            .children(self.render_problems(&About::Menu, "menu-problems", cx))
             .children(frozen.map(|text| render_problem_text(text, "data-mod-problems")))
             .child(div().flex_1().min_h_0().w_full().child(entry))
             .child(drag_listeners)
+            // Last, so that it is above the pages and every panel. Menus of mods are drawn
+            // later still, so one that opens in it is above it.
+            .children(floating_panel)
     }
 }
 
@@ -540,7 +754,8 @@ mod tests {
             let browser = cx.new(|cx| Browser::new(engine, events, |_| {}, window, cx));
             let problems = cx.new(|_| ProblemList::new(|_| {}));
             let theme = cx.new(|cx| Theme::new(cx));
-            let mut view = WindowLayout::new(browser, problems, theme, window, cx);
+            let installed = cx.new(|_| InstalledMods::default());
+            let mut view = WindowLayout::new(browser, problems, theme, installed, window, cx);
             show_layout(&mut view, layout, cx);
             open_tab(&mut view, window, cx);
             view

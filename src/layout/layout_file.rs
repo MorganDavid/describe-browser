@@ -1,7 +1,7 @@
 //! Understands the text of `layout.json`. The format is in docs/05-ui.md.
 
-use crate::mod_finder::TextFile;
-use gpui::{Axis, Pixels, px};
+use crate::{actions::ActionToRun, mod_finder::TextFile};
+use gpui::{Axis, Pixels, Size, px, size};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::{collections::HashSet, path::PathBuf};
@@ -9,6 +9,8 @@ use std::{collections::HashSet, path::PathBuf};
 /// A layout that makes sense, and what was wrong on the way to it.
 pub struct ChosenLayout {
     pub(super) tree: LayoutTree,
+    /// What you add to the menu bar.
+    pub menu: MenuItems,
     /// The file it came from, or `None` if none could be used.
     pub file: Option<PathBuf>,
     /// Why files before that one were refused.
@@ -25,6 +27,28 @@ pub struct Panel {
     pub mod_id: String,
 }
 
+/// What `layout.json` adds to the menus that can have items of yours, in order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MenuItems {
+    pub tabs: Vec<MenuItem>,
+    pub mods: Vec<MenuItem>,
+}
+
+/// Nobody has looked at whether its action exists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuItem {
+    pub title: String,
+    pub runs: ActionToRun,
+}
+
+/// A panel that is drawn over everything else, when someone opens it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct FloatingPanel {
+    pub panel: Panel,
+    /// With its header.
+    pub size: Size<Pixels>,
+}
+
 /// Uses the first file that makes sense. If none does, the page gets the whole
 /// window, so there is always something to show.
 pub fn choose_layout(files: Vec<TextFile>) -> ChosenLayout {
@@ -32,10 +56,15 @@ pub fn choose_layout(files: Vec<TextFile>) -> ChosenLayout {
     for TextFile { path: file, text } in files {
         let path = file.display();
         match text.and_then(|text| understand_layout(&text)) {
-            Ok((tree, warnings)) => {
+            Ok(UnderstoodLayout {
+                tree,
+                menu,
+                warnings,
+            }) => {
                 let warnings = warnings.iter().map(|warning| format!("{path}: {warning}"));
                 return ChosenLayout {
                     tree,
+                    menu,
                     errors,
                     warnings: warnings.collect(),
                     file: Some(file),
@@ -46,6 +75,7 @@ pub fn choose_layout(files: Vec<TextFile>) -> ChosenLayout {
     }
     ChosenLayout {
         tree: LayoutTree::with_only_pages(),
+        menu: MenuItems::default(),
         file: None,
         errors,
         warnings: Vec::new(),
@@ -58,6 +88,8 @@ pub(super) type EntryIndex = usize;
 pub(super) struct LayoutTree {
     pub entries: Vec<Entry>,
     pub root: EntryIndex,
+    /// In the order of the file.
+    pub floating: Vec<FloatingPanel>,
 }
 
 pub(super) struct Entry {
@@ -83,15 +115,16 @@ pub(super) enum Shows {
 }
 
 impl LayoutTree {
-    /// Every panel, including hidden ones.
+    /// Every panel, including hidden and floating ones.
     pub fn panels(&self) -> impl Iterator<Item = &Panel> {
-        self.entries.iter().filter_map(|entry| match &entry.shows {
+        let in_entries = self.entries.iter().filter_map(|entry| match &entry.shows {
             Shows::Mod(panel) => Some(panel),
             _ => None,
-        })
+        });
+        in_entries.chain(self.floating.iter().map(|floating| &floating.panel))
     }
 
-    /// Every panel that isn't hidden, and isn't in something hidden.
+    /// Every panel that isn't floating or hidden, and isn't in something hidden.
     pub fn panels_on_screen(&self) -> Vec<&Panel> {
         let mut panels = Vec::new();
         self.add_panels_on_screen_in(self.root, &mut panels);
@@ -125,6 +158,7 @@ impl LayoutTree {
         Self {
             entries: vec![pages],
             root: 0,
+            floating: Vec::new(),
         }
     }
 
@@ -166,20 +200,67 @@ struct EntryInFile {
     max: Option<f32>,
     resizable: Option<bool>,
     hidden: Option<bool>,
+    /// Only in the first entry, like `menu`.
+    floating: Option<Vec<FloatingPanelInFile>>,
+    menu: Option<MenusInFile>,
     #[serde(flatten)]
     unknown: Map<String, Value>,
 }
 
-/// The second part of the answer is warnings.
-fn understand_layout(text: &str) -> Result<(LayoutTree, Vec<String>), String> {
-    let root: EntryInFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
+#[derive(Deserialize)]
+struct FloatingPanelInFile {
+    r#mod: Option<String>,
+    id: Option<String>,
+    width: Option<f32>,
+    height: Option<f32>,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct MenusInFile {
+    tabs: Option<Vec<MenuItemInFile>>,
+    mods: Option<Vec<MenuItemInFile>>,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct MenuItemInFile {
+    title: Option<String>,
+    action: Option<String>,
+    arguments: Option<Value>,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+struct UnderstoodLayout {
+    tree: LayoutTree,
+    menu: MenuItems,
+    warnings: Vec<String>,
+}
+
+fn understand_layout(text: &str) -> Result<UnderstoodLayout, String> {
+    let mut root: EntryInFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let floating = root.floating.take().unwrap_or_default();
+    let menu = root.menu.take();
     let mut reader = LayoutReader::default();
     let root = reader.add(root, "the first entry")?;
-    let tree = LayoutTree {
-        entries: reader.entries,
-        root,
-    };
-    Ok((tree, reader.warnings))
+    let floating = floating.into_iter().enumerate().map(|(index, panel)| {
+        let location = format!("entry {} of \"floating\"", index + 1);
+        reader.read_floating_panel(panel, &location)
+    });
+    let floating = floating.collect::<Result<_, _>>()?;
+    let menu = menu.map(|menu| reader.read_menus(menu)).transpose()?;
+    Ok(UnderstoodLayout {
+        tree: LayoutTree {
+            entries: reader.entries,
+            root,
+            floating,
+        },
+        menu: menu.unwrap_or_default(),
+        warnings: reader.warnings,
+    })
 }
 
 #[derive(Default)]
@@ -196,6 +277,17 @@ impl LayoutReader {
         for name in entry.unknown.keys() {
             self.warn_about_unknown_setting(name, location);
         }
+        for (name, is_there) in [
+            ("floating", entry.floating.is_some()),
+            ("menu", entry.menu.is_some()),
+        ] {
+            if is_there {
+                self.warnings.push(format!(
+                    "{location}: \"{name}\" only works beside the first \"row\" or \"column\", so \
+                     it is ignored"
+                ));
+            }
+        }
         let size = read_length("size", entry.size, location)?;
         let min = read_length("min", entry.min, location)?;
         let max = read_length("max", entry.max, location)?;
@@ -205,12 +297,8 @@ impl LayoutReader {
             return Err(format!("{location}: \"min\" is larger than \"max\""));
         }
         let id = entry.id.or_else(|| entry.r#mod.clone());
-        if let Some(id) = &id
-            && !self.ids.insert(id.clone())
-        {
-            return Err(format!(
-                "two entries have the id \"{id}\". Give one of them another \"id\""
-            ));
+        if let Some(id) = &id {
+            self.add_id(id)?;
         }
         let shows = match (entry.row, entry.column, entry.r#mod, entry.pages) {
             (Some(row), None, None, None) => {
@@ -243,6 +331,86 @@ impl LayoutReader {
             hidden: entry.hidden.unwrap_or(false),
         });
         Ok(self.entries.len() - 1)
+    }
+
+    fn add_id(&mut self, id: &str) -> Result<(), String> {
+        match self.ids.insert(id.into()) {
+            true => Ok(()),
+            false => Err(format!(
+                "two entries have the id \"{id}\". Give one of them another \"id\""
+            )),
+        }
+    }
+
+    fn read_floating_panel(
+        &mut self,
+        panel: FloatingPanelInFile,
+        location: &str,
+    ) -> Result<FloatingPanel, String> {
+        for name in panel.unknown.keys() {
+            self.warn_about_unknown_setting(name, location);
+        }
+        let mod_id = panel
+            .r#mod
+            .ok_or_else(|| format!("{location}: needs a \"mod\""))?;
+        let read = |name, length| match read_length(name, length, location)? {
+            Some(length) if length > px(0.) => Ok(length),
+            _ => Err(format!(
+                "{location}: needs a \"width\" and a \"height\", in pixels, such as 440"
+            )),
+        };
+        let size = size(read("width", panel.width)?, read("height", panel.height)?);
+        // Different from the usual one, so that a mod can be in a row and float too.
+        let id = panel.id.unwrap_or_else(|| format!("floating {mod_id}"));
+        self.add_id(&id)?;
+        Ok(FloatingPanel {
+            panel: Panel { id, mod_id },
+            size,
+        })
+    }
+
+    fn read_menus(&mut self, menus: MenusInFile) -> Result<MenuItems, String> {
+        for name in menus.unknown.keys() {
+            self.warnings.push(format!(
+                "\"menu\": there is no menu \"{name}\" that can have items, only \"tabs\" and \
+                 \"mods\", so it is ignored"
+            ));
+        }
+        Ok(MenuItems {
+            tabs: self.read_menu("tabs", menus.tabs)?,
+            mods: self.read_menu("mods", menus.mods)?,
+        })
+    }
+
+    fn read_menu(
+        &mut self,
+        menu: &str,
+        items: Option<Vec<MenuItemInFile>>,
+    ) -> Result<Vec<MenuItem>, String> {
+        let items = items.unwrap_or_default().into_iter().enumerate();
+        let items = items.map(|(index, item)| {
+            let location = format!("entry {} of \"{menu}\" in \"menu\"", index + 1);
+            for name in item.unknown.keys() {
+                self.warn_about_unknown_setting(name, &location);
+            }
+            let is_there = |text: &String| !text.trim().is_empty();
+            let (Some(title), Some(action)) =
+                (item.title.filter(is_there), item.action.filter(is_there))
+            else {
+                return Err(format!("{location}: needs a \"title\" and an \"action\""));
+            };
+            let arguments = item.arguments.unwrap_or_default();
+            if !matches!(arguments, Value::Null | Value::Object(_)) {
+                return Err(format!(
+                    "{location}: \"arguments\" is an object, such as {{ \"text\": \"github.com\" }}"
+                ));
+            }
+            Ok(MenuItem {
+                title,
+                runs: ActionToRun { action, arguments },
+            })
+        });
+        items.collect()
     }
 
     fn add_split(
@@ -370,6 +538,40 @@ mod tests {
             (r#"{ "mod": "a", "size": -1 }"#, "\"size\""),
             (r#"{ "mod": "a", "max": 1e300 }"#, "\"max\""),
             (r#"{ "mod": "a", "min": 20, "max": 10 }"#, "larger than"),
+            (
+                r#"{ "mod": "a", "floating": [{ "width": 1, "height": 1 }] }"#,
+                "entry 1 of \"floating\": needs a \"mod\"",
+            ),
+            (
+                r#"{ "mod": "a", "floating": [{ "mod": "b", "width": 9 }] }"#,
+                "\"height\", in pixels",
+            ),
+            (
+                r#"{ "mod": "a", "floating": [{ "mod": "b", "width": 0, "height": 9 }] }"#,
+                "needs a \"width\"",
+            ),
+            (
+                r#"{ "mod": "a", "floating": [{ "mod": "b", "width": 9, "height": 9 },
+                    { "mod": "b", "width": 9, "height": 9 }] }"#,
+                "the id \"floating b\"",
+            ),
+            (
+                r#"{ "mod": "a", "floating": [{ "mod": "b", "id": "a", "width": 9, "height": 9 }] }"#,
+                "the id \"a\"",
+            ),
+            (
+                r#"{ "mod": "a", "menu": { "tabs": [{ "title": "A", "action": "a.b" }, { "title": "B" }] } }"#,
+                "entry 2 of \"tabs\" in \"menu\": needs a \"title\" and an \"action\"",
+            ),
+            (
+                r#"{ "mod": "a", "menu": { "mods": [{ "title": " ", "action": "a.b" }] } }"#,
+                "entry 1 of \"mods\"",
+            ),
+            (
+                r#"{ "mod": "a", "menu": { "mods": [{ "title": "A", "action": "a.b", "arguments": 5 }] } }"#,
+                "\"arguments\" is an object",
+            ),
+            (r#"{ "mod": "a", "menu": [] }"#, "line 1"),
         ] {
             let (panels, layout) = choose(yours);
             assert_eq!(panels, [("shipped".into(), "shipped".into())], "{yours}");
@@ -381,18 +583,64 @@ mod tests {
     }
 
     #[test]
+    fn a_mod_can_be_in_a_row_and_float_too() {
+        let (panels, layout) = choose(
+            r#"{
+                "row": [{ "mod": "a" }, { "pages": true }],
+                "floating": [
+                    { "mod": "a", "width": 440, "height": 520 },
+                    { "mod": "a", "id": "small", "width": 100, "height": 100 }
+                ]
+            }"#,
+        );
+        assert!(layout.errors.is_empty() && layout.warnings.is_empty());
+        let expected = [("a", "a"), ("floating a", "a"), ("small", "a")];
+        assert_eq!(panels, expected.map(|(id, name)| (id.into(), name.into())));
+        assert_eq!(layout.tree.panels_on_screen().len(), 1);
+        assert_eq!(layout.tree.floating[0].size, size(px(440.), px(520.)));
+        assert_eq!(layout.menu, MenuItems::default());
+    }
+
+    #[test]
+    fn menus_keep_the_order_of_their_items() {
+        let (_, layout) = choose(
+            r#"{ "pages": true, "menu": {
+                "tabs": [
+                    { "title": "Z", "action": "a.z" },
+                    { "title": "A", "action": "a.a", "arguments": { "text": "x" } }
+                ],
+                "history": 5
+            } }"#,
+        );
+        let tabs = layout.menu.tabs.iter();
+        let tabs: Vec<_> = tabs
+            .map(|item| (&*item.title, &*item.runs.action, &item.runs.arguments))
+            .collect();
+        let arguments = serde_json::json!({ "text": "x" });
+        assert_eq!(tabs, [("Z", "a.z", &Value::Null), ("A", "a.a", &arguments)]);
+        assert!(layout.menu.mods.is_empty() && layout.errors.is_empty());
+        assert_eq!(layout.warnings.len(), 1);
+        assert!(layout.warnings[0].contains("no menu \"history\""));
+    }
+
+    #[test]
     fn unknown_settings_are_ignored_with_a_warning() {
         let (panels, layout) = choose(
             r#"{ "row": [
                 { "mod": "a", "colour": "red" },
-                { "pages": { "header": "pane-header" } }
+                { "pages": { "header": "pane-header" }, "menu": {}, "floating": [] }
             ] }"#,
         );
         assert_eq!(panels, [("a".into(), "a".into())]);
         assert!(layout.errors.is_empty());
-        assert_eq!(layout.warnings.len(), 2);
-        assert!(layout.warnings[0].contains("\"colour\""));
-        assert!(layout.warnings[1].contains("\"header\""));
+        assert_eq!(layout.warnings.len(), 4);
+        for (warning, name) in layout
+            .warnings
+            .iter()
+            .zip(["colour", "floating", "menu", "header"])
+        {
+            assert!(warning.contains(&format!("\"{name}\"")), "{warning}");
+        }
     }
 
     #[test]

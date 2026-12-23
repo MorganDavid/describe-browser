@@ -24,6 +24,8 @@ pub enum About {
     /// `shortcuts.json`, and actions that a shortcut couldn't run.
     Shortcuts,
     Layout,
+    /// The items that the layout adds to the menu bar, and actions that one couldn't run.
+    Menu,
     /// What `settings.json` says about site mods.
     SiteModSettings,
     /// The data mod with this ID. It has no panel, so only the report has these.
@@ -282,6 +284,7 @@ impl ProblemList {
                 | About::Storage
                 | About::Theme
                 | About::Shortcuts
+                | About::Menu
                 | About::SiteModSettings => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),

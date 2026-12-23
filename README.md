@@ -46,7 +46,7 @@ To try every [hook](docs/12-hooks-plan.md#the-hooks) by hand, open the [test con
 ./open-test-config.sh
 ```
 
-If your mods break the browser, choose **Restart Without Your Mods** in the menu bar, or start it with `--without-your-mods`. Your files and data stay as they are.
+If your mods break the browser, choose **Restart Without Your Mods** in the menu **Mods**, or start it with `--without-your-mods`. Your files and data stay as they are.
 
 ### For agents
 

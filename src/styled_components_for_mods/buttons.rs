@@ -7,7 +7,7 @@ use super::{
     },
     icons::find_icon,
 };
-use gpui::{AnyElement, InteractiveElement as _, SharedString, Styled as _, px};
+use gpui::{AnyElement, App, InteractiveElement as _, SharedString, Styled as _, px};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size,
     button::{self, ButtonCustomVariant, ButtonVariants as _},
@@ -20,7 +20,7 @@ const BUTTON_PADDING: f32 = 12.;
 const BUTTON_CORNERS: f32 = 8.;
 
 /// The side of an `IconButton`, and of its icon.
-const ICON_BUTTON: (f32, f32) = (36., 18.);
+pub(super) const ICON_BUTTON: (f32, f32) = (36., 18.);
 const SMALL_ICON_BUTTON: (f32, f32) = (28., 14.);
 /// How much of a button gpui-component fills with its icon.
 const SHARE_OF_ICON: f32 = 0.75;
@@ -138,29 +138,45 @@ pub(super) fn describe_icon_button() -> ComponentDescriptor {
 
 fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
     let MadeIconButton { id, icon } = read_made(&request)?;
-    let look = request.with_window_app(|_, cx| {
-        let theme = cx.theme();
-        // See-through, so that it can be seen on a panel, a row and a selected row.
-        let under_the_mouse = |opacity| theme.foreground.opacity(opacity);
-        Ok(ButtonCustomVariant::new(cx)
-            .foreground(theme.muted_foreground)
-            .hover_foreground(theme.foreground)
-            .hover(under_the_mouse(0.08))
-            .active(under_the_mouse(0.14)))
-    })?;
     let mut sizes = ICON_BUTTON;
     let mut tooltip = None;
-    let mut drawn = button::Button::new(id)
-        .custom(look)
-        .icon(Icon::empty().path(icon))
-        .rounded(px(BUTTON_CORNERS))
-        .disabled(request.disabled());
     for change in read_changes(&request) {
         match change {
             IconButtonChange::Small => sizes = SMALL_ICON_BUTTON,
             IconButtonChange::Tooltip(text) => tooltip = Some(text),
         }
     }
+    let mut drawn = request
+        .with_window_app(|_, cx| Ok(make_icon_button(id, icon, sizes, tooltip, cx)))?
+        .disabled(request.disabled());
+    if let Some(on_click) = read_on_click(&request) {
+        drawn = drawn.on_click(on_click);
+    }
+    finish_without_children(&mut request, drawn)
+}
+
+/// The one look of every `IconButton`, in mods and in what the browser draws itself.
+pub(super) fn make_icon_button(
+    id: String,
+    icon: SharedString,
+    (side, icon_side): (f32, f32),
+    tooltip: Option<String>,
+    cx: &App,
+) -> button::Button {
+    let theme = cx.theme();
+    // See-through, so that it can be seen on a panel, a row and a selected row.
+    let under_the_mouse = |opacity| theme.foreground.opacity(opacity);
+    let look = ButtonCustomVariant::new(cx)
+        .foreground(theme.muted_foreground)
+        .hover_foreground(theme.foreground)
+        .hover(under_the_mouse(0.08))
+        .active(under_the_mouse(0.14));
+    let mut drawn = button::Button::new(id)
+        .custom(look)
+        .icon(Icon::empty().path(icon))
+        .rounded(px(BUTTON_CORNERS))
+        .with_size(Size::Size(px(icon_side / SHARE_OF_ICON)))
+        .size(px(side));
     if let Some(text) = tooltip {
         drawn = drawn.accessibility_label(text.clone());
         // Not with gpui-component's own way, which needs its `Root` around the window.
@@ -168,12 +184,5 @@ fn draw_icon_button(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyEl
             .interactivity()
             .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx));
     }
-    let (side, icon_side) = sizes;
-    drawn = drawn
-        .with_size(Size::Size(px(icon_side / SHARE_OF_ICON)))
-        .size(px(side));
-    if let Some(on_click) = read_on_click(&request) {
-        drawn = drawn.on_click(on_click);
-    }
-    finish_without_children(&mut request, drawn)
+    drawn
 }

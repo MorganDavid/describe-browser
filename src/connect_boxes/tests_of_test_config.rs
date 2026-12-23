@@ -2,7 +2,7 @@
 //! with `./open-test-config.sh`. Each test has the name of its step. It looks at the
 //! browser itself, and then at whether the checklist says the same.
 
-use super::tests::*;
+use super::{tests::*, tests_of_floating_panels::*};
 use crate::{
     browser::{LinkPress, PageEvent},
     tabs::TabId,
@@ -716,6 +716,187 @@ fn jump_to_the_address_bar(cx: &mut TestAppContext) {
         let calls = setup.web.calls(tab);
         assert_eq!(calls.last().unwrap(), &format!("load https://{address}"));
     }
+}
+
+/// Returns what was in the file before.
+fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
+    let before = setup.folder.read("setup/layout.json");
+    assert_eq!(before.matches(from).count(), 1, "{from}");
+    let after = before.replace(from, to);
+    setup.folder.write("setup/layout.json", &after);
+    before
+}
+
+#[gpui::test]
+fn add_a_menu_item_of_your_own(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let item = r#"{ "title": "Bring It Back", "action": "history.reopenLastClosedTab" },"#;
+    change_layout(&setup, "\"tabs\": [", &format!("\"tabs\": [{item}"));
+    wait_a_second(cx);
+    press_keys("cmd-t cmd-w", cx);
+    assert_eq!(setup.web.open_tabs().len(), 1);
+    choose_menu_item("Tabs", "Bring It Back", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    choose_menu_item("Tabs", "Open example.com", cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://example.com");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_wrong_menu_item_is_explained(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(can_choose("Tabs", "Reopen Closed Tab", cx));
+    let before = change_layout(&setup, "reopenLastClosedTab", "reopenLastTab");
+    wait_a_second(cx);
+    assert!(!can_choose("Tabs", "Reopen Closed Tab", cx));
+    assert!(can_choose("Tabs", "New Tab", cx));
+    assert!(can_choose("Mods", "Restart Without Your Mods", cx));
+    assert!(cx.debug_bounds("menu-problems").is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    let expected = "the menu item \"Reopen Closed Tab\": the mod \"history\" has no action";
+    assert!(text.contains(expected), "{text}");
+    setup.folder.write("setup/layout.json", &before);
+    wait_a_second(cx);
+    assert!(can_choose("Tabs", "Reopen Closed Tab", cx));
+    assert!(cx.debug_bounds("menu-problems").is_none());
+}
+
+const SHOW_THEME_SWITCH: &str = "Show the Theme Switch…";
+const SHOW_SEARCH_BOX: &str = "Show the Search Box…";
+
+#[gpui::test]
+fn open_a_box_over_the_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let ways_to_close: [fn(&mut VisualTestContext); 3] = [
+        |cx| press_keys("escape", cx),
+        |cx| click(bounds_of("close floating panel", cx).center(), cx),
+        |cx| click(bounds_of("pages", cx).origin + point(px(20.), px(20.)), cx),
+    ];
+    for close in ways_to_close {
+        choose_menu_item("Mods", SHOW_THEME_SWITCH, cx);
+        assert!(is_floating_panel_open(cx));
+        assert!(cx.debug_bounds("panel theme-toggle-panel").is_some());
+        close(cx);
+        assert!(!is_floating_panel_open(cx));
+    }
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+}
+
+#[gpui::test]
+fn type_in_a_floating_panel(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    for address in ["first.example", "second.example"] {
+        let before = setup.web.open_tabs().len();
+        choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
+        cx.simulate_input(address);
+        press_keys("enter", cx);
+        assert!(!is_floating_panel_open(cx));
+        assert_eq!(setup.web.open_tabs().len(), before + 1);
+        // Only what was typed now, so it was empty.
+        let loaded = address_of_newest_tab(&setup);
+        assert_eq!(loaded, format!("load https://{address}"));
+        assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn the_floating_header_fits_the_theme(cx: &mut TestAppContext) {
+    let (_setup, cx) = open_test_config(cx);
+    choose_menu_item("Mods", SHOW_THEME_SWITCH, cx);
+    let button = bounds_of("close floating panel", cx);
+    assert_eq!((button.size.width, button.size.height), (px(36.), px(36.)));
+    let seen = |cx: &mut VisualTestContext| {
+        // Away from the button, so that the mouse doesn't colour it.
+        cx.simulate_mouse_move(point(px(400.), px(400.)), None, Modifiers::default());
+        cx.run_until_parked();
+        [
+            color_at("floating panel", 150., 10., cx),
+            color_at("panel floating theme-toggle-panel", 200., 40., cx),
+        ]
+    };
+    let light = seen(cx);
+    click_in("panel floating theme-toggle-panel", 30., 24., cx);
+    let dark = seen(cx);
+    for (dark, light) in dark.iter().zip(light) {
+        assert!(dark.l < 0.35 && light.l > 0.7, "{dark:?} {light:?}");
+    }
+    click_in("panel floating theme-toggle-panel", 30., 24., cx);
+    assert_eq!(seen(cx), light);
+}
+
+#[gpui::test]
+fn a_broken_floating_panel_can_be_closed(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let file = "setup/mods/pretend-search-box/main.js";
+    let code = setup.folder.read(file);
+    setup.folder.write(file, &format!("oops({code}"));
+    wait_a_second(cx);
+    // Before anyone opens it.
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(text.contains(file), "{text}");
+    for _ in 0..2 {
+        choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
+        let problem = bounds_of("mod-problems", cx);
+        assert!(bounds_of("floating panel", cx).contains(&problem.center()));
+        click(bounds_of("close floating panel", cx).center(), cx);
+        assert!(!is_floating_panel_open(cx));
+    }
+    setup.folder.write(file, &code);
+    wait_a_second(cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
+    assert!(cx.debug_bounds("mod-problems").is_none());
+    cx.simulate_input("works.example");
+    press_keys("enter", cx);
+    assert_eq!(address_of_newest_tab(&setup), "load https://works.example");
+}
+
+#[gpui::test]
+fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    choose_menu_item("Mods", "Show All Mods…", cx);
+    assert!(is_floating_panel_open(cx));
+    // What the list draws from. Pictures of text can't be read here.
+    let reader = r#"import { getInstalledMods } from "core/mods";"#;
+    let code = test_mod("this.mods = getInstalledMods();", "report(this.mods);");
+    setup.write_mod("vertical-tabs", &format!("{reader}\n{code}"));
+    wait_a_second(cx);
+    let find = |cx: &mut VisualTestContext| {
+        press_keys("escape", cx);
+        let mods = setup.click_and_get_report(cx);
+        choose_menu_item("Mods", "Show All Mods…", cx);
+        let mods = mods.as_array().unwrap().clone();
+        mods.into_iter().find(|it| it["id"] == "hide-heading")
+    };
+    let found = find(cx).unwrap();
+    assert_eq!(found["title"], "Hide the heading");
+    assert_eq!(found["type"], "site");
+    assert!(
+        found["description"]
+            .as_str()
+            .unwrap()
+            .contains("example.com")
+    );
+
+    let file = "setup/mods/hide-heading/mod.json";
+    let before = setup.folder.read(file);
+    let after = before.replace("Hide the heading", "Another title");
+    setup.folder.write(file, &after);
+    wait_a_second(cx);
+    assert_eq!(find(cx).unwrap()["title"], "Another title");
+    let folder = setup.folder.path().join("setup/mods/hide-heading");
+    let elsewhere = setup.folder.path().join("elsewhere");
+    fs::rename(&folder, &elsewhere).unwrap();
+    wait_a_second(cx);
+    assert_eq!(find(cx), None);
+    fs::rename(&elsewhere, &folder).unwrap();
+    wait_a_second(cx);
+    assert_eq!(find(cx).unwrap()["title"], "Another title");
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]

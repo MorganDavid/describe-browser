@@ -9,7 +9,7 @@ mod copy_of_mod;
 mod messages_from_mods;
 
 use crate::{
-    actions::OfferedAction,
+    actions::{OPEN_FLOATING_PANEL, OfferedAction},
     mod_finder::{FoundMod, ModFailure, ModKind},
 };
 use actions_of_views::{ActionsOfView, WhenDone};
@@ -57,6 +57,8 @@ pub struct CoreApi {
 #[derive(Clone)]
 pub struct CallingMod {
     pub id: Rc<str>,
+    /// `None` for a data mod.
+    pub panel_id: Option<Rc<str>>,
     pub kind: ModKind,
     is_drawing: Rc<Cell<bool>>,
     /// Replaced when all of the mod is drawn again.
@@ -75,6 +77,7 @@ impl CallingMod {
     fn new(id: &str, kind: ModKind, version: &Version) -> Self {
         Self {
             id: id.into(),
+            panel_id: version.panel_id.as_deref().map(Into::into),
             kind,
             is_drawing: Rc::default(),
             drawing: Rc::default(),
@@ -165,6 +168,8 @@ pub enum ModEvent {
         problems: Vec<String>,
         /// What runs because of those problems.
         used_instead: Option<String>,
+        /// About what is ignored in the copy that runs.
+        warnings: Vec<String>,
         /// Whether the panel has something else in it now.
         is_new_version: bool,
         /// The folder of the copy that runs, if any.
@@ -302,6 +307,30 @@ impl ModRuntime {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
+        self.start_mod_in_panel(panel_id, copies, true, window, cx)
+    }
+
+    /// Like [`Self::start_mod`], for a panel whose mod worked and should begin again,
+    /// without anything that happened in it. It is the same code, so what went wrong
+    /// before may still be wrong.
+    pub fn start_mod_afresh(
+        &self,
+        panel_id: &str,
+        copies: Vec<Result<FoundMod, ModFailure>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyView {
+        self.start_mod_in_panel(panel_id, copies, false, window, cx)
+    }
+
+    fn start_mod_in_panel(
+        &self,
+        panel_id: &str,
+        copies: Vec<Result<FoundMod, ModFailure>>,
+        is_new_version: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyView {
         let mod_id = match copies.first() {
             Some(Ok(found_mod)) => found_mod.id.clone(),
             Some(Err(failure)) => failure.mod_id.clone(),
@@ -321,7 +350,9 @@ impl ModRuntime {
         panels.retain(|_, panel| panel.upgrade().is_some());
         panels.insert(panel_id.into(), panel.downgrade());
         drop(panels);
-        panel.update(cx, |panel, cx| panel.tell_loaded(problems, true, cx));
+        panel.update(cx, |panel, cx| {
+            panel.tell_loaded(problems, is_new_version, cx)
+        });
         panel.into()
     }
 
@@ -744,6 +775,7 @@ fn describe_loading(
     ModEvent::Loaded {
         problems,
         used_instead,
+        warnings: Vec::new(),
         is_new_version,
         running_from: running.map(|source| source.folder.clone()),
     }
@@ -932,7 +964,17 @@ impl ModPanel {
 
     fn tell_loaded(&self, problems: Vec<String>, is_new_version: bool, cx: &mut Context<Self>) {
         let source = self.shown.as_ref().map(|running_mod| &running_mod.source);
-        let event = describe_loading(source, problems, is_new_version);
+        let mut event = describe_loading(source, problems, is_new_version);
+        if let (ModEvent::Loaded { warnings, .. }, Some(shown)) = (&mut event, &self.shown) {
+            let offered = shown.actions.offered();
+            if offered.iter().any(|it| it.name == OPEN_FLOATING_PANEL) {
+                warnings.push(format!(
+                    "its action \"{OPEN_FLOATING_PANEL}\" never runs, because the browser gives \
+                     every mod in \"floating\" its own action with that name. Call yours \
+                     something else"
+                ));
+            }
+        }
         self.tell(event, cx);
         cx.notify();
     }
@@ -1272,6 +1314,8 @@ export default class TestMod extends View {{
         fn write_mod_file(&self, folder: &str, code: &str) -> FoundMod {
             self.folder.write(&format!("{folder}/main.js"), code);
             FoundMod {
+                title: None,
+                description: None,
                 id: "test-mod".into(),
                 kind: ModKind::View,
                 folder: self.folder.path().join(folder),

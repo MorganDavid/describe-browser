@@ -1,5 +1,6 @@
 //! The finished components that mods import from `core/ui`, with the sizes of our design,
-//! and the icons and font that ship with the app. It is the only box that knows
+//! and the icons and font that ship with the app. Also the box around a floating panel, which
+//! the browser draws itself from the same parts. It is the only box that knows
 //! gpui-component's parts. Their colours come from the theme by themselves. See
 //! docs/14-themes-plan.md#styled-components.
 
@@ -8,8 +9,11 @@ mod describe_to_mods;
 mod icons;
 mod inputs;
 mod list_row;
+mod panel_header;
 
 pub use icons::Icons;
+pub use inputs::is_text_field_focused;
+pub use panel_header::draw_floating_panel;
 
 use gpui::{App, KeyBinding};
 use gpui_shell::{COMPONENT_REGISTRY_API_VERSION, ComponentRegistry, FrozenComponentRegistry};

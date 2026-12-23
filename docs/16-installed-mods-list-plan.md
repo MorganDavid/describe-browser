@@ -13,9 +13,9 @@ Written on 14 December 2026. The titles and descriptions are written. Nothing el
 | Step | Size | Status |
 |---|---|---|
 | 1. A title and description in every `mod.json` | S | **Done**, also in `test-config/` and `examples/` |
-| 2. [Menu items that run actions](#step-2-menu-items-that-run-actions-s) | S | Not started |
-| 3. [Floating panels](#step-3-floating-panels-m) | M | Not started |
-| 4. [The list of mods](#step-4-the-list-of-mods-s) | S | Not started |
+| 2. [Menu items that run actions](#step-2-menu-items-that-run-actions-s) | S | **Done** |
+| 3. [Floating panels](#step-3-floating-panels-m) | M | **Done** |
+| 4. [The list of mods](#step-4-the-list-of-mods-s) | S | **Done** |
 
 ## One system
 
@@ -99,7 +99,7 @@ In `layout.json`, beside the `row` that is there now:
 ```
 
 - **The bar at the top has the mod's title and ×.** The browser draws it, not the mod, so you can close a panel whose mod is broken.
-- **It looks like the top of a pane.** Those [pane headers](05-ui.md#panes-and-splits) aren't built yet, so this comes first, and they should look the same later.
+- **It is the [shared panel header](#one-header-for-floating-and-docked-panels)**, which panes will have too.
 - **It is in the middle of the window**, with a border and a shadow, and never larger than the window.
 - **×, Escape or a click outside closes it.** That click does nothing else, so it can't press a link.
 - **One at a time.** Opening another closes the first. Opening the one that is open only gives it the keyboard.
@@ -109,6 +109,22 @@ In `layout.json`, beside the `row` that is there now:
 - **If the mod is broken**, the panel still opens, says why, and can be closed.
 
 **Why does it open at once?** It is started with the layout, like a hidden panel today. When it closes, that one is thrown away and a fresh one waits. So `check` also finds its mistakes before anyone opens it.
+
+### One header for floating and docked panels
+
+It follows the panes in the ["changr" design](https://claude.ai/artifact/VRBY2E5jYuMHFMvHVYN4WX), in "Split view" and "Design language". A pane in a split is a docked panel. **Both headers are made from the same parts**, so they can't drift apart:
+
+| Part | From the design | Floating, now | Docked, later |
+|---|---|---|---|
+| **Strip** | 44 high, 2 between things, a thin line below, on `background` | Yes | Yes |
+| **Buttons** | 36 × 36, icon of 18, corners of 8. That is our `IconButton` as it is | Close | Copy link, split right, split down, expand, close |
+| **Start** | A handle of 32 × 32 to drag the pane, then the site's icon of 14 | The mod's title, in the theme's font, semibold. **Ours: the design has no floating panel** | Handle and icon |
+| **Box around it** | Corners of 12 and a small shadow. The active pane has a ring of 2 in the bright colour | Corners of 12, a thin border and a larger shadow, because it is above the page | As in the design |
+
+- **They live with the other styled components**, in a new file `panel_header.rs`, with each size in one place. Colours come from the theme, so dark works too.
+- **`IconButton` gets one drawing function in Rust.** Today only mods can use that button. Afterwards the browser's own × is the same one.
+- **Now: the strip, the button and the floating header.** It doesn't have to match to the pixel yet.
+- **Later, with split view: the docked header.** [Interface](05-ui.md#panes-and-splits) makes it a mod, `pane-header`. So the same parts then also go into `core/ui`. Nothing needs that before.
 
 ### Opening one is an action
 
@@ -210,6 +226,7 @@ flowchart LR
 | **Installed mods** (`src/installed_mods.rs`), **new** | Remembers the list, because `render()` must not read files. Announces a change only if something is different |
 | Layout | Reads `floating` and `menu`, draws the open floating panel, and has `open_floating_panel(ID)` and `close_floating_panel()`. Says when one closed, so that a fresh one is made |
 | Live reload | Hands over the menu items and the list of mods, and fills floating panels like others, with their title. Makes a fresh one after each closing |
+| Styled components | Also used by the layout, not only by mods: it draws the panel header, with its title and what × does |
 | Mod finder | Reads `title` and `description`. New: `describe_installed_mods()` |
 | Mod runtime | The calling mod also knows which panel it is in, so that only a floating one can close itself |
 | Core API | `core/mods` and `core/panel`, for view mods |
@@ -237,12 +254,13 @@ flowchart LR
 | Do clicks and typing reach the panel, and not the page under it? A mod's `Popover` uses the same layer, but nobody has tried it above a live page | Cover the page with a picture of itself while a panel is open |
 | Does the first text field get the keyboard by itself? Text fields can be reached with Tab, so GPUI can find the first one | The mod calls `focus()` itself, which the shortcuts plan added |
 
-Then `floating`, the bar at the top with the `title` from `mod.json`, the action `openFloatingPanel`, and `closeFloatingPanel()`. In `test-config/`, a `pretend-search-box`: one text field that opens what you type in a new tab and closes itself.
+Then `floating`, the [shared header](#one-header-for-floating-and-docked-panels) with the `title` from `mod.json`, the action `openFloatingPanel`, and `closeFloatingPanel()`. In `test-config/`, a `pretend-search-box`: one text field that opens what you type in a new tab and closes itself.
 
 | Checklist step | You see |
 |---|---|
 | `open_a_box_over_the_page` | The theme switch, also in the sidebar, opens as a box from the menu. Escape, × and a click outside each close it |
 | `type_in_a_floating_panel` | You can type at once. Enter opens the page and the panel is gone. Opened again, it is empty |
+| `the_floating_header_fits_the_theme` | The header has the title and ×, and follows when you switch between light and dark |
 | `a_broken_floating_panel_can_be_closed` | It says what is wrong, and × closes it |
 
 ### Step 4: the list of mods (S)
@@ -261,7 +279,7 @@ Then `floating`, the bar at the top with the `title` from `mod.json`, the action
 
 ## Beside the other plans
 
-- **[Shortcuts](15-shortcuts-plan.md) comes first.** Its steps 1 and 2 are built, but not committed or merged. They are in `/Users/morgan/Documents/dev/change-browse-shortcuts`, on the branch `shortcuts`. Steps 2 and 3 here need its box Actions.
+- **[Shortcuts](15-shortcuts-plan.md) is built and on `main`.** Steps 2 and 3 here use its box Actions.
 - **[Site mods](13-site-mods-plan.md)**, where another agent works: this plan doesn't touch `src/site_mods.rs`, `src/web.rs` or their folders. Both may change the mod finder, live reload, `src/connect_boxes.rs`, the guide and the map. So start when that agent has committed, and commit after each step.
 
 ## Decisions
@@ -270,10 +288,11 @@ Then `floating`, the bar at the top with the `title` from `mod.json`, the action
 |---|---|
 | Which menus are there? | **Decided: Tabs, Mods and the Edit that is there now**, beside the one that macOS always shows. They are fixed |
 | Where is "Restart Without Your Mods"? | **In Mods**, because people will look there. It stays fixed |
-| What is in Tabs at first? | **New Tab, Close Tab and Reopen Closed Tab.** All three actions exist once the shortcuts plan is merged |
+| What is in Tabs at first? | **New Tab, Close Tab and Reopen Closed Tab.** All three actions exist |
 | One system for the search box and the list? | **Decided: yes.** One box, with a bar at the top to close it |
 | How is a panel opened? | **Decided: by an action**, so that the menu, keys and later buttons do the same. Suggestion: the browser gives `openFloatingPanel` to every mod in `floating` |
 | Does a floating panel start clean each time? | **Yes.** Otherwise a search box still has the last text in it |
 | Does this plan ship a real search box for Cmd+T? | **No, only the test one.** It needs requirements, such as what it suggests while you type |
 | Is the list of mods also in the sidebar? | **No, only in the box.** You can add it there with one line |
 | How is the list arranged? | **Decided: by type**, then by title. The mod does the grouping, so your own copy can do it differently |
+| How does the header look? | **Decided: like the panes in the "changr" design**, from parts that floating and docked headers share. Docked comes with split view |

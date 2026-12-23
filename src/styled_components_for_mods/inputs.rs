@@ -5,7 +5,7 @@ use super::describe_to_mods::{
     describe_method_with_listener, describe_method_with_switch, describe_method_with_text,
     finish_without_children, read_changes, read_made,
 };
-use gpui::{AnyElement, AppContext as _, Entity, ParentElement as _, Styled, div, px};
+use gpui::{AnyElement, AppContext as _, Entity, ParentElement as _, Styled, Window, div, px};
 use gpui_component::{
     Disableable as _,
     input::{self, InputMode, InputState},
@@ -80,6 +80,16 @@ pub(super) fn describe_state_of_text_field() -> StateDescriptor {
          `value()` reads the text. `set_value()` changes it, sends no event, and also works in \
          `render()`. `focus()` gives it the keyboard. `select_all()` selects everything.",
     )
+}
+
+/// What every text field calls itself for shortcuts, ours and gpui-shell's own.
+const KEY_CONTEXT_OF_TEXT_FIELDS: &str = "Input";
+
+/// Whether what you type goes into a text field.
+pub fn is_text_field_focused(window: &Window) -> bool {
+    let contexts = window.context_stack();
+    let innermost = contexts.last();
+    innermost.is_some_and(|context| context.contains(KEY_CONTEXT_OF_TEXT_FIELDS))
 }
 
 type StateCall = fn(

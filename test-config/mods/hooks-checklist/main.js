@@ -200,6 +200,48 @@ const STEPS = [
     todo: "Click in a page, press Cmd+L and type an address.",
     expected: "The whole address was selected, so what you type replaces it.",
   },
+  {
+    id: "add_a_menu_item_of_your_own",
+    title: "Add a menu item of your own",
+    todo: "Add { \"title\": \"Bring It Back\", \"action\": \"history.reopenLastClosedTab\" } to \"tabs\" in test-config/layout.json. Close a tab, and choose “Bring It Back” in the menu Tabs.",
+    expected: "The item is there as soon as you save, and the tab comes back.",
+  },
+  {
+    id: "a_wrong_menu_item_is_explained",
+    title: "Misspell a menu item",
+    todo: "Change an action in \"menu\" in test-config/layout.json to \"history.reopenLastTab\", and look in the menu. Then change it back.",
+    expected: "That item is grey, and the top of the window names it and says why. “Restart Without Your Mods” is still in the menu Mods.",
+  },
+  {
+    id: "open_a_box_over_the_page",
+    title: "Open a box over the page",
+    todo: "Choose “Show the Theme Switch…” in the menu Mods, three times. Close it with Escape, with × and with a click on a link in the page.",
+    expected: "The switch is in a box over the page, and still at the top right too. Each way closes it, and the page doesn't follow the link.",
+  },
+  {
+    id: "type_in_a_floating_panel",
+    title: "Type in a box over the page",
+    todo: "Click in a page, choose “Show the Search Box…” in the menu Mods, type example.com and press Enter. Then choose it again.",
+    expected: "You can type at once. The page opens in a new tab and the box is gone. The next time, the box is empty.",
+  },
+  {
+    id: "the_floating_header_fits_the_theme",
+    title: "Switch to dark in a box over the page",
+    todo: "Choose “Show the Theme Switch…” in the menu Mods, and turn on “Dark” in the box. Then turn it off again.",
+    expected: "The top of the box has its title and ×, and turns dark and light with everything else.",
+  },
+  {
+    id: "a_broken_floating_panel_can_be_closed",
+    title: "Break a box over the page",
+    todo: "Write “oops(” at the top of test-config/mods/pretend-search-box/main.js. Choose “Show the Search Box…” in the menu Mods, and press ×. Then take it out again.",
+    expected: "The box says what is wrong, and × closes it. Afterwards the search box works again.",
+  },
+  {
+    id: "the_list_of_mods_follows_your_files",
+    title: "See the list of your mods",
+    todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/mods/hide-heading/mod.json. Then move that folder somewhere else, and back.",
+    expected: "The open list has every mod, in groups by type, and changes within a second each time.",
+  },
 ];
 
 /** What should happen to each link: the step, where it opens, and which address. */

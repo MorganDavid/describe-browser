@@ -1,7 +1,22 @@
-{ "row": [
-  { "mod": "vertical-tabs", "size": 240 },
-  { "column": [
-    { "mod": "address-bar", "size": 44, "min": 32, "max": 80 },
-    { "pages": true }
-  ] }
-] }
+{
+  "row": [
+    { "mod": "vertical-tabs", "size": 240 },
+    { "column": [
+      { "mod": "address-bar", "size": 44, "min": 32, "max": 80 },
+      { "pages": true }
+    ] }
+  ],
+  "floating": [
+    { "mod": "installed-mods-list", "width": 440, "height": 520 }
+  ],
+  "menu": {
+    "tabs": [
+      { "title": "New Tab", "action": "tab-opener.openNewTab" },
+      { "title": "Close Tab", "action": "browser.closeShownTab" },
+      { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" }
+    ],
+    "mods": [
+      { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" }
+    ]
+  }
+}

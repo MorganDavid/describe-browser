@@ -13,8 +13,10 @@ use crate::{
         tell_data_mods_that_the_browser_started,
     },
     data_mods::{DataModNews, DataMods},
+    installed_mods::InstalledMods,
     layout::WindowLayout,
     live_reload::{FrozenMod, LiveReload},
+    menu_bar::MenuBar,
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     problem_list::{About, LoadResult, ProblemList},
@@ -53,7 +55,7 @@ pub struct OutsideWorld {
 }
 
 const YOUR_MODS_ARE_OFF: &str = "Your mods, themes, settings.json, layout.json and shortcuts.json are ignored. They are still in your \
-     setup folder. To use them, choose \"Restart With Your Mods\" in the menu bar.";
+     setup folder. To use them, choose \"Restart With Your Mods\" in the menu Mods.";
 
 /// Fills `window` with a browser. `print_problem` hears about mods that don't
 /// work, mistakes in `layout.json`, and what mods say.
@@ -146,11 +148,19 @@ pub fn connect_boxes(
     });
     let_data_mods_decide(&browser, &data_mods, cx);
     let theme = cx.new(|cx| Theme::new(cx));
+    let installed_mods = cx.new(|_| InstalledMods::default());
+    let window_layout = cx.new(|cx| {
+        let (browser, problems) = (browser.clone(), problems.clone());
+        let (theme, installed_mods) = (theme.clone(), installed_mods.clone());
+        WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
+    });
     let core_api = core_api_for_mods(
         &browser,
         &data_mods,
         storage,
         &theme,
+        &installed_mods,
+        &window_layout,
         window.window_handle(),
     );
     let listed = problems.clone();
@@ -178,8 +188,8 @@ pub fn connect_boxes(
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
-        // And data mods can't read the theme.
-        Key::DataMod(_) | Key::DataModResult { .. } | Key::Theme => {}
+        // And data mods can't read the theme or the list of mods.
+        Key::DataMod(_) | Key::DataModResult { .. } | Key::Theme | Key::InstalledMods => {}
         Key::Tabs | Key::Tab(_) | Key::ShownTab => {
             told.update(cx, |data_mods, cx| data_mods.facts_have_changed(cx))
                 .ok();
@@ -194,8 +204,6 @@ pub fn connect_boxes(
     };
     cx.subscribe(&browser, pass_on_event).detach();
 
-    let window_layout = cx
-        .new(|cx| WindowLayout::new(browser.clone(), problems.clone(), theme.clone(), window, cx));
     let actions = Actions::new(
         browser,
         data_mods.clone(),
@@ -204,6 +212,7 @@ pub fn connect_boxes(
         mod_finder.clone(),
         window.window_handle(),
     );
+    let menu_bar = MenuBar::new(actions.clone(), problems.clone(), &mod_finder, cx);
     let shortcuts = Shortcuts::new(actions, problems.clone(), cx);
     let told = data_mods.clone();
     let started = LiveReload::start(
@@ -213,7 +222,9 @@ pub fn connect_boxes(
         window_layout.clone(),
         data_mods,
         site_mods.clone(),
+        installed_mods,
         shortcuts,
+        menu_bar,
         problems.clone(),
         move |cx| tell_data_mods_that_the_browser_started(&told, cx),
         window,
@@ -323,6 +334,7 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
         ModEvent::Loaded {
             problems: reasons,
             used_instead,
+            warnings,
             is_new_version,
             running_from,
         } => {
@@ -330,7 +342,7 @@ fn list_mod_problems(problems: &mut ProblemList, news: ModNews, cx: &mut Context
                 name: news.mod_id.into(),
                 problems: reasons,
                 used_instead,
-                warnings: Vec::new(),
+                warnings,
                 is_new_version,
                 running_from: running_from.map(|folder| folder.display().to_string()),
             };
@@ -355,6 +367,8 @@ pub fn types_for_mods(cx: &mut gpui::TestAppContext) -> String {
     setup.folder.read("setup/types/core.d.ts")
 }
 
+#[cfg(test)]
+mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_hooks;
 #[cfg(test)]
