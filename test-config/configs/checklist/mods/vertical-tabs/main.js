@@ -8,7 +8,6 @@ import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import {
   ContextMenu,
-  renderEmptySpaceForWindowButtonsIfInCorner,
   renderWindowDragArea,
   renderWithRightClickMenu,
 } from "core/component-library";
@@ -16,7 +15,14 @@ import { readFromDataMod } from "core/data";
 import { getPanelPosition } from "core/panel";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
-import { IconButton, ListRow, SiteIcon, TextField, TextFieldState } from "core/ui";
+import {
+  IconButton,
+  ListRow,
+  SiteIcon,
+  SystemTrafficLightButtons,
+  TextField,
+  TextFieldState,
+} from "core/ui";
 
 const PINNED_TABS_IN_A_ROW = 4;
 
@@ -63,10 +69,10 @@ export default class VerticalTabs extends View {
       .children(renderLinesTowardWhatIsBeside());
   }
 
-  /** Room for the buttons of macOS, while this panel is in their corner. */
+  /** With the red, yellow and green buttons of macOS. They are hidden with this panel. */
   renderTopRow() {
-    return h_flex().flex_none().h(44)
-      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+    return h_flex().flex_none().h(44).pl(13).items_center()
+      .child(SystemTrafficLightButtons.new())
       .child(renderWindowDragArea());
   }
 

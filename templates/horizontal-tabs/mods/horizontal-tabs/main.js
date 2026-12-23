@@ -19,7 +19,6 @@ import {
   ContextMenu,
   renderBackAndForwardButtons,
   renderDownloadsButton,
-  renderEmptySpaceForWindowButtonsIfInCorner,
   renderReloadButton,
   renderWindowDragArea,
   renderWithRightClickMenu,
@@ -28,7 +27,7 @@ import { readFromDataMod } from "core/data";
 import { getPanelPosition } from "core/panel";
 import { closeTab, getOpenTabs, getShownTab, openTab, reloadTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
-import { IconButton, SiteIcon, TextField, TextFieldState } from "core/ui";
+import { IconButton, SiteIcon, SystemTrafficLightButtons, TextField, TextFieldState } from "core/ui";
 import { AddressField } from "./address-field.js";
 import { Dragging } from "./dragging.js";
 import { END, planDrop } from "./dropping.js";
@@ -124,8 +123,8 @@ export default class HorizontalTabs extends View {
       .on_mouse_up("left", (event, cx) => this.drop(cx))
       // First, so that it is behind everything. Every blank part is this one.
       .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
-      // Room for the buttons of macOS, while this bar is in their corner.
-      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      // The red, yellow and green buttons of macOS go here.
+      .child(SystemTrafficLightButtons.new().ml(9).mr(8))
       .child(this.renderPageButtons())
       .child(this.renderTabs())
       .child(this.renderNewTabButton())

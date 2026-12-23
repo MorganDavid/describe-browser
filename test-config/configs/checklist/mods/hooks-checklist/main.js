@@ -741,10 +741,10 @@ const STEPS = [
     expected: "Each line is one thin pixel, as before, and the page starts just after it. Dragging it makes the tabs wider. The tabs that slide in have the same single line beside the page, not two.",
   },
   {
-    id: "the_empty_space_for_window_buttons_is_only_in_their_corner",
-    title: "Hide the tabs beside the window buttons",
-    todo: "Press Cmd+S to hide the tabs. Then press Ctrl+Cmd+F for full screen, and again to leave it. Press Cmd+S to show the tabs again.",
-    expected: "With the tabs hidden, the address bar is in the top left corner, and its back button is to the right of the red, yellow and green buttons, not under them. Clicking beside those buttons doesn't press them. In full screen the back button is at the left edge. With the tabs shown, the address bar has no gap at its left.",
+    id: "the_window_buttons_follow_the_tabs",
+    title: "Hide the tabs with the window buttons in them",
+    todo: "Press Cmd+S to hide the tabs. Then press Ctrl+Cmd+F for full screen, and again to leave it. Press Cmd+S to show the tabs again. Then click another app, so that this window is in the background, and press Cmd+S twice in this window without clicking it: use Mods → Show or Hide Tabs, or move this window to the side and watch it.",
+    expected: "The red, yellow and green buttons are at the left of the top row of the tabs. With the tabs hidden, they are at the left of the address bar, before its back button, and clicking them still works. In full screen there are none in the window, and the back button is at the left edge. Leaving full screen, they are back in the address bar. With the tabs shown, they are in the tabs again, and the address bar has no gap at its left. In the background they are grey, but always there.",
   },
   {
     id: "restart_in_safe_mode",

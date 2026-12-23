@@ -1149,6 +1149,11 @@ impl WindowLayout {
             self.render_problems(&About::Theme, "theme-problems", cx),
             self.render_problems(&About::Shortcuts, "shortcuts-problems", cx),
             self.render_problems(&About::Layout, "layout-problems", cx),
+            self.render_problems(
+                &About::SystemTrafficLightButtons,
+                "system-traffic-light-buttons-problems",
+                cx,
+            ),
             self.render_problems(&About::Menu, "menu-problems", cx),
             frozen.map(|text| render_problem_text(text, "data-mod-problems")),
         ];

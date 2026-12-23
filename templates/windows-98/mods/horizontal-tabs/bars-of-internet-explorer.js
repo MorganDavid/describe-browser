@@ -4,12 +4,12 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { renderEmptySpaceForWindowButtonsIfInCorner, renderWindowDragArea } from "core/component-library";
+import { renderWindowDragArea } from "core/component-library";
 import {
   closeTab, getShownTab, goBackInTab, goForwardInTab, navigateTab, openTab, reloadTab, showTab,
 } from "core/tabs";
 import { getTheme } from "core/theme";
-import { Image } from "core/ui";
+import { Image, SystemTrafficLightButtons } from "core/ui";
 import { raised, slightlyRaised, slightlySunken, sunken, titleBarColors } from "./windows-98.js";
 
 /** What the home button opens. */
@@ -70,8 +70,8 @@ export class BarsOfInternetExplorer {
     return h_flex().relative().flex_none().h(HEIGHT_OF_TITLE_BAR).pl(4).pr(8).gap(6).items_center()
       .bg(titleBarColors()).text_color(getTheme().primary_foreground)
       .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
-      // Room for the buttons of macOS, while this bar is in their corner.
-      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      // The red, yellow and green buttons of macOS go here.
+      .child(SystemTrafficLightButtons.new().ml(9))
       .child(Image.new("windows-98/icons/html-16.png").size(16))
       .child(div().flex_1().min_w_0().truncate().font_bold().child(name));
   }

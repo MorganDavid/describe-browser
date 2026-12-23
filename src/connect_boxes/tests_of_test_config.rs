@@ -3821,6 +3821,33 @@ fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
 
 /// The browser draws no line between a panel and the page. The mod draws its own, and the edge can
 /// still be dragged, also where the mod draws.
+/// The red, yellow and green buttons are in the top row of the tabs, and in the address bar while
+/// the tabs are hidden. In full screen macOS has its own.
+#[gpui::test]
+fn the_window_buttons_follow_the_tabs(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let in_tabs = Some(bounds_of(TABS, cx).origin + point(px(13.), px(15.)));
+    assert_eq!(find_system_traffic_light_buttons(cx), in_tabs);
+    press_keys("cmd-s", cx);
+    watch_for(1000, cx);
+    let bar = bounds_of("panel address-bar", cx);
+    assert_eq!(bar.left(), px(0.));
+    let in_bar = Some(bar.origin + point(px(13.), px(15.)));
+    assert_eq!(find_system_traffic_light_buttons(cx), in_bar);
+    for in_full_screen in [None, in_bar] {
+        cx.update(|window, _| {
+            window.toggle_fullscreen();
+            window.refresh();
+        });
+        watch_for(100, cx);
+        assert_eq!(find_system_traffic_light_buttons(cx), in_full_screen);
+    }
+    press_keys("cmd-s", cx);
+    watch_for(1000, cx);
+    assert_eq!(find_system_traffic_light_buttons(cx), in_tabs);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
 #[gpui::test]
 fn lines_between_panels_are_drawn_by_mods(cx: &mut TestAppContext) {
     let (_setup, cx) = open_test_config(cx);
@@ -3885,45 +3912,4 @@ export default class WideLine extends View {
             .any(|said| said.ends_with("pressed beside pages")),
         "{said:?}"
     );
-}
-
-/// The space from the component library is there only while the panel is in the top left corner,
-/// and the window isn't in full screen.
-#[gpui::test]
-fn the_empty_space_for_window_buttons_is_only_in_their_corner(cx: &mut TestAppContext) {
-    const BAR: &str = r#"import { View, div } from "gpui-kit";
-import { renderEmptySpaceForWindowButtonsIfInCorner } from "core/component-library";
-import { Image } from "core/ui";
-export default class Bar extends View {
-  render() {
-    return div().flex().size_full()
-      .child(renderEmptySpaceForWindowButtonsIfInCorner())
-      .child(Image.new("marker.svg").size(16));
-  }
-}"#;
-    let layout = r#"{ "row": [
-        { "mod": "vertical-tabs", "size": 200 },
-        { "column": [{ "mod": "bar", "size": 44 }, { "pages": true }] }
-    ] }"#;
-    let folder = TemporaryFolder::new();
-    folder.write("setup/configs/test/layout.json", layout);
-    write_mod_in(&folder, "bar", BAR);
-    let marker = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#;
-    folder.write("setup/configs/test/images/marker.svg", marker);
-    let (setup, cx) = open_in(folder, cx);
-    let marker = |cx: &mut VisualTestContext| {
-        let marker = cx.debug_bounds("image marker.svg").unwrap();
-        marker.left() - bounds_of("panel bar", cx).left()
-    };
-    assert_eq!(marker(cx), px(0.));
-    press_keys("cmd-s", cx);
-    assert_eq!(bounds_of("panel bar", cx).left(), px(0.));
-    assert_eq!(marker(cx), px(80.));
-    cx.update(|window, _| {
-        window.toggle_fullscreen();
-        window.refresh();
-    });
-    cx.run_until_parked();
-    assert_eq!(marker(cx), px(0.));
-    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
