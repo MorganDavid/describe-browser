@@ -1,7 +1,7 @@
 //! What view mods can do with `runAction` of `core/actions`, which runs any action there is.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::watch_for};
-use crate::temporary_folder::TemporaryFolder;
+use crate::{browser::WebsiteData, temporary_folder::TemporaryFolder};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 
 const MINE: &str = "panel mine";
@@ -126,6 +126,30 @@ fn a_view_opens_a_floating_panel(cx: &mut TestAppContext) {
     assert!(!is_floating_panel_open(cx));
     assert_eq!(click_mine(&setup, cx), ["got null"]);
     assert!(is_floating_panel_open(cx));
+}
+
+/// Each waits until the web engine says that it is done, so the second starts after the first.
+#[gpui::test]
+fn a_view_waits_until_website_data_is_cleared(cx: &mut TestAppContext) {
+    let mine = view_that_runs(
+        "",
+        r#"await runAction("browser.clearCookies"); await runAction("browser.clearSiteData"); return "cleared";"#,
+    );
+    let other = view_that_runs(OTHER, "");
+    let others = [("view", "other", other.as_str()), ("view", "floats", other.as_str())];
+    let (setup, cx) = open_mine(&mine, &others, cx);
+    let website_data = setup.web.website_data.clone();
+    assert_eq!(click_mine(&setup, cx), Vec::<String>::new());
+    assert_eq!(website_data.cleared(), [WebsiteData::Cookies]);
+    website_data.finish(cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(take_said(&setup), Vec::<String>::new());
+    let both = [WebsiteData::Cookies, WebsiteData::Everything];
+    assert_eq!(website_data.cleared(), both);
+    website_data.finish(cx);
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(take_said(&setup), [r#"got "cleared""#]);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]

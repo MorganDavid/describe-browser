@@ -11,6 +11,7 @@
       { "mod": "theme-toggle-panel", "size": 48 },
       { "mod": "page-text-panel", "size": 48 },
       { "mod": "run-actions-panel", "size": 48 },
+      { "mod": "clear-website-data-panel", "size": 48 },
       { "mod": "component-library-panel", "size": 48 },
       { "mod": "config-images-panel", "size": 48 },
       { "mod": "redraw-counter-panel", "size": 48 },
