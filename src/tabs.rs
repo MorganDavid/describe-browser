@@ -65,6 +65,9 @@ pub struct Tab {
     /// The tab that this one was opened from. It may have closed since. Not saved, so
     /// `None` after a restart.
     pub opener: Option<TabId>,
+    /// A word that the mod that opened it chose, such as "glance", for other mods to read.
+    /// The browser doesn't look at it. Not saved, so `None` after a restart.
+    pub label: Option<String>,
 }
 
 /// What a tab has in it, which follows from its address.
@@ -136,7 +139,14 @@ impl TabStore {
     }
 
     /// Adds a tab without showing it.
-    pub fn add(&mut self, id: TabId, url: String, opener: Option<TabId>, cx: &mut App) {
+    pub fn add(
+        &mut self,
+        id: TabId,
+        url: String,
+        opener: Option<TabId>,
+        label: Option<String>,
+        cx: &mut App,
+    ) {
         self.tabs.push(Tab {
             id,
             url,
@@ -147,6 +157,7 @@ impl TabStore {
             opened_at: SystemTime::now(),
             last_viewed_at: None,
             opener,
+            label,
         });
         publish(Key::Tab(id), cx);
         publish(Key::Tabs, cx);
@@ -221,7 +232,7 @@ mod tests {
             let mut tabs = TabStore::default();
             let (behind, over, other) = (TabId::new(), TabId::new(), TabId::new());
             for id in [behind, over, other] {
-                tabs.add(id, "https://example.com".into(), None, cx);
+                tabs.add(id, "https://example.com".into(), None, None, cx);
             }
             assert_eq!(tabs.in_front(), None);
             tabs.show(Some(behind), cx);

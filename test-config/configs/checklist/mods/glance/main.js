@@ -6,7 +6,7 @@
 // Shift and not Alt: WebKit downloads a link that is Alt-clicked before any mod is asked.
 
 import { runAction } from "core/actions";
-import { closeTab, openTab, showTab } from "core/tabs";
+import { closeTab, getOpenTabs, openTab, setTabLabel, showTab } from "core/tabs";
 
 /**
  * The glance that is open, or `null`. Only in memory: after a restart its tab is an
@@ -14,6 +14,9 @@ import { closeTab, openTab, showTab } from "core/tabs";
  * @type {{ glanceTabId: string, openerTabId: string } | null}
  */
 let openGlance = null;
+
+/** The label of a glance's tab, which lists of tabs leave out. The card removes it when it grows into the tab. */
+const GLANCE_LABEL = "glance";
 
 /** @param {{ modifiers: string[], mouseButton: string }} press */
 function isShiftClick({ modifiers, mouseButton }) {
@@ -31,8 +34,12 @@ async function closeCard() {
 
 /** The card puts the tab in front once it has grown, and its page is in it. */
 async function openGlanceAt(url, openerTabId) {
-  if (openGlance) closeTab(openGlance.glanceTabId);
-  const glanceTabId = openTab(url, { show: false, openerId: openerTabId });
+  // Also one that this mod forgot, such as when it reloaded.
+  for (const tab of getOpenTabs()) {
+    if (tab.label === GLANCE_LABEL) closeTab(tab.id);
+  }
+  // With its label from the start, so that a list of tabs never shows it.
+  const glanceTabId = openTab(url, { show: false, openerId: openerTabId, label: GLANCE_LABEL });
   openGlance = { glanceTabId, openerTabId };
   await runAction("glance-card.openFloatingPanel");
   await runAction("glance-card.playOpening", { tabId: glanceTabId });
@@ -59,6 +66,7 @@ async function expandGlanceIntoTabAtOnce() {
   if (!openGlance) return;
   const { glanceTabId } = openGlance;
   openGlance = null;
+  setTabLabel(glanceTabId, null);
   await showTab(glanceTabId);
   await runAction("glance-card.closeCardAtOnce");
 }
