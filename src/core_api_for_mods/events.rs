@@ -67,16 +67,30 @@ pub(super) fn describe_event(event: &BrowserEvent) -> (&'static str, HostValue) 
             press,
             decision,
         } => {
-            let (place, url) = match decision {
-                LinkDecision::Nowhere => ("nowhere", &press.url),
-                LinkDecision::Open { place, url } => (plain_place(*place), url),
+            let (place, url, new_hidden_tab_kind, new_tab_is_left_out_of_tab_lists) =
+                match decision {
+                    LinkDecision::Nowhere => ("nowhere", &press.url, None, false),
+                    LinkDecision::Open {
+                        place,
+                        url,
+                        new_hidden_tab_kind,
+                        new_tab_is_left_out_of_tab_lists,
+                    } => (
+                        plain_place(*place),
+                        url,
+                        new_hidden_tab_kind.as_deref(),
+                        *new_tab_is_left_out_of_tab_lists,
+                    ),
+                };
+            let event = describe_link_press(*tab, press)
+                .field("url", url.as_str())
+                .field("where", place)
+                .field("newTabIsLeftOutOfTabLists", new_tab_is_left_out_of_tab_lists);
+            let event = match new_hidden_tab_kind {
+                Some(new_hidden_tab_kind) => event.field("newHiddenTabKind", new_hidden_tab_kind),
+                None => event,
             };
-            (
-                "link.onPress",
-                describe_link_press(*tab, press)
-                    .field("url", url.as_str())
-                    .field("where", place),
-            )
+            ("link.onPress", event)
         }
         Happened::PageReached { tab, url } => ("page.onNavigate", plain_page(*tab, url)),
         Happened::PageLoaded {

@@ -277,6 +277,7 @@ export default class Tabs extends View {
     fn mistakes_between_a_view_and_a_data_mod_are_found(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
         let describe = r#"{"type": "data", "entry": "main.js", "core": "1"}"#;
+        let mut expected_mistakes_in_deciders = Vec::new();
         for (name, code) in [
             (
                 "notes",
@@ -331,6 +332,9 @@ const dataMod = {
     "link.onPressDecision"({ url, modifiers, defaultWhere }) {
       if (modifiers.includes("cmd")) return { where: defaultWhere, url };
       if (url.includes("video")) return { where: "nowhere" };
+      if (modifiers.includes("shift")) {
+        return { where: "backgroundTab", url, newHiddenTabKind: "glance", newTabIsLeftOutOfTabLists: true };
+      }
     },
     async "tab.onCloseDecision"({ closingTab }) { return closingTab.openerId; },
   },
@@ -340,6 +344,26 @@ export default dataMod;"#,
         ] {
             folder.write(&format!("configs/test/mods/{name}/mod.json"), describe);
             folder.write(&format!("configs/test/mods/{name}/main.js"), code);
+        }
+        // Each in a mod of its own, because TypeScript finds only one mistake in a function.
+        let wrong_answers_about_new_tabs = [
+            r#"{ where: "newTab", url, newHiddenTabKind: 1 }"#,
+            r#"{ where: "newTab", url, newTabIsLeftOutOfTabLists: "yes" }"#,
+        ];
+        for (number, answer) in wrong_answers_about_new_tabs.iter().enumerate() {
+            let code = format!(
+                r#"/** @satisfies {{import("core/data").DataMod}} */
+const dataMod = {{
+  decisions: {{
+    "link.onPressDecision"({{ url }}) {{ return {answer}; }},
+  }},
+}};
+export default dataMod;"#
+            );
+            let name = format!("decider-of-new-tabs-{number}");
+            folder.write(&format!("configs/test/mods/{name}/mod.json"), describe);
+            folder.write(&format!("configs/test/mods/{name}/main.js"), &code);
+            expected_mistakes_in_deciders.push(format!("configs/test/mods/{name}/main.js(4,"));
         }
         let view = r#"import { runAction } from "core/actions";
 import { readFromDataMod } from "core/data";
@@ -402,6 +426,7 @@ export async function wrong() {
         expected.push("listener/main.js(6,".into());
         expected.push("configs/test/mods/decider/main.js(4,".into());
         expected.push("configs/test/mods/decider/main.js(5,".into());
+        expected.extend(expected_mistakes_in_deciders);
         for expected in &expected {
             let found = mistakes.iter().any(|mistake| mistake.contains(expected));
             assert!(found, "{expected} {mistakes:?}");
