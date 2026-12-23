@@ -758,11 +758,7 @@ impl WindowLayout {
         for panel in &self.at_edges.over_pages {
             let room = match &panel.docked_place {
                 Some(place) => place.room,
-                None => panel.edge.is_at_start().then(|| {
-                    let length = self.find_length_at_edge(panel.entry, panel.edge);
-                    let is_at_top = panel.edge == EdgeOfWindow::Top;
-                    make_room_while_peeking(is_at_top.then_some(length))
-                }),
+                None => panel.edge.is_at_start().then(make_room_while_peeking),
             };
             rooms.extend(room.map(|room| (panel.entry, room)));
         }

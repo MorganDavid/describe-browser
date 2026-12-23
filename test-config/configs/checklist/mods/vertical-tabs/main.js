@@ -8,6 +8,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
 import {
   ContextMenu,
+  renderEmptySpaceForWindowButtonsIfInCorner,
   renderWindowDragArea,
   renderWithRightClickMenu,
 } from "core/component-library";
@@ -62,9 +63,11 @@ export default class VerticalTabs extends View {
       .children(renderLinesTowardWhatIsBeside());
   }
 
-  /** macOS draws the buttons of the window over the first 80 pixels. */
+  /** Room for the buttons of macOS, while this panel is in their corner. */
   renderTopRow() {
-    return h_flex().flex_none().h(44).pl(80).child(renderWindowDragArea());
+    return h_flex().flex_none().h(44)
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      .child(renderWindowDragArea());
   }
 
   renderBottomBar(canArrange) {

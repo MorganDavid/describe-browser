@@ -423,38 +423,51 @@ impl LayoutTree {
         answer
     }
 
-    /// What is beside an entry at one of its edges, as in the file: hidden entries count too.
-    /// `None` where it is at the edge of the window.
+    /// What is beside an entry at one of its edges. `None` where it is at the edge of the
+    /// window. Hidden entries are skipped, unless `include_hidden`. The entry itself may be
+    /// hidden, such as a panel that slides in.
     pub fn find_what_is_beside(
         &self,
         entry: EntryIndex,
         edge: EdgeOfWindow,
+        include_hidden: bool,
     ) -> Option<WhatIsBeside> {
+        let counts = |child: EntryIndex| include_hidden || self.takes_space(child);
         let path = self.find_path_to(entry)?;
         for pair in path.windows(2).rev() {
             let Shows::Split { axis, children } = &self.entries[pair[0]].shows else {
                 continue;
             };
+            if *axis != edge.axis() {
+                continue;
+            }
             let place = children.iter().position(|&child| child == pair[1])?;
             let next = match edge.is_at_start() {
-                true => place.checked_sub(1),
-                false => Some(place + 1),
+                true => children[..place].iter().rev().find(|&&child| counts(child)),
+                false => children[place + 1..].iter().find(|&&child| counts(child)),
             };
-            if *axis == edge.axis()
-                && let Some(&next) = next.and_then(|next| children.get(next))
-            {
-                return Some(self.describe_side_of(next, edge));
+            if let Some(&next) = next {
+                return Some(self.describe_side_of(next, edge, include_hidden));
             }
         }
         None
     }
 
     /// The part of `entry` that faces back across `edge`.
-    fn describe_side_of(&self, entry: EntryIndex, edge: EdgeOfWindow) -> WhatIsBeside {
+    fn describe_side_of(
+        &self,
+        entry: EntryIndex,
+        edge: EdgeOfWindow,
+        include_hidden: bool,
+    ) -> WhatIsBeside {
         match &self.entries[entry].shows {
             Shows::Pages => WhatIsBeside::Pages,
             Shows::Mod(panel) => WhatIsBeside::Panel(panel.id.clone()),
             Shows::Split { axis, children } => {
+                let children: Vec<_> = match include_hidden {
+                    true => children.clone(),
+                    false => self.visible_among(children),
+                };
                 let facing = match (*axis == edge.axis(), edge.is_at_start()) {
                     (true, true) => children.last(),
                     (true, false) => children.first(),
@@ -462,7 +475,7 @@ impl LayoutTree {
                     (false, _) => None,
                 };
                 match facing {
-                    Some(&child) => self.describe_side_of(child, edge),
+                    Some(&child) => self.describe_side_of(child, edge, include_hidden),
                     None => WhatIsBeside::Several,
                 }
             }
@@ -1207,7 +1220,7 @@ mod tests {
             ] }"#,
         );
         let tree = layout.tree;
-        let beside = |id: &str| {
+        let beside_with = |id: &str, include_hidden: bool| {
             let is_it =
                 |entry: &&Entry| matches!(&entry.shows, Shows::Mod(panel) if panel.id == id);
             let entry = tree.entries.iter().position(|entry| is_it(&entry)).unwrap();
@@ -1217,10 +1230,11 @@ mod tests {
                 EdgeOfWindow::Top,
                 EdgeOfWindow::Bottom,
             ];
-            edges.map(|edge| tree.find_what_is_beside(entry, edge))
+            edges.map(|edge| tree.find_what_is_beside(entry, edge, include_hidden))
         };
+        let beside = |id: &str| beside_with(id, true);
         let panel = |id: &str| Some(Panel(id.into()));
-        // Hidden ones count, so that a panel that slides in knows it too.
+        // With hidden ones, as in the file.
         assert_eq!(beside("tabs"), [None, Some(Several), None, None]);
         assert_eq!(
             beside("frame-top"),
@@ -1234,6 +1248,11 @@ mod tests {
             beside("frame-bottom"),
             [panel("tabs"), None, Some(Several), None]
         );
+        // As on screen. A hidden panel itself still knows where it would be, to slide in there.
+        let on_screen = |id: &str| beside_with(id, false);
+        assert_eq!(on_screen("frame-top"), [None, None, None, Some(Several)]);
+        assert_eq!(on_screen("frame-bottom"), [None, None, Some(Several), None]);
+        assert_eq!(on_screen("tabs"), [None, Some(Several), None, None]);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { renderWindowDragArea } from "core/component-library";
+import { renderEmptySpaceForWindowButtonsIfInCorner, renderWindowDragArea } from "core/component-library";
 import {
   closeTab, getShownTab, goBackInTab, goForwardInTab, navigateTab, openTab, reloadTab, showTab,
 } from "core/tabs";
@@ -17,7 +17,7 @@ const HOME_URL = "https://duckduckgo.com/";
 /** After the name of the page in the title bar. */
 const NAME_OF_BROWSER = "Microsoft Internet Explorer";
 
-/** As high as the buttons of the window, which macOS draws over its first 80 pixels. */
+/** As high as the corner where macOS draws the buttons of the window. */
 const HEIGHT_OF_TITLE_BAR = 44;
 const HEIGHT_OF_MENU_BAR = 26;
 const HEIGHT_OF_TOOLBAR = 46;
@@ -67,9 +67,11 @@ export class BarsOfInternetExplorer {
   renderTitleBar() {
     const tab = getShownTab();
     const name = tab ? `${tab.title || tab.url} - ${NAME_OF_BROWSER}` : NAME_OF_BROWSER;
-    return h_flex().relative().flex_none().h(HEIGHT_OF_TITLE_BAR).pl(84).pr(8).gap(6).items_center()
+    return h_flex().relative().flex_none().h(HEIGHT_OF_TITLE_BAR).pl(4).pr(8).gap(6).items_center()
       .bg(titleBarColors()).text_color(getTheme().primary_foreground)
       .child(renderWindowDragArea().absolute().top(0).left(0).size_full())
+      // Room for the buttons of macOS, while this bar is in their corner.
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
       .child(Image.new("windows-98/icons/html-16.png").size(16))
       .child(div().flex_1().min_w_0().truncate().font_bold().child(name));
   }

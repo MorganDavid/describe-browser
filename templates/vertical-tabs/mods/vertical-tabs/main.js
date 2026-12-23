@@ -11,6 +11,7 @@ import {
   ContextMenu,
   renderBackAndForwardButtons,
   renderDownloadsButton,
+  renderEmptySpaceForWindowButtonsIfInCorner,
   renderReloadButton,
   renderWindowDragArea,
   renderWithRightClickMenu,
@@ -173,8 +174,9 @@ export default class VerticalTabs extends View {
   /** What the address bar had, because there is none in the layout. */
   renderTop() {
     return v_flex().flex_none().pb(8)
-      // macOS draws the buttons of the window over the first 80 pixels.
-      .child(h_flex().flex_none().h(44).pl(80).pr(10).gap(4).items_center()
+      .child(h_flex().flex_none().h(44).pr(10).gap(4).items_center()
+        // Room for the buttons of macOS, while this panel is in their corner.
+        .child(renderEmptySpaceForWindowButtonsIfInCorner())
         .child(this.renderHideButton())
         .child(div().flex_1())
         .child(h_flex().flex_none().gap(4).on_mouse_down("left", keepPress)

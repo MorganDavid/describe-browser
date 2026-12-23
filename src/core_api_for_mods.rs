@@ -13,6 +13,7 @@ mod core_page;
 mod core_panel;
 mod core_setup_folder;
 mod core_theme;
+mod core_window;
 mod decisions;
 mod events;
 
@@ -44,6 +45,7 @@ use core_page::make_core_page;
 use core_panel::make_core_panel;
 use core_setup_folder::make_core_setup_folder;
 use core_theme::make_core_theme;
+use core_window::make_core_window;
 use decisions::DataModsDecide;
 use gpui::{AnyWindowHandle, App, Context, Entity, WeakEntity, Window};
 use gpui_shell::{
@@ -139,7 +141,8 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                         make_core_mods(caller.clone()),
                         make_core_panel(caller.clone()),
                         make_core_setup_folder(caller.clone()),
-                        make_core_theme(caller),
+                        make_core_theme(caller.clone()),
+                        make_core_window(caller),
                     ]),
                     ModKind::Data => modules.extend([
                         make_core_actions(caller.clone()),
@@ -165,6 +168,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                 make_core_page(caller.clone()),
                 make_core_panel(caller.clone()),
                 make_core_setup_folder(caller.clone()),
+                make_core_window(caller.clone()),
                 make_core_tabs(caller),
             ]
         }),

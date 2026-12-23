@@ -2624,8 +2624,8 @@ fn drag_the_window_by_its_blank_parts(cx: &mut TestAppContext) {
         drag_to(from, BLANK_PART, cx);
     }
     press_keys("cmd-s", cx);
-    assert_eq!(bounds_of("panel address-bar", cx).left(), px(80.));
-    assert!(cx.debug_bounds("window buttons").is_some());
+    // In the corner now, where it leaves room for the buttons itself.
+    assert_eq!(bounds_of("panel address-bar", cx).left(), px(0.));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -3860,4 +3860,45 @@ export default class WideLine extends View {
             .any(|said| said.ends_with("pressed beside pages")),
         "{said:?}"
     );
+}
+
+/// The space from the component library is there only while the panel is in the top left corner,
+/// and the window isn't in full screen.
+#[gpui::test]
+fn the_empty_space_for_window_buttons_is_only_in_their_corner(cx: &mut TestAppContext) {
+    const BAR: &str = r#"import { View, div } from "gpui-kit";
+import { renderEmptySpaceForWindowButtonsIfInCorner } from "core/component-library";
+import { Image } from "core/ui";
+export default class Bar extends View {
+  render() {
+    return div().flex().size_full()
+      .child(renderEmptySpaceForWindowButtonsIfInCorner())
+      .child(Image.new("marker.svg").size(16));
+  }
+}"#;
+    let layout = r#"{ "row": [
+        { "mod": "vertical-tabs", "size": 200 },
+        { "column": [{ "mod": "bar", "size": 44 }, { "pages": true }] }
+    ] }"#;
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", layout);
+    write_mod_in(&folder, "bar", BAR);
+    let marker = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#;
+    folder.write("setup/configs/test/images/marker.svg", marker);
+    let (setup, cx) = open_in(folder, cx);
+    let marker = |cx: &mut VisualTestContext| {
+        let marker = cx.debug_bounds("image marker.svg").unwrap();
+        marker.left() - bounds_of("panel bar", cx).left()
+    };
+    assert_eq!(marker(cx), px(0.));
+    press_keys("cmd-s", cx);
+    assert_eq!(bounds_of("panel bar", cx).left(), px(0.));
+    assert_eq!(marker(cx), px(80.));
+    cx.update(|window, _| {
+        window.toggle_fullscreen();
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert_eq!(marker(cx), px(0.));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

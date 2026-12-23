@@ -67,6 +67,12 @@ fn a_reused_panel_hears_clicks_hover_and_typing(cx: &mut TestAppContext) {
     change_the_shown_tab(&setup, cx);
     assert!(take_said(&setup).is_empty());
 
+    // The test window starts with the mouse in the corner, which is the panel's: on the button.
+    let below_button = bounds_of(PANEL, cx).origin + point(px(100.), px(200.));
+    let on_button = bounds_of(PANEL, cx).origin + point(px(100.), px(20.));
+    for at in [on_button, below_button] {
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+    }
     assert_eq!(color_of_button(cx), red);
     let button = bounds_of(PANEL, cx).origin + point(px(100.), px(20.));
     cx.simulate_mouse_move(button, None, Modifiers::default());
@@ -181,10 +187,11 @@ fn name_kind_of(key: &Key) -> &'static str {
         Key::DataMod(_) => "DataMod",
         Key::DataModResult { .. } => "DataModResult",
         Key::Layout => "Layout",
+        Key::FullScreen => "FullScreen",
     }
 }
 
-const EVERY_KIND: [&str; 11] = [
+const EVERY_KIND: [&str; 12] = [
     "Tabs",
     "Tab",
     "ShownTab",
@@ -196,10 +203,11 @@ const EVERY_KIND: [&str; 11] = [
     "DataMod",
     "DataModResult",
     "Layout",
+    "FullScreen",
 ];
 
 /// What each view mod reads while it draws, as JavaScript, and what a click in it does.
-const READERS: [(&str, &str, &str); 12] = [
+const READERS: [(&str, &str, &str); 13] = [
     ("reads-nothing", "", "setAppearance('dark')"),
     ("reads-tab-list", "getOpenTabs()", ""),
     // Which tab is on screen, and the facts of that one tab.
@@ -222,6 +230,11 @@ const READERS: [(&str, &str, &str); 12] = [
     ),
     ("reads-pears", "readFromDataMod('fruit', 'pears')", ""),
     ("reads-panel-position", "getPanelPosition()", ""),
+    (
+        "reads-full-screen",
+        "isFullScreen()",
+        "runAction('reads-pears.showOrHidePanel')",
+    ),
     (
         "reads-other-data-mod",
         "readFromDataMod('letters', 'all')",
@@ -254,6 +267,7 @@ import {{ readFromDataMod }} from "core/data";
 import {{ getRunningDownloads }} from "core/downloads";
 import {{ getInstalledMods }} from "core/mods";
 import {{ getPanelPosition }} from "core/panel";
+import {{ isFullScreen }} from "core/window";
 import {{ getOpenTabs, getShownTab }} from "core/tabs";
 import {{ getTheme, setAppearance }} from "core/theme";
 export default class Reader extends View {{
@@ -439,6 +453,31 @@ fn every_kind_of_change_runs_only_the_mods_that_read_it(cx: &mut TestAppContext)
             },
             publishes: &["Layout"],
             runs: &["reads-panel-position"],
+        },
+        // Hidden panels aren't beside anyone. Then the panel comes back, with what it drew.
+        Change {
+            what: "a panel is hidden",
+            make: &|cx| click_in("panel reads-full-screen", 20., 20., cx),
+            publishes: &["Layout"],
+            runs: &["reads-panel-position"],
+        },
+        Change {
+            what: "the panel is shown again",
+            make: &|cx| click_in("panel reads-full-screen", 20., 20., cx),
+            publishes: &["Layout"],
+            runs: &["reads-panel-position"],
+        },
+        Change {
+            what: "the window goes to full screen",
+            make: &|cx| {
+                cx.update(|window, _| {
+                    window.toggle_fullscreen();
+                    window.refresh();
+                });
+                cx.run_until_parked();
+            },
+            publishes: &["FullScreen"],
+            runs: &["reads-full-screen"],
         },
         // The colours and the font. The colour of found words is one of the two that gpui-shell
         // doesn't know, so only who reads the theme with `getTheme()` runs.
