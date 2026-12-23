@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Theme switch",
+  "description": "Turns the whole window dark or light.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

@@ -38,9 +38,9 @@ fn open_mine<'a>(
         "row": [{ "mod": "mine", "size": 200 }, { "mod": "other", "size": 100 }, { "pages": true }],
         "floating": [{ "mod": "floats", "frameless": true }]
     }"#;
-    folder.write("setup/layout.json", layout);
+    folder.write("setup/configs/test/layout.json", layout);
     folder.write(
-        "setup/shortcuts.json",
+        "setup/configs/test/shortcuts.json",
         r#"{ "cmd-t": null, "cmd-f": null }"#,
     );
     open_in(folder, cx)

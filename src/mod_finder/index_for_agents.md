@@ -19,69 +19,85 @@ Before you do anything, read these first:
 If you can't find `SKILL.md`, ask the user to quit change-browse and open it again. It
 writes that file at every start. You can't build without finding it.
 
+## Configs
+
+A config is one folder that says how the whole browser looks and behaves. The user can have several. Only the one in use runs.
+
+- `settings.json` names the config in use, as `"config"`. Without it, the config is `default-modern`.
+- Every edit goes in `configs/<the config in use>/`. Nothing at the top of this folder is read, except `settings.json`.
+- `default-modern` runs from the app, and can't be edited. A copy is in `reference/configs/default-modern/`. Never edit anything in `reference/`.
+- While a default is in use, at the first change, without asking: copy it with `cp -R reference/configs/default-modern configs/custom`, change `name` in `configs/custom/config.json` to `Custom`, set `"config": "custom"` in `settings.json`, and edit there. If `configs/custom/` exists already, ask whether to use it or start a new one, such as `custom-2`.
+- You can't restart the browser. After you set `"config"`, ask the user to choose Mods → Restart to Use <its name>. Only once per new config: later edits load as soon as you save.
+- To undo everything, set `"config"` back to `default-modern`. The copy stays.
+- Mods with the same name share their saved data in every config. See "Configs" in `SKILL.md`.
+
 ## To change something
 
-Find what the user wants below. Read what it says to read first, then edit. If the file to edit
-doesn't exist yet, create it.
+Find what the user wants below. Read what it says to read first, then edit. `<config>` is the config in use. If the file to edit doesn't exist yet, create it.
 
 ### Where panels are, their size, boxes over the page, the menus Tabs and Mods
 
-- Edit: `layout.json`
-- Read first: `reference/schemas/layout.schema.json`
+- Edit: `configs/<config>/layout.json`. Without one, the config uses default-modern's
+- Read first: `reference/schemas/layout.schema.json` and `reference/configs/default-modern/layout.json`
 
 ### Keyboard shortcuts
 
-- Edit: `shortcuts.json`
+- Edit: `configs/<config>/shortcuts.json`
 - Read first: `reference/schemas/shortcuts.schema.json` and `reference/defaults/shortcuts.json`
 
 ### Colours, font, text size
 
-- Edit: `themes/<name>.json`
+- Edit: `configs/<config>/themes/<name>.json`
 - Read first: `reference/schemas/theme.schema.json` and `reference/defaults/themes/`
 
-### Which theme is used, sites where site mods never run
+### Which theme is used, what the config is called
+
+- Edit: `configs/<config>/config.json`
+- Read first: `reference/schemas/config.schema.json`
+
+### Which config is used, sites where site mods never run
 
 - Edit: `settings.json`
 - Read first: `reference/schemas/settings.schema.json`
 
 ### What a panel shows or does
 
-- Edit: a copy of that mod in `mods/<name>/`
+- Edit: a copy of that mod in `configs/<config>/mods/<name>/`
 - Read first: "Write a mod" in `SKILL.md`, and the mod itself
 
 ### What is at the top of the window, beside the red, yellow and green buttons
 
-- Edit: a copy of the mod that is in the top left corner, usually `mods/vertical-tabs/`
+- Edit: a copy of the mod that is in the top left corner, usually `configs/<config>/mods/vertical-tabs/`
 - Read first: "The top of the window" in `SKILL.md`. Those buttons cover 80 × 44 pixels, and can't be moved
 
 ### The start page, the search engine, what typed text means
 
-- Edit: a copy of `tab-opener` in `mods/tab-opener/`
+- Edit: a copy of `tab-opener` in `configs/<config>/mods/tab-opener/`
 - Read first: `reference/built-in-mods/tab-opener/main.js`
 
 ### Where new tabs go in the list
 
-- Edit: a copy of `tab-organizer` in `mods/tab-organizer/`
+- Edit: a copy of `tab-organizer` in `configs/<config>/mods/tab-organizer/`
 - Read first: `reference/built-in-mods/tab-organizer/main.js`
 
 ### Where links open, which tab is next after closing one, where downloads go
 
-- Edit: a `data` mod with a decision, in `mods/<name>/`
+- Edit: a `data` mod with a decision, in `configs/<config>/mods/<name>/`
 - Read first: "Data mods" in `SKILL.md`, and `reference/api/core-data.d.ts`
 
 ### A new panel, or something to remember or react to
 
-- Edit: a new mod in `mods/<name>/`
+- Edit: a new mod in `configs/<config>/mods/<name>/`
 - Read first: "Write a mod" in `SKILL.md`, and `reference/schemas/mod.schema.json`
 
 ### A whole screen in a tab, such as all history or bookmarks
 
-- Edit: a new `view` mod in `mods/<name>/`, which opens at the address `mod://<name>`
+- Edit: a new `view` mod in `configs/<config>/mods/<name>/`, which opens at the address `mod://<name>`
 - Read first: "A mod in a tab" and "Write a mod" in `SKILL.md`, and `reference/schemas/mod.schema.json`
 
 ### Something on websites
 
-- Edit: a new `site` mod in `mods/<name>/`
+- Edit: a new `site` mod in `configs/<config>/mods/<name>/`
 - Read first: "Site mods" in `SKILL.md`
 
 ## To look something up
@@ -98,15 +114,20 @@ change-browse writes `reference/` again at every start. Never edit it.
 
 - `reference/api/actions.d.ts` and `reference/api/data-mods.d.ts`: which installed mods have actions or data. They point to the code of each.
 - `reference/built-in-mods/<name>/`: read it before you change a panel that came with the browser, or for an example that works.
+- `reference/configs/default-modern/`: the default config, with its own copies of some mods. Read it before you change something while it is in use, and copy it as above.
 
 ### Settings
 
 - `reference/schemas/`: every setting of each JSON file.
-- `reference/defaults/`: what the browser does without your files.
+- `reference/defaults/`: the built-in shortcuts and themes, which every config has.
 
 ## Mods that came with the browser
 
-Their code is in `reference/built-in-mods/`. A mod in `mods/` with the same name is used instead.
+Their code is in `reference/built-in-mods/`. They run in every config. A mod in `configs/<config>/mods/` with the same name is used instead, in that config. A config can't leave one out.
+
+default-modern has its own copies of `vertical-tabs` (with the address above the tabs), `search-box` (which also finds open tabs and visited pages), `downloads-list` and `tab-opener` (where `mod://history` opens `history-page`), in `reference/configs/default-modern/mods/`. It also has this mod of its own:
+
+- `history-page`: all visited pages, by day, in a tab at `mod://history-page`
 
 ### View mods
 

@@ -1,0 +1,5 @@
+{
+  "$schema": "../../reference/schemas/shortcuts.schema.json",
+  "cmd-l": "vertical-tabs.focusAddressField",
+  "cmd-y": { "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history" } }
+}

@@ -26,7 +26,7 @@ if ad_blocker=$(./get-ublock-origin-lite.sh); then
 else
     echo "could not get uBlock Origin Lite, so this browser doesn't block ads" >&2
 fi
-cp layout.json "$app/Contents/Resources/layout.json"
+cp -R configs "$app/Contents/Resources/configs"
 cp shortcuts.json "$app/Contents/Resources/shortcuts.json"
 cp -R themes "$app/Contents/Resources/themes"
 # Of the icons and the font, which are inside the program, and of the ad blocker.

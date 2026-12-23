@@ -39,13 +39,14 @@ fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) 
         let contents = fs::read_to_string(file).unwrap();
         folder.write(&format!("setup/{relative}"), &contents);
     };
-    copy(&config.join("layout.json"));
-    copy(&config.join("shortcuts.json"));
-    for mod_folder in fs::read_dir(config.join("mods")).unwrap() {
-        let mod_folder = mod_folder.unwrap().path();
-        if mod_folder.is_dir() {
-            for file in fs::read_dir(mod_folder).unwrap() {
-                copy(&file.unwrap().path());
+    copy(&config.join("settings.json"));
+    let mut folders = vec![config.join("configs")];
+    while let Some(next) = folders.pop() {
+        for path in fs::read_dir(next).unwrap() {
+            let path = path.unwrap().path();
+            match path.is_dir() {
+                true => folders.push(path),
+                false => copy(&path),
             }
         }
     }
@@ -325,7 +326,7 @@ fn save_a_theme_of_your_own(cx: &mut TestAppContext) {
     click(bounds_of("panel address-bar", cx).center(), cx);
     cx.simulate_input("half");
     let standard = color_of_panels(cx);
-    let theme = "setup/themes/default-light.json";
+    let theme = "setup/configs/checklist/themes/default-light.json";
     setup.folder.write(theme, GREEN_PANELS);
     wait_until_saves_are_noticed(cx);
     assert_eq!(color_of_panels(cx), gpui::rgb(0x00ff00));
@@ -353,10 +354,10 @@ fn save_a_theme_of_your_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn choose_themes_in_the_settings(cx: &mut TestAppContext) {
+fn choose_themes_in_the_config(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    let settings = "setup/settings.json";
-    let chosen = r#"{ "theme": { "light": "default-dark" } }"#;
+    let settings = "setup/configs/checklist/config.json";
+    let chosen = r#"{ "name": "Checklist", "theme": { "light": "default-dark" } }"#;
     setup.folder.write(settings, chosen);
     wait_until_saves_are_noticed(cx);
     let dark = gpui::rgb(0x0c0d0f);
@@ -375,11 +376,192 @@ fn choose_themes_in_the_settings(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+fn the_config_in_use_is_named(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let expected =
+        "Config in use: Checklist (configs/checklist). `check` looks only at this config.";
+    assert!(text.starts_with(expected), "{text}");
+}
+
+const OTHER_CONFIG: &str = r#"{ "config": "checklist-other" }"#;
+const RESTART_INTO_OTHER: &str = "Restart to Use Checklist Other";
+
+fn is_restart_offered(cx: &mut VisualTestContext) -> bool {
+    find_in_menu("Mods", RESTART_INTO_OTHER, cx).is_some()
+}
+
+#[gpui::test]
+fn choosing_another_config_offers_a_restart(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let checklist = setup.folder.read("setup/settings.json");
+    assert!(!is_restart_offered(cx));
+    setup.folder.write("setup/settings.json", OTHER_CONFIG);
+    wait_until_saves_are_noticed(cx);
+    assert!(is_restart_offered(cx));
+    assert!(cx.debug_bounds("notice").is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    let notice =
+        "You chose Checklist Other. To use it, choose Mods → Restart to Use Checklist Other.";
+    assert!(text.contains(notice), "{text}");
+    // Only after the restart.
+    assert!(
+        text.starts_with("Config in use: Checklist (configs/checklist)"),
+        "{text}"
+    );
+    assert!(cx.debug_bounds(CHECKLIST).is_some());
+
+    setup.folder.write("setup/settings.json", &checklist);
+    wait_until_saves_are_noticed(cx);
+    assert!(!is_restart_offered(cx));
+    assert!(cx.debug_bounds("notice").is_none());
+    assert!(!setup.ask_for_problems(cx).0.contains(notice));
+}
+
+#[gpui::test]
+fn restart_into_another_config(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    open_new_tabs(2, window);
+    wait_until_saves_are_noticed(window);
+    let tabs = setup.web.open_tabs().len();
+    setup.folder.write("setup/settings.json", OTHER_CONFIG);
+    wait_until_saves_are_noticed(window);
+    assert!(is_restart_offered(window));
+    // What the menu item does, without starting a process.
+    let (setup, cx) = open_again(setup, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(
+        text.starts_with("Config in use: Checklist Other (configs/checklist-other)"),
+        "{text}"
+    );
+    assert!(cx.debug_bounds(CHECKLIST).is_none());
+    let tabs_panel = bounds_of("panel vertical-tabs", cx);
+    assert!(bounds_of("pages", cx).right() <= tabs_panel.left());
+    assert!(!is_restart_offered(cx));
+    // Only the one on screen has loaded, so a mod counts them.
+    let counter = test_mod("", "report(core.getOpenTabs().length);");
+    setup.write_mod("vertical-tabs", &counter);
+    wait_until_saves_are_noticed(cx);
+    click(bounds_of("panel vertical-tabs", cx).center(), cx);
+    let report = format!("load data:,{tabs}");
+    let tabs_now = setup.web.open_tabs().into_iter();
+    let mut calls = tabs_now.flat_map(|tab| setup.web.calls(tab));
+    assert!(calls.any(|call| call == report), "{report}");
+}
+
+#[gpui::test]
+fn a_restart_asks_about_downloads(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    send_file(&setup, "a.txt", cx);
+    let file = setup.folder.path().join("home/Downloads/a.txt");
+    save_as(Some(&file), &setup, cx);
+    setup.folder.write("setup/settings.json", OTHER_CONFIG);
+    wait_until_saves_are_noticed(cx);
+    choose_menu_item("Mods", RESTART_INTO_OTHER, cx);
+    assert_dialog(
+        "Restart to use Checklist Other?",
+        "1 download will stop.",
+        cx,
+    );
+    press_in_dialog("Cancel", cx);
+    assert!(!cx.has_pending_prompt());
+    assert!(is_restart_offered(cx));
+    assert!(cx.debug_bounds(CHECKLIST).is_some());
+}
+
+#[gpui::test]
+fn a_missing_config_is_not_offered(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    setup
+        .folder
+        .write("setup/settings.json", r#"{ "config": "nowhere" }"#);
+    wait_until_saves_are_noticed(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    assert!(
+        text.contains(
+            "there is no configs/nowhere. There are: checklist, checklist-other, default-modern"
+        ),
+        "{text}"
+    );
+    assert!(find_in_menu("Mods", "Restart to Use Default modern", cx).is_none());
+    assert!(cx.debug_bounds("notice").is_none());
+}
+
+#[gpui::test]
+fn files_at_the_top_are_explained(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    setup.folder.write("setup/mods/x/mod.json", "{}");
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    for expected in [
+        "setup/mods: the browser no longer reads this at the top of the setup folder",
+        "Move it into configs/checklist/mods",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[gpui::test]
+fn edits_to_a_default_config_are_explained(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let file = "setup/reference/configs/default-modern/layout.json";
+    let layout = setup.folder.read(file);
+    setup.folder.write(file, &format!("{layout} "));
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    for expected in [
+        "default-modern/layout.json: an edit in reference/ never runs",
+        "cp -R reference/configs/default-modern configs/custom",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[gpui::test]
+fn a_config_uses_the_built_in_mods(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let config = setup.folder.path().join("setup/configs/checklist");
+    assert!(!config.join("mods/vertical-tabs").exists());
+    assert!(cx.debug_bounds("panel vertical-tabs").is_some());
+    let (text, _) = setup.ask_for_problems(cx);
+    let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/vertical-tabs");
+    assert!(
+        text.contains(&format!("vertical-tabs: {}", built_in.display())),
+        "{text}"
+    );
+}
+
+#[gpui::test]
+fn a_missing_config_is_explained(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(&mut cx.new_app());
+    setup
+        .folder
+        .write("setup/settings.json", r#"{ "config": "nowhere" }"#);
+    let (setup, cx) = open_again(setup, cx);
+    assert!(cx.debug_bounds(CHECKLIST).is_none());
+    assert!(cx.debug_bounds("panel vertical-tabs").is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    assert!(
+        text.starts_with("Config in use: Default modern (default-modern, from the app)"),
+        "{text}"
+    );
+    let expected =
+        "there is no configs/nowhere. There are: checklist, checklist-other, default-modern";
+    assert!(text.contains(expected), "{text}");
+}
+
 /// There is nothing to keep then, and the browser must open.
 #[gpui::test]
 fn a_broken_theme_at_the_start_is_replaced(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
-    folder.write("setup/themes/default-light.json", "{");
+    folder.write("setup/configs/test/themes/default-light.json", "{");
     let (setup, cx) = open_in(folder, cx);
     assert_eq!(color_of_panels(cx), gpui::rgb(0xece9e4));
     let (text, exit_code) = setup.ask_for_problems(cx);
@@ -675,7 +857,10 @@ fn a_site_mod_blocks_an_ad(cx: &mut TestAppContext) {
     };
     let blocker = find_blocker().unwrap();
     assert_eq!(blocker.permissions, ["declarativeNetRequest"]);
-    let folder = setup.folder.path().join("setup/mods/pretend-ad-blocker");
+    let folder = setup
+        .folder
+        .path()
+        .join("setup/configs/checklist/mods/pretend-ad-blocker");
     fs::remove_dir_all(folder).unwrap();
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     assert!(find_blocker().is_none());
@@ -694,7 +879,12 @@ fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let mut copy = Command::new("cp");
     copy.args(["-R", ad_blocker.trim()]);
-    copy.arg(setup.folder.path().join("setup/mods/ublock-origin-lite"));
+    copy.arg(
+        setup
+            .folder
+            .path()
+            .join("setup/configs/checklist/mods/ublock-origin-lite"),
+    );
     assert!(copy.status().unwrap().success());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
@@ -817,7 +1007,7 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn the_listed_shortcuts_work(cx: &mut TestAppContext) {
-    let ours = read_keys("test-config/shortcuts.json");
+    let ours = read_keys("test-config/configs/checklist/shortcuts.json");
     let shipped = read_keys("shortcuts.json");
     for key in ours.union(&shipped) {
         let mut cx = cx.new_app();
@@ -853,9 +1043,11 @@ fn go_back_with_the_side_of_the_mouse(cx: &mut TestAppContext) {
 
 /// Returns what was in the file before.
 fn add_shortcut(setup: &Setup, line: &str) -> String {
-    let before = setup.folder.read("setup/shortcuts.json");
+    let before = setup.folder.read("setup/configs/checklist/shortcuts.json");
     let after = before.replacen('{', &format!("{{ {line},"), 1);
-    setup.folder.write("setup/shortcuts.json", &after);
+    setup
+        .folder
+        .write("setup/configs/checklist/shortcuts.json", &after);
     before
 }
 
@@ -881,7 +1073,9 @@ fn turn_a_shortcut_off(cx: &mut TestAppContext) {
     let before = add_shortcut(&setup, r#""cmd-r": null"#);
     wait_until_saves_are_noticed(cx);
     assert!(setup.find_shown_tab(cx).is_none(), "it still reloads");
-    setup.folder.write("setup/shortcuts.json", &before);
+    setup
+        .folder
+        .write("setup/configs/checklist/shortcuts.json", &before);
     wait_until_saves_are_noticed(cx);
     assert!(setup.find_shown_tab(cx).is_some());
 }
@@ -896,14 +1090,16 @@ fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     for expected in [
-        "setup/shortcuts.json: \"cmd-3\": ",
+        "setup/configs/checklist/shortcuts.json: \"cmd-3\": ",
         "has no action \"openNewTap\". It has: openNewTab, openTypedText",
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
     open_new_tabs(1, cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
-    setup.folder.write("setup/shortcuts.json", &before);
+    setup
+        .folder
+        .write("setup/configs/checklist/shortcuts.json", &before);
     wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds("shortcuts-problems").is_none());
 }
@@ -1520,7 +1716,7 @@ fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
 
     // Saving a mod doesn't bring it back, but saving the layout does what the file says.
     press_keys("cmd-s", cx);
-    let file = "setup/mods/page-text-panel/main.js";
+    let file = "setup/configs/checklist/mods/page-text-panel/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("{code}\n"));
     wait_until_saves_are_noticed(cx);
@@ -1708,10 +1904,12 @@ fn the_panes_follow_the_pointer(cx: &mut TestAppContext) {
 
 /// Returns what was in the file before.
 fn change_layout(setup: &Setup, from: &str, to: &str) -> String {
-    let before = setup.folder.read("setup/layout.json");
+    let before = setup.folder.read("setup/configs/checklist/layout.json");
     assert_eq!(before.matches(from).count(), 1, "{from}");
     let after = before.replace(from, to);
-    setup.folder.write("setup/layout.json", &after);
+    setup
+        .folder
+        .write("setup/configs/checklist/layout.json", &after);
     before
 }
 
@@ -1745,7 +1943,9 @@ fn a_wrong_menu_item_is_explained(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 1);
     let expected = "the menu item \"Reopen Closed Tab\": the mod \"history\" has no action";
     assert!(text.contains(expected), "{text}");
-    setup.folder.write("setup/layout.json", &before);
+    setup
+        .folder
+        .write("setup/configs/checklist/layout.json", &before);
     wait_until_saves_are_noticed(cx);
     assert!(can_choose("Tabs", "Reopen Closed Tab", cx));
     assert!(cx.debug_bounds("menu-problems").is_none());
@@ -1930,7 +2130,7 @@ fn a_mod_in_a_tab_comes_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_broken_mod_in_a_tab_says_why(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    let file = "setup/mods/counter-page/main.js";
+    let file = "setup/configs/checklist/mods/counter-page/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("oops({code}"));
     wait_until_saves_are_noticed(cx);
@@ -2191,7 +2391,7 @@ fn color_a_part_of_the_text(cx: &mut TestAppContext) {
     // A view that starts again has coloured nothing.
     click_in(PAGE_TEXT_PANEL, COLOR_A_WORD, 24., cx);
     assert_eq!(read_colored(&setup, page).len(), 1);
-    let file = "setup/mods/page-text-panel/main.js";
+    let file = "setup/configs/checklist/mods/page-text-panel/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("{code}\n"));
     wait_until_saves_are_noticed(cx);
@@ -2228,7 +2428,7 @@ fn a_frameless_box_grows_with_the_font(cx: &mut TestAppContext) {
     let larger = theme.replacen('{', r#"{ "font": { "size": 18 },"#, 1);
     setup
         .folder
-        .write("setup/themes/default-light.json", &larger);
+        .write("setup/configs/checklist/themes/default-light.json", &larger);
     wait_until_saves_are_noticed(cx);
     for (before, after) in before.iter().zip(sizes(cx)) {
         assert!(after.width > before.width * 1.2, "{before:?} {after:?}");
@@ -2265,7 +2465,7 @@ fn the_floating_header_fits_the_theme(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_broken_floating_panel_can_be_closed(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
-    let file = "setup/mods/pretend-search-box/main.js";
+    let file = "setup/configs/checklist/mods/pretend-search-box/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("oops({code}"));
     wait_until_saves_are_noticed(cx);
@@ -2317,13 +2517,16 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
             .contains("example.com")
     );
 
-    let file = "setup/mods/hide-text/mod.json";
+    let file = "setup/configs/checklist/mods/hide-text/mod.json";
     let before = setup.folder.read(file);
     let after = before.replace("Hide the text", "Another title");
     setup.folder.write(file, &after);
     wait_until_saves_are_noticed(cx);
     assert_eq!(find(cx).unwrap()["title"], "Another title");
-    let folder = setup.folder.path().join("setup/mods/hide-text");
+    let folder = setup
+        .folder
+        .path()
+        .join("setup/configs/checklist/mods/hide-text");
     let elsewhere = setup.folder.path().join("elsewhere");
     fs::rename(&folder, &elsewhere).unwrap();
     wait_until_saves_are_noticed(cx);
@@ -2375,24 +2578,37 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_new_config_has_a_layout_to_edit(cx: &mut TestAppContext) {
-    let (setup, cx) = open_in(TemporaryFolder::new(), cx);
-    let layout = setup.folder.read("setup/layout.json");
-    assert_eq!(layout, include_str!("../../layout.json"));
+fn a_new_setup_folder_runs_default_modern(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    // So that the test harness gives it nothing.
+    folder.write("setup/settings.json", "{}");
+    let (setup, cx) = open_in(folder, cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
-    assert!(text.contains("setup/layout.json"), "{text}");
-    assert!(cx.debug_bounds("panel address-bar").is_some());
-    let without_address_bar = layout
-        .lines()
-        .filter(|line| !line.contains("address-bar"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    setup
-        .folder
-        .write("setup/layout.json", &without_address_bar);
-    wait_until_saves_are_noticed(cx);
+    assert!(
+        text.starts_with("Config in use: Default modern (default-modern, from the app)"),
+        "{text}"
+    );
+    let default = Path::new(env!("CARGO_MANIFEST_DIR")).join("configs/default-modern");
+    assert!(
+        text.contains(&default.join("layout.json").display().to_string()),
+        "{text}"
+    );
+    assert!(
+        text.contains(&default.join("mods/vertical-tabs").display().to_string()),
+        "{text}"
+    );
     assert!(cx.debug_bounds("panel address-bar").is_none());
+    assert!(cx.debug_bounds("panel vertical-tabs").is_some());
+    let folder = setup.folder.path().join("setup");
+    assert!(
+        folder
+            .join("reference/configs/default-modern/layout.json")
+            .is_file()
+    );
+    for nothing in ["configs", "layout.json", "mods"] {
+        assert!(!folder.join(nothing).exists(), "{nothing}");
+    }
 }
 
 /// Every JSON file names its schema by a path that leads there.
@@ -2400,8 +2616,14 @@ fn a_new_config_has_a_layout_to_edit(cx: &mut TestAppContext) {
 fn an_editor_explains_the_files(cx: &mut TestAppContext) {
     let (setup, _) = open_test_config(cx);
     let folder = setup.folder.path().join("setup");
-    let mut files = vec![folder.join("layout.json"), folder.join("shortcuts.json")];
-    for mod_folder in fs::read_dir(folder.join("mods")).unwrap() {
+    let config = folder.join("configs/checklist");
+    let mut files = vec![
+        folder.join("settings.json"),
+        config.join("config.json"),
+        config.join("layout.json"),
+        config.join("shortcuts.json"),
+    ];
+    for mod_folder in fs::read_dir(config.join("mods")).unwrap() {
         files.push(mod_folder.unwrap().path().join("mod.json"));
     }
     assert!(files.len() > 5);
@@ -2411,7 +2633,7 @@ fn an_editor_explains_the_files(cx: &mut TestAppContext) {
         let schema = file.parent().unwrap().join(schema);
         let schema: Value = serde_json::from_str(&fs::read_to_string(schema).unwrap()).unwrap();
         let name = file.file_name().unwrap().to_str().unwrap();
-        assert_eq!(schema["title"], name);
+        assert!(schema["title"].as_str().unwrap().ends_with(name), "{name}");
     }
 }
 
@@ -2462,7 +2684,7 @@ fn every_hook_has_a_step_and_every_step_a_test(cx: &mut TestAppContext) {
         let has_step = steps.iter().any(|step| step["hook"] == hook);
         assert!(
             has_step,
-            "{hook} has no step in test-config/mods/hooks-checklist/main.js"
+            "{hook} has no step in test-config/configs/checklist/mods/hooks-checklist/main.js"
         );
     }
     for step in steps {

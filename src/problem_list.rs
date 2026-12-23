@@ -13,6 +13,9 @@ const MOST_OTHER_PROBLEMS: usize = 10;
 /// What a problem is about, in the order of the list.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum About {
+    /// Which config runs, and `settings.json` as far as it chooses one. The report starts with
+    /// the config, from its `running_from`.
+    Config,
     /// The types that `check` and editors use. Only the report has these, because
     /// the browser works without them.
     Types,
@@ -156,6 +159,12 @@ impl ProblemList {
         cx.notify();
     }
 
+    /// Takes back what [`Self::set_notice`] said.
+    pub fn clear_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        cx.notify();
+    }
+
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
     }
@@ -285,6 +294,12 @@ impl ProblemList {
             (false, false) => vec!["No problems.".into()],
         };
         parts.splice(0..0, self.notice.clone());
+        let config = self.entries.get(&About::Config);
+        let config = config.and_then(|entry| entry.running_from.as_ref());
+        parts.splice(
+            0..0,
+            config.map(|config| format!("Config in use: {config}.")),
+        );
         let mut add_part = |title: &str, lines: Vec<String>| {
             if !lines.is_empty() {
                 parts.push(format!("{title}\n  {}", lines.join("\n  ")));
@@ -296,7 +311,8 @@ impl ProblemList {
         add_part("Warnings:", warnings.collect());
         let running = entries().filter_map(|(about, entry)| {
             let name = match about {
-                About::Types
+                About::Config
+                | About::Types
                 | About::Storage
                 | About::Theme
                 | About::Shortcuts

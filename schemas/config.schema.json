@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "configs/<name>/config.json",
+  "description": "What a config is called, and which themes it uses. Nothing in it is needed: without it, the config is called by its folder's name and uses `default-light` and `default-dark`.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The path to this schema. Keep it as the first line."
+    },
+    "name": {
+      "description": "What the config is called, for people.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What it is like, in plain words.",
+      "type": "string"
+    },
+    "theme": {
+      "description": "The names of two files in the config's `themes/`, or of the built-in ones, without `.json`. The browser starts with the light one. A view mod can switch with `setAppearance()` of `core/theme`.",
+      "type": "object",
+      "properties": {
+        "light": { "type": "string", "default": "default-light" },
+        "dark": { "type": "string", "default": "default-dark" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+  "examples": [
+    {
+      "$schema": "../../reference/schemas/config.schema.json",
+      "name": "My config",
+      "description": "Tabs on the left.",
+      "theme": { "dark": "my-dark" }
+    }
+  ]
+}

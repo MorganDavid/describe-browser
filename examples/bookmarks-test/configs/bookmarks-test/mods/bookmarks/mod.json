@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Bookmarks",
+  "description": "Remembers the pages you bookmarked.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1"
+}

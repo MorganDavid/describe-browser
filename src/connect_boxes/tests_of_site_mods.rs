@@ -17,9 +17,9 @@ fn write_site_mod(folder: &TemporaryFolder, description: &str, site: &str) {
         r#"{{ "manifest_version": 3, "name": "Hide", "version": "1",
               "content_scripts": [{{ "matches": ["{site}"], "js": ["hide.js"] }}] }}"#
     );
-    folder.write("setup/mods/hide/mod.json", description);
-    folder.write("setup/mods/hide/manifest.json", &manifest);
-    folder.write("setup/mods/hide/hide.js", "first");
+    folder.write("setup/configs/test/mods/hide/mod.json", description);
+    folder.write("setup/configs/test/mods/hide/manifest.json", &manifest);
+    folder.write("setup/configs/test/mods/hide/hide.js", "first");
 }
 
 /// A browser with one site mod, `hide`.
@@ -73,7 +73,9 @@ fn the_web_engine_runs_a_copy_until_the_folder_is_loaded_again(cx: &mut TestAppC
     let (setup, cx) = open_with_site_mod(ORDINARY, "https://example.com/*", cx);
     let first = find_running(&setup).unwrap();
     let read = |site_mod: &SiteModToRun| fs::read_to_string(site_mod.folder.join("hide.js"));
-    setup.folder.write("setup/mods/hide/hide.js", "second one");
+    setup
+        .folder
+        .write("setup/configs/test/mods/hide/hide.js", "second one");
     assert_eq!(read(&first).unwrap(), "first");
     wait_until_saves_are_noticed(cx);
     let second = find_running(&setup).unwrap();
@@ -88,7 +90,9 @@ fn a_mistake_leaves_the_version_before_it_running(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_site_mod(ORDINARY, "https://example.com/*", cx);
     let before = find_running(&setup);
     let still_running = "previous version is still running";
-    setup.folder.write("setup/mods/hide/manifest.json", "{");
+    setup
+        .folder
+        .write("setup/configs/test/mods/hide/manifest.json", "{");
     assert_problem(&["mods/hide/manifest.json: ", still_running], &setup, cx);
     assert_eq!(find_running(&setup), before);
 
@@ -130,7 +134,7 @@ fn what_a_website_wrote_is_only_in_the_terminal(cx: &mut TestAppContext) {
 fn a_mod_stops_when_its_folder_is_gone(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_site_mod(ORDINARY, "https://example.com/*", cx);
     let copy = find_running(&setup).unwrap().folder;
-    fs::remove_dir_all(setup.folder.path().join("setup/mods/hide")).unwrap();
+    fs::remove_dir_all(setup.folder.path().join("setup/configs/test/mods/hide")).unwrap();
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0);
     assert!(!text.contains("hide"), "{text}");
@@ -153,7 +157,7 @@ fn a_site_mod_can_not_be_in_the_layout(cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
     write_site_mod(&folder, ORDINARY, "https://example.com/*");
     let layout = r#"{ "row": [{ "mod": "hide", "size": 200 }, { "pages": true }] }"#;
-    folder.write("setup/layout.json", layout);
+    folder.write("setup/configs/test/layout.json", layout);
     let (setup, cx) = open_in(folder, cx);
     assert_problem(&["it is a site mod"], &setup, cx);
 }
@@ -162,7 +166,9 @@ fn a_site_mod_can_not_be_in_the_layout(cx: &mut TestAppContext) {
 fn an_older_mac_says_that_it_is_too_old(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_site_mod(ORDINARY, "https://example.com/*", cx);
     setup.web.site_mods.is_too_old.set(true);
-    setup.folder.write("setup/mods/hide/hide.js", "another");
+    setup
+        .folder
+        .write("setup/configs/test/mods/hide/hide.js", "another");
     assert_problem(&["site mods need macOS 15.4"], &setup, cx);
 }
 
@@ -174,9 +180,9 @@ const BLOCKER: &str = r#"{ "manifest_version": 3, "name": "Blocker", "version": 
 const RULES: &str = r#"[{ "id": 1, "action": { "type": "block" }, "condition": {} }]"#;
 
 fn write_blocker(folder: &TemporaryFolder, rules: &str) {
-    folder.write("setup/mods/hide/mod.json", FOR_EVERY_SITE);
-    folder.write("setup/mods/hide/manifest.json", BLOCKER);
-    folder.write("setup/mods/hide/ads.json", rules);
+    folder.write("setup/configs/test/mods/hide/mod.json", FOR_EVERY_SITE);
+    folder.write("setup/configs/test/mods/hide/manifest.json", BLOCKER);
+    folder.write("setup/configs/test/mods/hide/ads.json", rules);
 }
 
 #[gpui::test]
@@ -196,7 +202,13 @@ fn a_mod_can_block_with_rules_that_were_checked(cx: &mut TestAppContext) {
     let expected = ["mods/hide/ads.json: rule 1 changes headers"];
     assert_problem(&expected, &setup, cx);
     write_blocker(&setup.folder, RULES);
-    fs::remove_file(setup.folder.path().join("setup/mods/hide/ads.json")).unwrap();
+    fs::remove_file(
+        setup
+            .folder
+            .path()
+            .join("setup/configs/test/mods/hide/ads.json"),
+    )
+    .unwrap();
     assert_problem(&["there is no file \"ads.json\""], &setup, cx);
 }
 
@@ -232,7 +244,9 @@ fn pages_wait_for_site_mods_but_not_forever(cx: &mut TestAppContext) {
         "{text}"
     );
     site_mods.are_never_ready.set(false);
-    setup.folder.write("setup/mods/hide/hide.js", "another");
+    setup
+        .folder
+        .write("setup/configs/test/mods/hide/hide.js", "another");
     assert!(!setup.ask_for_problems(cx).0.contains("wasn't ready"));
 }
 
@@ -243,7 +257,7 @@ fn pages_do_not_wait_without_site_mods(cx: &mut TestAppContext) {
 }
 
 const SETTINGS: &str = "setup/settings.json";
-const NEVER_ON_MY_BANK: &str = r#"{ "siteMods": { "neverOn": ["mybank.com"] } }"#;
+const NEVER_ON_MY_BANK: &str = r#"{ "config": "test", "siteMods": { "neverOn": ["mybank.com"] } }"#;
 
 #[gpui::test]
 fn no_mod_touches_the_sites_in_the_settings(cx: &mut TestAppContext) {

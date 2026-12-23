@@ -1,6 +1,7 @@
 //! The menus of the app. It is the only box that sets them: the fixed items, which no mod
 //! or layout can change, and those that `layout.json` adds. What an item does is up to the
-//! actions box. See docs/16-installed-mods-list-plan.md#menu-items.
+//! actions box. See docs/16-installed-mods-list-plan.md#menu-items. It also restarts the
+//! browser into another config, when `settings.json` names one: see docs/22-configs-plan.md.
 
 use crate::{
     actions::{Actions, WhyItDidNotRun},
@@ -11,11 +12,15 @@ use crate::{
     restart::open_again_after_quitting,
 };
 use gpui::{
-    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, Menu, OsAction, actions,
+    Action, AnyWindowHandle, App, AppContext as _, Context, Entity, EntityId, KeyBinding, Menu,
+    OsAction, PromptButton, PromptLevel, actions,
 };
 use gpui_base::input::{Copy, Cut, Paste, SelectAll};
 use serde_json::Value;
 use std::{path::PathBuf, rc::Rc};
+
+/// How many downloads run now.
+pub type CountRunningDownloads = Box<dyn Fn(&App) -> usize>;
 
 actions!(
     change_browse,
@@ -39,6 +44,14 @@ struct RunMenuItem {
     item: MenuItem,
 }
 
+/// Restarts the browser, so that it uses the config that `settings.json` names now.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = change_browse, no_json)]
+struct RestartToUseConfig {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+}
+
 pub struct MenuBar {
     actions: Rc<Actions>,
     problems: Entity<ProblemList>,
@@ -50,6 +63,12 @@ pub struct MenuBar {
     unavailable: Vec<MenuItem>,
     /// Why an item failed the last time.
     failed: Vec<(MenuItem, String)>,
+    /// What the config is called that `settings.json` names now, if it isn't the one in use.
+    config_to_restart_into: Option<String>,
+    count_running_downloads: CountRunningDownloads,
+    setup_folder: PathBuf,
+    /// For the question about downloads.
+    window: AnyWindowHandle,
 }
 
 impl MenuBar {
@@ -58,6 +77,8 @@ impl MenuBar {
         actions: Rc<Actions>,
         problems: Entity<ProblemList>,
         mod_finder: &ModFinder,
+        count_running_downloads: CountRunningDownloads,
+        window: AnyWindowHandle,
         cx: &mut App,
     ) -> Entity<Self> {
         listen_to_fixed_items(mod_finder, cx);
@@ -69,6 +90,10 @@ impl MenuBar {
             file: None,
             unavailable: Vec::new(),
             failed: Vec::new(),
+            config_to_restart_into: None,
+            count_running_downloads,
+            setup_folder: mod_finder.setup_folder().to_path_buf(),
+            window,
         });
         let menu_bar = this.downgrade();
         cx.on_action(move |chosen: &RunMenuItem, cx| {
@@ -77,6 +102,13 @@ impl MenuBar {
             }
             let run = |this: &mut Self, cx: &mut Context<Self>| this.run(chosen.item.clone(), cx);
             menu_bar.update(cx, run).ok();
+        });
+        let menu_bar = this.downgrade();
+        cx.on_action(move |chosen: &RestartToUseConfig, cx| {
+            if chosen.owner != menu_bar.entity_id() {
+                return cx.propagate();
+            }
+            menu_bar.update(cx, Self::restart_to_use_config).ok();
         });
         this.update(cx, |this, cx| this.show_menus(cx));
         this
@@ -90,6 +122,47 @@ impl MenuBar {
         self.file = file;
         self.failed.clear();
         self.use_what_makes_sense(are_different, true, cx);
+    }
+
+    /// Offers to restart into this config, which `settings.json` names now, or offers nothing.
+    /// `config` is what it is called.
+    pub fn offer_restart_into(&mut self, config: Option<String>, cx: &mut Context<Self>) {
+        if self.config_to_restart_into != config {
+            self.config_to_restart_into = config;
+            self.show_menus(cx);
+        }
+    }
+
+    /// Asks first if downloads would stop.
+    fn restart_to_use_config(&mut self, cx: &mut Context<Self>) {
+        let Some(config) = self.config_to_restart_into.clone() else {
+            return;
+        };
+        let setup_folder = self.setup_folder.clone();
+        let running = (self.count_running_downloads)(cx);
+        if running == 0 {
+            return restart(&setup_folder, false, cx);
+        }
+        let message = match running {
+            1 => "1 download will stop.".to_string(),
+            running => format!("{running} downloads will stop."),
+        };
+        let title = format!("Restart to use {config}?");
+        let window = self.window;
+        // Later, because a menu item may be chosen while the window is busy.
+        cx.spawn(async move |_, cx| {
+            let buttons = [PromptButton::ok("Restart"), PromptButton::cancel("Cancel")];
+            let asked = window.update(cx, |_, window, cx| {
+                window.prompt(PromptLevel::Warning, &title, Some(&message), &buttons, cx)
+            });
+            let Ok(answer) = asked else {
+                return; // The window has closed.
+            };
+            if answer.await == Ok(0) {
+                cx.update(|cx| restart(&setup_folder, false, cx));
+            }
+        })
+        .detach();
     }
 
     /// Call this when mods have changed, because other actions may exist now.
@@ -141,6 +214,15 @@ impl MenuBar {
         let mut mods = self.describe_items(&self.items.mods, cx);
         if !mods.is_empty() {
             mods.push(gpui::MenuItem::separator());
+        }
+        if let Some(config) = &self.config_to_restart_into {
+            let chosen = RestartToUseConfig {
+                owner: cx.entity_id(),
+            };
+            mods.push(gpui::MenuItem::action(
+                format!("Restart to Use {config}"),
+                chosen,
+            ));
         }
         mods.push(restart);
         let tabs = self.describe_items(&self.items.tabs, cx);
@@ -215,20 +297,22 @@ impl MenuBar {
     }
 }
 
+/// Quits, and opens the browser again with the same setup folder. Every start chooses the
+/// config afresh.
+fn restart(setup_folder: &std::path::Path, without_your_mods: bool, cx: &mut App) {
+    match open_again_after_quitting(setup_folder, without_your_mods) {
+        Ok(()) => cx.quit(),
+        Err(error) => eprintln!("{error:#}"),
+    }
+}
+
 /// In the menu bar, because no mod can break that.
 fn listen_to_fixed_items(mod_finder: &ModFinder, cx: &mut App) {
     let setup_folder = mod_finder.setup_folder().to_path_buf();
-    let restart = move |without_your_mods, cx: &mut App| match open_again_after_quitting(
-        &setup_folder,
-        without_your_mods,
-    ) {
-        Ok(()) => cx.quit(),
-        Err(error) => eprintln!("{error:#}"),
-    };
-    let restart_too = restart.clone();
+    let setup_folder_too = setup_folder.clone();
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.on_action(move |_: &RestartWithoutYourMods, cx| restart(true, cx));
-    cx.on_action(move |_: &RestartWithYourMods, cx| restart_too(false, cx));
+    cx.on_action(move |_: &RestartWithoutYourMods, cx| restart(&setup_folder, true, cx));
+    cx.on_action(move |_: &RestartWithYourMods, cx| restart(&setup_folder_too, false, cx));
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-x", Cut, None),

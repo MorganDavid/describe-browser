@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "themes/<name>.json",
-  "description": "The colours, font and text size of the window. The shipped ones are `default-light` and `default-dark`, in `reference/defaults/themes/`. To change one, copy it into `themes/` under the same name: your copy replaces it. Change both, so that light and dark fit. A theme with another name must be chosen in `settings.json`. It doesn't change websites.",
+  "title": "configs/<config>/themes/<name>.json",
+  "description": "The colours, font and text size of the window. The shipped ones are `default-light` and `default-dark`, in `reference/defaults/themes/`. To change one, copy it into `configs/<config>/themes/` under the same name: your copy replaces it in that config. Change both, so that light and dark fit. A theme with another name must be chosen in the config's `config.json`. It doesn't change websites.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -108,7 +108,7 @@
   },
   "examples": [
     {
-      "$schema": "../reference/schemas/theme.schema.json",
+      "$schema": "../../../reference/schemas/theme.schema.json",
       "colors": { "background": "#17191d", "foreground": "#eeeeef", "primary": "#96b2d7" },
       "font": { "family": "Inter", "size": 15 }
     }

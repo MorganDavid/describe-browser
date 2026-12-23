@@ -1,0 +1,4 @@
+{
+  "$schema": "./reference/schemas/settings.schema.json",
+  "config": "bookmarks-test"
+}

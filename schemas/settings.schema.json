@@ -1,21 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "settings.json",
-  "description": "Which themes are used, and where site mods stay off. Nothing in it is needed, and without the file everything has its default. No settings ship with the browser.",
+  "description": "What is personal, and the same in every config: which config is in use, and where site mods stay off. It is at the top of the setup folder. Nothing in it is needed, and without the file the config is `default-modern`. No settings ship with the browser.",
   "type": "object",
   "properties": {
     "$schema": {
       "type": "string",
       "description": "The path to this schema. Keep it as the first line."
     },
-    "theme": {
-      "description": "The names of two files in `themes/`, without `.json`. The browser starts with the light one. A view mod can switch with `setAppearance()` of `core/theme`.",
-      "type": "object",
-      "properties": {
-        "light": { "type": "string", "default": "default-light" },
-        "dark": { "type": "string", "default": "default-dark" }
-      },
-      "additionalProperties": false
+    "config": {
+      "description": "The config in use: the name of a folder in `configs/`, or `default-modern`, which runs from the app. A change is used at the next start: the user chooses Mods → Restart to Use <config>.",
+      "type": "string",
+      "default": "default-modern"
     },
     "siteMods": {
       "type": "object",
@@ -38,7 +34,7 @@
   "examples": [
     {
       "$schema": "./reference/schemas/settings.schema.json",
-      "theme": { "dark": "my-dark" },
+      "config": "my-config",
       "siteMods": { "neverOn": ["mybank.com"] }
     }
   ]

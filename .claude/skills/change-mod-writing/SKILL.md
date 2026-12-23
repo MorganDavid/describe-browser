@@ -7,7 +7,7 @@ description: How to change the change-browse browser by editing its setup folder
 
 `AGENTS.md`, beside this file, lists every file to edit or look up. Read it first.
 
-Almost everything around the web page is a **mod**: a folder of plain JavaScript in `mods/`. There is no build step, npm, JSX, HTML or Node API.
+Almost everything around the web page is a **mod**: a folder of plain JavaScript in `configs/<config>/mods/`. There is no build step, npm, JSX, HTML or Node API.
 
 There are three types:
 
@@ -15,12 +15,12 @@ There are three types:
 - `data`: keeps data and reacts to events. Never draws.
 - `site`: changes websites. It is a web extension, the only type with HTML and CSS.
 
-All changes go in the **setup folder**: the one given with `--config`, or `~/.config/change-browse/`. This file and `AGENTS.md` are in it, and paths here start there. Anything that isn't in it comes from the files that ship with the browser. `reference/` has copies of those to look at. The browser writes it again at every start, so never edit it.
+All changes go in the **setup folder**: the one given with `--config`, or `~/.config/change-browse/`. This file and `AGENTS.md` are in it, and paths here start there. In it, every change goes in the **config in use**, `configs/<config>/`, which `settings.json` names. `<config>` below always means that one. Anything that isn't in it comes from the files that ship with the browser. `reference/` has copies of those to look at. The browser writes it again at every start, so never edit it.
 
 ## Always work like this
 
 1. Find the file to change in `AGENTS.md`, and read what it says to read first. For a JSON file, that is its schema. It has every setting, and an example.
-2. To change a shipped mod, copy it into `mods/` and edit the copy, which is then used instead: `mkdir -p mods && cp -R reference/built-in-mods/vertical-tabs mods/`. `layout.json` is already there to edit.
+2. While `default-modern` is in use, copy it first, as "Configs" below says. To change a built-in mod, copy it into `configs/<config>/mods/` and edit the copy, which is then used instead: `mkdir -p configs/custom/mods && cp -R reference/built-in-mods/vertical-tabs configs/custom/mods/`. A config without a `layout.json` uses default-modern's: copy `reference/configs/default-modern/layout.json` to change it.
 3. Before you use a `core/…` module, read all of `reference/api/core-<module>.d.ts`. It is short. For `core/component-library`, read the files in `reference/component-library/`.
 4. Save, run `check`, and fix what it reports until it exits with 0. Do this after every change, without being asked.
 5. If you changed how something looks, take a picture with `shot` and look at it.
@@ -39,7 +39,7 @@ browser=$(ps -axo comm= | grep -m1 'change-browse.app/Contents/MacOS/change-brow
 
 If `$browser` is empty, the browser isn't open. Ask the user to open it. If `ps` isn't allowed, ask for the path to the app.
 
-**`check`** finds errors in the types, the mods, the layout and the shortcuts. You can run it straight after saving.
+**`check`** finds errors in the types, the mods, the layout and the shortcuts. You can run it straight after saving. It begins with the config in use, and checks only that one. Other configs aren't checked.
 
 - Exit code 0: no errors. There may be warnings.
 - Exit code 1: errors. Each names the file, and usually the line.
@@ -66,6 +66,31 @@ init(props, cx) {
 }
 ```
 
+## Configs
+
+A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. `AGENTS.md` says how to copy `default-modern` and switch to the copy.
+
+- **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. The built-in mods run in every config, unless a config has its own copy with the same name.
+- **Not shared:** the code of mods, the layout, the shortcuts and the themes.
+- A config switches only when the browser starts again. The user chooses Mods → Restart to Use <name>. You can't restart it.
+
+Data that a data mod saves is read by mods with its name in every config. So:
+
+1. Saved data starts in the format of the built-in mod. Every config can expect those fields.
+2. Items may have fields that another config's copy added, such as a `colour` on a bookmark. Your code must not break on fields it doesn't know.
+3. Keep fields you don't know. Saving replaces the whole item, so leaving one out erases it for the other config:
+
+```js
+// Right: keeps `colour`, which another config added.
+await saveItem({ ...bookmark, title });
+// Wrong: erases every field that this code doesn't know.
+await saveItem({ id: bookmark.id, url: bookmark.url, title });
+```
+
+4. Never rename a built-in field, or change what it means.
+
+Give a new data mod a name of its own, so that it can't read another one's data by chance.
+
 ## Layout
 
 `layout.json` divides the window into rows and columns. One entry is the web page, and each other one is a view mod. A view mod can also be a **floating panel**: a box over the page that a key, a menu item or a button opens. The same file has the menu items. For a whole screen, a view mod can also [fill a tab](#a-mod-in-a-tab).
@@ -80,7 +105,7 @@ A theme has the colours, font and text size of the whole window. There is one fo
 
 ## Write a mod
 
-1. Create `mods/<name>/` with a `mod.json` and a `main.js`.
+1. Create `configs/<config>/mods/<name>/` with a `mod.json` and a `main.js`.
 2. Put a view mod in `layout.json`, or open it [in a tab](#a-mod-in-a-tab). Data and site mods need neither, and start by themselves.
 3. Run `check`.
 
@@ -107,7 +132,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 
 ### A view mod and its data mod
 
-This pair works as it is. `mods/bookmarks/main.js`, with `"type": "data"` in its `mod.json`:
+This pair works as it is. `configs/<config>/mods/bookmarks/main.js`, with `"type": "data"` in its `mod.json`:
 
 ```js
 import { deleteItem, getAllItems, saveItem } from "core/data";
@@ -137,7 +162,7 @@ const dataMod = {
 export default dataMod;
 ```
 
-`mods/bookmarks-list/main.js`, with `"type": "view"`:
+`configs/<config>/mods/bookmarks-list/main.js`, with `"type": "view"`:
 
 ```js
 import { View, div } from "gpui-kit";
@@ -269,12 +294,12 @@ A data mod can't read another data mod. It saves with `saveItem()`, not in files
 
 ## Site mods
 
-A site mod is a web extension, manifest version 3, plus a `mod.json`. It needs macOS 15.4, and runs as soon as its folder is in `mods/`. This one hides something on one website:
+A site mod is a web extension, manifest version 3, plus a `mod.json`. It needs macOS 15.4, and runs as soon as its folder is in `configs/<config>/mods/`. This one hides something on one website:
 
 ```text
-mods/hide-shorts/mod.json       { "title": "Hide Shorts", "description": "Hides Shorts on YouTube.", "type": "site" }
-mods/hide-shorts/manifest.json  as below
-mods/hide-shorts/style.css      ytd-reel-shelf-renderer { display: none !important; }
+configs/<config>/mods/hide-shorts/mod.json       { "title": "Hide Shorts", "description": "Hides Shorts on YouTube.", "type": "site" }
+configs/<config>/mods/hide-shorts/manifest.json  as below
+configs/<config>/mods/hide-shorts/style.css      ytd-reel-shelf-renderer { display: none !important; }
 ```
 
 ```json
@@ -303,17 +328,18 @@ If a site mod breaks a website, such as the ad blocker on a bank, turn them all 
 **If the user removes a part of the window, they don't want to lose what it could do.** Before you take a mod out of `layout.json`:
 
 1. Read its `main.js`, and list its buttons, what it shows, and its actions.
-2. Search `shortcuts.json`, `layout.json` and the other mods for its name, also in `reference/defaults/` and `reference/built-in-mods/`.
+2. Search the config's `shortcuts.json`, `layout.json` and other mods for its name, also in `reference/defaults/`, `reference/built-in-mods/` and `reference/configs/`.
 3. Put those things in a view that stays, such as the bottom of a copy of `vertical-tabs`. Parts of the address bar are in `core/component-library`.
 4. If an action moved, change its key in `shortcuts.json`: `"cmd-l": "vertical-tabs.focusAddressField"`.
 5. Tell the user where everything went, and what is gone.
 
-To go back to a shipped mod, theme, `layout.json` or `shortcuts.json`, remove yours. The browser writes a new `layout.json` at the next start. Ask first, because the user's changes are lost.
+To go back to a built-in mod, theme or `shortcuts.json`, remove the config's copy. Without a `layout.json`, the config uses default-modern's. Ask first, because the user's changes are lost. To go back to the default for everything, set `"config"` in `settings.json` to `default-modern`: the copy stays.
 
 ## When something goes wrong
 
 - Run `check`. It has every error that the window shows.
-- If your copy of a shipped mod doesn't work or froze twice, the shipped one may run instead. "Running now" says which.
+- If the config's copy of a built-in mod doesn't work or froze twice, the built-in one may run instead. "Running now" says which.
+- If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
 - If the window can't be used any more, the user can choose **Mods → Restart Without Your Mods**. Their files and data stay.
 
 ## Not possible yet

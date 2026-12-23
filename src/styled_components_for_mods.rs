@@ -87,7 +87,11 @@ mod tests {
     #[test]
     fn our_views_take_their_colours_and_icons_from_here() {
         let mut views = 0;
-        for mods in ["mods", "examples/bookmarks-test/mods", "test-config/mods"] {
+        for mods in [
+            "mods",
+            "examples/bookmarks-test/configs/bookmarks-test/mods",
+            "test-config/configs/checklist/mods",
+        ] {
             let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
             for folder in fs::read_dir(mods).unwrap() {
                 let read = |file| fs::read_to_string(folder.as_ref().unwrap().path().join(file));

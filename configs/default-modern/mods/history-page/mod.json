@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "History",
+  "description": "Shows the pages you visited, by day. Search them, open one again, or remove it.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "../../reference/schemas/layout.schema.json",
+  "row": [
+    { "column": [
+      { "mod": "address-bar", "size": 44, "resizable": false },
+      { "pages": true }
+    ] },
+    { "mod": "vertical-tabs", "size": 240 }
+  ],
+  "floating": [
+    { "mod": "search-box", "position": "center", "frameless": true },
+    { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false },
+    { "mod": "downloads-list", "position": "topRight", "width": 380, "height": 480, "closeOnClickOutside": false }
+  ],
+  "menu": {
+    "tabs": [
+      { "title": "New Tab", "action": "tab-opener.openNewTab" },
+      { "title": "Close Tab", "action": "browser.closeShownTab" },
+      { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
+      { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
+    ]
+  }
+}

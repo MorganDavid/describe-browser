@@ -54,7 +54,7 @@ struct Files {
 
 fn compare(files: Files, cx: &mut TestAppContext) {
     let folder = TemporaryFolder::new();
-    folder.write("setup/mods/mine/main.js", "export default {};");
+    folder.write("setup/configs/test/mods/mine/main.js", "export default {};");
     let (setup, cx) = open_in(folder, cx);
     let (schema, validator) = read_schema(files.schema);
     let examples = schema["examples"].as_array().cloned().unwrap_or_default();
@@ -76,7 +76,12 @@ fn compare(files: Files, cx: &mut TestAppContext) {
     let theme = setup
         .folder
         .read("setup/reference/defaults/themes/default-dark.json");
-    setup.folder.write("setup/themes/my-dark.json", &theme);
+    setup
+        .folder
+        .write("setup/configs/test/themes/my-dark.json", &theme);
+    setup
+        .folder
+        .write("setup/configs/my-config/config.json", "{}");
     assert!(!examples.is_empty());
     for example in examples {
         assert!(validator.is_valid(&example), "{example}");
@@ -102,9 +107,9 @@ fn the_schema_of_layouts_agrees_with_the_browser(cx: &mut TestAppContext) {
     let entry = |entry: Value| json!({ "row": [entry, { "pages": true }] });
     let files = Files {
         schema: "layout",
-        file: "layout.json",
+        file: "configs/test/layout.json",
         good: vec![
-            with(json!({ "$schema": "./reference/schemas/layout.schema.json" })),
+            with(json!({ "$schema": "../../reference/schemas/layout.schema.json" })),
             json!({ "pages": true }),
             json!({ "column": [{ "row": [{ "mod": "vertical-tabs" }], "size": 100 }, { "pages": true }] }),
             entry(
@@ -216,14 +221,14 @@ fn the_schema_of_shortcuts_agrees_with_the_browser(cx: &mut TestAppContext) {
     ];
     let files = Files {
         schema: "shortcuts",
-        file: "shortcuts.json",
+        file: "configs/test/shortcuts.json",
         good: good_keys
             .map(key)
             .into_iter()
             .chain([
                 with(
                     "$schema",
-                    json!("./reference/schemas/shortcuts.schema.json"),
+                    json!("../../reference/schemas/shortcuts.schema.json"),
                 ),
                 with("cmd-r", json!(null)),
                 with("cmd-b", json!({ "action": "browser.zoomIn" })),
@@ -266,21 +271,46 @@ fn the_schema_of_settings_agrees_with_the_browser(cx: &mut TestAppContext) {
         file: "settings.json",
         good: vec![
             json!({ "$schema": "./reference/schemas/settings.schema.json" }),
-            json!({ "theme": { "light": "default-light", "dark": "default-dark" } }),
-            json!({ "theme": { "dark": "default-light" } }),
+            json!({ "config": "test" }),
+            json!({ "config": "default-modern" }),
             json!({ "siteMods": { "neverOn": ["mybank.com", "münchen.de", "10.0.0.1"] } }),
         ],
         bad: vec![
             json!({ "themes": {} }),
-            json!({ "theme": "default-dark" }),
-            json!({ "theme": { "night": "default-dark" } }),
+            json!({ "theme": { "dark": "default-light" } }),
+            json!({ "config": 1 }),
             json!({ "siteMods": { "never": [] } }),
             json!({ "siteMods": { "neverOn": "mybank.com" } }),
             json!({ "siteMods": { "neverOn": ["https://mybank.com/"] } }),
             json!({ "siteMods": { "neverOn": ["*.mybank.com"] } }),
         ],
-        bad_for_us: vec![json!({ "theme": { "dark": "nowhere" } })],
+        bad_for_us: vec![
+            json!({ "config": "nowhere" }),
+            json!({ "config": "../test" }),
+        ],
         bad_for_schema: vec![],
+    };
+    compare(files, cx);
+}
+
+#[gpui::test]
+fn the_schema_of_configs_agrees_with_the_browser(cx: &mut TestAppContext) {
+    let files = Files {
+        schema: "config",
+        file: "configs/test/config.json",
+        good: vec![
+            json!({ "$schema": "../../reference/schemas/config.schema.json" }),
+            json!({ "name": "Mine", "description": "Tabs on the left." }),
+            json!({ "theme": { "light": "default-light", "dark": "default-dark" } }),
+            json!({ "theme": { "dark": "default-light" } }),
+        ],
+        bad: vec![
+            json!({ "themes": {} }),
+            json!({ "theme": "default-dark" }),
+            json!({ "theme": { "night": "default-dark" } }),
+        ],
+        bad_for_us: vec![json!({ "theme": { "dark": "nowhere" } })],
+        bad_for_schema: vec![json!({ "name": 5 })],
     };
     compare(files, cx);
 }
@@ -296,9 +326,9 @@ fn the_schema_of_themes_agrees_with_the_browser(cx: &mut TestAppContext) {
     let with_font = |font: Value| json!({ "colors": colors, "font": font });
     let files = Files {
         schema: "theme",
-        file: "themes/default-light.json",
+        file: "configs/test/themes/default-light.json",
         good: vec![
-            json!({ "$schema": "../reference/schemas/theme.schema.json", "colors": colors }),
+            json!({ "$schema": "../../../reference/schemas/theme.schema.json", "colors": colors }),
             with_color("highlight_strong", "#ff9632"),
             with_font(json!({})),
             with_font(json!({ "size": 11 })),
@@ -340,10 +370,10 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
     };
     let files = Files {
         schema: "mod",
-        file: "mods/mine/mod.json",
+        file: "configs/test/mods/mine/mod.json",
         good: vec![
             describe(json!({})),
-            describe(json!({ "$schema": "../../reference/schemas/mod.schema.json" })),
+            describe(json!({ "$schema": "../../../../reference/schemas/mod.schema.json" })),
             describe(json!({ "type": "view" })),
         ],
         bad: vec![
@@ -369,20 +399,31 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
 #[test]
 fn the_files_in_this_repository_fit_their_schemas() {
     let mut files: Vec<(&str, PathBuf)> = Vec::new();
-    for name in ["layout", "shortcuts"] {
-        for folder in ["", "test-config", "examples/bookmarks-test"] {
-            files.push((name, repository().join(folder).join(format!("{name}.json"))));
+    files.push(("shortcuts", repository().join("shortcuts.json")));
+    let configs = [
+        "configs/default-modern",
+        "test-config/configs/checklist",
+        "examples/bookmarks-test/configs/bookmarks-test",
+    ];
+    for config in configs {
+        for name in ["layout", "shortcuts", "config"] {
+            files.push((name, repository().join(config).join(format!("{name}.json"))));
         }
+        let mods = fs::read_dir(repository().join(config).join("mods"))
+            .unwrap()
+            .flatten();
+        files.extend(mods.map(|folder| ("mod", folder.path().join("mod.json"))));
+    }
+    for setup in ["test-config", "examples/bookmarks-test"] {
+        files.push(("settings", repository().join(setup).join("settings.json")));
     }
     let list = |folder: &str| {
         let entries = fs::read_dir(repository().join(folder)).unwrap().flatten();
         entries.map(|entry| entry.path()).collect::<Vec<_>>()
     };
     files.extend(list("themes").into_iter().map(|theme| ("theme", theme)));
-    for mods in ["mods", "test-config/mods", "examples/bookmarks-test/mods"] {
-        let mods = list(mods).into_iter();
-        files.extend(mods.map(|folder| ("mod", folder.join("mod.json"))));
-    }
+    let mods = list("mods").into_iter();
+    files.extend(mods.map(|folder| ("mod", folder.join("mod.json"))));
     files.retain(|(_, file)| file.is_file());
     assert!(files.len() > 20);
     for (name, file) in files {

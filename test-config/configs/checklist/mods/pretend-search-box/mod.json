@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Open",
+  "description": "A small search box that floats over the page. Enter opens what you typed in a new tab.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

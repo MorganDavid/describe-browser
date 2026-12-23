@@ -33,7 +33,8 @@ declare module "core/data" {
    * `saveItem({ ...item, colour })`.
    *
    * What is saved belongs to the name of the mod and survives a restart, so a renamed mod
-   * starts empty. If there are several kinds of item, give each a `type`.
+   * starts empty. Mods with that name read it in every config, so keep fields you don't
+   * know. If there are several kinds of item, give each a `type`.
    */
   export function saveItem<Item extends object>(items: Item[]): Promise<(Item & { id: string })[]>;
   export function saveItem<Item extends object>(item: Item): Promise<Item & { id: string }>;

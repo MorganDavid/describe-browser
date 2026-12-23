@@ -1,6 +1,6 @@
 // Decides what opens in a new tab, and what text means that you type in the address
 // bar. To change the start page or the search engine, copy this folder to
-// `mods/tab-opener/` in your setup folder, and edit the addresses below.
+// `configs/<the config in use>/mods/tab-opener/` in your setup folder, and edit the addresses below.
 
 import { getOpenTabs, navigateTab, openTab, showTab } from "core/tabs";
 
@@ -10,6 +10,18 @@ const SEARCH_URL = "https://duckduckgo.com/?q=WORDS";
 
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
+  queries: {
+    /**
+     * Whether typed text is an address or something to search for.
+     * @param {{ text: string }} options
+     * @returns {"address" | "search"}
+     */
+    kindOfTypedText({ text }) {
+      const url = findAddress(text.trim());
+      return url === null || url === findSearch(text.trim()) ? "search" : "address";
+    },
+  },
+
   actions: {
     openNewTab() {
       openTab(START_URL);
@@ -50,6 +62,11 @@ function findAddress(text) {
   // A computer at home has no certificate.
   if (host && isOnThisNetwork(host)) return `http://${text}`;
   if (host && /^[^.]+(\.[^.]+)*\.(\p{L}{2,}|xn--[a-z0-9-]+)\.?$/iu.test(host)) return `https://${text}`;
+  return findSearch(text);
+}
+
+/** @param {string} text */
+function findSearch(text) {
   return SEARCH_URL.replace("WORDS", () => encodeURIComponent(text));
 }
 

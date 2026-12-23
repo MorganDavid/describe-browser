@@ -115,6 +115,8 @@ mod tests {
     /// A setup folder with the types that the browser writes.
     fn write_setup(cx: &mut TestAppContext) -> TemporaryFolder {
         let folder = TemporaryFolder::new();
+        folder.write("settings.json", r#"{ "config": "test" }"#);
+        std::fs::create_dir_all(folder.path().join("configs/test/mods")).unwrap();
         let types = crate::connect_boxes::types_for_mods(cx);
         let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("component-library");
         let library = std::fs::read_dir(library).unwrap().flatten().map(|file| {
@@ -134,19 +136,58 @@ mod tests {
         finder.describe_installed_mods_for_editors().unwrap();
     }
 
+    /// Copies these folders of mods into the config of the setup.
+    fn copy_mods(folder: &TemporaryFolder, all_mods: &[&str]) {
+        for mods in all_mods {
+            let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
+            let mut copy = Command::new("cp");
+            copy.arg("-R")
+                .arg(mods)
+                .arg(folder.path().join("configs/test"));
+            assert!(copy.status().unwrap().success());
+        }
+    }
+
+    /// Its mods have the names of built-in ones, so they are checked on their own.
+    #[gpui::test]
+    fn default_modern_has_no_mistakes(cx: &mut TestAppContext) {
+        let folder = write_setup(cx);
+        copy_mods(&folder, &["configs/default-modern/mods"]);
+        // They use the built-in data mods.
+        let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("mods");
+        for copy in ["shipped/mods", "reference/built-in-mods"] {
+            std::fs::create_dir_all(folder.path().join(copy)).unwrap();
+            let mut command = Command::new("cp");
+            command
+                .arg("-R")
+                .arg(built_in.join("."))
+                .arg(folder.path().join(copy));
+            assert!(command.status().unwrap().success());
+        }
+        list_data_mods(&folder);
+        let code = folder.path().join("configs/test/mods/history-page/main.js");
+        assert!(code.is_file());
+        let result = check_types(folder.path(), &get_typescript());
+        assert_eq!(result, TypeCheck::Mistakes(Vec::new()));
+    }
+
     #[gpui::test]
     fn the_shipped_mods_and_the_examples_have_no_mistakes(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
-        for mods in ["mods", "examples/bookmarks-test/mods", "test-config/mods"] {
-            let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join(mods);
-            let mut copy = Command::new("cp");
-            copy.arg("-R").arg(mods).arg(folder.path());
-            assert!(copy.status().unwrap().success());
-        }
+        copy_mods(
+            &folder,
+            &[
+                "mods",
+                "examples/bookmarks-test/configs/bookmarks-test/mods",
+                "test-config/configs/checklist/mods",
+            ],
+        );
         // As if you had copied all of them, because mistakes in the library itself aren't told.
         let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("component-library");
         let mut copy = Command::new("cp");
-        copy.arg("-R").arg(library).arg(folder.path().join("mods"));
+        copy.arg("-R")
+            .arg(library)
+            .arg(folder.path().join("configs/test/mods"));
         assert!(copy.status().unwrap().success());
         list_data_mods(&folder);
         for name in [
@@ -165,7 +206,11 @@ mod tests {
             "checklist-panel",
             "theme-toggle-panel",
         ] {
-            let code = folder.path().join("mods").join(name).join("main.js");
+            let code = folder
+                .path()
+                .join("configs/test/mods")
+                .join(name)
+                .join("main.js");
             assert!(code.is_file(), "{name}");
         }
         let result = check_types(folder.path(), &get_typescript());
@@ -184,11 +229,11 @@ export default class Tabs extends View {
   }
   show(tab) {}
 }"#;
-        folder.write("mods/tabs/main.js", code);
+        folder.write("configs/test/mods/tabs/main.js", code);
         let TypeCheck::Mistakes(mistakes) = check_types(folder.path(), &get_typescript()) else {
             panic!("it was skipped");
         };
-        let file = folder.path().join("mods/tabs/main.js");
+        let file = folder.path().join("configs/test/mods/tabs/main.js");
         for expected in ["showTabs", "titel", "shwo"] {
             let mistake = mistakes.iter().find(|mistake| mistake.contains(expected));
             assert!(
@@ -205,16 +250,22 @@ export default class Tabs extends View {
     #[gpui::test]
     fn the_code_of_a_site_mod_is_not_checked(cx: &mut TestAppContext) {
         let folder = write_setup(cx);
-        folder.write("mods/hide/mod.json", r#"{ "type": "site" }"#);
-        folder.write("mods/hide/manifest.json", "{}");
-        folder.write("mods/hide/a/content.js", "document.title; const top = 5;");
-        folder.write("mods/hide-2/main.js", "document.title;");
+        folder.write("configs/test/mods/hide/mod.json", r#"{ "type": "site" }"#);
+        folder.write("configs/test/mods/hide/manifest.json", "{}");
+        folder.write(
+            "configs/test/mods/hide/a/content.js",
+            "document.title; const top = 5;",
+        );
+        folder.write("configs/test/mods/hide-2/main.js", "document.title;");
         list_data_mods(&folder);
         let TypeCheck::Mistakes(mistakes) = check_types(folder.path(), &get_typescript()) else {
             panic!("it was skipped");
         };
         assert_eq!(mistakes.len(), 1, "{mistakes:?}");
-        assert!(mistakes[0].contains("mods/hide-2/main.js"), "{mistakes:?}");
+        assert!(
+            mistakes[0].contains("configs/test/mods/hide-2/main.js"),
+            "{mistakes:?}"
+        );
     }
 
     #[gpui::test]
@@ -282,8 +333,8 @@ const dataMod = {
 export default dataMod;"#,
             ),
         ] {
-            folder.write(&format!("mods/{name}/mod.json"), describe);
-            folder.write(&format!("mods/{name}/main.js"), code);
+            folder.write(&format!("configs/test/mods/{name}/mod.json"), describe);
+            folder.write(&format!("configs/test/mods/{name}/main.js"), code);
         }
         let view = r#"import { runAction } from "core/actions";
 import { readFromDataMod } from "core/data";
@@ -301,7 +352,7 @@ export function wrong() {
   readFromDataMod("notes", "find");
   runAction("notes.find", { text: "a" });
 }"#;
-        folder.write("mods/panel/main.js", view);
+        folder.write("configs/test/mods/panel/main.js", view);
         // It runs its own action from that action, so the types mustn't go in circles.
         let view_with_actions = r#"import { View, div } from "gpui-kit";
 import { runAction } from "core/actions";
@@ -329,10 +380,10 @@ export async function wrong() {
   await runAction("nobody.hidePanel");
 }"#;
         folder.write(
-            "mods/with.dots/mod.json",
+            "configs/test/mods/with.dots/mod.json",
             r#"{ "type": "view", "entry": "main.js", "core": "1" }"#,
         );
-        folder.write("mods/with.dots/main.js", view_with_actions);
+        folder.write("configs/test/mods/with.dots/main.js", view_with_actions);
         list_data_mods(&folder);
         let TypeCheck::Mistakes(mistakes) = check_types(folder.path(), &get_typescript()) else {
             panic!("it was skipped");
@@ -344,8 +395,8 @@ export async function wrong() {
         expected.push("misspelled/main.js(2,".into());
         expected.push("listener/main.js(5,".into());
         expected.push("listener/main.js(6,".into());
-        expected.push("mods/decider/main.js(4,".into());
-        expected.push("mods/decider/main.js(5,".into());
+        expected.push("configs/test/mods/decider/main.js(4,".into());
+        expected.push("configs/test/mods/decider/main.js(5,".into());
         for expected in &expected {
             let found = mistakes.iter().any(|mistake| mistake.contains(expected));
             assert!(found, "{expected} {mistakes:?}");

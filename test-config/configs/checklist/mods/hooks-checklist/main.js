@@ -1,0 +1,782 @@
+// One step for every hook, and some for how things look, which have a `title` and are
+// ticked by hand: what to do, what should happen, and what did. `checklist-panel`
+// shows them. Each step has a Rust test with the same name as its `id`, in
+// src/connect_boxes/tests_of_test_config.rs.
+
+import { getAllItems, saveItem } from "core/data";
+import { getOpenTabs, openTab } from "core/tabs";
+import {
+  BACKGROUND_PAGE, CHOSEN_PAGE, CLOSING_PAGE, FILE_FOR_A_FOLDER, LINKS, REDIRECTED_PAGE, TEST_PAGE,
+} from "./test-pages.js";
+import { SHORTCUTS } from "./shortcuts.js";
+
+/** @typedef {{ worked: boolean, happened: string }} Result */
+/**
+ * @typedef {object} State
+ * @property {Record<string, Result>} results By the `id` of the step.
+ * @property {string} [testPageId]
+ * @property {string} [closingId] The tab that the last step closes.
+ * @property {string} [chosenId] The tab that should be next.
+ */
+
+const STEPS = [
+  {
+    id: "browser_start_is_heard",
+    hook: "browser.onStart",
+    todo: "Nothing. It happens when the browser opens.",
+    expected: "This is ticked from the beginning.",
+  },
+  {
+    id: "an_opened_tab_is_heard",
+    hook: "tab.onOpen",
+    todo: "Press “Open test page”, above.",
+    expected: "A page with five links opens in a new tab.",
+  },
+  {
+    id: "a_shown_tab_is_heard",
+    hook: "tab.onShow",
+    todo: "Click the first tab in the list on the left.",
+    expected: "That tab comes on screen.",
+  },
+  {
+    id: "a_closed_tab_is_heard",
+    hook: "tab.onClose",
+    todo: "Press “New tab”, above the tabs on the left. Then press Cmd+W.",
+    expected: "A new tab opens, and closes again.",
+  },
+  {
+    id: "a_pressed_link_is_heard",
+    hook: "link.onPress",
+    todo: "On the test page, click “Ordinary link”.",
+    expected: "example.com opens in the same tab.",
+  },
+  {
+    id: "a_new_address_is_heard",
+    hook: "page.onNavigate",
+    todo: "The same click.",
+    expected: "The address above the page is now example.com.",
+  },
+  {
+    id: "a_loaded_page_is_heard",
+    hook: "page.onLoad",
+    todo: "The same click.",
+    expected: "This is ticked when the page is complete.",
+  },
+  {
+    id: "a_page_that_fails_is_heard",
+    hook: "page.onLoadFail",
+    todo: "Open the test page again, and click “Broken link”.",
+    expected: "No page loads. The reason appears here.",
+  },
+  {
+    id: "a_mod_opens_a_link_in_the_background",
+    hook: "link.onPressDecision",
+    todo: "On the test page, click “Background link”.",
+    expected: "A tab is added on the left, and the test page stays on screen.",
+  },
+  {
+    id: "a_mod_blocks_a_link",
+    hook: "link.onPressDecision",
+    todo: "On the test page, click “Blocked link”.",
+    expected: "The page doesn't change, and no tab opens.",
+  },
+  {
+    id: "a_mod_sends_a_link_elsewhere",
+    hook: "link.onPressDecision",
+    todo: "On the test page, click “Redirected link”.",
+    expected: "“Sent here by a mod” opens in the same tab, not example.com.",
+  },
+  {
+    id: "a_mod_chooses_the_next_tab",
+    hook: "tab.onCloseDecision",
+    todo: "Press “Open two tabs”, above. Then press Cmd+W.",
+    expected: "“Chosen by a mod” comes on screen, not the tab you were on before.",
+  },
+  {
+    id: "switch_between_dark_and_light",
+    title: "Switch between dark and light",
+    todo: "Turn on “Dark”, at the top right. Then turn it off again.",
+    expected: "The whole window turns dark, and then light again. So do websites that have a dark look, such as github.com. The others stay as they are.",
+  },
+  {
+    id: "save_a_theme_of_your_own",
+    title: "Save a theme of your own",
+    todo: "Type something in the address bar. Copy themes/default-light.json to test-config/configs/checklist/themes/, and change a colour in it.",
+    expected: "The colour changes as soon as you save, and what you typed is still there. Delete the copy, and the old colour is back.",
+  },
+  {
+    id: "choose_themes_in_the_config",
+    title: "Choose themes in config.json",
+    todo: "Add \"theme\": { \"light\": \"default-dark\" } to test-config/configs/checklist/config.json.",
+    expected: "The window has the dark theme now. With a misspelled name, the window says so and stays as it was.",
+  },
+  {
+    id: "the_config_in_use_is_named",
+    title: "See which config is in use",
+    todo: "In a terminal, run target/debug/change-browse.app/Contents/MacOS/change-browse config-problems --config test-config.",
+    expected: "The answer begins with “Config in use: Checklist (configs/checklist)”.",
+  },
+  {
+    id: "a_config_uses_the_built_in_mods",
+    title: "Use a built-in mod",
+    todo: "Look in test-config/configs/checklist/mods/. Then look at the left of the window.",
+    expected: "There is no vertical-tabs in that folder, and still the list of tabs is on the left: the built-in one.",
+  },
+  {
+    id: "a_missing_config_is_explained",
+    title: "Name a config that isn't there",
+    todo: "Set \"config\" in test-config/settings.json to \"nowhere\". Press Cmd+Q, and run ./open-test-config.sh again. Set it back to \"checklist\" afterwards, and open it again.",
+    expected: "The browser opens with default-modern: tabs on the left, without these panels. The window says that there is no configs/nowhere, and names checklist.",
+  },
+  {
+    id: "tabs_show_the_icon_of_their_website",
+    title: "See the icon of a website",
+    todo: "Open github.com. Then press “Open test page”, above.",
+    expected: "github.com has a gray box in the list on the left, and then its icon. The test page has no icon, so it keeps a letter.",
+  },
+  {
+    id: "two_pages_of_one_website_keep_their_own_icons",
+    title: "See two icons of one website",
+    todo: "Open www.google.com and www.google.com/maps, each in a tab. If Google asks about cookies first, answer that.",
+    expected: "Each tab has its own icon: a G, and the pin of Maps.",
+  },
+  {
+    id: "an_icon_fits_the_light_or_dark_theme",
+    title: "See an icon that fits the theme",
+    todo: "Open github.com, and keep its tab selected. Turn on “Dark”, at the top right. Then turn it off again.",
+    expected: "The icon of GitHub is white in the dark window, and almost black in the light one. You can always see it, whether macOS is dark or light.",
+  },
+  {
+    id: "icons_are_still_there_after_a_restart",
+    title: "Keep icons after a restart",
+    todo: "Wait some seconds, press Cmd+Q, and run ./open-test-config.sh again.",
+    expected: "Every tab has its icon at once, also those that haven't loaded.",
+  },
+  {
+    id: "back_and_forward_fade_when_there_is_nowhere_to_go",
+    title: "See whether you can go back",
+    todo: "Press “Open test page”, above, and click “Ordinary link”. Then press Back, at the top left.",
+    expected: "Both arrows are faded on the new tab. Back lights up after the click on the link, and Forward after you went back. A faded one does nothing.",
+  },
+  {
+    id: "open_a_tab_from_the_list",
+    title: "Open a tab from the list",
+    todo: "Press “New tab”, above the tabs on the left.",
+    expected: "A new tab opens, at the end of the list.",
+  },
+  {
+    id: "close_a_tab_in_the_list",
+    title: "Close a tab in the list",
+    todo: "Put the mouse on a tab that isn't on screen, and press its ×.",
+    expected: "That tab closes, and the one on screen stays.",
+  },
+  {
+    id: "pin_tabs_as_tiles",
+    title: "Pin tabs",
+    todo: "Right-click a tab and choose “Pin”, twice. Then drag the first tile behind the second.",
+    expected: "Pinned tabs are tiles at the top. A line shows where the tile will go.",
+  },
+  {
+    id: "put_a_tab_in_a_folder",
+    title: "Put a tab in a folder",
+    todo: "Press the folder at the bottom left. Click its name, change it and press Enter. Drag a tab onto it, and click it.",
+    expected: "The tab moves in below the folder, and is hidden when you click it.",
+  },
+  {
+    id: "reopen_a_closed_tab",
+    title: "Reopen a closed tab",
+    todo: "Close a tab. Then press the arrow at the bottom of the list.",
+    expected: "The tab comes back.",
+  },
+  {
+    id: "a_site_mod_hides_and_shows_text",
+    title: "Hide something on a website",
+    todo: "On the test page, click “Ordinary link”. Press “Hide the text” at the bottom right of example.com, twice.",
+    expected: "The text of the page goes away, and comes back. Other websites don't have the button.",
+  },
+  {
+    id: "a_site_mod_blocks_an_ad",
+    title: "Block an ad",
+    todo: "Open the test page, and look at the frame below “Pretend ad”. Then move test-config/configs/checklist/mods/pretend-ad-blocker/ somewhere else, and open the test page again.",
+    expected: "The frame is empty at first. Without the mod, it shows the text of example.com. Move the folder back, and the next test page has an empty frame again.",
+  },
+  {
+    id: "the_browser_comes_with_an_ad_blocker",
+    title: "Block real ads",
+    todo: "Some seconds after the browser opened, go to https://adblock-tester.com and wait for its points.",
+    expected: "About 90 points of 100. That is uBlock Origin Lite, which comes with the browser.",
+  },
+  {
+    id: "site_mods_stay_away_from_a_site",
+    title: "Keep site mods away from a website",
+    todo: "Add \"siteMods\": { \"neverOn\": [\"example.com\"] } to test-config/settings.json. On the test page, click “Ordinary link”.",
+    expected: "example.com has no “Hide the text” button. Delete the file and load example.com again, and the button is back.",
+  },
+  {
+    id: "the_listed_shortcuts_work",
+    title: "Press the listed shortcuts",
+    todo: "Click in a page, and press each key in the list of shortcuts above.",
+    expected: "Each does what the list says.",
+  },
+  {
+    id: "go_back_with_the_side_of_the_mouse",
+    title: "Go back with the side of the mouse",
+    todo: "On the test page, click “Ordinary link”. Press the back button on the side of your mouse with the pointer over the page, then the forward button with the pointer over the list of tabs.",
+    expected: "The first goes back to the test page, and the second to example.com again. Each press moves one page.",
+  },
+  {
+    id: "add_a_shortcut_of_your_own",
+    title: "Add a shortcut of your own",
+    todo: "Add \"cmd-3\": \"tab-opener.openNewTab\" to test-config/configs/checklist/shortcuts.json. Click in a page, and press Cmd+3.",
+    expected: "A new tab opens, without starting the browser again.",
+  },
+  {
+    id: "turn_a_shortcut_off",
+    title: "Turn a shortcut off",
+    todo: "Add \"cmd-r\": null to test-config/configs/checklist/shortcuts.json, and press Cmd+R. Then take it out again.",
+    expected: "The page doesn't reload. Without that line, it does again.",
+  },
+  {
+    id: "a_wrong_shortcut_is_explained",
+    title: "Misspell a shortcut",
+    todo: "Add \"cmd-3\": \"tab-opener.openNewTap\" to test-config/configs/checklist/shortcuts.json. Then take it out again.",
+    expected: "The top of the window names the key and the actions there are, and Cmd+T still works.",
+  },
+  {
+    id: "switch_tabs_in_the_order_you_see",
+    title: "Switch tabs in the order you see",
+    todo: "Open a few tabs, and drag one to another place in the list. Press Ctrl+Tab a few times.",
+    expected: "Tabs come on screen in the order of the list, and after the last comes the first.",
+  },
+  {
+    id: "jump_to_the_address_bar",
+    title: "Jump to the address bar",
+    todo: "Click in a page, press Cmd+L and type an address.",
+    expected: "The whole address was selected, so what you type replaces it.",
+  },
+  {
+    id: "hide_and_show_the_list_of_tabs",
+    title: "Hide the list of tabs",
+    todo: "Scroll the list of tabs, or close a folder in it. Click in a page, and press Cmd+S a few times.",
+    expected: "The list goes away and comes back, as you left it. The page takes its space at once, and doesn't reload.",
+  },
+  {
+    id: "a_hidden_address_bar_comes_back_when_you_need_it",
+    title: "Use a hidden address bar",
+    todo: "Press Cmd+Shift+B, so that the address bar goes away. Press Cmd+L and type an address.",
+    expected: "The page grows to the top. Then the address bar is back, and you can type in it at once.",
+  },
+  {
+    id: "drag_the_window_by_its_blank_parts",
+    title: "Move the window",
+    todo: "Drag the blank part beside the red, yellow and green buttons, and double-click it. Select text in the address bar, and go on to the left over that blank part. Drag a tab up to it. Press Cmd+S, and drag the window between the buttons.",
+    expected: "Only the first and the last move the window. The double-click makes it larger. Nothing is ever under the buttons, and there is no bar above the tabs.",
+  },
+  {
+    id: "a_mod_runs_any_action",
+    title: "Let a mod run any action",
+    todo: "Press “All mods” at the right, and then Escape. Press “Zoom in”, and then Cmd+0. Press “Hide this”, and then choose “Show the Action Buttons” in the menu Mods, twice.",
+    expected: "The list of mods opens. The page grows. The buttons go away, come back, and stay.",
+  },
+  {
+    id: "a_mod_in_a_loop_is_stopped",
+    title: "Stop a mod in a loop",
+    todo: "Press “Loop” at the right. Then press “Zoom in”.",
+    expected: "The window says: loop detected: run-actions-panel is behaving badly and keeps repeating calls. Everything still works, also that panel.",
+  },
+  {
+    id: "the_address_bar_keeps_its_height",
+    title: "Try to resize the address bar",
+    todo: "Drag the line between the address bar and the page. Then drag the line between the list of tabs and the page.",
+    expected: "The pointer doesn't change at the first line, and the address bar keeps its height. The second line moves.",
+  },
+  {
+    id: "the_panes_follow_the_pointer",
+    title: "Resize the list of tabs",
+    todo: "Slowly drag the line between the list of tabs and the page far to the right, over the page, then back a little, and let go.",
+    expected: "The list of tabs and the page follow the pointer the whole time, and there is no blue line. A heavy page may lag a little, with the window's background colour beside it, never black. Both stay where you let go.",
+  },
+  {
+    id: "download_a_file",
+    title: "Download a file",
+    todo: "On the test page, click “Download a file” and press Save. Then open any project on github.com, press “Code” and then “Download ZIP”, and choose another folder for it.",
+    expected: "Each time, a dialog asks where to save the file, and starts in your Downloads folder. Both files are where you put them, and each page stays as it was.",
+  },
+  {
+    id: "replace_a_file",
+    title: "Replace a file",
+    todo: "Click “Download a file” again, choose the same folder and name as before, and press Replace.",
+    expected: "There is still one file with that name, and it is new.",
+  },
+  {
+    id: "cancel_the_save_dialog",
+    title: "Cancel the save dialog",
+    todo: "Click “Download a file”, and press Cancel.",
+    expected: "No file is saved, and the list of downloads doesn't open.",
+  },
+  {
+    id: "the_list_opens_when_a_download_starts",
+    title: "See a download start",
+    todo: "Close the list of downloads. Download the ZIP of a large project, such as github.com/torvalds/linux, and look at the top right of the page after you press Save.",
+    expected: "The list opens, and says how much has arrived. In Finder, the file ends in “.download”. Close the list, and it stays closed.",
+  },
+  {
+    id: "the_list_opens_without_the_address_bar",
+    title: "See a download start without the address bar",
+    todo: "Press Cmd+Shift+B to hide the address bar. Click “Download a file” on the test page, and press Save. Then press Cmd+Shift+B again.",
+    expected: "The list of downloads opens, although its button isn't there.",
+  },
+  {
+    id: "the_reload_button_turns_while_a_page_loads",
+    title: "See the reload button turn",
+    todo: "Open a large website, such as theguardian.com, and press the reload button in the address bar. Press it again while it turns.",
+    expected: "The arrow speeds up gently and turns until the page has loaded. Then it slows down and stops upright, without a jump.",
+  },
+  {
+    id: "buttons_work_in_another_mod",
+    title: "Use the buttons of the address bar somewhere else",
+    todo: "Press Cmd+Shift+B to hide the address bar. Try the small buttons in the panel on the right, and then “Reload” beside them.",
+    expected: "Back, forward, reload, new tab and downloads work as in the address bar. “Reload” is a changed copy: it has words, and is grey while the page loads.",
+  },
+  {
+    id: "cancel_a_running_download",
+    title: "Cancel a download",
+    todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",
+    expected: "It leaves the list, and no part of the file is where you wanted it.",
+  },
+  {
+    id: "open_the_list_with_its_button",
+    title: "Open the list of downloads",
+    todo: "Close the list, and press the button at the right end of the address bar. Press “Show in Finder” beside a file, and then “Remove from list”.",
+    expected: "The list opens. Finder selects the file. Then it leaves the list, but the file stays.",
+  },
+  {
+    id: "find_a_download_after_a_restart",
+    title: "Find a download after a restart",
+    todo: "Download a file, press Cmd+Q, and run ./open-test-config.sh again. Press Cmd+Shift+J.",
+    expected: "The file is still in the list.",
+  },
+  {
+    id: "a_mod_chooses_the_folder_of_a_file",
+    hook: "download.onStartDecision",
+    todo: "On the test page, click “Download into a folder”, twice.",
+    expected: "Nothing asks you. The folder “change-browse test” in your Downloads folder has the file, and a second one with the number 2.",
+  },
+  {
+    id: "a_started_download_is_heard",
+    hook: "download.onStart",
+    todo: "The same click.",
+    expected: "This is ticked as soon as the file has a place.",
+  },
+  {
+    id: "a_finished_download_is_heard",
+    hook: "download.onFinish",
+    todo: "The same click.",
+    expected: "This is ticked when the file is in its place.",
+  },
+  {
+    id: "a_failed_download_is_heard",
+    hook: "download.onFail",
+    todo: "Download the ZIP of a large project, and turn Wi-Fi off before it is done. It can take a minute.",
+    expected: "The list of downloads says that it failed, and why. No part of the file is left.",
+  },
+  {
+    id: "choose_files_for_a_website",
+    title: "Choose files for a website",
+    todo: "On the test page, press the button beside “Files” and choose two files. Press it again, and cancel.",
+    expected: "The dialog of macOS opens, and the page says that it has two files.",
+  },
+  {
+    id: "a_website_shows_a_message",
+    title: "See a message of a website",
+    todo: "On the test page, press “Show a message”.",
+    expected: "A dialog has the message, and says which page it is from. The page goes on after OK.",
+  },
+  {
+    id: "a_website_asks_you_to_agree",
+    title: "Answer a website",
+    todo: "On the test page, press “Ask me” and then OK. Press the button again, and then Cancel.",
+    expected: "The button says “You agreed”, and then “You canceled”.",
+  },
+  {
+    id: "a_website_asks_for_camera_and_microphone",
+    title: "Let a website use your camera",
+    todo: "Open webcamtests.com and press “Test my cam”. Choose “Don't Allow”. Load the page again, and choose “Allow”.",
+    expected: "First the website says that it may not. Then macOS may ask too, and you see yourself.",
+  },
+  {
+    id: "a_page_fills_the_screen",
+    title: "Fill the screen",
+    todo: "On the test page, press “Fill the screen”. Press Escape. Do the same with a video on youtube.com.",
+    expected: "The page fills the screen, and comes back in the same place. You can click and type in it afterwards.",
+  },
+  {
+    id: "zoom_only_the_page",
+    title: "Make a page larger",
+    todo: "Click in a page. Press Cmd and + twice, Cmd and - once, and then Cmd+0. Do it in another tab too.",
+    expected: "Only the page on screen changes its size, not the tabs around it. Cmd+0 brings back the first size.",
+  },
+  {
+    id: "add_a_menu_item_of_your_own",
+    title: "Add a menu item of your own",
+    todo: "Add { \"title\": \"Bring It Back\", \"action\": \"history.reopenLastClosedTab\" } to \"tabs\" in test-config/configs/checklist/layout.json. Close a tab, and choose “Bring It Back” in the menu Tabs.",
+    expected: "The item is there as soon as you save, and the tab comes back.",
+  },
+  {
+    id: "a_wrong_menu_item_is_explained",
+    title: "Misspell a menu item",
+    todo: "Change an action in \"menu\" in test-config/configs/checklist/layout.json to \"history.reopenLastTab\", and look in the menu. Then change it back.",
+    expected: "That item is grey, and the top of the window names it and says why. “Restart Without Your Mods” is still in the menu Mods.",
+  },
+  {
+    id: "open_a_box_over_the_page",
+    title: "Open a box over the page",
+    todo: "Choose “Show the Theme Switch…” in the menu Mods, three times. Close it with Escape, with × and with a click on a link in the page.",
+    expected: "The switch is in a box over the page, and still at the top right too. Each way closes it, and the page doesn't follow the link.",
+  },
+  {
+    id: "type_in_a_floating_panel",
+    title: "Type in a box over the page",
+    todo: "Click in a page, choose “Show the Search Box…” in the menu Mods, type example.com and press Enter. Then choose it again.",
+    expected: "You can type at once. The page opens in a new tab and the box is gone. The next time, the box is empty.",
+  },
+  {
+    id: "search_or_open_an_address_in_a_new_tab",
+    title: "Search from a new tab",
+    todo: "Click in a page, press Cmd+T, type example.com and press Enter. Then do it again with two words.",
+    expected: "Each time, a box opens over the page and you can type at once. example.com opens in a new tab, and the words are searched for in another.",
+  },
+  {
+    id: "open_a_mod_in_a_tab",
+    title: "Open a mod in a tab",
+    todo: "Choose “Open the Counter in a Tab” in the menu Mods. Press “Open a website” in it. Then choose the menu item again.",
+    expected: "A tab called Counter opens, with the letter C as its icon. The website opens in a tab of its own. The second time, the same tab is shown.",
+  },
+  {
+    id: "a_mod_in_a_tab_keeps_its_state",
+    title: "Come back to a mod in a tab",
+    todo: "In the tab Counter, press “Count” three times. Show another tab, and come back. Then add a space at the end of test-config/configs/checklist/layout.json, and save it.",
+    expected: "It still says 3, both times.",
+  },
+  {
+    id: "type_in_a_mod_in_a_tab",
+    title: "Type in a mod in a tab",
+    todo: "Click in a page, and show the tab Counter. Click its text field, type something, and press “Count”. Then press Cmd+W.",
+    expected: "What you type is in the field, and not in the page. Cmd+W closes the tab.",
+  },
+  {
+    id: "a_mod_in_a_tab_comes_back",
+    title: "Bring back a mod in a tab",
+    todo: "Open the tab Counter, press Cmd+W and then Cmd+Shift+T. Press Cmd+Q, and run ./open-test-config.sh again.",
+    expected: "The tab comes back both times, and counts from 0.",
+  },
+  {
+    id: "a_broken_mod_in_a_tab_says_why",
+    title: "Break a mod in a tab",
+    todo: "Write “oops(” at the top of test-config/configs/checklist/mods/counter-page/main.js. Close the tab Counter, and open it again. Then take it out again.",
+    expected: "The tab says what is wrong. As soon as the file is right, the counter is there.",
+  },
+  {
+    id: "websites_can_not_open_a_mod",
+    title: "Link to a mod from a website",
+    todo: "On the test page, click “Link to a mod”, and then “and one in a new tab”.",
+    expected: "Nothing happens, and no tab opens.",
+  },
+  {
+    id: "find_words_on_a_page",
+    title: "Find words on a page",
+    todo: "Press “Open test page”, above. Press Cmd+F and type needle.",
+    expected: "A box opens at the top right of the page and says 1/4. All four light up, also the one in two parts and the one in a frame. The first has a stronger colour.",
+  },
+  {
+    id: "go_from_match_to_match",
+    title: "Go from match to match",
+    todo: "Do the same, and press Enter three times. Click in the page and press Cmd+G, and then Cmd+Shift+G.",
+    expected: "The page scrolls down to the last needle, then the first one is next, and then the last one again. The box counts along.",
+  },
+  {
+    id: "the_find_box_follows_the_page",
+    title: "Find on another page",
+    todo: "While the box still has needle in it, show another tab, and come back. Then press × in the box.",
+    expected: "The box stays, and counts again for each page. After ×, nothing is coloured.",
+  },
+  {
+    id: "use_the_page_beside_the_find_box",
+    title: "Use the page beside the find box",
+    todo: "Open the test page and press Cmd+F. Scroll, select some text, and click “Ordinary link”.",
+    expected: "All of it works, and the box stays where it is.",
+  },
+  {
+    id: "the_next_match_needs_the_find_box",
+    title: "Press Cmd+G without the find box",
+    todo: "Close the find box, and press Cmd+G.",
+    expected: "Nothing happens, and the window shows no error. The terminal says why.",
+  },
+  {
+    id: "color_a_part_of_the_text",
+    title: "Let a mod colour a word",
+    todo: "Open the test page and scroll to the bottom. Press “Colour a word”, above this list, and then “Remove colour”.",
+    expected: "Only “vegetable” in the last line gets a colour, not the one after “Carrots”. Then it is gone again.",
+  },
+  {
+    id: "scroll_to_a_part_of_the_text",
+    title: "Let a mod scroll to a word",
+    todo: "Open the test page, and press “Scroll to it”, above this list.",
+    expected: "The last line of the page comes into view, and nothing gets a colour.",
+  },
+  {
+    id: "a_frameless_box_grows_with_the_font",
+    title: "Make the font larger",
+    todo: "Copy themes/default-light.json to test-config/configs/checklist/themes/, and add \"font\": { \"size\": 18 } to it. Press Cmd+F, and then Cmd+T. Then delete the copy.",
+    expected: "Both boxes are larger, and no text is cut off.",
+  },
+  {
+    id: "the_floating_header_fits_the_theme",
+    title: "Switch to dark in a box over the page",
+    todo: "Choose “Show the Theme Switch…” in the menu Mods, and turn on “Dark” in the box. Then turn it off again.",
+    expected: "The top of the box has its title and ×, and turns dark and light with everything else.",
+  },
+  {
+    id: "a_broken_floating_panel_can_be_closed",
+    title: "Break a box over the page",
+    todo: "Write “oops(” at the top of test-config/configs/checklist/mods/pretend-search-box/main.js. Choose “Show the Search Box…” in the menu Mods, and press ×. Then take it out again.",
+    expected: "The box has a frame now and says what is wrong, and × closes it. Afterwards the search box works again, without a frame.",
+  },
+  {
+    id: "the_list_of_mods_follows_your_files",
+    title: "See the list of your mods",
+    todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/configs/checklist/mods/hide-text/mod.json. Then move that folder somewhere else, and back.",
+    expected: "The open list has every mod, in groups by type, and changes within a second each time.",
+  },
+  {
+    id: "an_agent_finds_the_guide",
+    title: "Ask an agent to change the browser",
+    todo: "Open a terminal in the folder test-config and start claude. Ask it how to add a keyboard shortcut.",
+    expected: "It reads SKILL.md first, without being told to, and answers with shortcuts.json.",
+  },
+  {
+    id: "choosing_another_config_offers_a_restart",
+    title: "Choose another config",
+    todo: "Set \"config\" in test-config/settings.json to \"checklist-other\". Then set it back to \"checklist\".",
+    expected: "At once, the window says “You chose Checklist Other”, and the menu Mods has “Restart to Use Checklist Other”. When you set it back, both go.",
+  },
+  {
+    id: "a_restart_asks_about_downloads",
+    title: "Restart while a file downloads",
+    todo: "Set \"config\" in test-config/settings.json to \"checklist-other\". Download the ZIP of a large project, such as github.com/torvalds/linux, and while it runs, choose Mods → Restart to Use Checklist Other. Press Cancel.",
+    expected: "A dialog says that 1 download will stop. After Cancel, the download goes on and nothing restarts.",
+  },
+  {
+    id: "restart_into_another_config",
+    title: "Restart into another config",
+    todo: "With \"config\" set to \"checklist-other\", choose Mods → Restart to Use Checklist Other. Then set \"config\" back to \"checklist\", and choose Mods → Restart to Use Checklist.",
+    expected: "The browser opens again with the tabs on the right and without these panels, and with the same tabs. Then it opens with the checklist again.",
+  },
+  {
+    id: "a_missing_config_is_not_offered",
+    title: "Choose a config that isn't there",
+    todo: "Set \"config\" in test-config/settings.json to \"nowhere\". Then set it back to \"checklist\".",
+    expected: "The window says that there is no configs/nowhere, and the menu Mods has no “Restart to Use”.",
+  },
+  {
+    id: "files_at_the_top_are_explained",
+    title: "Put a mod where it isn't read",
+    todo: "Make the folder test-config/mods/x/, and run target/debug/change-browse.app/Contents/MacOS/change-browse check --config test-config. Delete the folder afterwards.",
+    expected: "It warns that mods/ at the top of the setup folder isn't read, and says to move it into configs/checklist/mods.",
+  },
+  {
+    id: "edits_to_a_default_config_are_explained",
+    title: "Edit a copy of a default",
+    todo: "Add a space to test-config/reference/configs/default-modern/layout.json, and run the same check.",
+    expected: "It warns at once that an edit in reference/ never runs, and says how to copy default-modern into configs/. The next start of the browser writes the file again.",
+  },
+  {
+    id: "a_new_setup_folder_runs_default_modern",
+    title: "Start with default-modern",
+    todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Look in that folder.",
+    expected: "The tabs are on the left, with the address above them. The folder has reference/configs/default-modern/, and no configs/, layout.json or settings.json.",
+  },
+  {
+    id: "an_editor_explains_the_files",
+    title: "See what a setting does",
+    todo: "Open the folder test-config in VS Code, and configs/checklist/layout.json in it. Rest the mouse on “floating”. Then change “position” to “middle”, without saving.",
+    expected: "It says what “floating” is for, and underlines “middle” because only five positions exist.",
+  },
+  {
+    id: "your_own_instructions_for_agents_are_kept",
+    title: "Give agents your own instructions",
+    todo: "Write “Always answer in French.” in test-config/AGENTS.user.md. Quit the browser and open it again. Then start claude in test-config and ask it something. Delete the file afterwards.",
+    expected: "The file still says what you wrote, and the answer is in French.",
+  },
+];
+
+/** What should happen to each link: the step, where it opens, and which address. */
+const LINK_STEPS = [
+  { id: "a_pressed_link_is_heard", link: LINKS.ordinary, where: "here", url: LINKS.ordinary },
+  { id: "a_mod_opens_a_link_in_the_background", link: LINKS.background, where: "backgroundTab", url: BACKGROUND_PAGE },
+  { id: "a_mod_blocks_a_link", link: LINKS.blocked, where: "nowhere", url: LINKS.blocked },
+  { id: "a_mod_sends_a_link_elsewhere", link: LINKS.redirected, where: "here", url: REDIRECTED_PAGE },
+];
+
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  queries: {
+    /** Which keys come from which file, and what each should do. */
+    shortcuts: () => SHORTCUTS,
+
+    /** A step without a `result` hasn't been tried. */
+    async steps() {
+      const { results } = await readState();
+      return STEPS.map((step) => ({ ...step, result: results[step.id] ?? null }));
+    },
+  },
+
+  actions: {
+    openTestPage: () => changeState((state) => { state.testPageId = openTab(TEST_PAGE); }),
+
+    openTwoTabs: () => changeState((state) => {
+      // Never shown, so the browser by itself would not choose it.
+      state.chosenId = openTab(CHOSEN_PAGE, { show: false });
+      state.closingId = openTab(CLOSING_PAGE);
+    }),
+
+    tickStep: ({ id }) => changeState(({ results }) => {
+      results[id] = { worked: true, happened: "You said that it works." };
+    }),
+
+    startAgain: () => changeState(({ results }) => {
+      for (const { id, hook } of STEPS) if (hook !== "browser.onStart") delete results[id];
+    }),
+  },
+
+  events: {
+    "browser.onStart": () => changeState((state) => {
+      // Not what was ticked the last time.
+      state.results = { browser_start_is_heard: { worked: true, happened: "The browser started." } };
+    }),
+
+    "tab.onOpen": ({ tab, openedBy }) => changeState(({ results, testPageId }) => {
+      if (tab.id !== testPageId) return;
+      results.an_opened_tab_is_heard = {
+        worked: openedBy === "hooks-checklist",
+        happened: `A tab was opened by ${openedBy}.`,
+      };
+    }),
+
+    "tab.onShow": ({ tabId, previousTabId }) => changeState(({ results, closingId, chosenId }) => {
+      const tabs = getOpenTabs();
+      if (previousTabId !== null && previousTabId === closingId) {
+        const worked = tabId === chosenId;
+        results.a_mod_chooses_the_next_tab = {
+          worked,
+          happened: worked ? "The tab that the mod chose came next." : "Another tab came next.",
+        };
+      }
+      // A new tab is shown too, and so is the next one after closing. Those don't count.
+      // Either may have closed again by now.
+      const shown = tabs.find(({ id }) => id === tabId);
+      const previousIsOpen = tabs.some(({ id }) => id === previousTabId);
+      if (!shown || !previousIsOpen || tabs.at(-1) === shown) return;
+      results.a_shown_tab_is_heard = {
+        worked: true,
+        happened: `“${shown.title || "A tab without a title"}” came on screen.`,
+      };
+    }),
+
+    "tab.onClose": ({ tab, closedBy, wasShown }) => changeState(({ results, closingId }) => {
+      if (tab.id === closingId) return;
+      results.a_closed_tab_is_heard = {
+        worked: true,
+        happened: `A tab ${wasShown ? "on screen" : "in the background"} was closed by ${closedBy}.`,
+      };
+    }),
+
+    "link.onPress": ({ url, where, modifiers, mouseButton }) => changeState(({ results }) => {
+      // Cmd+click and middle click do something else on purpose.
+      if (modifiers.length > 0 || mouseButton !== "left") return;
+      const step = LINK_STEPS.find((step) => url === step.link || url === step.url);
+      if (!step) return;
+      results[step.id] = {
+        worked: where === step.where && url === step.url,
+        happened: describeWhere(where),
+      };
+    }),
+
+    "page.onNavigate": ({ url }) => changeState(({ results }) => {
+      if (url !== LINKS.ordinary) return;
+      results.a_new_address_is_heard = { worked: true, happened: `The address is now ${url}` };
+    }),
+
+    "page.onLoad": ({ url, milliseconds }) => changeState(({ results }) => {
+      if (url !== LINKS.ordinary) return;
+      results.a_loaded_page_is_heard = {
+        worked: true,
+        happened: `It loaded in ${Math.round(milliseconds)} milliseconds.`,
+      };
+    }),
+
+    "page.onLoadFail": ({ url, problem }) => changeState(({ results }) => {
+      if (url !== LINKS.broken) return;
+      results.a_page_that_fails_is_heard = { worked: true, happened: problem };
+    }),
+
+    "download.onStart": ({ download: { fileName } }) => changeState(({ results }) => {
+      results.a_started_download_is_heard = { worked: true, happened: `“${fileName}” is on its way.` };
+    }),
+
+    "download.onFinish": ({ download: { fileName, file } }) => changeState(({ results }) => {
+      results.a_finished_download_is_heard = { worked: true, happened: `“${fileName}” is complete.` };
+      // It has a number if you did this before.
+      if (!fileName.startsWith(FILE_FOR_A_FOLDER.replace(".txt", ""))) return;
+      const worked = file.endsWith(`/Downloads/change-browse test/${fileName}`);
+      results.a_mod_chooses_the_folder_of_a_file = { worked, happened: `It is ${file}` };
+    }),
+
+    "download.onFail": ({ problem }) => changeState(({ results }) => {
+      results.a_failed_download_is_heard = { worked: true, happened: problem };
+    }),
+  },
+
+  // Only about the links, the file and the tab of the checklist, so that everything else still
+  // works as usual.
+  decisions: {
+    "link.onPressDecision"({ url }) {
+      if (url === LINKS.background) return { where: "backgroundTab", url: BACKGROUND_PAGE };
+      if (url === LINKS.blocked) return { where: "nowhere" };
+      if (url === LINKS.redirected) return { where: "here", url: REDIRECTED_PAGE };
+    },
+
+    async "tab.onCloseDecision"({ closingTab }) {
+      const { closingId, chosenId } = await readState();
+      const isOpen = getOpenTabs().some(({ id }) => id === chosenId);
+      if (closingTab.id === closingId && isOpen) return chosenId;
+    },
+
+    "download.onStartDecision"({ fileName }) {
+      if (fileName === FILE_FOR_A_FOLDER) return { where: "folder", folder: "~/Downloads/change-browse test" };
+    },
+  },
+};
+
+export default dataMod;
+
+/** @returns {Promise<State>} */
+async function readState() {
+  const [state] = await getAllItems();
+  return state ?? { results: {} };
+}
+
+/** @param {(state: State) => void} change */
+async function changeState(change) {
+  const state = await readState();
+  change(state);
+  await saveItem(state);
+}
+
+/** @param {string} where */
+function describeWhere(where) {
+  if (where === "here") return "It opened in the same tab.";
+  if (where === "newTab") return "It opened in a new tab.";
+  if (where === "backgroundTab") return "It opened in the background.";
+  return "It opened nowhere.";
+}
