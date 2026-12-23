@@ -38,6 +38,22 @@ pub trait WebPage {
     fn back(&self);
     fn forward(&self);
     fn reload(&self);
+    /// How large the page is drawn. 1 is the size that the website chose.
+    fn zoom(&self) -> f64;
+    fn set_zoom(&self, zoom: f64);
+}
+
+/// The sizes that a page can have, in steps that are easy to see.
+const ZOOM_STEPS: [f64; 13] = [
+    0.5, 0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5, 3.,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoomChange {
+    In,
+    Out,
+    /// Back to the size that the website chose.
+    Reset,
 }
 
 pub struct PageState {
@@ -533,6 +549,24 @@ impl Browser {
         }
         live.page.reload();
         Ok(())
+    }
+
+    /// Makes only the page larger or smaller, and nothing around it. Lasts until the tab
+    /// closes or the browser quits.
+    pub fn zoom(&self, tab: TabId, change: ZoomChange) {
+        let Some(live) = self.pages.get(&tab) else {
+            return;
+        };
+        let now = live.page.zoom();
+        // What comes back may differ a little from what was set.
+        let next = match change {
+            ZoomChange::In => ZOOM_STEPS.into_iter().find(|step| *step > now + 0.01),
+            ZoomChange::Out => ZOOM_STEPS.into_iter().rfind(|step| *step < now - 0.01),
+            ZoomChange::Reset => Some(1.),
+        };
+        if let Some(next) = next {
+            live.page.set_zoom(next);
+        }
     }
 
     fn add_page(

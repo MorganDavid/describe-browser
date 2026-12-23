@@ -12,7 +12,8 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - The browser loads every mod named in `layout.json`. The shipped layout has two: `vertical-tabs`, the list of tabs on the left, and `address-bar`, above the page. Keep `address-bar` in a layout of your own, or there is nowhere to type an address.
 - The shipped data mod `tab-organizer` remembers the order, folders and pins of tabs. Views read its `items` query and run its actions, such as `move`. To change how tabs look, change the view. To change where they belong, copy and change `tab-organizer`.
 - The shipped data mod `history` remembers the pages you visited and the tabs you closed. Its query `visits({ search, limit })` finds pages, and its actions are `reopenLastClosedTab()` and `forget({ url })`.
-- The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. Cmd+T uses it too.
+- The shipped data mod `tab-opener` decides what opens in a new tab, and what typed text means. Its actions are `openNewTab` and `openTypedText({ text, tabId })`. To change the start page or the search engine, copy it and edit the addresses at the top of `main.js`. `openNewTab` opens the start page, such as from **Tabs → New Tab**.
+- The shipped view `search-box` is the box that Cmd+T opens over the page. An address or words to search for open in a new tab, through `tab-opener`. For a Cmd+T that opens the start page at once, add `"cmd-t": "tab-opener.openNewTab"` to `shortcuts.json`.
 - The shipped view `installed-mods-list` lists every mod, from **Mods → Show All Mods…**. It only shows them: turning one on or off isn't built yet.
 - [Menu items](#menu-items) and [floating panels](#floating-panels), boxes over the page, are lines in `layout.json`.
 - Every keyboard shortcut is a line in [`shortcuts.json`](#shortcuts), and can run any action of a mod.
@@ -127,7 +128,7 @@ A mod can't choose its own panel. Never set a panel's position or width in its c
 - To use one mod twice, give one of them an `id`.
 - The browser draws the line between panels, so don't add a border for that.
 - It is plain JSON: no comments, and no comma after the last entry.
-- **Your file replaces all of the shipped one**, also its `floating` and `menu`. Keep those lines when you copy it, or the menu Tabs and **Show All Mods…** are gone.
+- **Your file replaces all of the shipped one**, also its `floating` and `menu`. Keep those lines when you copy it, or the menu Tabs, **Show All Mods…** and the search box of Cmd+T are gone.
 
 ### Floating panels
 
@@ -175,7 +176,7 @@ Each item in `menu` has a `title` and an `action`, written [as in `shortcuts.jso
 - **Only write what should change.** The shipped lines stay, so never copy them. They are in `shortcuts.json` in this repository, or in the app's `Contents/Resources/`. Look there first, because the key may do this already.
 - An action is the name of a mod's folder, a dot, and one of its `actions`. [Data mods](#data-mods) and [view mods](#actions-of-a-view-mod) can have them, yours and the shipped ones.
 - Every mod in [`floating`](#floating-panels) also has `openFloatingPanel`.
-- The browser itself has only `browser.closeShownTab`, `browser.goBack`, `browser.goForward` and `browser.reloadPage`.
+- The browser itself has only `browser.closeShownTab`, `browser.goBack`, `browser.goForward`, `browser.reloadPage`, `browser.zoomIn`, `browser.zoomOut` and `browser.resetZoom`.
 - Use the longer form if an action must be told something. `check` says when it must.
 - `null` turns a key off, and then the page gets it.
 - A key needs `cmd` or `ctrl`, or is `f1` or higher. Hold down more with `alt` and `shift`: `cmd-alt-left`. Other keys are a character, or `tab`, `enter`, `space`, `escape`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup` or `pagedown`.
@@ -472,7 +473,7 @@ const dataMod = {
 | `page.onLoad` | A page has finished loading | `{ tabId, url, title, milliseconds }` |
 | `page.onLoadFail` | A page couldn't load | `{ tabId, url, problem }` |
 
-- `openedBy` and `closedBy` are the name of a mod, `"page"` or `"browser"`. A new tab from Cmd+T was opened by `tab-opener`.
+- `openedBy` and `closedBy` are the name of a mod, `"page"` or `"browser"`. A tab from the search box of Cmd+T was opened by `tab-opener`.
 - `tab` is a copy from that moment, so it still has the title of a tab that has closed.
 - An event may save, and change tabs, like an action. They take turns. What it returns is ignored.
 - `await` everything. Once the event has finished, nothing can be saved or changed.

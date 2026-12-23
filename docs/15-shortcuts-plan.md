@@ -35,11 +35,12 @@ The example needs no new code in a mod: `history` already remembers the last 100
 
 | Key | Action | Who does it |
 |---|---|---|
-| Cmd+T | `tab-opener.openNewTab` | Mod. Your own start page then also works for Cmd+T |
+| Cmd+T | `search-box.openFloatingPanel` | Mod. It asks what to open. At first this was `tab-opener.openNewTab`, which opens your start page |
 | Ctrl+Tab, Ctrl+Shift+Tab | `tab-organizer.showNextTab`, `showPreviousTab` | Mod, **new**. In the order you see, not the order of opening |
 | Cmd+W | `browser.closeShownTab` | Browser |
 | Cmd+[, Cmd+] | `browser.goBack`, `browser.goForward` | Browser |
 | Cmd+R | `browser.reloadPage` | Browser |
+| Cmd+=, Cmd++, Cmd+-, Cmd+0 | `browser.zoomIn`, `browser.zoomOut`, `browser.resetZoom` | Browser. They change only the page, and only in that tab |
 | Cmd+Shift+T | `history.reopenLastClosedTab` | Mod. [To decide](#decisions): ship it, or leave it out |
 
 Ctrl+Tab also visits tabs in a closed folder, because `tab-organizer` doesn't know which folders a view shows as closed.
@@ -48,7 +49,7 @@ Ctrl+Tab also visits tabs in a closed folder, because `tab-organizer` doesn't kn
 
 | Kind | Example | Today |
 |---|---|---|
-| Of the browser | `browser.closeShownTab` | **New**, but only these four. They need no mod, so you can always close a tab and go back |
+| Of the browser | `browser.closeShownTab` | **New**, but only a few: for tabs, going back and forward, reloading, and zoom. They need no mod, so you can always close a tab and go back |
 | Of a data mod, shipped or yours | `history.reopenLastClosedTab` | Exists: everything under `actions` |
 | Of a view mod, shipped or yours | `address-bar.focusAddressField` | Doesn't exist. [Step 2](#step-2-actions-of-view-mods-and-cmdl-m) |
 
@@ -182,7 +183,7 @@ In a copy of the code, with the fake web engine:
 |---|---|
 | gpui-shell can't call a view from Rust, and runs only files in the mod's own folder | View mods now run from a copy too, like data mods, with a small file beside it that waits for requests. Errors still name your files |
 | macOS reports Cmd+Shift+[ as `cmd-{`, without Shift | `cmd-shift-[` would never work, so it is refused, and the error says what to write |
-| Cmd+T belongs to `tab-opener` now | If your own copy of that mod has no `openNewTab`, Cmd+T does nothing, and the window says why |
+| Cmd+T belonged to `tab-opener` at first. Since then, it opens `search-box` | If your own copy of `tab-opener` has no `openTypedText`, the box stays open and says why |
 | Keys don't wait for each other | An action that never ends doesn't hold up Cmd+W |
 | An action is the first step when mods set each other off | The limit of 16 counts it |
 

@@ -2,6 +2,7 @@
 
 use crate::{
     browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    page_questions::PageQuestion,
     site_icons::{IconDownloader, IconLink, PageIconEvent},
     site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
     tabs::{Live, TabId},
@@ -38,6 +39,7 @@ pub struct FakeWeb {
     pub pages_keep_loading: Rc<Cell<bool>>,
     pub site_mods: Rc<FakeSiteMods>,
     pub icons: Rc<FakeIcons>,
+    questions: Rc<RefCell<Option<UnboundedSender<PageQuestion>>>>,
 }
 
 type FileOrProblem = Result<Vec<u8>, String>;
@@ -73,6 +75,7 @@ struct FakeState {
     url: String,
     title: String,
     is_loading: bool,
+    zoom: f64,
     calls: Vec<String>,
 }
 
@@ -90,6 +93,7 @@ impl FakeWeb {
             pages_keep_loading: Rc::default(),
             site_mods: Rc::default(),
             icons: Rc::default(),
+            questions: Rc::default(),
         };
         (web, receiver)
     }
@@ -98,6 +102,19 @@ impl FakeWeb {
         let (events, receiver) = unbounded();
         self.site_mods.events.replace(Some(events));
         (self.site_mods.clone(), receiver)
+    }
+
+    pub fn listen_to_questions(&self) -> UnboundedReceiver<PageQuestion> {
+        let (questions, receiver) = unbounded();
+        self.questions.replace(Some(questions));
+        receiver
+    }
+
+    /// A page asks you something.
+    pub fn ask(&self, question: PageQuestion, cx: &mut VisualTestContext) {
+        let questions = self.questions.borrow();
+        questions.as_ref().unwrap().unbounded_send(question).ok();
+        cx.run_until_parked();
     }
 
     pub fn is_open(&self, tab: TabId) -> bool {
@@ -115,6 +132,7 @@ impl FakeWeb {
             url: "https://example.com/".into(),
             title: String::new(),
             is_loading: self.pages_keep_loading.get(),
+            zoom: 1.,
             calls: Vec::new(),
         });
         Box::new(FakePage {
@@ -307,6 +325,13 @@ impl WebPage for FakePage {
     }
     fn reload(&self) {
         self.call("reload".into());
+    }
+    fn zoom(&self) -> f64 {
+        self.web.with_page(self.tab, |page| page.zoom)
+    }
+    fn set_zoom(&self, zoom: f64) {
+        self.web.with_page(self.tab, |page| page.zoom = zoom);
+        self.call(format!("zoom {zoom}"));
     }
 }
 

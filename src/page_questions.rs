@@ -1,0 +1,197 @@
+//! What a website asks of you: to read a message, to agree, to choose files, or to let it use
+//! your camera and microphone. It shows the dialogs of the system, one at a time. GPUI has
+//! those for every system, so nothing here knows which one this is.
+
+use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
+use std::path::PathBuf;
+
+/// A website chooses how long its messages are, and a dialog has to fit on the screen.
+const MOST_CHARACTERS: usize = 1_000;
+const MOST_LINES: usize = 20;
+
+/// One question, from a page that waits for the answer.
+pub struct PageQuestion {
+    /// Who asks, such as `example.com`. Empty if it has no address, like a page that was
+    /// written by a mod.
+    pub site: String,
+    pub asks: Asks,
+}
+
+pub enum Asks {
+    /// `alert()` of a website.
+    ReadMessage {
+        message: String,
+        answer: WaitingAnswer<()>,
+    },
+    /// `confirm()` of a website.
+    Agree {
+        message: String,
+        answer: WaitingAnswer<bool>,
+    },
+    ChooseFiles {
+        can_be_several: bool,
+        can_be_folders: bool,
+        /// None means that you chose nothing.
+        answer: WaitingAnswer<Vec<PathBuf>>,
+    },
+    /// This is only about the website. The system asks by itself whether the browser may use
+    /// them at all.
+    UseDevices {
+        devices: Devices,
+        answer: WaitingAnswer<bool>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Devices {
+    Camera,
+    Microphone,
+    CameraAndMicrophone,
+}
+
+type Reply<Answer> = Box<dyn FnOnce(Answer)>;
+
+/// Answers a page exactly once. If this is dropped, the answer is the one that gives the
+/// website nothing: no, or no files.
+pub struct WaitingAnswer<Answer: Default> {
+    reply: Option<Reply<Answer>>,
+}
+
+impl<Answer: Default> WaitingAnswer<Answer> {
+    pub fn new(reply: impl FnOnce(Answer) + 'static) -> Self {
+        Self {
+            reply: Some(Box::new(reply)),
+        }
+    }
+
+    pub fn give(mut self, answer: Answer) {
+        if let Some(reply) = self.reply.take() {
+            reply(answer);
+        }
+    }
+}
+
+impl<Answer: Default> Drop for WaitingAnswer<Answer> {
+    fn drop(&mut self) {
+        if let Some(reply) = self.reply.take() {
+            reply(Answer::default());
+        }
+    }
+}
+
+/// Asks you each question, until the window closes. The next one waits, so that a website
+/// can't cover the screen with dialogs.
+pub fn ask_questions_of_pages(
+    mut questions: UnboundedReceiver<PageQuestion>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            while let Some(question) = questions.next().await {
+                ask(question, cx).await;
+            }
+        })
+        .detach();
+}
+
+async fn ask(PageQuestion { site, asks }: PageQuestion, cx: &mut AsyncWindowContext) {
+    let site = match site.is_empty() {
+        true => "This page".into(),
+        false => site,
+    };
+    match asks {
+        Asks::ReadMessage { message, answer } => {
+            let title = format!("{site} says");
+            show_dialog(&title, &message, &[PromptButton::ok("OK")], cx).await;
+            answer.give(());
+        }
+        Asks::Agree { message, answer } => {
+            let title = format!("{site} asks");
+            let buttons = [PromptButton::ok("OK"), PromptButton::cancel("Cancel")];
+            answer.give(show_dialog(&title, &message, &buttons, cx).await == Some(0));
+        }
+        Asks::UseDevices { devices, answer } => {
+            let devices = match devices {
+                Devices::Camera => "camera",
+                Devices::Microphone => "microphone",
+                Devices::CameraAndMicrophone => "camera and microphone",
+            };
+            let title = format!("{site} wants to use your {devices}");
+            let buttons = [
+                PromptButton::ok("Allow"),
+                PromptButton::cancel("Don't Allow"),
+            ];
+            answer.give(show_dialog(&title, "", &buttons, cx).await == Some(0));
+        }
+        Asks::ChooseFiles {
+            can_be_several,
+            can_be_folders,
+            answer,
+        } => {
+            let options = PathPromptOptions {
+                files: true,
+                directories: can_be_folders,
+                multiple: can_be_several,
+                prompt: None,
+            };
+            let Ok(chosen) = cx.update(|_, cx| cx.prompt_for_paths(options)) else {
+                return; // The window has closed.
+            };
+            match chosen.await {
+                Ok(Ok(files)) => answer.give(files.unwrap_or_default()),
+                Ok(Err(error)) => eprintln!("could not ask for files: {error:#}"),
+                Err(_) => {}
+            }
+        }
+    }
+}
+
+/// Returns which button was pressed, or `None` if the window closed first.
+async fn show_dialog(
+    title: &str,
+    message: &str,
+    buttons: &[PromptButton],
+    cx: &mut AsyncWindowContext,
+) -> Option<usize> {
+    let message = shorten(message);
+    let message = (!message.is_empty()).then_some(&*message);
+    let pressed =
+        cx.update(|window, cx| window.prompt(PromptLevel::Info, title, message, buttons, cx));
+    pressed.ok()?.await.ok()
+}
+
+fn shorten(message: &str) -> String {
+    let lines: Vec<_> = message.lines().take(MOST_LINES).collect();
+    let mut short: String = lines.join("\n").chars().take(MOST_CHARACTERS).collect();
+    if short.len() < message.trim_end().len() {
+        short.push('…');
+    }
+    short
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn an_answer_that_never_comes_is_no() {
+        let heard: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let wait = || {
+            let heard = heard.clone();
+            WaitingAnswer::new(move |answer| heard.borrow_mut().push(answer))
+        };
+        drop(wait());
+        wait().give(true);
+        assert_eq!(*heard.borrow(), [false, true]);
+    }
+
+    #[test]
+    fn a_long_message_fits_on_the_screen() {
+        assert_eq!(shorten("Are you sure?\nReally?"), "Are you sure?\nReally?");
+        assert_eq!(shorten(&"a".repeat(5_000)).chars().count(), 1_001);
+        assert_eq!(shorten(&"a\n".repeat(5_000)).lines().count(), 20);
+    }
+}

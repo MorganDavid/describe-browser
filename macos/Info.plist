@@ -25,6 +25,12 @@
         <key>NSAllowsArbitraryLoadsInWebContent</key>
         <true/>
     </dict>
+    <!-- macOS shows these when a website that you allowed wants to use them. Without them,
+         it stops the app. -->
+    <key>NSCameraUsageDescription</key>
+    <string>Websites that you allow can use your camera, such as for video calls.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Websites that you allow can use your microphone, such as for calls.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

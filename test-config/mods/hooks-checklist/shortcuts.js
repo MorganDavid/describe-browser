@@ -17,13 +17,17 @@ export const SHORTCUTS = [
   {
     from: "shortcuts.json of the browser",
     shortcuts: [
-      { key: "cmd-t", name: "Cmd+T", does: "Opens a new tab" },
+      { key: "cmd-t", name: "Cmd+T", does: "Opens a box to search, or to type an address for a new tab" },
       { key: "cmd-shift-t", name: "Cmd+Shift+T", does: "Reopens the last closed tab" },
       { key: "cmd-w", name: "Cmd+W", does: "Closes the tab on screen" },
       { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },
       { key: "ctrl-shift-tab", name: "Ctrl+Shift+Tab", does: "Shows the previous tab in the list" },
       { key: "cmd-l", name: "Cmd+L", does: "Selects the address, so that you can type another" },
       { key: "cmd-r", name: "Cmd+R", does: "Reloads the page" },
+      { key: "cmd-=", name: "Cmd+=", does: "Makes the page larger" },
+      { key: "cmd-+", name: "Cmd++", does: "Makes the page larger" },
+      { key: "cmd--", name: "Cmd+-", does: "Makes the page smaller" },
+      { key: "cmd-0", name: "Cmd+0", does: "Makes the page as large as the website chose" },
       { key: "cmd-[", name: "Cmd+[", does: "Goes back" },
     ],
   },

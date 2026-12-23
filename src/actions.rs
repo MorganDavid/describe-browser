@@ -3,7 +3,7 @@
 //! knows no keys. See docs/15-shortcuts-plan.md.
 
 use crate::{
-    browser::Browser,
+    browser::{Browser, ZoomChange},
     causes::Cause,
     data_mods::DataMods,
     layout::WindowLayout,
@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 /// What the browser can do without any mod, so that you can always close a tab and go
 /// back. Each is about the tab on screen, and does nothing without one.
-const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 4] = [
+const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 7] = [
     ("closeShownTab", |browser, tab, window, cx| {
         browser.close(tab, Cause::browser(), window, cx);
         Ok(())
@@ -33,6 +33,18 @@ const ACTIONS_OF_THE_BROWSER: [(&str, ActOnTab); 4] = [
     }),
     ("reloadPage", |browser, tab, window, cx| {
         browser.reload(tab, Cause::browser(), window, cx)
+    }),
+    ("zoomIn", |browser, tab, _, _| {
+        browser.zoom(tab, ZoomChange::In);
+        Ok(())
+    }),
+    ("zoomOut", |browser, tab, _, _| {
+        browser.zoom(tab, ZoomChange::Out);
+        Ok(())
+    }),
+    ("resetZoom", |browser, tab, _, _| {
+        browser.zoom(tab, ZoomChange::Reset);
+        Ok(())
     }),
 ];
 

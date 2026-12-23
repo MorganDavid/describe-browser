@@ -19,6 +19,11 @@ export const TEST_PAGE = makePage("Test page", `
   <p><a href="${LINKS.background}">Background link</a></p>
   <p><a href="${LINKS.blocked}">Blocked link</a></p>
   <p><a href="${LINKS.redirected}">Redirected link</a></p>
+  <p><a href="data:text/plain,It%20works." download="change-browse test.txt">Download a file</a></p>
+  <p><label>Files: <input type="file" multiple></label></p>
+  <p><button onclick="alert('This is a message.')">Show a message</button>
+    <button onclick="this.textContent = confirm('Are you sure?') ? 'You agreed' : 'You canceled'">Ask me</button>
+    <button onclick="document.documentElement.requestFullscreen()">Fill the screen</button></p>
   <p>Pretend ad:</p>
   <iframe src="${PRETEND_AD}" width="480" height="160"></iframe>`);
 

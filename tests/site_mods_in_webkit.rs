@@ -28,11 +28,15 @@ use temporary_folder::TemporaryFolder;
 const SITE: &str = "127.0.0.1";
 const OTHER_SITE: &str = "localhost";
 
+/// WebKit could show this, but the website says that it is for saving.
+const REPORT: &str = "A report.";
+
 const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// Says what it looks like, and then goes where the test wants.
 /// It has a style of its own, because WebKit leaves out the styles of site mods in a page
 /// with a doctype and no style at all.
 const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" type="image/svg+xml" href="icon.svg"><style>h1 { color: black }</style><h1 id="target">Hello</h1>CONTENT
+<a id="download" href="/report.txt?clicked" download></a>
 <button id="move" onclick="history.pushState(null, '', '/elsewhere/page')"></button>
 <script>
 document.cookie = "who=you; path=/";
@@ -46,6 +50,7 @@ const look = () => ({
   marks: { ...document.documentElement.dataset },
   isHidden: getComputedStyle(document.querySelector("#target")).display === "none",
   loaded: window.loaded,
+  canFillScreen: document.fullscreenEnabled,
 });
 const tell = () => fetch("/told", { method: "POST", body: JSON.stringify(look()) });
 async function obey() {
@@ -128,7 +133,8 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
     }
     let page = address.split('?').next()?;
     let mut kind = "text/html";
-    let mut redirect = String::new();
+    // Other headers, each on its own line.
+    let mut headers = String::new();
     let content = match page {
         "/told" => {
             let told: Value = serde_json::from_slice(&body).ok()?;
@@ -143,13 +149,18 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
         "/order" => wait_for_order(website, address.split_once('?')?.1)?,
         "/redirect" => {
             let to = format!("http://{OTHER_SITE}:{port}/page?redirected");
-            redirect = format!("Location: {to}\r\n");
+            headers = format!("Location: {to}\r\n");
             String::new()
         }
         "/redirect-to-ads" => {
             let to = format!("http://{OTHER_SITE}:{port}/ads?redirected");
-            redirect = format!("Location: {to}\r\n");
+            headers = format!("Location: {to}\r\n");
             String::new()
+        }
+        "/report.txt" => {
+            kind = "text/plain";
+            headers = "Content-Disposition: attachment\r\n".into();
+            REPORT.into()
         }
         "/favicon.ico" => String::new(),
         _ if page.ends_with(".svg") => {
@@ -185,14 +196,13 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
         state.lock().ok()?.requests.push(format!("{host}{address}"));
         news.notify_all();
     }
-    let status = if redirect.is_empty() {
-        "200 OK"
-    } else {
-        "302 Found"
+    let status = match headers.starts_with("Location") {
+        true => "302 Found",
+        false => "200 OK",
     };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{redirect}\
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{headers}\
          Cache-Control: no-store\r\nConnection: close\r\n\r\n{content}",
         content.len()
     )
@@ -468,6 +478,21 @@ export default {{ events: {{ "browser.onStart": () => {{ {}.forEach((page) => op
         }
     }
 
+    /// Until it is there, and marked so that macOS checks a program before it opens it.
+    fn wait_for_file(&self, file: &str) {
+        let file = self.folder.path().join(file);
+        let began = Instant::now();
+        let is_marked = || {
+            let names = Command::new("xattr").arg(&file).output().unwrap().stdout;
+            String::from_utf8_lossy(&names).contains("com.apple.quarantine")
+        };
+        while fs::read_to_string(&file).ok().as_deref() != Some(REPORT) || !is_marked() {
+            let log = self.log();
+            assert!(began.elapsed() < LONGEST_WAIT, "{}. {log}", file.display());
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// What `change-browse config-problems` prints, and its exit code.
     fn ask_for_problems(&self) -> (String, i32) {
         let output = self.command().arg("config-problems").output().unwrap();
@@ -529,14 +554,20 @@ fn site_mods_work_in_webkit() {
         "data:text/html,<!doctype html><iframe src='http://{SITE}:PORT/?pretend-ad'></iframe>\
          <iframe src='http://{SITE}:PORT/frame'></iframe>"
     );
-    browser.open_first(&[&page_with_ad, &format!("http://{SITE}:PORT/ads?first")]);
+    browser.open_first(&[
+        &page_with_ad,
+        // This tab closes, and the file arrives anyway.
+        &format!("http://{SITE}:PORT/report.txt?in-its-own-tab"),
+        &format!("http://{SITE}:PORT/ads?first"),
+    ]);
 
     browser.start(&[]);
     assert!(!is_blocked(&browser.wait_for_page("/ads?first")));
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 7] = [
+    let checks: [(&str, Check); 8] = [
+        ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
         ("a mod stays on its own site", a_mod_stays_on_its_own_site),
         ("saving changes what runs", saving_changes_what_runs),
@@ -590,6 +621,17 @@ fn site_mods_work_in_webkit() {
     assert!(!was_blocked(&known_ad));
     browser.visit_until(SITE, "/known-ad", was_blocked);
     browser.assert_no_problems();
+}
+
+/// Not a site mod either. The first one was saved by a tab that had nothing else to show.
+fn files_are_downloaded(browser: &Browser) {
+    browser.wait_for_file("home/Downloads/report.txt");
+    let page = browser.visit(SITE, "/page?download");
+    assert_eq!(page["canFillScreen"], true);
+    // It doesn't replace the first, and the page stays.
+    let after = browser.click("#download");
+    assert_eq!(after["id"], page["id"]);
+    browser.wait_for_file("home/Downloads/report 2.txt");
 }
 
 /// It isn't a site mod that does this. It is here because the browser is open anyway.

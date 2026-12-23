@@ -19,6 +19,7 @@ use crate::{
     menu_bar::MenuBar,
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
+    page_questions::{PageQuestion, ask_questions_of_pages},
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     shortcuts::{Shortcuts, reserve_shortcuts},
@@ -48,6 +49,8 @@ pub struct OutsideWorld {
     /// From the same web engine.
     pub icon_events: UnboundedReceiver<PageIconEvent>,
     pub icon_downloader: Rc<dyn IconDownloader>,
+    /// From the same web engine, for you.
+    pub page_questions: UnboundedReceiver<PageQuestion>,
     /// The same web engine, for mods that run in pages.
     pub site_mod_engine: Box<dyn SiteModEngine>,
     pub site_mod_events: UnboundedReceiver<SiteModEvent>,
@@ -74,6 +77,7 @@ pub fn connect_boxes(
         page_events,
         icon_events,
         icon_downloader,
+        page_questions,
         site_mod_engine,
         site_mod_events,
         questions,
@@ -90,6 +94,7 @@ pub fn connect_boxes(
             problems.set_notice(YOUR_MODS_ARE_OFF.into(), cx)
         });
     }
+    ask_questions_of_pages(page_questions, window, cx);
     let browser = cx.new(|cx| Browser::new(engine, page_events, reserve_shortcuts, window, cx));
 
     let listed = problems.clone();
@@ -452,6 +457,10 @@ mod tests {
     /// Opens a browser with whatever is in `setup` in this folder.
     /// A browser that opens in a folder with this file uses only the shipped mods.
     pub(super) const IGNORE_YOUR_FILES: &str = "ignore-your-files";
+    /// The `shortcuts.json` of a test that has none. Cmd+N opens the start page at once.
+    /// Cmd+T is off, because it needs the search box, which few layouts of tests have.
+    pub(super) const CMD_N_OPENS_A_TAB: &str =
+        r#"{ "cmd-n": "tab-opener.openNewTab", "cmd-t": null }"#;
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
 
@@ -503,6 +512,12 @@ mod tests {
             problems: Rc::default(),
             storage: storage.clone(),
         };
+        let shortcuts = setup.folder.path().join("setup/shortcuts.json");
+        if !shortcuts.exists() {
+            setup
+                .folder
+                .write("setup/shortcuts.json", CMD_N_OPENS_A_TAB);
+        }
         // This repository is arranged like the app's own folder.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
         let mut mod_finder = ModFinder::new(setup.folder.path().join("setup"), shipped);
@@ -515,6 +530,7 @@ mod tests {
         let (site_mod_engine, site_mod_events) = setup.web.site_mod_engine();
         let icon_events = setup.web.icons.listen();
         let icon_downloader = setup.web.icons.clone();
+        let page_questions = setup.web.listen_to_questions();
         let heard = setup.problems.clone();
         let report = move |problem: &str| heard.borrow_mut().push(problem.into());
         let (_, cx) = cx.add_window_view(|window, cx| {
@@ -523,6 +539,7 @@ mod tests {
                 page_events,
                 icon_events,
                 icon_downloader,
+                page_questions,
                 site_mod_engine: Box::new(site_mod_engine),
                 site_mod_events,
                 questions,
@@ -682,7 +699,7 @@ export default class TestMod extends View {{
     #[gpui::test]
     fn clicking_a_title_in_the_shipped_mod_shows_that_tab(cx: &mut TestAppContext) {
         let (setup, cx) = open(None, cx);
-        press_keys("cmd-t cmd-t", cx);
+        press_keys("cmd-n cmd-n", cx);
         let tabs = setup.web.open_tabs();
         assert_eq!(tabs.len(), 3);
         // Start from the first, so that each click has something to change.
@@ -775,7 +792,7 @@ export default class TestMod extends View {{
                core.navigateTab(second.id, "https://example.com/");"#,
         );
         let (setup, cx) = open(Some(&code), cx);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         let tabs = setup.web.open_tabs();
         assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
 
@@ -1023,7 +1040,7 @@ export default class TestMod extends View {{
             assert!(failure.contains("setup/mods/vertical-tabs/main.js"));
             let bounds = cx.debug_bounds("mod-problems").unwrap();
 
-            press_keys("cmd-t", cx);
+            press_keys("cmd-n", cx);
             let tabs = setup.web.open_tabs();
             click_panel(f32::from(bounds.bottom()) + middle_of_row(0), cx);
             assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
@@ -1038,7 +1055,7 @@ export default class TestMod extends View {{
         assert!(failure.starts_with("vertical-tabs: "), "{failure}");
         assert!(failure.contains("oh no"), "{failure}");
 
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         let tabs = setup.web.open_tabs();
         assert_eq!(tabs.len(), 2);
         assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
@@ -1228,7 +1245,7 @@ export default class Field extends View {
         click_panel(20., cx);
         setup.write_mod("vertical-tabs", &test_mod("", ""));
         wait_a_second(cx);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
     }
 
@@ -1274,7 +1291,7 @@ export default class Field extends View {
         assert_eq!(tabs.size.width, px(240.));
 
         // The mod works there too.
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         let first = setup.web.open_tabs()[0];
         assert_ne!(setup.find_shown_tab(cx), Some(first));
         click(tabs.origin + point(px(60.), px(middle_of_row(0))), cx);
@@ -1571,7 +1588,7 @@ export default {
     fn views_share_a_result_and_reading_it_again_runs_nothing(cx: &mut TestAppContext) {
         let render = r#"this.reading = readFromDataMod("numbers", "read");"#;
         let (setup, cx) = open_with_data_mod(COUNTER, render, "report(this.reading.data);", cx);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         // Opening a tab drew everything again, but this data mod never read tabs.
         let report = setup.click_and_get_report(cx);
         assert_eq!(report, serde_json::json!({ "count": 0, "runs": 1 }));
@@ -1584,7 +1601,7 @@ export default { queries: { tabs: () => getOpenTabs().length } };"#;
         let render = r#"this.tabs = readFromDataMod("numbers", "tabs").data;"#;
         let (setup, cx) = open_with_data_mod(data_mod, render, "report(this.tabs);", cx);
         assert_eq!(setup.click_and_get_report(cx), 1);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         cx.run_until_parked();
         assert_eq!(setup.click_and_get_report(cx), 2);
         assert!(setup.problems.borrow().is_empty());
@@ -1985,7 +2002,7 @@ export default class Counter extends View {
         );
         // This would take another 5 seconds if it still ran.
         let started = std::time::Instant::now();
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         assert_eq!(last_seen(&setup, cx), serde_json::json!(["error", null]));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
@@ -2019,7 +2036,7 @@ export default class Counter extends View {
         assert!(cx.debug_bounds("mod-problems").is_some());
         assert!(cx.debug_bounds("mod-contents").is_none());
         // The browser still works.
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         assert_eq!(setup.web.open_tabs().len(), 3);
 
         setup.write_mod("mine", &test_mod("", ""));
@@ -2244,7 +2261,7 @@ export default {
     fn tabs_come_back_after_a_forced_quit(cx: &mut TestAppContext) {
         let mut first = cx.new_app();
         let (setup, window) = open(Some(&test_mod("", REPORT_TABS)), &mut first);
-        press_keys("cmd-t cmd-t", window);
+        press_keys("cmd-n cmd-n", window);
         let tabs = setup.web.open_tabs();
         for (tab, title) in tabs.iter().zip(["one", "two", "three"]) {
             setup.web.set_title(*tab, title, window);
@@ -2288,7 +2305,7 @@ export default {
     fn a_tab_that_was_closed_shows_one_that_has_not_loaded_yet(cx: &mut TestAppContext) {
         let mut first = cx.new_app();
         let (setup, window) = open(None, &mut first);
-        press_keys("cmd-t", window);
+        press_keys("cmd-n", window);
         wait_a_second(window);
         let tabs = setup.web.open_tabs();
         let (setup, cx) = open_again(setup, cx);
@@ -2310,7 +2327,7 @@ export default {
     fn mods_can_change_tabs_that_have_not_loaded_yet(cx: &mut TestAppContext) {
         let mut first = cx.new_app();
         let (setup, window) = open(None, &mut first);
-        press_keys("cmd-t cmd-t cmd-t", window);
+        press_keys("cmd-n cmd-n cmd-n", window);
         wait_a_second(window);
         let tabs = setup.web.open_tabs();
         let code = test_mod(
@@ -2370,7 +2387,7 @@ export default {
         folder.write("data", "");
         let (setup, cx) = open_in(folder, cx);
         assert!(cx.debug_bounds("storage-problems").is_some());
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         wait_a_second(cx);
         assert_eq!(setup.web.open_tabs().len(), 2);
         let (text, exit_code) = setup.ask_for_problems(cx);
@@ -2387,14 +2404,14 @@ export default {
         let (setup, cx) = open(None, cx);
         wait_a_second(cx);
         setup.storage.fail_every_change(true);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         wait_a_second(cx);
         assert!(cx.debug_bounds("storage-problems").is_some());
         let (text, _) = setup.ask_for_problems(cx);
         assert!(text.contains("your tabs could not be saved: "), "{text}");
 
         setup.storage.fail_every_change(false);
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         wait_a_second(cx);
         assert!(cx.debug_bounds("storage-problems").is_none());
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 3);
@@ -2405,7 +2422,7 @@ export default {
         let mut first = cx.new_app();
         let (setup, window) = open(None, &mut first);
         wait_a_second(window);
-        press_keys("cmd-t", window);
+        press_keys("cmd-n", window);
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 1);
         first.quit();
         assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 2);
@@ -2452,7 +2469,7 @@ export default class HorizontalTabs extends View {{
             { "column": [{ "mod": "horizontal", "size": 40 }, { "pages": true }] }
         ] }"#;
         let (setup, cx) = open_with(Some(layout), &[("horizontal", &horizontal_tabs(""))], cx);
-        press_keys("cmd-t cmd-t cmd-t", cx);
+        press_keys("cmd-n cmd-n cmd-n", cx);
         (setup, cx)
     }
 
@@ -2551,7 +2568,7 @@ export default class HorizontalTabs extends View {{
         let (setup, cx) = open_again(setup, cx);
         assert_eq!(arrangement(&setup, cx), "0 3 Home/ Home/2 Home/1");
         // A new tab goes at the end, and one that was closed leaves no hole.
-        press_keys("cmd-t", cx);
+        press_keys("cmd-n", cx);
         let closed = rearrange("closeTab(tabs[2]);", &setup, cx);
         assert_eq!(closed, "0 2 Home/ Home/1 3");
         // The tabs in a folder stay when it goes.
@@ -2708,7 +2725,7 @@ export default class HorizontalTabs extends View {{
             let code = format!("export default {{ {code}, {actions} }};");
             write_mod_of_kind(&folder, "data", "tab-organizer", &code);
             let (setup, cx) = open_in(folder, &mut cx);
-            press_keys("cmd-t cmd-t", cx);
+            press_keys("cmd-n cmd-n", cx);
             assert_eq!(click_every_row(&setup, cx), setup.web.open_tabs());
             let (text, exit_code) = setup.ask_for_problems(cx);
             assert_eq!(exit_code, problems, "{text}");

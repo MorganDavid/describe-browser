@@ -6,4 +6,6 @@
     { "mod": "address-bar", "size": 44 },
     { "pages": true }
   ] }
+], "floating": [
+  { "mod": "search-box", "width": 640, "height": 118 }
 ] }
