@@ -62,11 +62,6 @@ const dataMod = {
   actions: {
     closeGlance,
     expandGlanceIntoTab,
-    /** For Cmd+L: an address is typed into a tab, so a glance becomes one first. */
-    async focusAddressField() {
-      await expandGlanceIntoTab();
-      await runAction("vertical-tabs.focusAddressField");
-    },
   },
   decisions: {
     "link.onPressDecision"(press) {

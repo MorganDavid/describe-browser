@@ -1,5 +1,5 @@
 {
-  "$schema": "../../../reference/schemas/mod.schema.json",
+  "$schema": "../../../../reference/schemas/mod.schema.json",
   "title": "Glance card",
   "description": "The card over the page that shows a glance. The data mod glance opens and closes it.",
   "type": "view",

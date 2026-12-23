@@ -25,7 +25,7 @@ export default class GlanceCard extends View {
   render() {
     const glance = readFromDataMod("glance", "currentGlance").data ?? null;
     const theme = getTheme();
-    const dimming = `${theme.foreground.slice(0, 7)}${SEE_THROUGH_DIMMING}`;
+    const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${SEE_THROUGH_DIMMING}`);
     // The page behind shows through the dimming.
     return h_flex().id("glance-dimming").size_full().p(16).gap(8).items_start().justify_center()
       .bg(dimming)

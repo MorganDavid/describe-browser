@@ -58,7 +58,10 @@
           }
         },
         "required": ["mod"],
-        "if": { "properties": { "frameless": { "const": true } }, "required": ["frameless"] },
+        "if": { "anyOf": [
+          { "properties": { "frameless": { "const": true } }, "required": ["frameless"] },
+          { "properties": { "position": { "const": "pages" } }, "required": ["position"] }
+        ] },
         "then": { "properties": { "width": false, "height": false } },
         "else": { "required": ["width", "height"] },
         "additionalProperties": false
