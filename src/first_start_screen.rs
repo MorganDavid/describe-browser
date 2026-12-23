@@ -213,7 +213,7 @@ impl Render for FirstStartScreen {
         let theme = self.theme.read(cx);
         let colors = theme.colors();
         let (background, foreground) = (colors.background, colors.foreground);
-        let red = colors.destructive;
+        let (red, quiet) = (colors.destructive, colors.muted_foreground);
         let font_family = SharedString::from(theme.font().family.clone());
         window.set_rem_size(px(size_of_one_rem(theme.font())));
         let cards: Vec<_> = self
@@ -248,9 +248,20 @@ impl Render for FirstStartScreen {
                     .pb(px(44.))
                     .child(
                         div()
-                            .text_size(px(28.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("How should we start?"),
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .text_size(px(28.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("How should we start?"),
+                            )
+                            .child(div().text_size(px(16.)).text_color(quiet).child(
+                                "This is just the beginning. Your agent can change anything \
+                                 about change-browse's behaviour.",
+                            )),
                     )
                     .child(
                         div()
