@@ -40,7 +40,9 @@ export default class GlanceCard extends View {
           .bg(theme.background).shadow_lg()
           .on_mouse_down("left", keepPress)
           .child(TabPage.new(glance.glanceTabId).size_full()))
-        .child(v_flex().flex_none().gap(6).on_mouse_down("left", keepPress)
+        // On a solid background, or the page behind shows through the icons.
+        .child(v_flex().flex_none().gap(4).p(4).rounded(10).bg(theme.background).shadow_md()
+          .on_mouse_down("left", keepPress)
           .child(IconButton.new("close-glance", "x").tooltip("Close (Esc)")
             .on_click(() => runAction("glance.closeGlance")))
           .child(IconButton.new("expand-glance", "maximize-2").tooltip("Open as a tab")
