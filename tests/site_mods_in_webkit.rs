@@ -778,7 +778,10 @@ fn site_mods_work_in_webkit() {
         ("text is found and coloured", text_is_found_and_coloured),
         ("the never list", a_site_on_the_never_list_is_untouched),
         ("websites can't open a mod", websites_can_not_open_a_mod),
-        ("an unloaded tab comes back", an_unloaded_tab_comes_back_where_it_was),
+        (
+            "an unloaded tab comes back",
+            an_unloaded_tab_comes_back_where_it_was,
+        ),
     ];
     for (name, check) in checks {
         let began = Instant::now();
@@ -992,7 +995,11 @@ fn an_unloaded_tab_comes_back_where_it_was(browser: &Browser) {
     browser.wait_for_log("unloaded ?unloading unloaded tooManyLoaded");
     // The mod shows it again, and it loads where it was.
     let page = browser.wait_for(|told| told["address"] == "/text?unloading");
-    assert_eq!(page["historyLength"].as_u64().unwrap(), history_length, "{page}");
+    assert_eq!(
+        page["historyLength"].as_u64().unwrap(),
+        history_length,
+        "{page}"
+    );
     let page = browser.wait_until_page(|page| page["scrolledBy"] == 500);
     assert_eq!(page["address"], "/text?unloading", "{page}");
 }

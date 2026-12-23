@@ -52,7 +52,7 @@ impl Drop for MemoryPressure {
 
 /// The worst of the flags that are set.
 fn understand_level(flags: u64) -> HowShortMemoryIs {
-    let flag = |flag: dispatch_source_memorypressure_flags_t| flags & flag.0 as u64 != 0;
+    let flag = |flag: dispatch_source_memorypressure_flags_t| flags & flag.0 != 0;
     if flag(dispatch_source_memorypressure_flags_t::DISPATCH_MEMORYPRESSURE_CRITICAL) {
         HowShortMemoryIs::VeryShort
     } else if flag(dispatch_source_memorypressure_flags_t::DISPATCH_MEMORYPRESSURE_WARN) {
