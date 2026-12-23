@@ -42,7 +42,11 @@ const TYPES_FOR_CORE_TABS: &str = r#"
     /** Empty until the page has one. */
     readonly title: string;
     readonly url: string;
-    readonly live: "loading" | "ready";
+    /**
+     * `none`: the tab is from before the browser was closed, and its page loads when
+     * it is shown.
+     */
+    readonly live: "none" | "loading" | "ready";
     /** In milliseconds, like `Date.now()`. */
     readonly openedAt: number;
     /** When the tab was last on screen, in milliseconds. Missing if it never was. */
@@ -169,8 +173,8 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             move |arguments| {
                 let tab = read_tab_id("navigateTab", arguments, 0)?;
                 let url = read_address("navigateTab", arguments, 1)?;
-                caller.request("navigateTab", move |browser, _, _| {
-                    browser.navigate(tab, &url)
+                caller.request("navigateTab", move |browser, window, cx| {
+                    browser.navigate(tab, &url, window, cx)
                 })
             }
         })
@@ -190,7 +194,9 @@ fn make_core_tabs(caller: Caller) -> HostModule {
         )
         .function(
             "reloadTab",
-            caller.request_for_tab("reloadTab", |browser, tab, _, _| browser.reload(tab)),
+            caller.request_for_tab("reloadTab", |browser, tab, window, cx| {
+                browser.reload(tab, window, cx)
+            }),
         )
 }
 
@@ -284,8 +290,12 @@ impl Caller {
     }
 }
 
+/// The likely reason comes first. Nothing here works while a file loads.
+const BUSY: &str = "this can't be used outside a function, while a file loads. Call it in a \
+                    function, such as an action or render()";
+
 fn with_app(act: impl FnOnce(&mut App) -> HostResult) -> HostResult {
-    with_current_app(act).unwrap_or_else(|| Err(HostError::new("the browser is busy")))
+    with_current_app(act).unwrap_or_else(|| Err(HostError::new(BUSY)))
 }
 
 /// These two refuse nonsense at once, while the file and line that asked are still
@@ -319,6 +329,7 @@ fn read_address(
 
 fn plain_tab(tab: &Tab) -> HostValue {
     let live = match tab.live {
+        Live::NotLoadedYet => "none",
         Live::Loading => "loading",
         Live::Ready => "ready",
     };

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Black box architecture</title>
-<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Fourteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
+<meta name="claude:search" content="Interactive architecture diagram of a browser whose interface is made of mods. Sixteen black boxes joined by labelled arrows; pick a box to see what goes in, what comes out and what it hides, or step through a title change, a tab click, a new bookmark, a save or an agent's check. Also known as a component or data-flow diagram.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1513);--ink:light-dark(#10201c,#e4ede9);--soft:light-dark(#eef4f1,#17231f);--line:light-dark(#c5d3cd,#33453f);--muted:light-dark(#4b5f58,#a3b5ae);
 --field:#00463c;--pale:#e6f5c8;--box:#0a100e;--hot:#ff6f59}
@@ -56,7 +56,7 @@ li span{display:block;color:var(--muted);font-size:15px}
 <body>
 
 <section class="band field">
-  <h1>Fourteen black boxes, one loop</h1>
+  <h1>Sixteen black boxes, one loop</h1>
   <p>Understand the arrows, and the code inside each box can be rewritten freely. Pick a box to see what goes in and out, or follow a change around the loop.</p>
   <div class="bar" id="flows"></div>
   <div class="bar">
@@ -65,15 +65,15 @@ li span{display:block;color:var(--muted);font-size:15px}
     <p id="step" aria-live="polite"></p>
   </div>
   <div class="scroll">
-    <svg viewBox="-40 -24 1060 1014" role="group" aria-label="Fourteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. Live reload loads mods and the layout from the mod finder. Errors go to the problem list, which the layout and the commands for agents read.">
+    <svg viewBox="-40 -24 1060 1134" role="group" aria-label="Sixteen boxes. Changes flow from the web engine to the browser, tab store, change notifier, mod runtime and mod. Requests flow back from the mod through the core API to the browser, or to the data mods box, which keeps the results of data mods. The storage box saves their items, and the tabs that the tab saver gives it. Live reload loads mods and the layout from the mod finder. Errors go to the problem list, which the layout and the commands for agents read.">
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b9d3ca"/></marker>
         <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="13" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff6f59"/></marker>
       </defs>
       <g id="edges"></g><g id="boxes"></g>
       <g>
-        <rect x="10" y="900" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="915">Rust</text>
-        <rect x="10" y="930" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="945">JavaScript, anyone can replace it</text>
+        <rect x="10" y="1060" width="34" height="20" rx="3" fill="#0a100e" stroke="#fff" stroke-opacity=".5"/><text x="54" y="1075">Rust</text>
+        <rect x="10" y="1088" width="34" height="20" rx="3" fill="#e6f5c8"/><text x="54" y="1103">JavaScript, anyone can replace it</text>
       </g>
     </svg>
   </div>
@@ -97,7 +97,7 @@ li span{display:block;color:var(--muted);font-size:15px}
         <li><b>One box owns each fact.</b><span>The tab store owns tabs, the data mods box owns the latest result of each query, and the problem list owns what is wrong. Everyone else gets a copy.</span></li>
         <li><b>Changes and requests take different routes.</b><span>Facts go up through the change notifier. Requests go down through the core API. No box updates the screen by itself.</span></li>
         <li><b>A box never names the box it notifies.</b><span>The web engine and the change notifier only announce. Everything is made and connected in one place, <code>src/connect_boxes.rs</code>.</span></li>
-        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, gpui-shell only in the mod runtime and the core API. The data mods box sees only JSON. GPUI is shared by the boxes that draw.</span></li>
+        <li><b>Libraries stay inside one box.</b><span>WebKit only in the web engine, SQLite only in the storage box, gpui-shell only in the mod runtime and the core API. The data mods and storage boxes see only JSON. GPUI is shared by the boxes that draw.</span></li>
       </ul>
     </div>
     <div>
@@ -166,27 +166,37 @@ const boxes = {
   api: {x:670,y:350,name:'Core API',short:'core/tabs, core/data',file:'src/core_api_for_mods.rs and its folder',
     job:'The only door between JavaScript and the browser.',
     hides:'Rust types, ID conversion, delayed requests, and how a data mod waits for its next request.', swap:'fake tabs, so a mod can be checked without a browser.',
-    ins:[['The calling mod','From the mod runtime: its ID and kind, whether it is drawing, and a way to report a late failure'],['readFromDataMod, runDataModAction','View mods only. The first only while drawing, the second never then.'],['newId()','Data mods only'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, closeTab, navigateTab','Refused while drawing, and in a query'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing, and in a query']],
-    outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt }. The ID is a GUID, as text.'],['One request to the browser','Runs just after the click'],['Requests to the data mods box','And answers from data mods. Everything becomes JSON here.'],['{ status, data, error }','For a query: loading, ready, missing or error. It never waits.'],['A clear error, at once','For a change while drawing, an ID that isn\'t one, or an address that isn\'t complete. JavaScript gets it, with file and line.'],['A late failure','If the browser refuses the request after the click. Through the calling mod to the problem list, so agents see it.']]},
+    ins:[['The calling mod','From the mod runtime: its ID and kind, whether it is drawing, and a way to report a late failure'],['readFromDataMod, runDataModAction','View mods only. The first only while drawing, the second never then.'],['newId, saveItem, getItem, getAllItems, deleteItem','Data mods only. Saving and deleting only while an action runs.'],['getOpenTabs(), getShownTab()','Allowed anywhere. While drawing, the core also notes what was read.'],['openTab, showTab, closeTab, navigateTab','Refused while drawing, and in a query'],['goBackInTab, goForwardInTab, reloadTab','Refused while drawing, and in a query']],
+    outs:[['Plain tabs','{ id, title, url, live, openedAt, lastViewedAt }. The ID is a GUID, as text.'],['One request to the browser','Runs just after the click'],['Items to save, find or delete','To the storage box, with the ID of the mod that asked. A mod can\'t name another.'],['Requests to the data mods box','And answers from data mods. Everything becomes JSON here.'],['{ status, data, error }','For a query: loading, ready, missing or error. It never waits.'],['A clear error, at once','For a change while drawing, an ID that isn\'t one, or an address that isn\'t complete. JavaScript gets it, with file and line.'],['A late failure','If the browser refuses the request after the click. Through the calling mod to the problem list, so agents see it.']]},
   store: {x:340,y:530,name:'Tab store',short:'Remembers tabs',file:'src/tabs.rs',
     job:'The only place that knows which tabs exist.',
-    hides:'how tabs are kept. Later, saving to disk.', swap:'a store backed by SQLite, with the same functions.',
-    ins:[['add, remove, update, show','From the browser only'],['tabs(), tab(id), shown()','Questions from anyone, through the browser']],
+    hides:'how tabs are kept. It knows nothing about saving them.', swap:'another list, with the same functions.',
+    ins:[['add, remove, update, show, restore','From the browser only'],['tabs(), tab(id), shown()','Questions from anyone, through the browser']],
     outs:[['Tabs','Address, title, loading state and times. Each has a permanent ID: a GUID, never used again, also after a restart.'],['publish(key)','Only if something really changed']]},
   browser: {x:670,y:530,name:'Browser',short:'Tabs and pages in step',file:'src/browser.rs',
-    job:'Carries out requests, keeping each tab matched to its live page.',
+    job:'Carries out requests, keeping each tab matched to its live page. A tab from before a restart has no page until it is shown.',
     hides:'which page belongs to which tab, page lifetimes, focus.', swap:'nothing soon. It is the centre, so keep it small.',
-    ins:[['open, close, show','From the core API and shortcuts'],['navigate, back, forward, reload','From the core API and shortcuts'],['Page events','Changed, Opened, Closed']],
+    ins:[['open, close, show','From the core API and shortcuts'],['restore_tabs(tabs, shown)','From the tab saver, once, at the start'],['navigate, back, forward, reload','From the core API and shortcuts'],['Page events','Changed, Opened, Closed']],
     outs:[['Updates to the tab store','After every request or event'],['Commands to the web engine','Open, load, back, forward, reload'],['The shown page\'s view','For the layout to place'],['read_tab_store()','Tabs, for reading only']]},
   datamods: {x:670,y:20,name:'Data mods',short:'Keeps what they answer',file:'src/data_mods.rs',
     job:'Passes requests from views to data mods, and keeps the latest result of each query.',
     hides:'the requests that are waiting, which results are in use, when a query must run again, and how long an answer may take.', swap:'one whose data mods run on another thread. It never calls them, so views wouldn\'t notice.',
-    ins:[['set_running(mod, version), set_broken, stop_frozen, remove','From live reload. A new version takes over from the old one, and results in use stay until it has answered.'],['set_offered_functions, give_next_request, answer_request','From a data mod, through the core API. With its version, because a new one starts while the old one runs.'],['read_query(mod, query, arguments, drawing)','From a view, while it draws. The result is kept for as long as that drawing may be on screen.'],['run_action(mod, action, arguments, when_done)','From a view, in a click'],['note_that_facts_were_read(mod), facts_have_changed()','A data mod read tabs, and tabs changed. This box doesn\'t know what a tab is.']],
+    ins:[['set_running(mod, version), set_broken, stop_frozen, remove','From live reload. A new version takes over from the old one, and results in use stay until it has answered.'],['set_offered_functions, give_next_request, answer_request','From a data mod, through the core API. With its version, because a new one starts while the old one runs.'],['read_query(mod, query, arguments, drawing)','From a view, while it draws. The result is kept for as long as that drawing may be on screen.'],['run_action(mod, action, arguments, when_done)','From a view, in a click'],['is_running_action(mod, version)','The core API asks this before it saves anything'],['note_that_facts_were_read(mod), facts_have_changed()','A data mod read tabs, and tabs changed. This box doesn\'t know what a tab is.']],
     outs:[['The next request','Query or action, name, arguments and a GUID. Actions run one at a time, in the order they were asked for.'],['What is known now','Loading, ready, missing, error or stopped, with the last result that worked'],['NeverAnswered(version, problem)','For live reload, if a request isn\'t answered within 10 seconds'],['How an action went','Its result, or an error that names the data mod, the action and the line'],['publish(key)','If a result is different from the one before it, or another version runs'],['Failing queries','To the problem list, until they work again']]},
+  storage: {x:670,y:880,name:'Storage',short:'Keeps data on disk',file:'src/storage.rs',
+    job:'Saves items for data mods and tabs for the browser, in one database file each.',
+    hides:'SQLite, its thread, files and folders, backups, damage and limits.', swap:'another database, or plain files.',
+    ins:[['open(folder)','Once. Refused if another browser uses the folder.'],['save_items, delete_items, get_item, get_all_items','With the ID of a data mod. Everything runs in the order it was asked for.'],['save_tabs(tabs), load_tabs()','All of them at once'],['finish(longest wait)','Before quitting. Returns when everything is on disk.']],
+    outs:[['An answer, later','The items, or an error for people to read. Several items are all saved, or none.'],['News','A file was damaged and replaced by its backup, or a backup failed. Goes to the problem list, and is shown at the top of the window.'],['Files','core.db, mods/(GUID)/data.db and daily backups, in Application Support']]},
+  saver: {x:10,y:880,name:'Tab saver',short:'Brings tabs back',file:'src/tab_saver.rs',
+    job:'Puts the saved tabs back when the browser starts, and saves them soon after each change.',
+    hides:'which changes matter, and waiting a moment so that many changes cause one save.', swap:'one that saves each tab separately.',
+    ins:[['start(browser, storage)','Once, before the layout'],['Something changed','From the change notifier'],['Tabs, for reading only','From the browser'],['save_before_quitting()','Doesn\'t wait a moment']],
+    outs:[['restore_tabs','To the browser, at the start'],['save_tabs','To the storage box. Never, if the saved ones couldn\'t be read.'],['Why tabs aren\'t saved','To the problem list, until they are']]},
   engine: {x:670,y:750,name:'Web engine',short:'Runs web pages',file:'src/web.rs',
     job:'Creates live web pages and reports what they do.',
-    hides:'everything about WebKit, including cookies.', swap:'the fake engine our tests already use. One day, Chromium.',
-    ins:[['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page']],
+    hides:'everything about WebKit, including cookies and logins, which WebKit saves itself.', swap:'the fake engine our tests already use. One day, Chromium.',
+    ins:[['Which site data to use','The app\'s usual, or that of another --config folder. Set once.'],['open_page(tab, url)','Returns a page'],['load, back, forward, reload','On one page']],
     outs:[['Page events','Changed, Opened, Closed'],['Page state','Address, title, loading or ready'],['A native view','The layout shows it but never looks inside']]},
 };
 
@@ -225,6 +235,11 @@ const edges = {
   result:['datamods','notifier','M670 90H580V386H560',620,146,'middle','new result'],
   facts:['notifier','datamods','M560 412H660V104H670',616,429,'middle','tabs changed'],
   failing:['datamods','problems','M780 20V-4H-30V230H10',480,-9,'middle','failing queries'],
+  items:['api','storage','M890 436H946V928H890',952,700,'start','items'],
+  saving:['saver','storage','M230 950H290V1000H780V976',500,992,'middle','tabs to save'],
+  restore:['saver','browser','M150 880V722H700V626',216,738,'middle','saved tabs'],
+  tabchange:['notifier','saver','M340 430H316V910H230',323,867,'start','tabs changed'],
+  trouble:['storage','problems','M700 976V1040H-34V252H10',300,1032,'middle','damaged files'],
   event:['engine','browser','M862 750V626',871,733,'start','page events'],
 };
 
@@ -240,6 +255,8 @@ const flows = {
     ['data','The mod gets a plain copy, including the new title.'],
     ['describe','The mod returns a full new description. The old one is replaced, not compared.'],
     ['view','GPUI draws the mod\'s view in its place.'],
+    ['tabchange','The notifier also tells the tab saver, which waits a moment for more changes.'],
+    ['saving','It gives all tabs to the storage box, which saves them.'],
   ],
   'You click a tab': [
     ['click','You click a row. The layout passes the click to the mod\'s view.'],
@@ -255,7 +272,8 @@ const flows = {
     ['click','You click "Bookmark this page". The layout passes the click to the panel\'s view.'],
     ['call','The panel calls runDataModAction("bookmarks", "add", …), and gets a promise.'],
     ['ask','The core API passes it on as a request. The data mods box gives it to bookmarks, which was waiting for one.'],
-    ['data','bookmarks runs add, as itself, and answers. The panel\'s promise has the new bookmark.'],
+    ['items','bookmarks runs add, as itself. It calls saveItem(), and waits until the storage box has it on disk.'],
+    ['data','bookmarks answers. The panel\'s promise has the new bookmark.'],
     ['ask','The answer comes back the same way. The box doesn\'t know what changed, so it asks bookmarks to run its list query again.'],
     ['result','The new list is different, so the box announces it. If it were the same, everything would stop here.'],
     ['redraw','Every view draws again, once.'],
@@ -273,12 +291,14 @@ const flows = {
     ['view','If it worked, the new version is drawn in the same place. No page reloads.'],
   ],
   'An agent runs check': [
-    ['now','The command checks types by itself, then asks the open browser for errors. The browser first loads anything that was just saved.'],
+    ['now','The command asks the open browser for errors. The browser first loads anything that was just saved.'],
     ['load','Changed mods are loaded and drawn at once, even if the window is covered.'],
     ['news','The runtime tells everything that went wrong.'],
-    ['report','The problem list writes its report. The command prints it, and exits with 0, 1 or 2.'],
+    ['report','The problem list writes its report. The command then checks types by itself, prints everything, and exits with 0, 1 or 2.'],
   ],
   'The browser starts': [
+    ['saving','The storage box opens core.db. The tab saver asks it for the saved tabs, and waits for them.'],
+    ['restore','It gives them to the browser. Only the page of the one on screen loads.'],
     ['files','Live reload reads your layout.json, if you have one, then the shipped one.'],
     ['running','Every installed data mod starts, before any view that may need it.'],
     ['arrange','The layout uses the first that makes sense, and says which places it has.'],
@@ -288,7 +308,7 @@ const flows = {
     ['describe','The mod describes its interface.'],
     ['news','If a mod failed, the problem list hears why, and the others still work.'],
     ['view','The layout puts each view in its place, with any error above it.'],
-    ['command','Separately, the browser asks the web engine to open the first page.'],
+    ['command','Separately, the web engine loads the page of the tab on screen, or a start page if there were no tabs.'],
     ['page','The layout puts the page in the pages area.'],
   ],
 };

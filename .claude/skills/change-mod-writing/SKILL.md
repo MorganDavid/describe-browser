@@ -13,8 +13,7 @@ A mod is a folder of plain JavaScript. A **view mod** draws part of the browser.
 - Saving a mod or `layout.json` updates the window within a second. No page reloads.
 - If what you saved is broken, the version before it stays on screen, with the error above it.
 - A reloaded mod loses its state, such as anything kept on `this`.
-- Nothing is saved when the browser quits: tabs, logins and mod state all go.
-- Data mods work, but only keep data in memory so far.
+- Tabs, logins and what data mods save are still there after a restart. What a view keeps on `this` isn't.
 
 Not built yet: `props`, splitting the page area, and replacing the shortcuts or the right-click menu. If a request needs one of these, say so. Don't work around it in Rust.
 
@@ -215,7 +214,7 @@ export default class AddressField extends View {
 A tab is `{ id, title, url, live, openedAt, lastViewedAt }`.
 
 - `id` is a GUID, and says nothing about the order. `title` can be empty, so fall back to `url`.
-- `live` is `"loading"` or `"ready"`.
+- `live` is `"none"`, `"loading"` or `"ready"`. `none` is a tab from before the browser was closed. Its page loads when it is shown.
 - Times are milliseconds, like `Date.now()`. `lastViewedAt` is missing if the tab was never shown.
 - Tabs come in the order they were opened.
 - Addresses must be complete: `https://example.com`, not `example.com`. Anything else is an error, so complete what people type first.
@@ -232,29 +231,29 @@ A data mod goes in `mods/<name>/` like any other, but not in `layout.json`. It s
 ```
 
 ```js
-import { newId } from "core/data";
+import { deleteItem, getAllItems, saveItem } from "core/data";
 
 /** @typedef {{ id: string, url: string, title: string }} Bookmark */
-
-/** @type {Bookmark[]} */
-const bookmarks = [];
 
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
   queries: {
-    list: () => bookmarks,
+    list: readBookmarks,
   },
   actions: {
     /** @param {{ url: string, title: string }} options */
-    add({ url, title }) {
-      const bookmark = { id: newId(), url, title };
-      bookmarks.push(bookmark);
-      return bookmark;
-    },
+    add: ({ url, title }) => saveItem({ url, title }),
+    /** @param {{ id: string }} options */
+    remove: ({ id }) => deleteItem(id),
   },
 };
 
 export default dataMod;
+
+/** @returns {Promise<Bookmark[]>} */
+async function readBookmarks() {
+  return getAllItems();
+}
 ```
 
 - **Queries read, and actions change.** A query that changes something is a mistake. After each action, every query in use runs again by itself.
@@ -264,6 +263,29 @@ export default dataMod;
 - A data mod can import `core/data` and `core/tabs`, but not `gpui-kit`, `gpui-base` or another data mod.
 - Throw an error only when something is broken. For an expected outcome, such as "already bookmarked", return a value that says so.
 - A query or action that takes more than 10 seconds counts as frozen. So does code that runs for 5 seconds without an `await`.
+
+### Save data
+
+| Function | Does |
+|---|---|
+| `await saveItem(item)` | Saves an object, and returns it with its `id`. Without an `id` it is new. With one, it replaces what was saved, so include the fields that stay the same. |
+| `await getItem(id)` | Returns it, or `null`. |
+| `await getAllItems()` | Returns everything this data mod saved, oldest first. At most 10,000. To find something, filter this. |
+| `await deleteItem(id)` | Deletes it. One that has gone is fine. |
+
+- **Only actions can save or delete.** Always `await` it, or you won't hear that it failed.
+- To change several items, pass them in one call: `saveItem([a, b])`. Then all are saved or none. `deleteItem` takes a list too.
+- Only use an `id` that `saveItem()` returned, or a tab's `id` in a field such as `tabId`. Never sort by `id`; save a time or a position.
+- Don't keep your own copy in a variable. Read it again in each query and action. That is fast, and the copy would be lost on a reload.
+- If a mod has several kinds of item, give each a `type`, and filter by it.
+- A mod can't read another mod's items. They belong to the mod's name, so a renamed mod starts empty.
+
+**Saved items have no fixed shape, and old ones lack any field you add later.** Handle that yourself, and don't ask the user about migrations.
+
+- **Fill in missing fields in the data mod**, in one function that every query uses: `({ colour: null, ...item })`. Then no view has to know which items are old.
+- **Views must look right when a field is empty.** Show a default or nothing, never "undefined".
+- **Only add fields.** Never rename one, or change what it means. Add a new one instead, and fill it in from the old one.
+- **Keep fields you don't know** when you save an item: `saveItem({ ...item, colour })`.
 
 ### Use one in a view
 

@@ -7,7 +7,12 @@ use crate::{
 use anyhow::{Result, ensure};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::VisualTestContext;
-use std::{cell::RefCell, ffi::c_void, ptr::NonNull, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ffi::c_void,
+    ptr::NonNull,
+    rc::Rc,
+};
 
 /// Loading this fails at once.
 pub const REFUSED_ADDRESS: &str = "https://refused.example/";
@@ -17,12 +22,16 @@ pub struct FakeWeb {
     events: UnboundedSender<PageEvent>,
     /// The open pages, in the order they were opened.
     pages: Rc<RefCell<Vec<FakeState>>>,
+    /// Whether new pages load until their title is set. Otherwise they are done at
+    /// once.
+    pub pages_keep_loading: Rc<Cell<bool>>,
 }
 
 /// One page, with what it was asked to do.
 struct FakeState {
     tab: TabId,
     title: String,
+    is_loading: bool,
     calls: Vec<String>,
 }
 
@@ -34,8 +43,12 @@ struct FakePage {
 impl FakeWeb {
     pub fn new() -> (Self, UnboundedReceiver<PageEvent>) {
         let (events, receiver) = unbounded();
-        let pages = Rc::default();
-        (Self { events, pages }, receiver)
+        let web = Self {
+            events,
+            pages: Rc::default(),
+            pages_keep_loading: Rc::default(),
+        };
+        (web, receiver)
     }
 
     pub fn is_open(&self, tab: TabId) -> bool {
@@ -51,6 +64,7 @@ impl FakeWeb {
         self.pages.borrow_mut().push(FakeState {
             tab,
             title: String::new(),
+            is_loading: self.pages_keep_loading.get(),
             calls: Vec::new(),
         });
         Box::new(FakePage {
@@ -65,7 +79,10 @@ impl FakeWeb {
     }
 
     pub fn set_title(&self, tab: TabId, title: &str, cx: &mut VisualTestContext) {
-        self.with_page(tab, |page| page.title = title.into());
+        self.with_page(tab, |page| {
+            page.title = title.into();
+            page.is_loading = false;
+        });
         self.send(PageEvent::Changed(tab), cx);
     }
 
@@ -102,7 +119,10 @@ impl WebPage for FakePage {
         PageState {
             url: Some("https://example.com/".into()),
             title: self.web.with_page(self.tab, |page| page.title.clone()),
-            live: Live::Ready,
+            live: match self.web.with_page(self.tab, |page| page.is_loading) {
+                true => Live::Loading,
+                false => Live::Ready,
+            },
         }
     }
     fn load(&self, url: &str) -> Result<()> {

@@ -168,6 +168,7 @@ change-browse.app/Contents/Resources/
 ~/Library/Application Support/<bundle id>/
     core.db                                     tabs, closed tabs, panes and their arrangement, windows, mods already seen
     mods/<install id>/data.db                   settings for every mod; databases for data mods
+    other-setups/                               the same, for other `--config` folders
     backups/
     versions/                                   last good copy of each mod
 ```

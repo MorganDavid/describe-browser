@@ -165,6 +165,12 @@ impl ModFinder {
         ))
     }
 
+    /// What to call this setup's site data, such as logins. `None` for the usual setup.
+    pub fn name_of_site_data(&self) -> Option<Uuid> {
+        let home_folder = std::env::var_os("HOME")?;
+        identify_setup(Path::new(&home_folder), &self.setup_folder)
+    }
+
     /// Where the checker for types is, if the app came with it.
     pub fn typescript_folder(&self) -> PathBuf {
         self.shipped_folder.join("typescript")

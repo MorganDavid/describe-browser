@@ -55,7 +55,7 @@ interface Tab {
 }
 ```
 
-The MVP has `id`, `title`, `url`, `live`, `openedAt` and `lastViewedAt`. Times are milliseconds, as in JavaScript's `Date.now()`.
+So far there are `id`, `title`, `url`, `live` (`none`, `loading` or `ready`), `openedAt` and `lastViewedAt`, and all except `live` are saved. Times are milliseconds, as in JavaScript's `Date.now()`.
 
 `lastViewedAt` is updated when a tab becomes visible **and** when it stops being visible. Otherwise a tab you watched for three hours would look three hours old.
 

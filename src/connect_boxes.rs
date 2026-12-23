@@ -16,6 +16,7 @@ use crate::{
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     storage::Storage,
+    tab_saver::TabSaver,
     window_picture::take_picture_of_window,
 };
 use anyhow::Result;
@@ -24,7 +25,10 @@ use gpui::{AnyWindowHandle, App, AsyncApp, Entity, Window, prelude::*};
 use std::{
     cell::OnceCell,
     rc::{Rc, Weak},
+    time::Duration,
 };
+
+const LONGEST_WAIT_BEFORE_QUITTING: Duration = Duration::from_secs(5);
 
 /// What a browser needs from outside. Tests have their own.
 pub struct OutsideWorld {
@@ -56,6 +60,23 @@ pub fn connect_boxes(
     let problems = cx.new(|_| ProblemList::new(print_problem));
     list_storage_news(storage_news, &problems, cx);
     let browser = cx.new(|cx| Browser::new(engine, page_events, reserve_shortcuts, window, cx));
+
+    let listed = problems.clone();
+    let tell_if_not_saved = move |problem: Option<String>, cx: &mut App| {
+        listed.update(cx, |problems, cx| {
+            let problems_now = problem.into_iter().collect();
+            problems.set_current_problems(About::Storage, problems_now, cx);
+        });
+    };
+    // Before the layout, which opens a page if there are no tabs.
+    let tab_saver = TabSaver::start(
+        browser.clone(),
+        storage.clone(),
+        tell_if_not_saved,
+        window,
+        cx,
+    );
+    save_everything_before_quitting(tab_saver, storage.clone(), cx);
 
     let listed = problems.clone();
     // Live reload needs the boxes that tell it about freezes, so it is made last.
@@ -181,6 +202,18 @@ async fn answer_questions(
     Ok(())
 }
 
+fn save_everything_before_quitting(tab_saver: Rc<TabSaver>, storage: Storage, cx: &mut App) {
+    cx.on_app_quit(move |cx| {
+        tab_saver.save_before_quitting(cx);
+        // GPUI gives a future very little time, so this waits here.
+        if !storage.finish(LONGEST_WAIT_BEFORE_QUITTING) {
+            eprintln!("the disk is too slow, so the last changes may not have been saved");
+        }
+        async {}
+    })
+    .detach();
+}
+
 /// What happened to your data stays in the list until the browser closes, because
 /// nothing can undo it.
 fn list_storage_news(
@@ -265,7 +298,7 @@ mod tests {
     use gpui::{
         Bounds, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px,
     };
-    use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
+    use std::{cell::RefCell, path::Path};
 
     pub(super) struct Setup {
         web: FakeWeb,
@@ -327,11 +360,22 @@ mod tests {
         storage_news: UnboundedReceiver<String>,
         cx: &mut TestAppContext,
     ) -> (Setup, &mut VisualTestContext) {
+        let (web, page_events) = FakeWeb::new();
+        open_with_web(folder, web, page_events, storage, storage_news, cx)
+    }
+
+    fn open_with_web(
+        folder: TemporaryFolder,
+        web: FakeWeb,
+        page_events: UnboundedReceiver<PageEvent>,
+        storage: Storage,
+        storage_news: UnboundedReceiver<String>,
+        cx: &mut TestAppContext,
+    ) -> (Setup, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_shell::init(cx);
             layout::init(cx);
         });
-        let (web, page_events) = FakeWeb::new();
         let (sender, questions) = unbounded();
         let setup = Setup {
             web,
@@ -1911,5 +1955,194 @@ export default {
         let (text, exit_code) = setup.ask_for_problems(cx);
         assert_eq!(exit_code, 1);
         assert!(text.contains("was damaged. There was no backup"), "{text}");
+    }
+
+    /// Reports the tabs, as mods see them, when the panel is clicked. They are in
+    /// the order they were opened, and the first is the one on screen.
+    const REPORT_TABS: &str = r#"
+        const shown = core.getShownTab();
+        const address = "data:," + JSON.stringify([shown, ...core.getOpenTabs()]);
+        if (shown) core.navigateTab(shown.id, address);"#;
+
+    fn read_tabs(setup: &Setup, cx: &mut VisualTestContext) -> Vec<serde_json::Value> {
+        click_panel(700., cx);
+        let pages = setup.web.open_tabs();
+        let calls = pages.iter().flat_map(|tab| setup.web.calls(*tab));
+        let mut reports = calls.filter_map(|call| {
+            let report = call.strip_prefix("load data:,")?;
+            Some(serde_json::from_str(report).unwrap())
+        });
+        reports.next_back().unwrap()
+    }
+
+    #[gpui::test]
+    fn tabs_come_back_after_a_forced_quit(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open(Some(&test_mod("", REPORT_TABS)), &mut first);
+        window.simulate_keystrokes("cmd-t cmd-t");
+        let tabs = setup.web.open_tabs();
+        for (tab, title) in tabs.iter().zip(["one", "two", "three"]) {
+            setup.web.set_title(*tab, title, window);
+        }
+        window.simulate_keystrokes("ctrl-shift-tab");
+        wait_a_second(window);
+        let before = read_tabs(&setup, window);
+        assert_eq!(before[0]["title"], "two");
+
+        // Nothing is told that the first browser ends.
+        let (setup, cx) = open_again(setup, cx);
+        // Only the one on screen loads.
+        assert_eq!(setup.web.open_tabs(), [tabs[1]]);
+        assert_eq!(setup.web.calls(tabs[1]), ["load https://example.com/"]);
+        setup.web.set_title(tabs[1], "two", cx);
+        let mut after = read_tabs(&setup, cx);
+        assert_eq!(after[0], after[2]);
+        assert_eq!(after.len(), 4);
+        for (index, live) in [(1, "none"), (2, "ready"), (3, "none")] {
+            assert_eq!(after[index]["live"], live);
+            after[index]["live"] = "ready".into();
+            for (name, value) in before[index].as_object().unwrap() {
+                // The one on screen appeared again just now.
+                if name != "lastViewedAt" || index != 2 {
+                    assert_eq!(&after[index][name], value, "{name}");
+                }
+            }
+        }
+
+        // The others load when they are shown.
+        cx.simulate_keystrokes("ctrl-tab");
+        assert_eq!(setup.web.open_tabs(), [tabs[1], tabs[2]]);
+        // Closing that one shows the one before, and nothing is left of it.
+        cx.simulate_keystrokes("cmd-w");
+        assert_eq!(setup.web.open_tabs(), [tabs[1]]);
+        wait_a_second(cx);
+        assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 2);
+    }
+
+    #[gpui::test]
+    fn a_tab_that_was_closed_shows_one_that_has_not_loaded_yet(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open(None, &mut first);
+        window.simulate_keystrokes("cmd-t");
+        wait_a_second(window);
+        let tabs = setup.web.open_tabs();
+        let (setup, cx) = open_again(setup, cx);
+        cx.simulate_keystrokes("cmd-w");
+        assert_eq!(setup.web.open_tabs(), [tabs[0]]);
+        assert_eq!(setup.find_shown_tab(cx), Some(tabs[0]));
+
+        // Without any tab, there is a start page again.
+        cx.simulate_keystrokes("cmd-w");
+        wait_a_second(cx);
+        assert!(setup.web.open_tabs().is_empty());
+        let mut cx = cx.new_app();
+        let (setup, _) = open_again(setup, &mut cx);
+        assert_eq!(setup.web.open_tabs().len(), 1);
+        assert!(!tabs.contains(&setup.web.open_tabs()[0]));
+    }
+
+    #[gpui::test]
+    fn mods_can_change_tabs_that_have_not_loaded_yet(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open(None, &mut first);
+        window.simulate_keystrokes("cmd-t cmd-t cmd-t");
+        wait_a_second(window);
+        let tabs = setup.web.open_tabs();
+        let code = test_mod(
+            "",
+            r#"const [navigated, reloaded, closed] = core.getOpenTabs();
+               core.navigateTab(navigated.id, "https://elsewhere.example/");
+               core.reloadTab(reloaded.id);
+               core.goBackInTab(closed.id);
+               core.closeTab(closed.id);"#,
+        );
+        setup.write_mod("vertical-tabs", &code);
+        let (setup, cx) = open_again(setup, cx);
+        click_panel(100., cx);
+        assert_eq!(setup.web.open_tabs(), [tabs[3], tabs[0], tabs[1]]);
+        assert_eq!(
+            setup.web.calls(tabs[0]),
+            ["load https://elsewhere.example/"]
+        );
+        assert_eq!(setup.web.calls(tabs[1]), ["load https://example.com/"]);
+        assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
+    }
+
+    #[gpui::test]
+    fn a_saved_title_stays_until_the_page_has_one(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open(Some(&test_mod("", REPORT_TABS)), &mut first);
+        let tab = setup.web.open_tabs()[0];
+        setup.web.set_title(tab, "saved", window);
+        wait_a_second(window);
+
+        let (web, page_events) = FakeWeb::new();
+        web.pages_keep_loading.set(true);
+        let (setup, cx) = open_with_web(
+            setup.folder,
+            web,
+            page_events,
+            setup.storage,
+            unbounded().1,
+            cx,
+        );
+        let shown = |setup: &Setup, cx: &mut VisualTestContext| {
+            let tab = read_tabs(setup, cx).remove(0);
+            (tab["title"].clone(), tab["live"].clone())
+        };
+        assert_eq!(shown(&setup, cx), ("saved".into(), "loading".into()));
+        setup.web.send(PageEvent::Changed(tab), cx);
+        assert_eq!(shown(&setup, cx), ("saved".into(), "loading".into()));
+        // Also one without a title.
+        setup.web.set_title(tab, "", cx);
+        assert_eq!(shown(&setup, cx), ("".into(), "ready".into()));
+    }
+
+    #[gpui::test]
+    fn saved_tabs_that_can_not_be_read_are_never_replaced(cx: &mut TestAppContext) {
+        let folder = TemporaryFolder::new();
+        // A file is where the folder should be.
+        folder.write("data", "");
+        let (setup, cx) = open_in(folder, cx);
+        assert!(cx.debug_bounds("storage-problems").is_some());
+        cx.simulate_keystrokes("cmd-t");
+        wait_a_second(cx);
+        assert_eq!(setup.web.open_tabs().len(), 2);
+        let (text, exit_code) = setup.ask_for_problems(cx);
+        assert_eq!(exit_code, 1);
+        assert!(
+            text.contains("tabs that you open now are not saved"),
+            "{text}"
+        );
+        assert_eq!(text.matches("not saved").count(), 1, "{text}");
+    }
+
+    #[gpui::test]
+    fn the_window_says_that_tabs_are_not_saved_until_they_are(cx: &mut TestAppContext) {
+        let (setup, cx) = open(None, cx);
+        wait_a_second(cx);
+        setup.storage.fail_every_change(true);
+        cx.simulate_keystrokes("cmd-t");
+        wait_a_second(cx);
+        assert!(cx.debug_bounds("storage-problems").is_some());
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains("your tabs could not be saved: "), "{text}");
+
+        setup.storage.fail_every_change(false);
+        cx.simulate_keystrokes("cmd-t");
+        wait_a_second(cx);
+        assert!(cx.debug_bounds("storage-problems").is_none());
+        assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 3);
+    }
+
+    #[gpui::test]
+    fn quitting_saves_what_changed_just_before(cx: &mut TestAppContext) {
+        let mut first = cx.new_app();
+        let (setup, window) = open(None, &mut first);
+        wait_a_second(window);
+        window.simulate_keystrokes("cmd-t");
+        assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 1);
+        first.quit();
+        assert_eq!(setup.storage.load_tabs().unwrap().tabs.len(), 2);
     }
 }

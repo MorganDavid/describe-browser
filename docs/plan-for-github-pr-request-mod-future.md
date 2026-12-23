@@ -22,7 +22,7 @@ There is no GitHub CLI, because this is a browser and not a terminal. There is a
 | Draw a list, and open a PR in a tab | **Yes**, with `openTab(url)` |
 | Fetch a page as the logged-in user | **No.** Mods have no network access |
 | Approve what a mod may do | **No** |
-| Stay logged in after a restart | **No.** Cookies are only in memory (`nonPersistentDataStore` in `src/web.rs`) |
+| Stay logged in after a restart | **Yes**, since 13 December 2026 |
 | Know whether the window is visible | **No** |
 | Refresh with no panel in the layout | **No.** This needs data mods |
 

@@ -16,6 +16,15 @@ impl TabId {
         Self(Uuid::now_v7())
     }
 
+    /// For an ID that was saved as bytes.
+    pub fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    pub fn uuid(self) -> Uuid {
+        self.0
+    }
+
     /// Understands what [`Self::to_string`] writes. `None` if it can't be an ID.
     pub fn from_text(text: &str) -> Option<Self> {
         Uuid::parse_str(text).ok().map(Self)
@@ -31,6 +40,9 @@ impl fmt::Display for TabId {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Live {
+    /// The tab is from before the browser was closed, and hasn't been shown since. Its
+    /// page loads when it is.
+    NotLoadedYet,
     Loading,
     Ready,
 }
@@ -81,6 +93,12 @@ impl TabStore {
             last_viewed_at: None,
         });
         publish(Key::Tab(id), cx);
+        publish(Key::Tabs, cx);
+    }
+
+    /// Puts back tabs from before the browser was closed, without showing one.
+    pub fn restore(&mut self, tabs: Vec<Tab>, cx: &mut App) {
+        self.tabs = tabs;
         publish(Key::Tabs, cx);
     }
 

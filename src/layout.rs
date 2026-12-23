@@ -143,7 +143,9 @@ impl WindowLayout {
             line_drag: None,
             menu: None,
         };
-        this.open_tab(window, cx);
+        if this.browser.read(cx).read_tab_store().tabs().is_empty() {
+            this.open_tab(window, cx);
+        }
         this
     }
 
@@ -229,7 +231,7 @@ impl WindowLayout {
             if let InputEvent::PressEnter { .. } = event {
                 let address = field.read(cx).value().to_string();
                 this.close_menu(window, cx);
-                this.go_to(&address, cx);
+                this.go_to(&address, window, cx);
             }
         });
         self.menu = Some(OpenMenu {
@@ -256,7 +258,7 @@ impl WindowLayout {
         window.focus(&focus, cx);
     }
 
-    fn go_to(&mut self, address: &str, cx: &mut Context<Self>) {
+    fn go_to(&mut self, address: &str, window: &mut Window, cx: &mut Context<Self>) {
         let address = address.trim();
         if address.is_empty() {
             return;
@@ -266,10 +268,11 @@ impl WindowLayout {
         } else {
             format!("https://{address}")
         };
-        let browser = self.browser.read(cx);
-        if let Some(tab) = browser.read_tab_store().shown() {
-            report(browser.navigate(tab, &url));
-        }
+        self.browser.update(cx, |browser, cx| {
+            if let Some(tab) = browser.read_tab_store().shown() {
+                report(browser.navigate(tab, &url, window, cx));
+            }
+        });
     }
 
     fn render_menu(&self, menu: &OpenMenu, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -640,9 +643,10 @@ impl Render for WindowLayout {
             .on_action(Self::on_shown_tab::<Forward>(cx, |browser, tab, _, _| {
                 browser.forward(tab)
             }))
-            .on_action(Self::on_shown_tab::<Reload>(cx, |browser, tab, _, _| {
-                report(browser.reload(tab))
-            }))
+            .on_action(Self::on_shown_tab::<Reload>(
+                cx,
+                |browser, tab, window, cx| report(browser.reload(tab, window, cx)),
+            ))
             .children(self.render_problems(&About::Storage, "storage-problems", cx))
             .children(self.render_problems(&About::Layout, "layout-problems", cx))
             .child(div().flex_1().min_h_0().w_full().child(entry))
