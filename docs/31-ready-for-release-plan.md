@@ -43,7 +43,7 @@ macOS checks every app that was downloaded from the internet before it opens the
 2. **Give `notarytool` a password.** Make an app-specific password at account.apple.com, then:
    `xcrun notarytool store-credentials change-browse-notary --apple-id <you> --team-id <TEAMID>`
    The tools are already installed with the command line tools (tested: `/Library/Developer/CommandLineTools/usr/bin/notarytool` and `stapler`). Full Xcode is not needed.
-3. Keep the certificate safe. Export it with its private key to a `.p12` file in your password manager. It lasts 5 years.
+3. Keep the certificate safe. Export it with its private key to a `.p12` file in your password manager. Yours lasts until 17 January 2028 (tested). Apps signed before then keep working after it ends, because of the timestamp; only new releases need a new certificate. If macOS says it is not valid, add Apple's intermediate, `DeveloperIDG2CA.cer` from apple.com/certificateauthority (tested: it was missing here).
 
 ### What the release script does
 
