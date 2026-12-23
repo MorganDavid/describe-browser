@@ -287,7 +287,7 @@ impl Permissions {
             return MayTerminalUseAddress::Yes;
         }
         let now = self.clock.now(cx);
-        let mut matching = sites.for_a_while.iter();
+        let matching = sites.for_a_while.iter();
         let matching = matching.filter(|(pattern, _)| pattern.matches_address(address));
         let ends: Vec<_> = matching.map(|(_, until)| *until).collect();
         match ends.iter().any(|until| *until > now) {

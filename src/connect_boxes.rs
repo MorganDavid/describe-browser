@@ -37,7 +37,7 @@ use crate::{
     storage::Storage,
     styled_components_for_mods::make_components_for_mods,
     tab_saver::TabSaver,
-    terminals::{TerminalEngine, Terminals},
+    terminals::{SetupOfTerminals, TerminalEngine, Terminals},
     theme::Theme,
     window_picture::take_picture_of_window,
 };
@@ -360,10 +360,15 @@ fn connect_boxes(
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
     });
     let permissions = Permissions::open(&folder_of_permissions, cx);
+    let setup_of_terminals = SetupOfTerminals {
+        folder_of_start_scripts: folder_of_terminal_start_scripts,
+        home_folder,
+        setup_folder: mod_finder.setup_folder().to_path_buf(),
+        config: mod_finder.choose_config_from_settings().name.clone(),
+    };
     let terminals = Terminals::new(
         terminal_engine,
-        folder_of_terminal_start_scripts,
-        home_folder,
+        setup_of_terminals,
         theme.clone(),
         permissions.clone(),
         problems.clone(),

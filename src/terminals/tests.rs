@@ -101,10 +101,16 @@ fn open_in(folder: TemporaryFolder, cx: &mut TestAppContext) -> (Setup, &mut Vis
         let theme = cx.new(|cx| Theme::new(window, cx));
         let problems = cx.new(|_| ProblemList::new("/setup".into(), |_| {}));
         let permissions = Permissions::open(&home, cx);
+        let home = home.clone();
+        let setup = SetupOfTerminals {
+            folder_of_start_scripts: scripts,
+            home_folder: home,
+            setup_folder: "/setup".into(),
+            config: "work".into(),
+        };
         let terminals = Terminals::new(
             engine,
-            scripts,
-            home,
+            setup,
             theme.clone(),
             permissions.clone(),
             problems.clone(),
@@ -374,4 +380,89 @@ fn no_shell_starts_until_you_allow_terminals_and_none_runs_once_you_take_it_back
         .unwrap();
     cx.run_until_parked();
     assert_eq!(setup.fake.count_kept(), 2);
+}
+
+fn allow(setup: &Setup, site: &str, how_long: crate::permissions::HowLong, cx: &mut VisualTestContext) {
+    let permissions = setup.host.read_with(cx, |host, _| host.permissions.clone());
+    let terminal = crate::permissions::TerminalOfConfig {
+        config: "work".into(),
+        terminal_id: "main".into(),
+    };
+    let pattern = Permissions::check_pattern_for_terminal(site).unwrap();
+    permissions.update(cx, |permissions, cx| {
+        permissions
+            .allow_site_for_terminal(&terminal, &pattern, how_long, cx)
+            .unwrap();
+    });
+    cx.run_until_parked();
+}
+
+fn text_of_bar(cx: &mut VisualTestContext) -> Vec<String> {
+    let mut seen = Vec::new();
+    for site in ["https://github.com/*", "http://localhost/*"] {
+        let selector: &'static str = format!("site {site} of terminal main").leak();
+        if cx.debug_bounds(selector).is_some() {
+            seen.push(site.to_string());
+        }
+    }
+    seen
+}
+
+#[gpui::test]
+fn the_bar_shows_the_sites_of_the_terminal_and_the_cross_removes_them(cx: &mut TestAppContext) {
+    use crate::permissions::HowLong;
+    let (setup, cx) = open(cx);
+    setup.use_layout_with(&["main", "second"], cx);
+    let bar = cx.debug_bounds("sites of terminal main").unwrap();
+    let shell = cx.debug_bounds("fake shell").unwrap();
+    assert!(shell.top() >= bar.bottom(), "{bar:?} {shell:?}");
+    let place = cx.debug_bounds("terminal main").unwrap();
+    assert_eq!(shell.bottom(), place.bottom());
+    assert!(text_of_bar(cx).is_empty());
+
+    allow(&setup, "https://github.com/*", HowLong::Always, cx);
+    allow(&setup, "http://localhost/*", HowLong::ForAWhile, cx);
+    assert_eq!(text_of_bar(cx), ["https://github.com/*", "http://localhost/*"]);
+    assert!(cx.debug_bounds("site https://github.com/* of terminal second").is_none());
+    // The shell has less room, and is still below the bar.
+    let shell = cx.debug_bounds("fake shell").unwrap();
+    assert!(shell.top() >= cx.debug_bounds("sites of terminal main").unwrap().bottom());
+
+    // It goes from the bar when its 5 minutes are over.
+    cx.executor().advance_clock(Duration::from_secs(4 * 60 + 30));
+    cx.run_until_parked();
+    assert_eq!(text_of_bar(cx).len(), 2);
+    cx.executor().advance_clock(Duration::from_secs(31));
+    cx.run_until_parked();
+    assert_eq!(text_of_bar(cx), ["https://github.com/*"]);
+
+    let cross = cx
+        .debug_bounds("remove site https://github.com/* of terminal main")
+        .unwrap();
+    cx.simulate_click(cross.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert!(text_of_bar(cx).is_empty());
+    assert!(cx.debug_bounds("sites of terminal main").is_some());
+}
+
+#[gpui::test]
+fn the_bar_counts_down_the_minutes(cx: &mut TestAppContext) {
+    use crate::permissions::HowLong;
+    let (setup, cx) = open(cx);
+    setup.use_layout_with(&["main"], cx);
+    allow(&setup, "http://localhost/*", HowLong::ForAWhile, cx);
+    let terminals = setup.terminals(cx);
+    let place = terminals.read_with(cx, |terminals, _| terminals.places["main"].clone());
+    let renders = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = renders.clone();
+    cx.update(|_, cx| {
+        cx.observe(&place, move |_, _| counted.set(counted.get() + 1))
+            .detach()
+    });
+    cx.executor().advance_clock(Duration::from_secs(59));
+    cx.run_until_parked();
+    assert_eq!(renders.get(), 0, "nothing changes within the minute");
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(renders.get(), 1, "once the minute is over");
 }

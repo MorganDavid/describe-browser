@@ -1,14 +1,16 @@
-//! What one terminal's place in the layout shows: its shell, or why there is none, and how to
-//! start one again.
+//! What one terminal's place in the layout shows: the bar of sites that agents in it may use,
+//! and its shell, or why there is none, and how to start one again.
 
 use super::{
     ColorsOfTerminal, RunningShell, ShellToStart, WhatStartsShells,
     start_scripts::{FolderOfStartScripts, Secret},
 };
-use crate::permissions::{Permissions, WHAT_ALLOWING_TERMINALS_MEANS};
+use crate::permissions::{
+    Permissions, SiteOfTerminal, TerminalOfConfig, WHAT_ALLOWING_TERMINALS_MEANS,
+};
 use gpui::{
-    Context, Entity, FocusHandle, IntoElement, KeyDownEvent, Keystroke, PlatformInput, Render,
-    Subscription, Task, Window, div, prelude::*,
+    Context, Entity, FocusHandle, Hsla, IntoElement, KeyDownEvent, Keystroke, PlatformInput,
+    Render, Subscription, Task, Window, div, prelude::*,
 };
 use std::{rc::Rc, time::Duration};
 
@@ -18,6 +20,10 @@ const TIME_BETWEEN_LOOKS_AT_THE_SHELL: Duration = Duration::from_millis(250);
 const SHELL_HAS_ENDED: &str = "The shell ended. Press Enter to start a new one.";
 pub(super) const TERMINALS_ARE_OFF: &str = "Terminals are off";
 pub(super) const TURN_ON_TERMINALS: &str = "Turn On Terminals";
+pub(super) const NO_SITES: &str = "No sites. An agent in this terminal can ask for one.";
+/// A minute and a bit, so that the bar is drawn just after the number has changed.
+const A_LITTLE_LATER: Duration = Duration::from_millis(50);
+const A_MINUTE: Duration = Duration::from_secs(60);
 
 pub struct PlaceOfTerminal {
     /// As in `layout.json`.
@@ -32,6 +38,8 @@ pub struct PlaceOfTerminal {
     _watching_the_shell: Option<Task<()>>,
     permissions: Entity<Permissions>,
     _following_permissions: Subscription,
+    /// While a site is allowed for a while, until the bar must show fewer minutes.
+    _redrawing_the_bar: Option<Task<()>>,
 }
 
 enum StateOfShell {
@@ -69,13 +77,16 @@ impl PlaceOfTerminal {
             _watching_the_shell: None,
             _following_permissions: cx.observe_in(&permissions, window, follow),
             permissions,
+            _redrawing_the_bar: None,
         };
         this.start_shell(window, cx);
         this
     }
 
-    /// Taking the permission away ends the shell at once. Giving it starts one.
+    /// Taking the permission away ends the shell at once. Giving it starts one. The bar shows
+    /// the sites as they are now.
     fn follow_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
         let allows = self.permissions.read(cx).allows_terminals();
         match (&self.shell, allows) {
             (StateOfShell::NotAllowed, true) => {
@@ -134,7 +145,7 @@ impl PlaceOfTerminal {
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system()?;
         let script = starts_shells
             .folder_of_start_scripts
-            .write_start_script(&secret)?;
+            .write_start_script(&secret, &starts_shells.setup_folder)?;
         let shell = ShellToStart {
             command: script.command.clone(),
             working_directory: starts_shells.home_folder.clone(),
@@ -269,6 +280,98 @@ impl PlaceOfTerminal {
 }
 
 impl PlaceOfTerminal {
+    fn find_terminal_of_config(&self) -> TerminalOfConfig {
+        TerminalOfConfig {
+            config: self.starts_shells.config.clone(),
+            terminal_id: self.id.clone(),
+        }
+    }
+
+    /// The cross in the bar. Only the user can press it.
+    fn forbid_site(&mut self, pattern: &str, cx: &mut Context<Self>) {
+        let terminal = self.find_terminal_of_config();
+        let forbidden = self.permissions.update(cx, |permissions, cx| {
+            permissions.forbid_site_for_terminal(&terminal, pattern, cx)
+        });
+        if let Err(why) = forbidden {
+            tracing::warn!("{why}");
+        }
+    }
+
+    /// Until the first site allowed for a while shows one minute fewer, or goes.
+    fn redraw_the_bar_when_a_minute_has_passed(
+        &mut self,
+        sites: &[SiteOfTerminal],
+        cx: &mut Context<Self>,
+    ) {
+        let until_a_number_changes = sites.iter().filter_map(|site| {
+            let left = site.time_left?;
+            let into_this_minute = Duration::from_nanos((left.as_nanos() % A_MINUTE.as_nanos()) as u64);
+            Some(match into_this_minute.is_zero() {
+                true => A_MINUTE,
+                false => into_this_minute,
+            })
+        });
+        self._redrawing_the_bar = until_a_number_changes.min().map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait + A_LITTLE_LATER).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+        });
+    }
+
+    /// Drawn by the browser, so that no mod can draw over it or press it. In the theme's
+    /// colours, as the terminal is.
+    fn render_bar_of_sites(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let terminal = self.find_terminal_of_config();
+        let sites = self.permissions.read(cx).list_sites_of_terminal(&terminal, cx);
+        self.redraw_the_bar_when_a_minute_has_passed(&sites, cx);
+        let foreground = Hsla::from(self.colors.foreground);
+        let bar = div()
+            .flex_none()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .text_xs()
+            .border_b_1()
+            .border_color(foreground.opacity(0.15))
+            .debug_selector(|| format!("sites of terminal {}", self.id));
+        if sites.is_empty() {
+            return bar.child(div().opacity(0.6).child(NO_SITES));
+        }
+        let id = self.id.clone();
+        bar.children(sites.into_iter().map(|site| {
+            let minutes_left = site.time_left.map(|left| {
+                let minutes = left.as_secs().div_ceil(60).max(1);
+                format!("{minutes} min")
+            });
+            let pattern = site.pattern.clone();
+            let cross = div()
+                .id(gpui::SharedString::from(format!("remove site {pattern}")))
+                .debug_selector(|| format!("remove site {pattern} of terminal {id}"))
+                .px_1()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(|cross| cross.bg(foreground.opacity(0.15)))
+                .child("×")
+                .on_click(cx.listener(move |this, _, _, cx| this.forbid_site(&pattern, cx)));
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .pl_2()
+                .rounded_md()
+                .bg(foreground.opacity(0.08))
+                .debug_selector(|| format!("site {} of terminal {id}", site.pattern))
+                .child(site.pattern)
+                .children(minutes_left.map(|minutes| div().opacity(0.6).child(minutes)))
+                .child(cross)
+        }))
+    }
+
     /// Drawn by the browser, so that no mod can draw over it or press it.
     fn render_question_whether_to_allow_terminals(
         &self,
@@ -308,33 +411,49 @@ impl Render for PlaceOfTerminal {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let place = div()
             .size_full()
+            .flex()
+            .flex_col()
             // Long text wraps, and never makes it wider than its place.
             .min_w_0()
             .overflow_hidden()
             .bg(self.colors.background)
             .text_color(self.colors.foreground)
-            .debug_selector(|| format!("terminal {}", self.id))
-            // Around the shell too, to know whether it has the keyboard.
+            .debug_selector(|| format!("terminal {}", self.id));
+        if let StateOfShell::NotAllowed = &self.shell {
+            self._redrawing_the_bar = None;
+            return place.track_focus(&self.focus).child(
+                div()
+                    .p_4()
+                    .child(self.render_question_whether_to_allow_terminals(cx)),
+            );
+        }
+        let place = place.child(self.render_bar_of_sites(cx));
+        // The shell, or its message, gets the rest of the height. Around the shell too, to know
+        // whether it has the keyboard.
+        let below = div()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
             .track_focus(&self.focus);
         let message = match &self.shell {
             StateOfShell::Running { shell, .. } => {
-                return place
-                    .capture_key_down(cx.listener(|_, event, window, cx| {
-                        Self::send_shift_enter_and_shift_tab_without_their_text(event, window, cx)
-                    }))
-                    .child(shell.view());
+                return place.child(
+                    below
+                        .capture_key_down(cx.listener(|_, event, window, cx| {
+                            Self::send_shift_enter_and_shift_tab_without_their_text(
+                                event, window, cx,
+                            )
+                        }))
+                        .child(shell.view()),
+                );
             }
-            StateOfShell::NotAllowed => {
-                return place
-                    .p_4()
-                    .child(self.render_question_whether_to_allow_terminals(cx));
-            }
-            StateOfShell::Ended => SHELL_HAS_ENDED.to_string(),
+            StateOfShell::Ended | StateOfShell::NotAllowed => SHELL_HAS_ENDED.to_string(),
             StateOfShell::CouldNotStart(why) => {
                 format!("Your shell couldn't start: {why}. Press Enter to try again.")
             }
         };
-        place
+        place.child(below
             .p_3()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 let keystroke = &event.keystroke;
@@ -350,6 +469,6 @@ impl Render for PlaceOfTerminal {
                     window.focus(&this.focus, cx);
                 }),
             )
-            .child(message)
+            .child(message))
     }
 }

@@ -15,6 +15,9 @@ use std::{
 
 /// The name every program started from a terminal's shell can read the secret by.
 pub const NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT: &str = "DESCRIBE_TERMINAL_SECRET";
+/// The setup folder of the browser, which isn't secret. `describe-browser mcp` finds the
+/// browser with it.
+pub const NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT: &str = "DESCRIBE_SETUP_FOLDER";
 /// When the user database names no shell.
 const SHELL_WHEN_NONE_IS_KNOWN: &str = "/bin/zsh";
 /// Of the system's randomness, written as twice as many hex digits.
@@ -119,9 +122,13 @@ impl FolderOfStartScripts {
         Ok(())
     }
 
-    /// The script that gives the shell `secret`, deletes itself and becomes your login shell, in
-    /// your home folder. Only you can read it.
-    pub fn write_start_script(&self, secret: &Secret) -> Result<WrittenStartScript, String> {
+    /// The script that gives the shell `secret` and the setup folder, deletes itself and becomes
+    /// your login shell, in your home folder. Only you can read it.
+    pub fn write_start_script(
+        &self,
+        secret: &Secret,
+        setup_folder: &Path,
+    ) -> Result<WrittenStartScript, String> {
         self.make_sure_only_you_can_open_the_folder()?;
         let name = Secret::make_fresh_secret_from_the_randomness_of_the_system()?;
         let path = self
@@ -133,10 +140,12 @@ impl FolderOfStartScripts {
         let script = format!(
             "# Describe's start script for one terminal. It deletes itself.\n\
              export {NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT}={secret}\n\
+             export {NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT}={setup_folder}\n\
              /bin/rm -f -- {quoted_path}\n\
              cd ~ || cd /\n\
              exec -a {dash_name} {shell}\n",
             secret = secret.as_text(),
+            setup_folder = quote_for_bash(&setup_folder.to_string_lossy()),
             dash_name = quote_for_bash(&format!("-{name_of_shell}")),
             shell = quote_for_bash(&shell),
         );
@@ -209,12 +218,13 @@ mod tests {
         let temporary = TemporaryFolder::new();
         let folder = FolderOfStartScripts::new(temporary.path().join("start-scripts"));
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let script = folder.write_start_script(&secret).unwrap();
+        let script = folder.write_start_script(&secret, Path::new("/the setup's folder")).unwrap();
         let text = fs::read_to_string(&script.path).unwrap();
         assert!(text.contains(&format!(
             "export DESCRIBE_TERMINAL_SECRET={}\n",
             secret.as_text()
         )));
+        assert!(text.contains("export DESCRIBE_SETUP_FOLDER='/the setup'\\''s folder'\n"));
         assert!(text.contains("/bin/rm -f -- '"));
         let shell = find_login_shell_of_the_user();
         let name = shell.rsplit('/').next().unwrap();
@@ -237,12 +247,12 @@ mod tests {
         let temporary = TemporaryFolder::new();
         let folder = FolderOfStartScripts::new(temporary.path().join("start-scripts"));
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let script = folder.write_start_script(&secret).unwrap();
+        let script = folder.write_start_script(&secret, Path::new("/the setup's folder")).unwrap();
         // The end execs the login shell, which a test can't wait for. Up to there it is run.
         let text = fs::read_to_string(&script.path).unwrap();
         let without_shell = text.lines().filter(|line| !line.starts_with("exec "));
         let probe = format!(
-            "{}\nprintf %s \"${NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT}\"",
+            "{}\nprintf %s \"${NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT} ${NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT}\"",
             without_shell.collect::<Vec<_>>().join("\n")
         );
         fs::write(&script.path, &probe).unwrap();
@@ -250,7 +260,8 @@ mod tests {
             .arg(&script.path)
             .output()
             .unwrap();
-        assert_eq!(String::from_utf8(output.stdout).unwrap(), secret.as_text());
+        let given = format!("{} /the setup's folder", secret.as_text());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), given);
         assert!(!script.path.exists());
     }
 
@@ -265,7 +276,7 @@ mod tests {
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let script = folder.write_start_script(&secret).unwrap();
+        let script = folder.write_start_script(&secret, Path::new("/the setup's folder")).unwrap();
         FolderOfStartScripts::delete_start_script(&script);
         assert!(!script.path.exists());
     }
@@ -279,7 +290,7 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
         let folder = FolderOfStartScripts::new(link);
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let error = folder.write_start_script(&secret).err().unwrap();
+        let error = folder.write_start_script(&secret, Path::new("/the setup's folder")).err().unwrap();
         assert!(error.contains("isn't a folder of yours"), "{error}");
         assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
     }

@@ -3,8 +3,9 @@
 //! read one, type into it or start one. See plans/39-terminals-plan.md.
 //!
 //! Goes in: the IDs of the terminals in `layout.json` each time it is used, which of them are
-//! on screen, and the theme. Comes out: a view for each ID, and what is wrong with shells that
-//! couldn't start. Hidden: the library, the secrets, which shell, and when shells start and end.
+//! on screen, the theme, and the sites each terminal may use. Comes out: a view for each ID,
+//! with a bar of those sites above the shell, and what is wrong with shells that couldn't
+//! start. Hidden: the library, the secrets, which shell, and when shells start and end.
 
 #[cfg(test)]
 pub mod fake_terminal_engine;
@@ -84,11 +85,26 @@ pub trait RunningShell {
     fn give_keyboard(&self, window: &mut Window, cx: &mut App);
 }
 
+/// Where terminals are, given once.
+pub struct SetupOfTerminals {
+    /// Only you can open it. Each shell's start script is there until the shell has started.
+    pub folder_of_start_scripts: PathBuf,
+    /// Where shells start.
+    pub home_folder: PathBuf,
+    /// Given to each shell, so that programs in it can find this browser.
+    pub setup_folder: PathBuf,
+    /// The name of the config in use, which stays the same until the browser starts again. The
+    /// sites of each terminal are kept under it.
+    pub config: String,
+}
+
 /// What each place needs to start a shell.
 struct WhatStartsShells {
     engine: Box<dyn TerminalEngine>,
     folder_of_start_scripts: FolderOfStartScripts,
     home_folder: PathBuf,
+    setup_folder: PathBuf,
+    config: String,
 }
 
 pub struct Terminals {
@@ -107,8 +123,7 @@ impl Terminals {
     /// Deletes start scripts that earlier runs left in `folder_of_start_scripts`.
     pub fn new(
         engine: Box<dyn TerminalEngine>,
-        folder_of_start_scripts: PathBuf,
-        home_folder: PathBuf,
+        setup: SetupOfTerminals,
         theme: Entity<Theme>,
         permissions: Entity<Permissions>,
         problems: Entity<ProblemList>,
@@ -117,8 +132,10 @@ impl Terminals {
         let this = cx.new(|_| Self {
             starts_shells: Rc::new(WhatStartsShells {
                 engine,
-                folder_of_start_scripts: FolderOfStartScripts::new(folder_of_start_scripts),
-                home_folder,
+                folder_of_start_scripts: FolderOfStartScripts::new(setup.folder_of_start_scripts),
+                home_folder: setup.home_folder,
+                setup_folder: setup.setup_folder,
+                config: setup.config,
             }),
             theme,
             permissions,
@@ -219,9 +236,7 @@ impl Terminals {
     }
 
     /// The terminal whose shell got this secret, if it still runs. For programs started from a
-    /// terminal, which say who they are with it. Nothing asks yet: see plan 2 in
-    /// plans/38-terminals-and-page-tools-plan.md.
-    #[allow(dead_code)]
+    /// terminal, which say who they are with it.
     pub fn find_terminal_with_secret(&self, secret: &str, cx: &App) -> Option<String> {
         let mut places = self.places.iter();
         let found = places.find(|(_, place)| place.read(cx).has_shell_with_secret(secret));
