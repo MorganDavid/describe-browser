@@ -11,7 +11,8 @@ import { closeTab, getOpenTabs, openTab, setTabLabel, showTab } from "core/tabs"
 /**
  * The glance that is open, or `null`. Only in memory: after a restart its tab is an
  * ordinary tab.
- * @type {{ glanceTabId: string, openerTabId: string } | null}
+ * `glanceTabId` is `null` until the card has risen, and asks for the page.
+ * @type {{ url: string, glanceTabId: string | null, openerTabId: string } | null}
  */
 let openGlance = null;
 
@@ -32,17 +33,33 @@ async function closeCard() {
   }
 }
 
-/** The card puts the tab in front once it has grown, and its page is in it. */
+/** The card rises first, empty, and then asks for the page with `openGlancedPage`. */
 async function openGlanceAt(url, openerTabId) {
   // Also one that this mod forgot, such as when it reloaded.
   for (const tab of getOpenTabs()) {
     if (tab.label === GLANCE_LABEL) closeTab(tab.id);
   }
-  // With its label from the start, so that a list of tabs never shows it.
-  const glanceTabId = openTab(url, { show: false, openerId: openerTabId, label: GLANCE_LABEL });
-  openGlance = { glanceTabId, openerTabId };
+  openGlance = { url, glanceTabId: null, openerTabId };
   await runAction("glance-card.openFloatingPanel");
-  await runAction("glance-card.playOpening", { tabId: glanceTabId });
+  await runAction("glance-card.playOpening");
+}
+
+/**
+ * Opens the glanced page, now that the card is in place. A page chooses how it looks when it
+ * loads, so it should load at the card's width, not at the page area's.
+ * @returns {string | null} Its tab, or `null` if there is no glance.
+ */
+function openGlancedPage() {
+  if (!openGlance) return null;
+  if (openGlance.glanceTabId) return openGlance.glanceTabId;
+  // With its label from the start, so that a list of tabs never shows it.
+  const glanceTabId = openTab(openGlance.url, {
+    show: false,
+    openerId: openGlance.openerTabId,
+    label: GLANCE_LABEL,
+  });
+  openGlance = { ...openGlance, glanceTabId };
+  return glanceTabId;
 }
 
 /** Also closes the card when the glance was forgotten, such as after this mod reloaded. */
@@ -56,15 +73,16 @@ async function closeGlance() {
 
 /** The card grows into the page area, and then shows the tab and closes. */
 async function expandGlanceIntoTab() {
-  if (!openGlance) return;
+  const tabId = openGlancedPage();
+  if (!tabId) return;
   openGlance = null;
-  await runAction("glance-card.playExpanding");
+  await runAction("glance-card.playExpanding", { tabId });
 }
 
 /** Without moving, for Cmd+L, which types into the tab at once. */
 async function expandGlanceIntoTabAtOnce() {
-  if (!openGlance) return;
-  const { glanceTabId } = openGlance;
+  const glanceTabId = openGlancedPage();
+  if (!glanceTabId) return;
   openGlance = null;
   setTabLabel(glanceTabId, null);
   await showTab(glanceTabId);
@@ -74,10 +92,12 @@ async function expandGlanceIntoTabAtOnce() {
 /** @satisfies {import("core/data").DataMod} */
 const dataMod = {
   queries: {
-    /** @returns {{ glanceTabId: string, openerTabId: string } | null} */
+    /** @returns {{ url: string, glanceTabId: string | null, openerTabId: string } | null} */
     currentGlance: () => openGlance,
   },
   actions: {
+    /** @returns {string | null} The glance's tab. */
+    openGlancedPage: () => openGlancedPage(),
     closeGlance,
     expandGlanceIntoTab,
   },

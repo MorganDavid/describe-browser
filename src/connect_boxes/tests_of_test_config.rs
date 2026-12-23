@@ -306,7 +306,12 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
             mouse_button: Some(MouseButton::Left),
             wants_new_tab: false,
         };
+        let before = setup.web.open_tabs();
         setup.web.press_link(page, press, cx);
+        // Not yet: the page opens once the card is in place, so that it loads at the card's width.
+        assert_eq!(setup.web.open_tabs(), before);
+    };
+    let glanced_tab = || {
         let glanced = newest_tab(&setup);
         assert_ne!(glanced, page);
         glanced
@@ -330,13 +335,13 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
     };
     let pages = bounds_of("pages", cx);
 
-    // The card grows empty, and the page comes in when it is still. Until then, keys are about
+    // The card rises empty, and its page opens when it is in place. Until then, keys are about
     // the page behind.
-    let glanced = shift_click(cx);
-    assert!(find_card(glanced, cx).is_none());
+    shift_click(cx);
     wait(100, cx);
-    assert!(find_card(glanced, cx).is_none());
+    assert_eq!(newest_tab(&setup), page);
     wait(300, cx);
+    let glanced = glanced_tab();
     let card = find_card(glanced, cx).expect("the card should be over the page");
     // 90% as wide as the page area, and as high but for a margin, in the middle.
     let wide = card.size.width / pages.size.width;
@@ -357,8 +362,9 @@ fn a_link_is_glanced_at(cx: &mut TestAppContext) {
     assert_eq!(setup.find_shown_tab(cx), Some(page));
 
     // The lower button, beside the card. The page grows with the card, and is then the tab.
-    let glanced = shift_click(cx);
+    shift_click(cx);
     wait(400, cx);
+    let glanced = glanced_tab();
     let card = find_card(glanced, cx).unwrap();
     click(card.top_right() + point(px(22.), px(48.)), cx);
     wait(120, cx);

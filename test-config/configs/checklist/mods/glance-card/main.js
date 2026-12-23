@@ -6,9 +6,12 @@
 // The card is square, because a page drawn by a mod is: its cut corners would show the page
 // beneath, not the card. The dimming has the corners of the page area, so that those stay round.
 //
-// It moves calmly: it grows and fades in, shrinks and fades out, or grows into the tab. A web
-// page can't fade or grow by itself, so the card is empty while it fades, and the page comes
-// in once the card is still. While the card grows into a tab, the page grows with it.
+// It moves calmly. Opening, the dimming fades in and the empty card rises into place as it fades
+// in. Then the data mod opens the glanced page, so that the page is laid out at the card's width
+// from the start, and the card draws it. Closing, the card sinks and fades out. GPUI does these
+// with `transition()`, without running this file at each frame. A web page can't fade or move by
+// itself, so the card is empty then. Growing into the tab is in percentages, which `transition()`
+// can't do, so a timer does that, and the page grows with the card.
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -20,13 +23,18 @@ import { getTheme } from "core/theme";
 import { getCornerRadiusOfPages } from "core/window";
 import { IconButton, TabPage } from "core/ui";
 
-/** How much of the page behind still shows through the dimming, from 0 to 255. */
-const DIMMING_AT_MOST = 0x8c;
+/** How much of the page behind still shows through the dimming, from 0 to 255, in hex. */
+const DIMMING = "8c";
 /** How long each movement takes, in milliseconds. */
 const OPENING_TAKES = 240;
 const CLOSING_TAKES = 160;
 const EXPANDING_TAKES = 240;
-/** About one frame. The steps are counted, not timed, so that a slow frame doesn't skip. */
+/** How far below its place the card is before it rises, and after it sinks, in pixels. */
+const RISE = 24;
+const SINK = 12;
+/** Long enough for GPUI to draw the card once where it starts, so that it moves from there. */
+const ONE_FRAME = 32;
+/** One step of growing into the tab. The steps are counted, not timed, so a slow one doesn't skip. */
 const ONE_STEP = 16;
 /** Around the card, while it is open. */
 const MARGIN = 16;
@@ -41,137 +49,152 @@ const easeOut = (progress) => 1 - (1 - progress) ** 3;
 const between = (from, to, share) => from + (to - from) * share;
 
 /**
- * What the card looks like at one moment.
- * @param {"opening" | "open" | "closing" | "expanding"} movement
- * @param {number} share How far it has moved, from 0 to 1, eased.
+ * Where the card is meant to be now. GPUI moves it there with `transition()`, except while it
+ * grows into the tab, when `grown` says how far it is.
+ * @param {"hidden" | "open" | "closing" | "expanding"} movement
+ * @param {number} grown From 0 to 1, eased.
  */
-function lookAt(movement, share) {
-  /** `shown` is 0 when it is gone, and 1 when it is open. */
-  const small = (shown) => ({
-    shown,
-    widthPercent: between(80, 90, shown),
-    heightPercent: between(92, 100, shown),
-    margin: MARGIN,
-    showsPage: false,
-  });
+function lookAt(movement, grown) {
   switch (movement) {
-    case "opening":
-      return small(share);
+    case "hidden":
+      return { shown: 0, below: RISE, widthPercent: 90, margin: MARGIN, showsPage: false };
     case "closing":
-      return small(1 - share);
+      return { shown: 0, below: SINK, widthPercent: 90, margin: MARGIN, showsPage: false };
     case "expanding":
+      // The dimming and buttons go, and the card fills the page area, page and all.
       return {
-        // The dimming and buttons fade, and the card fills the page area, page and all.
-        shown: 1 - share,
-        widthPercent: between(90, 100, share),
-        heightPercent: 100,
-        margin: between(MARGIN, 0, share),
+        shown: 0,
+        below: 0,
+        widthPercent: between(90, 100, grown),
+        margin: between(MARGIN, 0, grown),
         showsPage: true,
       };
     default:
-      return { ...small(1), showsPage: true };
+      return { shown: 1, below: 0, widthPercent: 90, margin: MARGIN, showsPage: true };
   }
 }
 
 export default class GlanceCard extends View {
   actions = {
-    /** @param {{ tabId: string }} options */
-    playOpening: ({ tabId }) => {
-      this.tabId = tabId;
-      this.move("opening", OPENING_TAKES, () => putTabInFront(tabId));
+    /** The data mod opens the page once the card is in place. */
+    playOpening: () => {
+      this.stopMoving();
+      this.movement = "hidden";
+      this.cx.notify();
+      this.later(ONE_FRAME, () => {
+        this.movement = "open";
+        this.later(OPENING_TAKES, async () => {
+          const tabId = await runAction("glance.openGlancedPage");
+          // Once the card draws the page, so that its keys, such as Escape, pass through the card.
+          if (tabId) this.later(ONE_FRAME, () => putTabInFront(tabId));
+        });
+      });
     },
     /** The glance's tab is closed already, or about to be. */
-    closeCard: () => this.move("closing", CLOSING_TAKES, () => closeFloatingPanel()),
+    closeCard: () => {
+      this.stopMoving();
+      this.movement = "closing";
+      this.cx.notify();
+      this.later(CLOSING_TAKES, () => closeFloatingPanel());
+    },
     /** For Cmd+L, which types into the tab at once. */
     closeCardAtOnce: () => {
       this.stopMoving();
       closeFloatingPanel();
     },
-    playExpanding: () => {
-      const tabId = this.tabId;
-      this.move("expanding", EXPANDING_TAKES, async () => {
-        if (tabId) {
-          // An ordinary tab now, which lists of tabs show.
-          setTabLabel(tabId, null);
-          await showTab(tabId);
-        }
-        closeFloatingPanel();
+    /** @param {{ tabId: string }} options */
+    playExpanding: ({ tabId }) => {
+      this.stopMoving();
+      this.expandingTabId = tabId;
+      this.movement = "expanding";
+      this.grown = 0;
+      this.cx.notify();
+      this.ticking = this.cx.timer.every(ONE_STEP, (cx) => {
+        this.grown = Math.min(1, this.grown + ONE_STEP / EXPANDING_TAKES);
+        cx.notify();
+        if (this.grown < 1) return;
+        this.stopMoving();
+        this.becomeTheTab(tabId);
       });
     },
   };
 
   init(props, cx) {
-    /** Kept for the timer, because actions get no `cx`. */
+    /** Kept for timers, because actions get no `cx`. */
     this.cx = cx;
-    /** The glance's tab. Until `playOpening`, the one that the data mod has, such as after a reload. */
-    this.tabId = null;
-    /** @type {"opening" | "open" | "closing" | "expanding"} */
+    /** @type {"hidden" | "open" | "closing" | "expanding"} */
     this.movement = "open";
-    this.progress = 1;
+    this.grown = 0;
+    /** While it grows into the tab, which the data mod has let go of then. */
+    this.expandingTabId = null;
+    /** @type {import("gpui-kit").Task[]} */
+    this.waiting = [];
     this.ticking = null;
   }
 
   /**
-   * Moves the card, and then calls `whenDone`.
-   * @param {"opening" | "closing" | "expanding"} movement
-   * @param {number} takes
-   * @param {() => unknown} whenDone
+   * Calls `then` after `milliseconds`, and draws again.
+   * @param {number} milliseconds
+   * @param {() => unknown} then
    */
-  move(movement, takes, whenDone) {
-    this.stopMoving();
-    this.movement = movement;
-    this.progress = 0;
-    this.cx.notify();
-    this.ticking = this.cx.timer.every(ONE_STEP, (cx) => {
-      this.progress = Math.min(1, this.progress + ONE_STEP / takes);
+  later(milliseconds, then) {
+    this.waiting.push(this.cx.timer.after(milliseconds, (cx) => {
+      then();
       cx.notify();
-      if (this.progress < 1) return;
-      this.stopMoving();
-      if (movement === "opening") this.movement = "open";
-      whenDone();
-    });
+    }));
   }
 
   stopMoving() {
+    for (const task of this.waiting) task.cancel();
+    this.waiting = [];
     this.ticking?.cancel();
     this.ticking = null;
   }
 
-  /** Only while it is open or opening, so that a second press doesn't undo a movement. */
+  async becomeTheTab(tabId) {
+    // An ordinary tab now, which lists of tabs show.
+    setTabLabel(tabId, null);
+    await showTab(tabId);
+    closeFloatingPanel();
+  }
+
+  /** Not while it closes or grows, so that a second press doesn't undo that. */
   isSteady() {
-    return this.movement === "open" || this.movement === "opening";
+    return this.movement === "open" || this.movement === "hidden";
   }
 
   render() {
     const glance = readFromDataMod("glance", "currentGlance").data ?? null;
-    const tabId = this.tabId ?? glance?.glanceTabId ?? null;
+    const tabId = this.movement === "expanding" ? this.expandingTabId : glance?.glanceTabId ?? null;
     const theme = getTheme();
-    const cornerOfPages = getCornerRadiusOfPages();
-    const look = lookAt(this.movement, easeOut(this.progress));
-    const dimmingHex = Math.round(DIMMING_AT_MOST * look.shown).toString(16).padStart(2, "0");
-    const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${dimmingHex}`);
+    const look = lookAt(this.movement, easeOut(this.grown));
+    /** @type {import("gpui-shell").TransitionPolicy} */
+    const motion = { duration: this.movement === "closing" ? CLOSING_TAKES : OPENING_TAKES, easing: "ease-out" };
+    const dimming = /** @type {import("gpui-kit").Color} */ (`${theme.foreground.slice(0, 7)}${DIMMING}`);
     const close = () => {
       if (this.isSteady()) runAction("glance.closeGlance");
     };
-    // The page behind shows through the dimming, which has its corners, so that they stay round.
-    return div().id("glance-dimming").flex().size_full().p(look.margin).items_center().justify_center()
-      .bg(dimming).rounded(cornerOfPages)
+    return div().id("glance-area").relative().flex().size_full().p(look.margin).items_center().justify_center()
       .on_click(close)
       .on_key_down((event, cx) => {
         if (event.keystroke !== "escape") return;
         cx.stop_propagation();
         close();
       })
-      .when(tabId !== null, (area) => area
-        .child(div().relative().w(`${look.widthPercent}%`).h(`${look.heightPercent}%`)
-          .child(div().id("glance-card").size_full().overflow_hidden()
-            .bg(theme.background).opacity(this.movement === "expanding" ? 1 : look.shown)
-            .when(look.shown > 0.5, (card) => card.shadow_lg())
-            .on_mouse_down("left", keepPress)
-            .when(look.showsPage, (card) => card.child(TabPage.new(tabId).size_full())))
-          // Beside the card, on a solid background, or the page behind shows through the icons.
+      // The page behind shows through the dimming, which has its corners, so that they stay round.
+      .child(div().id("glance-dimming").absolute().top(0).left(0).size_full()
+        .rounded(getCornerRadiusOfPages()).bg(dimming)
+        .opacity(look.shown).transition("opacity", motion))
+      .child(div().id("glance-place").relative().w(`${look.widthPercent}%`).h_full()
+        .top(look.below).transition("top", motion)
+        .opacity(this.movement === "expanding" ? 1 : look.shown).transition("opacity", motion)
+        .child(div().id("glance-card").size_full().overflow_hidden().bg(theme.background).shadow_lg()
+          .on_mouse_down("left", keepPress)
+          .when(look.showsPage && tabId !== null, (card) => card.child(TabPage.new(tabId).size_full())))
+        // Beside the card, on a solid background, or the page behind shows through the icons.
+        .when(this.movement !== "expanding", (place) => place
           .child(v_flex().absolute().top(0).right(-48).gap(4).p(4).rounded(10)
-            .bg(theme.background).shadow_md().opacity(look.shown)
+            .bg(theme.background).shadow_md()
             .on_mouse_down("left", keepPress)
             .child(IconButton.new("close-glance", "x").tooltip("Close (Esc)").on_click(close))
             .child(IconButton.new("expand-glance", "maximize-2").tooltip("Open as a tab")
