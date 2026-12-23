@@ -1,6 +1,6 @@
 # 19. View mods in a tab: plan
 
-Written on 14 December 2026. Nothing is built yet. Everything is [decided](#decisions).
+Written on 14 December 2026, and built on the same day: [step 1](#step-1-a-mod-in-a-tab-m). Everything is [decided](#decisions).
 
 **The goal: an action opens a tab, and a view mod draws everything in it, with GPUI.** It is for screens such as bookmarks and downloads. The mod can do what every view mod can: read data mods, run actions, and use `core/ui` and the theme.
 
@@ -93,12 +93,12 @@ sequenceDiagram
 |---|---|
 | Tab store | Says what a tab shows: a page, or a mod and its ID. This is the only code that understands `mod://` |
 | Browser | Makes no web page for such a tab. Refuses `mod://` from a website, also in a new window. Is told the titles of mods. Says which tab is leaving, also if it has no page |
-| Layout | `panels()` and `panels_on_screen()` include the mods in tabs. New event: a panel needs a view. Drops the view when its tab closes or goes elsewhere |
-| Live reload | Starts the mod when it hears that event |
+| Layout | `panels()` and `panels_on_screen()` include the mods in tabs. New event, `PanelsInTabsChanged`: a mod came into a tab and needs a view, or is gone from one. Drops the view when its tab closes or goes elsewhere |
+| Live reload | Starts the mod when it hears that event, and forgets what was wrong with a mod that is gone |
 | Core API | `openTab` and `navigateTab` accept `mod://`. A decision about a website's link still doesn't |
 | `tab-opener`, a mod | `openTypedText` shows the open tab of a mod. No new action |
 
-The actions box, mod finder, web engine, mod runtime, storage, data mods and problem list keep their interfaces.
+The web engine doesn't ask macOS for another app when a website links to `mod://`. The actions box, mod finder, mod runtime, storage, data mods and problem list keep their interfaces.
 
 ### Easy to get wrong
 

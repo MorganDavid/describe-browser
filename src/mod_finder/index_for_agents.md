@@ -74,6 +74,11 @@ doesn't exist yet, create it.
 - Edit: a new mod in `mods/<name>/`
 - Read first: "Write a mod" in `SKILL.md`, and `reference/schemas/mod.schema.json`
 
+### A whole screen in a tab, such as all history or bookmarks
+
+- Edit: a new `view` mod in `mods/<name>/`, which opens at the address `mod://<name>`
+- Read first: "A mod in a tab" and "Write a mod" in `SKILL.md`, and `reference/schemas/mod.schema.json`
+
 ### Something on websites
 
 - Edit: a new `site` mod in `mods/<name>/`

@@ -65,6 +65,31 @@ pub struct Tab {
     pub opener: Option<TabId>,
 }
 
+/// What a tab has in it, which follows from its address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownInTab<'a> {
+    WebPage,
+    /// A view mod, by its ID. Nobody has looked at whether there is one.
+    Mod(&'a str),
+}
+
+impl<'a> ShownInTab<'a> {
+    /// The only code that understands `mod://bookmarks-page`.
+    pub fn at_address(url: &'a str) -> Self {
+        const START: &str = "mod://";
+        match url.split_at_checked(START.len()) {
+            Some((start, mod_id)) if start.eq_ignore_ascii_case(START) => Self::Mod(mod_id),
+            _ => Self::WebPage,
+        }
+    }
+}
+
+impl Tab {
+    pub fn shows(&self) -> ShownInTab<'_> {
+        ShownInTab::at_address(&self.url)
+    }
+}
+
 /// Tabs are kept in the order they were opened.
 #[derive(Default)]
 pub struct TabStore {
@@ -154,5 +179,25 @@ impl TabStore {
             .iter()
             .max_by_key(|tab| (tab.last_viewed_at, tab.opened_at))
             .map(|tab| tab.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_says_what_a_tab_shows() {
+        for (url, shows) in [
+            ("mod://bookmarks-page", ShownInTab::Mod("bookmarks-page")),
+            ("MOD://Bookmarks", ShownInTab::Mod("Bookmarks")),
+            ("mod://", ShownInTab::Mod("")),
+            ("mod:bookmarks-page", ShownInTab::WebPage),
+            ("https://example.com/?mod://a", ShownInTab::WebPage),
+            ("mod:/é", ShownInTab::WebPage),
+            ("", ShownInTab::WebPage),
+        ] {
+            assert_eq!(ShownInTab::at_address(url), shows, "{url}");
+        }
     }
 }

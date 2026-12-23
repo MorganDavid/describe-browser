@@ -6,7 +6,9 @@
 use crate::{
     data_mods::{DataMods, say_it_froze},
     installed_mods::InstalledMods,
-    layout::{ChosenLayout, FloatingPanelClosed, Panel, WindowLayout, choose_layout},
+    layout::{
+        ChosenLayout, FloatingPanelClosed, Panel, PanelsInTabsChanged, WindowLayout, choose_layout,
+    },
     menu_bar::MenuBar,
     mod_finder::{FilesSeen, FoundMod, ModFailure, ModFinder, ModKind},
     mod_runtime::{ModRuntime, SizeOfPanel},
@@ -16,10 +18,10 @@ use crate::{
     theme::{Theme, choose_themes},
 };
 use anyhow::Result;
-use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Window};
+use gpui::{AnyView, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Window};
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, Instant},
@@ -122,16 +124,19 @@ impl LiveReload {
         this.load_themes(true, cx);
         let layout = choose_layout(this.mod_finder.read_layout_files());
         let panels = this.window_layout.read(cx).panels_to_fill(&layout);
-        let in_layout: BTreeSet<_> = panels.into_iter().map(|panel| panel.mod_id).collect();
+        let in_tabs = this.window_layout.read(cx).panels().cloned();
+        let in_layout = panels.into_iter().chain(in_tabs);
+        let in_layout: BTreeSet<_> = in_layout.map(|panel| panel.mod_id).collect();
         // First, so that views find them.
         for mod_id in this.mod_finder.list_mods() {
             this.load_if_data_mod(&mod_id, &in_layout, window, cx);
         }
         data_mods_run(cx);
         this.show_layout(layout, &mut seen, window, cx);
+        this.loaded.replace(seen);
+        this.start_mods_in_tabs(window, cx);
         // Last, because only a mod that runs says which actions it has.
         this.load_shortcuts(cx);
-        this.loaded.replace(seen);
 
         let renewing = Rc::downgrade(&this);
         let renew = move |_, FloatingPanelClosed(panel): &FloatingPanelClosed, cx: &mut App| {
@@ -144,6 +149,19 @@ impl LiveReload {
                 .detach();
         };
         cx.subscribe(&this.window_layout, renew).detach();
+
+        let following = Rc::downgrade(&this);
+        let follow_tabs = move |_, _: &PanelsInTabsChanged, cx: &mut App| {
+            let Some(this) = following.upgrade() else {
+                return;
+            };
+            // Fails only if the window has closed.
+            this.window
+                .update(cx, |_, window, cx| this.start_mods_in_tabs(window, cx))
+                .ok();
+            this.check_actions_again(cx);
+        };
+        cx.subscribe(&this.window_layout, follow_tabs).detach();
 
         let watching = this.clone();
         cx.spawn(async move |cx| watching.watch(cx).await).detach();
@@ -171,6 +189,51 @@ impl LiveReload {
             self.window_layout
                 .update(cx, |layout, cx| layout.replace_view(panel, view, cx));
         })
+    }
+
+    /// Starts those that came into a tab, and forgets those that have gone from one.
+    fn start_mods_in_tabs(&self, window: &mut Window, cx: &mut App) {
+        let panels = self.window_layout.read(cx).panels_in_tabs_to_fill();
+        let mut seen = self.loaded.take();
+        let mut views = self.start_mods_in(panels.clone(), &mut seen, window, cx);
+        self.loaded.replace(seen);
+        self.window_layout.update(cx, |layout, cx| {
+            for panel in &panels {
+                if let Some(view) = views.remove(&panel.id) {
+                    layout.replace_view(panel, view, cx);
+                }
+            }
+        });
+        self.forget_panels_that_have_gone(cx);
+    }
+
+    /// Returns a view for each panel, by its ID. Notes what the files of the mods looked like
+    /// before that.
+    fn start_mods_in(
+        &self,
+        panels: Vec<Panel>,
+        seen: &mut FilesSeen,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> HashMap<String, AnyView> {
+        let mod_ids = panels.iter().map(|panel| panel.mod_id.clone());
+        let seen_now = self.mod_finder.look_at_files(mod_ids).mods;
+        // What is on screen already keeps its older note, so that it is loaded
+        // again if it changed.
+        for (mod_id, stamps) in seen_now {
+            seen.mods.entry(mod_id).or_insert(stamps);
+        }
+        let start = |panel: Panel| {
+            // This panel may have had a mod that froze.
+            self.forget_freezes(&About::Panel(panel.id.clone()));
+            let copies = self.mod_finder.find_mod_folders(&panel.mod_id);
+            let size = size_of(&panel);
+            let view = self
+                .mod_runtime
+                .start_mod(&panel.id, size, copies, window, cx);
+            (panel.id, view)
+        };
+        panels.into_iter().map(start).collect()
     }
 
     /// Call this when mods may offer other actions than before.
@@ -643,24 +706,7 @@ impl LiveReload {
         cx: &mut App,
     ) {
         let panels = self.window_layout.read(cx).panels_to_fill(&layout);
-        let mod_ids = panels.iter().map(|panel| panel.mod_id.clone());
-        let seen_now = self.mod_finder.look_at_files(mod_ids).mods;
-        // What is on screen already keeps its older note, so that it is loaded
-        // again if it changed.
-        for (mod_id, stamps) in seen_now {
-            seen.mods.entry(mod_id).or_insert(stamps);
-        }
-        let new_views = panels.into_iter().map(|panel| {
-            // This panel may have had a mod that froze.
-            self.forget_freezes(&About::Panel(panel.id.clone()));
-            let copies = self.mod_finder.find_mod_folders(&panel.mod_id);
-            let size = size_of(&panel);
-            let view = self
-                .mod_runtime
-                .start_mod(&panel.id, size, copies, window, cx);
-            (panel.id, view)
-        });
-        let new_views = new_views.collect();
+        let new_views = self.start_mods_in(panels, seen, window, cx);
 
         let was_refused = !layout.errors.is_empty();
         let used_instead = was_refused.then(|| say_which_layout_is_used(layout.file.as_deref()));
@@ -681,6 +727,10 @@ impl LiveReload {
         // After the panels, because only a mod that runs says which actions it has.
         self.menu_bar
             .update(cx, |menu_bar, cx| menu_bar.set_items(menu, file, cx));
+        self.forget_panels_that_have_gone(cx);
+    }
+
+    fn forget_panels_that_have_gone(&self, cx: &mut App) {
         let panel_ids: Vec<_> = {
             let panels = self.window_layout.read(cx).panels();
             panels.map(|panel| panel.id.clone()).collect()
