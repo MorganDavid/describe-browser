@@ -25,9 +25,7 @@
       { "title": "Close Tab", "action": "browser.closeShownTab" },
       { "title": "Reopen Closed Tab", "action": "history.reopenLastClosedTab" },
       { "title": "Show History", "action": "tab-opener.openTypedText", "arguments": { "text": "mod://history" } },
-      { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" },
-      { "title": "Open Glance as a Tab", "action": "glance.expandGlanceIntoTab" },
-      { "title": "Close Glance", "action": "glance.closeGlance" }
+      { "title": "Show Downloads…", "action": "downloads-list.openFloatingPanel" }
     ],
     "mods": [
       { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" }
