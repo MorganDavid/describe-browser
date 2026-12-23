@@ -100,7 +100,9 @@ pub trait WebPage {
     /// Whether the page is drawn in the window now, anywhere: in the page area, or where a
     /// mod draws it.
     fn is_on_screen(&self) -> bool;
-    /// How round its corners are, in points. 0 is square, as it is until this is called.
+    /// How round its corners are, in points. 0 is square, as it is until this is called. Its
+    /// corners are cut off, so what is beneath the page shows there: another page, or the
+    /// window's background. Never what GPUI drew, which the page's rectangle erases.
     fn set_corner_radius(&self, radius: f64);
     /// What [`WebEngine::open_page`] needs to bring this page back, after it was dropped.
     fn save_state(&self) -> SavedPageState;
@@ -344,7 +346,7 @@ pub struct Browser {
     is_deciding_which_tabs_to_unload: bool,
     /// Whether something changed meanwhile, so that it decides once more afterwards.
     must_decide_again_which_tabs_to_unload: bool,
-    /// How round the corners of pages are, from the layout, in points.
+    /// How round the corners of the page in the page area are, from the layout, in points.
     corner_radius_of_pages: Cell<f64>,
 }
 
@@ -383,26 +385,6 @@ pub enum PageOfTabNow {
     Page(NativeView),
     /// The tab is unloaded, not loaded yet, shows a mod, or isn't open.
     None,
-}
-
-/// How round the corners of a tab's page are, where a mod draws it. `None` gives it those of
-/// the page area. Showing the tab gives it those again.
-pub fn set_corner_radius_of_page_of_tab(tab: TabId, radius: Option<f64>, cx: &App) {
-    let Some(SharedBrowser(browser)) = cx.try_global() else {
-        return;
-    };
-    let Some(browser) = browser.upgrade() else {
-        return;
-    };
-    let browser = browser.read(cx);
-    // The page area has the tab on screen, with its corners.
-    if browser.tabs.shown() == Some(tab) {
-        return;
-    }
-    if let Some(live) = browser.pages.get(&tab) {
-        live.page
-            .set_corner_radius(radius.unwrap_or(browser.corner_radius_of_pages.get()));
-    }
 }
 
 /// The page of a tab, to draw where a mod wants it. Draw it again when the tab changes,
@@ -749,11 +731,7 @@ impl Browser {
             eprintln!("could not open the page of a tab: {error:#}");
         }
         self.leaving = None;
-        // A mod may have drawn it with corners of its own.
-        if let Some(live) = self.pages.get(&tab) {
-            live.page
-                .set_corner_radius(self.corner_radius_of_pages.get());
-        }
+        self.give_corners_to_shown_page(tab);
         self.tabs.show(Some(tab), cx);
         if focus_page {
             window.focus(&self.focus_handle(cx), cx);
@@ -903,12 +881,25 @@ impl Browser {
         self.engine.set_dark_mode(is_dark);
     }
 
-    /// Call this when the layout has changed. 0 makes the corners of pages square. Every page
-    /// gets these corners, also those that open later, unless a mod draws it with its own.
+    /// Call this when the layout has changed. 0 makes the corners of the page area square.
     pub fn set_corner_radius_of_pages(&self, radius: f64) {
         self.corner_radius_of_pages.set(radius);
-        for live in self.pages.values() {
+        let shown = self.tabs.shown().and_then(|tab| self.pages.get(&tab));
+        if let Some(live) = shown {
             live.page.set_corner_radius(radius);
+        }
+    }
+
+    /// Only the page in the page area is round. Every other page is square, because where a
+    /// mod draws one, its cut corners would show the page beneath, not what the mod drew.
+    fn give_corners_to_shown_page(&self, tab: TabId) {
+        let before = self.tabs.shown().filter(|before| *before != tab);
+        if let Some(live) = before.and_then(|before| self.pages.get(&before)) {
+            live.page.set_corner_radius(0.);
+        }
+        if let Some(live) = self.pages.get(&tab) {
+            live.page
+                .set_corner_radius(self.corner_radius_of_pages.get());
         }
     }
 
@@ -1035,8 +1026,6 @@ impl Browser {
             sent_by: None,
             _when_it_gets_the_keyboard: when_it_gets_the_keyboard,
         };
-        page.page
-            .set_corner_radius(self.corner_radius_of_pages.get());
         self.pages.insert(tab, page);
         Ok(())
     }
