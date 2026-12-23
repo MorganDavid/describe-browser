@@ -1,0 +1,281 @@
+# 6. Mod language
+
+Evidence: [research/mod-runtime.md](research/mod-runtime.md).
+
+## Decision
+
+Mods are written in **plain JavaScript using gpui-shell's own style**, the same way Herdr's mods are. There is no compile step, TSX, React or npm.
+
+```js
+// mods/vertical-tabs/main.js
+import { View, v_flex, h_flex, text, svg } from "gpui-kit";
+import { useTabs, tabs } from "core/tabs";
+import { useDatamod } from "core/data";
+
+export default class VerticalTabs extends View {
+  render(cx) {
+    const { list } = this.props;
+    const { data } = useDatamod("organizer").items({ list });
+    const open = new Map(useTabs().map((t) => [t.id, t]));
+
+    return v_flex().gap(4).children((data ?? []).map((item) =>
+      item.type === "folder"
+        ? this.folder(item)
+        : this.tab(open.get(item.id))).filter(Boolean));
+  }
+
+  tab(tab) {
+    if (!tab) return null;                      // just closed
+    return h_flex().id(tab.id).p(6).gap(6)
+      .child(text(tab.content.title))
+      .when(!viewedToday(tab), (row) => row.child(text("★")))
+      .on_click(() => tabs.show(tab.id));
+  }
+
+  folder(folder) {
+    return h_flex().id(folder.id).p(6).gap(6)
+      .child(svg("mods/vertical-tabs/folder.svg"))
+      .child(text(folder.name));
+  }
+}
+
+const viewedToday = (tab) =>
+  new Date(tab.lastViewedAt ?? 0).toDateString() === new Date().toDateString();
+```
+
+It can look like Rust because gpui-shell copies GPUI's names, such as `v_flex()` and `.on_click()`. It is ordinary JavaScript: the calls record a description, and Rust draws it.
+
+The examples in this plan show the intended shape. `core/…` modules don't exist yet, and exact gpui-shell names should be checked against its type file.
+
+### Why not TSX?
+
+| | gpui-shell style | TSX with hooks |
+|---|---|---|
+| Works today | Yes; Herdr ships with it | No |
+| Compile step | None | Inside the app |
+| What we would build | Nothing | A compiler, a component layer, error mapping |
+| Familiar to agents | Less; needs a good guide and examples | More |
+
+TSX would be a convenience, not an ability: it would end up making the same calls. It can be added later without breaking existing mods. Do that only if agents clearly struggle.
+
+Types still help. Mods are `.js`, with `.d.ts` files beside them for editors, agents and `check`.
+
+## What we reuse and what we add
+
+```mermaid
+flowchart TB
+    js["Mod files (.js)"] --> loader["Module loader - reuse"]
+    loader --> shell["gpui-shell: views, elements, events - reuse"]
+    shell --> gpui["GPUI - reuse"]
+    loader --> manager["Mod manager: data mods, reloading, limits - add"]
+    manager --> track["Read tracking - add, based on Herdr"]
+    manager --> core["core modules: tabs, data, storage, system - add"]
+```
+
+We keep a **pinned copy of upstream gpui-kit** with a short list of patches:
+
+1. Adjustable time and memory limits
+2. Restarting the JavaScript engine without closing the app
+3. Background tasks that remember which mod owns them
+4. Running data mods with no view, and running queries as the right mod
+5. Dragging typed items, not only files
+
+We start from upstream rather than Herdr's copy, which has diverged and needs its own patched GPUI. Both are Apache-2.0, so Herdr's ideas and code can be reused with credit.
+
+Upstream warns that this layer is experimental, and it changes almost weekly. Pin it, and update on purpose.
+
+## A mod's files
+
+```text
+mods/vertical-tabs/          a view mod
+    mod.json
+    main.js                  exports a View
+    *.js, icons/
+
+mods/bookmarks/              a data mod
+    mod.json
+    main.js                  exports dataMod({...})
+    types.d.ts               optional: describes its queries and actions
+```
+
+A view mod's `mod.json`:
+
+```json
+{
+  "id": "vertical-tabs",
+  "type": "view",
+  "version": "1.0.0",
+  "core": "1",
+  "entry": "main.js",
+  "uses": { "organizer": 1 },
+  "commands": { "rename": { "title": "Rename tab" } },
+  "permissions": ["tabs.read", "tabs.control"]
+}
+```
+
+A data mod's is in [Storage and data mods](04-storage-and-data-mods.md#writing-a-data-mod). The core reads `mod.json` without running the mod, so it knows every command, dependency and permission in advance.
+
+`uses` is information, not a loading order. If `organizer` is missing, the view still loads and gets `status: "missing"`.
+
+## What a mod can import
+
+| Import | Gives | Who |
+|---|---|---|
+| `gpui-kit`, `gpui-base` | Elements, styles, inputs, animation | View mods |
+| `core/ui` | `Page`, `Mod`, dragging, overlays | View mods |
+| `core/data` | `useDatamod`, `useDatamods`, `datamod` | View mods |
+| `core/data` | `dataMod`, `openDb` | Data mods |
+| `core/tabs`, `core/pages`, `core/storage`, `core/system` | The core's abilities, listed below | Both |
+| `lib/<name>` | Shared helpers with no data of their own | Both |
+| `./file.js` | The mod's own files | Both |
+
+Importing something meant for the other kind of mod is an error with an explanation. Changing a `lib` reloads the mods that use it.
+
+### Everything the core offers
+
+If a mod can't do something with this list, that is a gap in the core. Phases refer to the [roadmap](08-roadmap.md).
+
+| Area | Abilities | Permission | Phase |
+|---|---|---|---|
+| `core/tabs` | Read tabs, panes and windows | `tabs.read` | 1 |
+| | Open, close, show, navigate, sleep; create and focus panes | `tabs.control` | 1 |
+| | See private tabs | `tabs.private` | 3 |
+| `core/pages` | Find, zoom, print | `tabs.control` | 2 |
+| | Snapshots | `pages.snapshot` | 2 |
+| | Add items to the page's right-click menu | `pages.menu` | 2 |
+| | Run scripts and styles in pages, per site | `pages.script` | 3 |
+| | Downloads: list, pause, cancel, open | `downloads` | 1 |
+| | Per-site settings: popups, zoom, blocking | `sites.settings` | 2 |
+| `core/storage` | Key-value, tab data | None; own data only | 1 |
+| | Keychain secrets | `secrets` | 3 |
+| `core/data` | Databases, queries, actions, events | None | 1 |
+| | Decisions | One per decision, such as `decide.tab.place` | 1 |
+| `core/system` | Run commands, timers, dates, IDs, theme, idle state | None | 1 |
+| | Show a short notice | None | 1 |
+| | Copy to clipboard, after a click or shortcut | None | 1 |
+| | Read the clipboard | `clipboard.read` | 2 |
+| | macOS notifications | `notifications` | 3 |
+| | Network requests, per host | `net` | 2 |
+| | Read and write chosen folders | `files` | 3 |
+| | Run programs | `exec` | 4 |
+
+Timers in a data mod keep running with nothing on screen. Reacting to idle and sleep events is better than polling.
+
+Any mod can call `notify({ text })`. The core keeps the short list of notices, and the `toasts` view mod draws them.
+
+## Local state and inputs
+
+- Keep short-lived state on `this`, and call `cx.notify()` after changing it.
+- Create text inputs, nested views and focus handles in `init` or a click handler. gpui-shell refuses to create them in `render()`.
+- Rows in a virtual list can have click handlers, but can't create state.
+
+How shared data reaches a view is covered in [Reactivity](09-reactivity.md).
+
+## Loading and reloading
+
+```mermaid
+stateDiagram-v2
+    [*] --> Discovered: read mod.json
+    Discovered --> Loading
+    Loading --> Running: view drew, or data mod started
+    Loading --> Failed: error, nothing to fall back to
+    Running --> Reloading: file saved
+    Reloading --> Running: new version works, swap
+    Reloading --> RunningOld: new version fails
+    RunningOld --> Reloading: file saved again
+    Running --> Paused: repeated errors or limits hit
+    Paused --> Loading: you turn it on again
+    Failed --> Loading: file saved
+```
+
+**View mods** load the new version off screen and swap once it has drawn. State on `this` is lost and `kv` is kept, so use `kv` for anything you'd miss, such as an open folder.
+
+**Data mods** can't run two versions at once, because both would write to the same database:
+
+```mermaid
+flowchart TB
+    a["Load and check the new code"] -->|"fails"| keep["Old version keeps running"]
+    a --> b["Stop the old version; views see stale data"]
+    b --> c["Back up the database, if its version changes"]
+    c --> d["Migrate"]
+    d --> e["Start the new version"]
+    e --> f["Rerun the queries views are using"]
+    d -->|"fails"| r["Restore old code and old database together"]
+    e -->|"fails"| r
+    r --> keep
+```
+
+Actions are held while this happens, so restoring the backup can't lose a change made in between.
+
+Reloading a data mod never reloads its views, because they hold only data, not its code. The last good version of every mod is also saved on disk, so a broken edit can't stop the browser from starting.
+
+### Limits and failures
+
+| Problem | Result |
+|---|---|
+| Mistake in a file | Old version keeps running; the error shows file and line |
+| Error while drawing | That mod shows its last good view and an error |
+| Error in a query | Views get `status: "error"` and the last good data |
+| Endless loop | Stopped, reported, and the mod is paused if it repeats |
+| Too much memory | The JavaScript engine restarts. Tabs, pages and stored data are unaffected; state on `this` is lost. |
+| Engine crash | Recovery screen after repeated crashes |
+
+Starting limits, based on Herdr's: 50 ms to draw, 500 ms for an event, 256 MiB for all mods together.
+
+All mods share **one JavaScript engine**, so one mod can slow the others. Since only plain data passes between mods, moving to separate engines later wouldn't change how mods are written, except for `lib`.
+
+## Customising a shipped mod
+
+1. The agent runs `browser fork vertical-tabs`, which copies it to your mods folder with the same ID.
+2. Your copy is used from then on.
+3. If we later update the original, the browser tells you. The agent can merge the update because the version you started from is kept.
+
+Your copies are never overwritten.
+
+## Tools for the agent
+
+| Command | Purpose |
+|---|---|
+| `browser check [mod]` | Loading, one draw or one run of each query with sample data, types, migrations on a copy of your data |
+| `browser shot [file]` | Picture of the window |
+| `browser fork <mod>` | Make an editable copy |
+| `browser do <command>` | Run any command |
+| `browser data <mod>` | List a data mod's queries and actions, and who uses them |
+| `browser why <mod>` | What made a view redraw |
+| `browser errors` | Recent errors by mod |
+| `browser undo <mod>` | Return to the previous version |
+
+`AGENTS.md` and the type files are rewritten at every start to match the installed version. Because the style is less familiar to agents, **the guide and example mods are part of the product**, not an extra.
+
+Two cautions:
+
+- `check` can't prove a mod is right. It doesn't click everything or wait for later states.
+- `shot` can capture private page content. Pages are hidden in it by default; showing them needs an extra option.
+
+Checking types requires TypeScript's checker, which mods don't need in order to run. How to bundle it is an open question.
+
+## Permissions
+
+`mod.json` lists what a mod wants. Anything not listed is refused by the API.
+
+This makes mistakes visible and gives you something to review. As explained in [Architecture](01-architecture.md#trust), it is **not protection against a malicious mod**.
+
+## Requirements
+
+| ID | Requirement | Level |
+|---|---|---|
+| MOD-1 | Mods run as written, with no Node, npm or compile step | Must |
+| MOD-2 | Saving a file updates the window within a second | Must |
+| MOD-3 | A broken save never replaces a working version | Must |
+| MOD-4 | Errors point to the file and line | Must |
+| MOD-5 | An endless loop can't freeze the browser permanently | Must |
+| MOD-6 | The engine can restart without closing pages | Must |
+| MOD-7 | Types and the agent guide always match the installed version | Must |
+| MOD-8 | Your edited copies are never overwritten | Must |
+| MOD-9 | A mod can be returned to an earlier version | Must |
+| MOD-10 | If a data mod's new version fails, code and data return to the old version together | Must |
+| MOD-11 | Mods can use every ability in the table above, with the stated permission | Must, by its phase |
+| MOD-12 | `check` gives a clear pass or fail in under 5 seconds | Should |
+| MOD-13 | Updates to a shipped mod can be merged into your copy | Should |
+| MOD-14 | TSX | Later, if agents need it |
+| MOD-15 | Installing other people's mods safely | Later |

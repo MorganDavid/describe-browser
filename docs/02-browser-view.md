@@ -1,0 +1,228 @@
+# 2. Browser view
+
+The browser view has two halves:
+
+- The **core** creates and controls live pages, and offers mods a `<Page>` element.
+- The **`browser-view` mod** decides where `<Page>` goes and what surrounds it.
+
+Evidence: [research/browser-view.md](research/browser-view.md).
+
+## What WebKit gives us
+
+One `WKWebView` is **one page with its own back/forward history**. WebKit has no tab list, no session file and no window management.
+
+| WebKit provides | We build |
+|---|---|
+| Loading, drawing, scrolling, JavaScript | Tabs, order, switching |
+| Back and forward within a page | A history database, as a mod |
+| Separate cookie stores | Profiles you can choose |
+| A saved-state blob for one page | Session restore |
+| A callback when a site asks for the camera | The prompt, and remembering the answer |
+
+## Layering: menus over pages
+
+GPUI's `NativeView` puts the page **behind** the interface and leaves a hole where it should show.
+
+```mermaid
+flowchart TB
+    menu["Front: menus, popovers, dialogs (GPUI)"]
+    ui["Sidebar and toolbar (GPUI), with a hole for the page"]
+    host["PageHostView: a plain native view we own"]
+    page["Back: WKWebView"]
+    menu --- ui --- host --- page
+```
+
+Menus are then ordinary GPUI drawing. GPUI's own example shows a command palette over a live `WKWebView`.
+
+**Why add `PageHostView`?** Video fullscreen and the docked inspector move or resize the page themselves, while GPUI expects to control the view it was given. The extra view is intended to let both do their job. Passing focus through it and fullscreen are still unproven, so Prototype A tests them.
+
+### Limits
+
+| Limit | What we do |
+|---|---|
+| A strip may show at the edge for a frame or two while a page resizes | Don't animate page size. Slide panels over the page, then resize once. |
+| The hole has square corners | Draw a ring in the surrounding colour; patch GPUI later if needed |
+| GPUI can't blur a page | Use a snapshot for frosted effects |
+| VoiceOver can't currently reach pages | Needs a fix in GPUI. **Must be solved before a public release.** |
+| Menus can't extend past the window edge | Use a child window later, only where needed |
+
+`NativeView` is about three weeks old. Use `gpui-pre` 0.3.16 or later, because in 0.3.14 even hover-only elements above a page block its clicks. By release date, 0.3.16 should include the fix; the first prototype has to confirm it.
+
+## The page element
+
+```tsx
+import { Page, Stack, Column, Text } from "core/ui";
+import { usePane, useTab } from "core/tabs";
+import { ModView } from "core/mods";
+
+export default function BrowserView({ pane }: { pane: string }) {
+  const tab = useTab(usePane(pane).tabId);
+
+  if (!tab) return <Text>No tab open</Text>;
+  if (tab.content.type === "mod") return <ModView content={tab.content} />;
+
+  return (
+    <Stack grow>
+      <Page tab={tab.id} grow />
+      {tab.live === "loading" && <Column top={0} height={2} background="accent" />}
+    </Stack>
+  );
+}
+```
+
+The loading bar is stacked **over** the page. Placing it above the page in a column would resize the page on every load.
+
+`<Page>` takes a tab ID. A mod never receives the native view. One page can appear in **one place at a time**; a second `<Page>` for the same tab shows a placeholder.
+
+## Page lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unloaded: restored from disk
+    [*] --> Visible: opened in front
+    [*] --> Hidden: opened in background
+    Unloaded --> Visible: shown
+    Visible --> Hidden: another tab shown
+    Hidden --> Visible: shown
+    Hidden --> Parked: idle for a while
+    Parked --> Visible: shown
+    Parked --> Unloaded: memory needed, or tabs.sleep
+    Hidden --> Unloaded: tabs.sleep
+    Visible --> Crashed: page process ends
+    Hidden --> Crashed: page process ends
+    Parked --> Crashed: page process ends
+    Crashed --> Visible: reload
+```
+
+- **Parked:** the page is kept but detached, so WebKit can slow or suspend it.
+- **Unloaded:** only saved state and a small picture remain.
+- The core unloads pages by itself **only when memory is short**, least recently viewed first. "Sleep tabs after an hour" is a choice, so it belongs in a mod that calls `tabs.sleep`.
+- It skips tabs that are using the camera, downloading, playing media, or have form edits. Detecting the last two may need private API or a page script. **If the core can't tell, it doesn't unload the page.**
+
+How this maps to `tab.live`, which mods see:
+
+| Page state | `tab.live` |
+|---|---|
+| Visible, Hidden or Parked | `loading` or `ready` |
+| Unloaded after being open | `asleep` |
+| Never loaded since the restart | `none` |
+| Crashed | `crashed` |
+
+After a restart, tabs begin unloaded and only visible ones load.
+
+## When a site opens a new window
+
+WebKit needs the new page **immediately**, so it can't wait for a mod.
+
+```mermaid
+sequenceDiagram
+    participant Site
+    participant WebKit
+    participant Core
+    participant Mod as Deciding mod
+
+    Site->>WebKit: window.open(...)
+    WebKit->>Core: Give me a page now
+    Core->>Core: Check your popup setting, then create page and tab
+    Core-->>WebKit: New page
+    WebKit->>Site: Starts loading
+    Core->>Mod: tab.place: where should this go?
+    alt Answer within the time limit
+        Mod-->>Core: Show it in this pane
+    else No answer
+        Core->>Core: Use the default
+    end
+```
+
+Popups that don't follow a click are blocked by default. This is a core setting per site, because the answer can't wait for a mod. Mods can read and change the setting, and they receive an event when something is blocked.
+
+## Engine adapter
+
+Three levels: engine, profile, page. Mods and other core systems never see WebKit types.
+
+```rust
+trait WebEngine {
+    type Profile: WebProfile;
+    fn capabilities(&self) -> EngineCapabilities;
+    fn open_profile(&self, kind: ProfileKind) -> Result<Self::Profile>;
+}
+
+trait WebProfile {
+    type Page: WebPage;
+    fn create_page(&self, options: PageOptions, events: EventSink) -> Result<Self::Page>;
+    fn clear_data(&self, kinds: DataKinds, since: Option<SystemTime>) -> Pending<()>;
+}
+
+trait WebPage {
+    fn load(&self, target: LoadTarget);
+    fn go(&self, delta: i32);
+    fn reload(&self, ignore_cache: bool);
+    fn save_state(&self) -> Pending<PageStateBlob>;
+    fn restore_state(&self, blob: PageStateBlob) -> Result<()>;
+    fn set_lifecycle(&self, state: Lifecycle);
+    fn surface(&self) -> PageSurface;   // native view now, texture for another engine later
+    fn find(&self, query: FindQuery) -> Pending<FindResult>;
+    fn snapshot(&self, options: SnapshotOptions) -> Pending<Image>;
+    fn run_script(&self, script: ScriptCall) -> Pending<Json>;
+    fn close(&self);
+}
+```
+
+Pages report back through events: state changed, navigation committed, page opened, crashed, download requested, permission requested. Questions carry a one-time reply whose default is **deny** or **cancel**, so a forgotten answer is safe. The longer version is in the research note.
+
+**Chromium later?** The adapter keeps a second engine possible, not easy. Saved state, extensions, page scripts, content blocking and packaging would need separate work.
+
+## Features and gaps
+
+| Works with public API | macOS | Our work |
+|---|---|---|
+| Profiles | 14.0 | Choosing and managing them |
+| Downloads | 11.3 | List, progress, safety checks |
+| Camera and microphone prompts | 12.0 | Prompt, remembered answers |
+| File upload, JavaScript dialogs, sign-in prompts | 12 or earlier | All of the interface |
+| Find in page | 11.0 | No match count is provided |
+| Content blocking rules | 10.13 | Choosing and updating lists |
+| Extensions | 15.4 | Tabs, windows, prompts, installing |
+| Location prompts | 27.0 | No public option on older versions |
+
+| Gap | Plan |
+|---|---|
+| Mute, and knowing a tab is playing sound | Private WebKit API, isolated and optional |
+| Website notifications | Private API, or leave out at first |
+| Favicons | Read the page's icon link and fetch it ourselves |
+| Picture in picture | Investigate |
+| Opening the inspector from our interface | Use Safari's Develop menu at first |
+| Passkeys on any site | Needs Apple's approval; see below |
+| iCloud Keychain passwords, protected video | Unknown until tested in a signed app |
+
+**Passkeys** need an entitlement requested by the Account Holder of an *organization's* Apple developer account, and developers report long waits. If this is to be a daily browser, apply early.
+
+Private API rules out the Mac App Store, so plan to distribute the app directly.
+
+## Security rules
+
+1. Mods never run inside pages.
+2. A mod that needs a script in a page must ask for that permission. Each mod's scripts get their own isolated world.
+3. Page messages are checked in Rust for origin, frame and shape.
+4. The core draws permission prompts and the true page address where mods cannot cover them.
+5. Websites cannot open internal pages.
+
+## Requirements
+
+| ID | Requirement | Level |
+|---|---|---|
+| WEB-1 | Show a live page wherever a mod places `<Page>` | Must |
+| WEB-2 | Menus and dialogs draw above pages and take clicks and typing correctly | Must |
+| WEB-3 | Show two or more pages side by side | Must |
+| WEB-4 | App shortcuts work while a page has focus | Must |
+| WEB-5 | Sites can open tabs without waiting for a mod | Must |
+| WEB-6 | Moving a page between panes doesn't reload it | Must |
+| WEB-7 | File upload, dialogs, sign-in prompts and downloads work | Must |
+| WEB-8 | Every page question has a safe default and a time limit | Must |
+| WEB-9 | Fullscreen video works | Must |
+| WEB-10 | Idle pages can be parked or unloaded and come back | Should |
+| WEB-11 | Find, zoom, print, page snapshots | Should |
+| WEB-12 | Content blocking | Should |
+| WEB-13 | VoiceOver can read pages | Must before public release |
+| WEB-14 | Multiple profiles and private tabs | Should |
+| WEB-15 | Extensions and passkeys | Later |

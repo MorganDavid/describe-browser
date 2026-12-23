@@ -1,0 +1,187 @@
+# 1. Architecture
+
+## Layers
+
+```mermaid
+flowchart TB
+    subgraph modlayer["Mods (TSX, replaceable)"]
+        direction LR
+        win["window"]
+        vt["vertical-tabs"]
+        bv["browser-view"]
+        org["organizer"]
+        bm["bookmarks"]
+    end
+
+    subgraph apilayer["Core API (the only way in)"]
+        direction LR
+        uiapi["UI elements"]
+        tabapi["Tabs"]
+        dataapi["Storage and interfaces"]
+        cmdapi["Commands, events, decisions"]
+    end
+
+    subgraph corelayer["Rust core"]
+        direction LR
+        runtime["Mod runtime"]
+        tabstore["Tab store"]
+        storage["Storage"]
+        bus["Command and event bus"]
+        safety["Permissions and recovery"]
+        engine["WebEngine adapter"]
+    end
+
+    subgraph platform["Platform"]
+        direction LR
+        gpui["GPUI"]
+        quickjs["QuickJS"]
+        sqlite["SQLite"]
+        webkit["WebKit"]
+    end
+
+    modlayer --> apilayer --> corelayer --> platform
+```
+
+## Subsystems
+
+| # | Subsystem | Owns | Does not own |
+|---|---|---|---|
+| 1 | **Web engine adapter** | Pages, profiles, downloads, page permissions | Where pages appear |
+| 2 | **Tab store** | Tab facts, closed tabs, panes and what each shows | Order, folders, pins, names, how panes are laid out |
+| 3 | **Storage** | Databases, limits, backups, secrets | What the data means |
+| 4 | **Bus** | Delivering commands, events and decisions | What most commands do |
+| 5 | **Mod runtime** | Loading, reloading, limits, errors | Mod state that must survive a restart |
+| 6 | **UI host** | Elements, drag sessions, animation, overlays, focus | Layout and appearance |
+| 7 | **Safety** | The few screens listed [below](#what-the-core-draws) | Everyday settings screens |
+| 8 | **Developer tools** | Command-line tool, `check`, `shot`, generated types | The agent itself |
+
+The terminal would be a ninth subsystem. It is postponed.
+
+## What is core and what is a mod?
+
+| Thing | Core | Mod |
+|---|---|---|
+| A tab exists, has an address, was last viewed at 14:02 | ✓ | |
+| Tab order, folders, pins, colours, custom names | | ✓ |
+| "Unread", "stale", "archive after 12 hours" | | ✓ |
+| Loading and drawing a page | ✓ | |
+| Where the page sits, splits, rounded frames | | ✓ |
+| The drag itself: preview, drop detection, scrolling at edges | ✓ | |
+| What can be dragged, and what a drop does | | ✓ |
+| Animation frames | ✓ | |
+| Whether and what to animate | | ✓ |
+| Database files, backups, limits | ✓ | |
+| Bookmarks, history, notes | | ✓ |
+| Address bar, suggestions, command palette | | ✓ |
+| "Allow camera?" prompts and certificate errors | ✓ | |
+| Recovery screen | ✓ | |
+
+## What the core draws
+
+Everything else on screen is a mod. These are exceptions because a website could abuse them, or because they must work when mods don't.
+
+| Core interface | Why |
+|---|---|
+| Site permission prompts | A site must not be able to fake or cover them |
+| Website sign-in and certificate prompts | They handle passwords and trust |
+| JavaScript `alert`, `confirm` and `prompt` | The page is blocked until answered. A mod may restyle these later. |
+| "This mod is closing many tabs" and similar warnings | A mod can't be the judge of itself |
+| Recovery screen | Must work with every mod off |
+| Error box in place of a failed mod | The mod can't draw it |
+
+File pickers are the normal macOS ones.
+
+These appear in a **protected layer** above all mod overlays. Prompts always show the site's true address, and the macOS menu bar has a "Page Info" item that does too. The everyday address bar is a mod. This protects you from *websites*; a malicious *mod* is a different problem, covered under [Trust](#trust).
+
+## A change from start to finish
+
+You ask for a star on tabs you haven't viewed today.
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant Agent
+    participant Files as Mod files
+    participant Runtime as Mod runtime
+    participant Window
+
+    You->>Agent: "Star tabs I haven't read today"
+    Agent->>Files: Copy the shipped vertical-tabs mod and edit it
+    Agent->>Runtime: check vertical-tabs
+    Runtime-->>Agent: Passed, or an error with file and line
+    Files->>Runtime: File changed
+    Runtime->>Runtime: Load and draw the new view off screen
+    alt New version works
+        Runtime->>Window: Swap it in
+    else New version fails
+        Runtime->>Window: Keep the old version and show the error
+    end
+    Agent->>Window: shot
+    Window-->>Agent: Picture of the result
+```
+
+The core needs no change, because `lastViewedAt` is already a fact it records. Mods with a service follow a stricter order, described in [Mod language](06-mod-language.md#loading-and-reloading).
+
+## Threads
+
+| Where | What runs there |
+|---|---|
+| Main thread | GPUI, every WebKit call, all mod JavaScript |
+| Storage thread | SQLite |
+| Background threads | Compiling TSX, file watching, image decoding, backups |
+| WebKit's own processes | Page content, networking, graphics |
+
+Mod JavaScript shares the main thread with the interface because that is how gpui-kit works. So **a slow mod can make the interface stutter**. Time limits reduce this, and dragging, scrolling and animation run in Rust so they don't wait for mods.
+
+## Trust
+
+```mermaid
+flowchart LR
+    site["Websites: never trusted"] -->|"checked messages only"| core["Core: trusted"]
+    core -->|"facts"| mods["Mods: trusted by you"]
+    mods -->|"requests"| core
+    agent["Agent: runs as you"] -->|"files and command-line tool"| core
+    site -.->|"no direct path"| mods
+```
+
+- **Websites** cannot reach mods or run commands. Their JavaScript runs in WebKit's processes; mods run in our engine.
+- **Mods are trusted code.** All mods share one JavaScript engine, so permissions catch mistakes and inform you, but **they do not stop a malicious mod**. Installing strangers' mods safely would need separate processes, which is not planned for the first version.
+- **An agent in a terminal runs as you.** The browser's rules can't fully contain it.
+
+## Where things live
+
+```text
+change-browse.app/Contents/Resources/
+    mods/                                       shipped mods, read-only
+    interfaces/                                 shipped contracts, read-only
+    defaults.json                               default settings and shortcuts
+~/.config/change-browse/
+    mods/<id>/                                  your mods and edited copies
+    interfaces/<name>@<n>/                      contracts you or your agent added
+    settings.json                               your changes: providers, shortcuts, limits
+    AGENTS.md, types/                           regenerated on every start
+~/Library/Application Support/<bundle id>/
+    core.db                                     tabs, closed tabs, panes, windows
+    mods/<install id>/data.db                   one database per mod
+    backups/
+    versions/                                   last good copy of each mod
+```
+
+Code and data are separate, so editing a mod's folder can't damage its database.
+
+## Requirements
+
+| ID | Requirement | Level |
+|---|---|---|
+| ARC-1 | Shipped mods use only the public API | Must |
+| ARC-2 | With every mod disabled, you can open, see, switch and close tabs | Must |
+| ARC-3 | A mod failing to load, draw or respond never closes a tab or page | Must |
+| ARC-4 | Restarting the mod runtime doesn't reload pages | Must |
+| ARC-5 | The core has no concept of bookmarks, folders, pins, sidebars or history | Must |
+| ARC-6 | WebKit types never appear outside the engine adapter | Must |
+| ARC-7 | The command-line tool uses a local socket only you can access, never a network port | Must |
+| ARC-8 | Runs from a real `.app` with a fixed bundle ID, even in development | Must |
+| ARC-9 | Targets macOS 14 or later | Must |
+| ARC-10 | Leaves room for separate processes for untrusted mods | Later |
+
+ARC-8 matters because WebKit chooses its default storage folder from the bundle ID. Changing it would appear to sign you out of everything.

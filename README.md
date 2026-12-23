@@ -1,0 +1,88 @@
+# change-browse
+
+A macOS browser where everything you see is a mod. You ask an AI agent for a change, it edits a mod, and the window updates.
+
+**Status (2026-12-12): plan only.** Nothing has been built or run. The plan rests on reading the source of gpui-kit, GPUI and Herdr, plus Apple's SDK headers. "change-browse" is a working name.
+
+## The idea in one picture
+
+```mermaid
+flowchart TB
+    person["You"] -->|"ask for a change"| agent["AI agent in any terminal"]
+    agent -->|"edits files, runs check and shot"| files["Mod files (TSX)"]
+
+    subgraph app["The browser"]
+        mods["Mods: window, tabs, address bar, bookmarks, history"]
+        api["Core API: facts, actions, storage, UI elements"]
+        core["Rust core: tabs, pages, storage, mod runtime, safety"]
+        mods --> api --> core
+    end
+
+    files -->|"hot reload"| mods
+    core --> gpui["GPUI draws the interface"]
+    core --> webkit["WebKit draws web pages"]
+```
+
+## Principles
+
+1. **The core provides abilities, not features.** It can record when a tab was last viewed. It does not know what "unread" means.
+2. **Our own mods get no special access.** If the shipped tabs mod needs something private, the API is missing something.
+3. **A mod can look broken, but it can't lose your tabs.** Tabs, sessions and stored data live in the core.
+4. **The browser is always recoverable.** A plain built-in screen works with every mod turned off.
+5. **The agent can check its own work.** It gets types, clear errors, a test command and screenshots.
+
+### When does something belong in the core?
+
+Only if at least one of these is true:
+
+- A mod could not find it out later, such as when a tab was opened.
+- A bad mod could cause lasting harm with it, such as by owning the only copy of your tabs.
+- It must run on every frame, such as dragging or scrolling.
+- It needs a macOS or WebKit API.
+
+Otherwise, it is a mod.
+
+## Main decisions
+
+| Topic | Decision | Details |
+|---|---|---|
+| App and core | Rust | [Architecture](docs/01-architecture.md) |
+| Interface drawing | GPUI, with a pinned copy of gpui-kit's JavaScript layer | [Interface](docs/05-ui.md) |
+| Web pages | `WKWebView`, called directly from Rust, behind our own adapter | [Browser view](docs/02-browser-view.md) |
+| Menus over pages | GPUI's `NativeView`, which places the page behind the interface | [Browser view](docs/02-browser-view.md) |
+| Tabs | Core owns the facts; mods own order, folders and pins | [Tabs](docs/03-tabs.md) |
+| Storage | SQLite: one core file, plus one per mod | [Storage and data mods](docs/04-storage-and-data-mods.md) |
+| Sharing data | Versioned interfaces, such as `bookmarks@1` | [Storage and data mods](docs/04-storage-and-data-mods.md) |
+| Mod language | TSX with React-style components and hooks | [Mod language](docs/06-mod-language.md) |
+| Terminal | Postponed; use a separate terminal app | [Roadmap](docs/08-roadmap.md) |
+
+## Reading order
+
+1. [Architecture](docs/01-architecture.md): what is core, what is a mod, how they connect
+2. [Browser view](docs/02-browser-view.md): pages, layering, popups, the engine adapter
+3. [Tabs](docs/03-tabs.md): the tab record, lifecycle, order, restore
+4. [Storage and data mods](docs/04-storage-and-data-mods.md): databases, `useBookmarks()`, events, commands
+5. [Interface](docs/05-ui.md): elements, dragging, collapsing, animation
+6. [Mod language](docs/06-mod-language.md): how mods are written, loaded, checked and reloaded
+7. [Core mods](docs/07-core-mods.md): the first mods and how they fit together
+8. [Roadmap](docs/08-roadmap.md): prototypes, build order, risks, open questions
+
+Short on time? Read 1, 7 and 8.
+
+The evidence, with file and line references, is in [docs/research](docs/research). Where a research note and a numbered document disagree, **the numbered document is the decision**.
+
+## Words used here
+
+| Word | Meaning |
+|---|---|
+| **Core** | The Rust program. Mods cannot change it. |
+| **Mod** | A folder of TSX that draws something, provides data, or both |
+| **Service** | The part of a mod that runs with nothing on screen |
+| **View** | The part of a mod that draws |
+| **Interface** | A named, versioned contract for shared data, such as `bookmarks@1` |
+| **Provider** | The mod currently implementing an interface |
+| **Page** | One live `WKWebView` |
+| **Tab** | The core's lasting record of something you opened. It may or may not have a live page. |
+| **Pane** | The core's record of a place in a window that shows one tab |
+
+Requirements are numbered by document, such as `TAB-3`. **Must** means the first usable version needs it, **Should** means soon after, and **Later** means the design leaves room for it.
