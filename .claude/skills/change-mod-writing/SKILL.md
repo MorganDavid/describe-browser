@@ -218,7 +218,7 @@ export default class BookmarksList extends View {
 ### Rules for view mods
 
 1. **`render()` only reads.** It never changes tabs or runs actions. Keep it fast: searching, sorting and grouping many things belongs in a query. A slow `render()` freezes the window, and is stopped after 2 seconds.
-2. **The view draws again by itself** when tabs, queries, downloads or the theme change. Call `cx.notify()` only after you change your own state on `this`.
+2. **The view draws again by itself** when something that it read while drawing changes: tabs, queries, downloads, the list of mods or the theme. Nothing else runs it, also not a change somewhere else in the browser. So call `cx.notify()` after you change your own state on `this`, and for what changes by itself, such as a clock.
 3. **Put every `await` inside `cx.spawn(async (cx) => …)`**, and use the `cx` it gives you.
 4. **A change happens just after the click.** Reading tabs later in the same click still shows the old state.
 5. **Use only theme colours**, with `getTheme()` inside `render()`.

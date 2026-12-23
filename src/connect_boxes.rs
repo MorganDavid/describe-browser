@@ -239,7 +239,8 @@ pub fn connect_boxes(
     let mod_runtime = ModRuntime::new(core_api, make_components_for_mods(), tell, cx)
         .expect("the JavaScript engine should always start");
     let redrawn = mod_runtime.clone();
-    when_something_changes(move |_, cx| redrawn.redraw_every_mod(cx), cx);
+    let redraw_mods = move |key, cx: &mut App| redrawn.redraw_mods_that_read(&key, cx);
+    when_something_changes(redraw_mods, cx);
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
         // A new result never runs a query again, or that could go on forever.
@@ -520,6 +521,8 @@ mod tests_of_floating_panels;
 mod tests_of_hooks;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
+#[cfg(test)]
+mod tests_of_redrawing;
 #[cfg(test)]
 mod tests_of_schemas;
 #[cfg(test)]
@@ -937,7 +940,7 @@ export default class TestMod extends View {{
     #[gpui::test]
     fn a_hundred_changes_at_once_cause_one_redraw(cx: &mut TestAppContext) {
         let code = test_mod(
-            "",
+            "core.getOpenTabs();",
             r#"if (this.done) return report([this.renders, core.getOpenTabs().length]);
                this.done = true;
                for (let i = 0; i < 100; i++) core.openTab("https://example.com/");

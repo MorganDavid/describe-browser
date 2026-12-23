@@ -11,6 +11,7 @@ mod messages_from_mods;
 use crate::{
     actions::{OfferedAction, list_actions_given_to_panels},
     mod_finder::{FoundMod, ModFailure, ModKind},
+    reactivity::{Key, WhatWasRead, note_what_is_read},
 };
 use actions_of_views::{ActionsOfView, WhenDone};
 use anyhow::{Context as _, Result, bail, ensure};
@@ -79,6 +80,8 @@ pub struct CallingMod {
     drawing: Rc<RefCell<Rc<()>>>,
     /// Whether the next time it draws, it describes all of itself.
     draws_everything_next: Rc<Cell<bool>>,
+    /// By any of its views, since all of it was last drawn.
+    what_was_read: WhatWasRead,
     /// Noted since all of it was last drawn.
     problems_while_drawing: Rc<RefCell<Vec<String>>>,
     version: Rc<str>,
@@ -108,6 +111,7 @@ impl CallingMod {
             is_drawing: Rc::default(),
             drawing: Rc::default(),
             draws_everything_next: Rc::default(),
+            what_was_read: WhatWasRead::default(),
             problems_while_drawing: Rc::default(),
             version: version.name.as_str().into(),
             file_names: version.file_names.clone(),
@@ -171,10 +175,11 @@ impl CallingMod {
         if self.draws_everything_next.take() {
             self.drawing.take();
             self.problems_while_drawing.take();
+            self.what_was_read.forget_everything();
         }
     }
 
-    /// Runs `draw` with [`Self::is_drawing`] true.
+    /// Runs `draw` with [`Self::is_drawing`] true, and notes what it reads.
     fn while_drawing<Output>(&self, draw: impl FnOnce() -> Output) -> Output {
         /// Puts the old answer back, even after a panic.
         struct PutBack<'a>(&'a Cell<bool>, bool);
@@ -184,7 +189,9 @@ impl CallingMod {
             }
         }
         let _put_back = PutBack(&self.is_drawing, self.is_drawing.replace(true));
-        messages_from_mods::keep_as_messages_of(&self.capabilities, draw)
+        note_what_is_read(&self.what_was_read, || {
+            messages_from_mods::keep_as_messages_of(&self.capabilities, draw)
+        })
     }
 }
 
@@ -630,15 +637,20 @@ impl ModRuntime {
         }
     }
 
-    /// Makes every mod describe itself again in the next frame. Calling this
-    /// many times before then costs no more than calling it once.
-    pub fn redraw_every_mod(&self, cx: &mut App) {
+    /// Makes each mod that read `key` describe itself again in the next frame. Calling
+    /// this many times before then runs its code once.
+    pub fn redraw_mods_that_read(&self, key: &Key, cx: &mut App) {
         let panels: Vec<_> = self.panels.borrow().values().cloned().collect();
         for panel in panels.iter().filter_map(WeakEntity::upgrade) {
-            if let Some(running_mod) = &panel.read(cx).shown {
+            if let Some(running_mod) = &panel.read(cx).shown
+                && running_mod.calling_mod.what_was_read.includes(key)
+            {
                 running_mod.calling_mod.draws_everything_next.set(true);
                 let version = running_mod.version.clone();
-                self.script_views.refresh(&version, cx);
+                // Not only with the others, in case it is drawn before this update ends.
+                let main_view = running_mod.script_view.clone();
+                main_view.update(cx, |main_view, cx| main_view.refresh(cx));
+                self.script_views.refresh(version, cx);
             }
         }
     }
@@ -946,20 +958,29 @@ impl ScriptViews {
         script_views
     }
 
-    /// Makes all views of this version of a mod describe themselves again.
-    fn refresh(&self, version: &str, cx: &mut App) {
-        let script_views: Vec<_> = {
-            let script_views = self.0.borrow();
-            script_views
-                .iter()
-                .filter_map(WeakEntity::upgrade)
-                .collect()
-        };
-        for script_view in script_views {
-            if script_view.read(cx).policy().application() == version {
-                script_view.update(cx, |script_view, cx| script_view.refresh(cx));
+    /// Makes all views of this version of a mod describe themselves again, as soon as the
+    /// current update ends.
+    ///
+    /// A view that was only just made isn't in the list yet, and may have been drawn
+    /// already. If it were left out, what it read would be forgotten with the rest, and it
+    /// would miss every change from then on. GPUI does what was asked of it in order, so by
+    /// the time this runs, every view that is there now is in the list.
+    fn refresh(&self, version: String, cx: &mut App) {
+        let script_views = self.clone();
+        cx.defer(move |cx| {
+            let script_views: Vec<_> = {
+                let script_views = script_views.0.borrow();
+                script_views
+                    .iter()
+                    .filter_map(WeakEntity::upgrade)
+                    .collect()
+            };
+            for script_view in script_views {
+                if script_view.read(cx).policy().application() == version {
+                    script_view.update(cx, |script_view, cx| script_view.refresh(cx));
+                }
             }
-        }
+        });
     }
 
     /// Why views of this mod can't be drawn.
@@ -1334,18 +1355,27 @@ impl Element for MarkedAsDrawing {
 mod tests {
     use super::*;
     use crate::mod_finder::ModCode;
+    use crate::reactivity::read;
     use crate::temporary_folder::TemporaryFolder;
     use gpui::{HeadlessAppContext, Modifiers, TestAppContext, VisualTestContext, point, px, size};
     use gpui_shell::{HostError, HostValue};
     use std::sync::Arc;
 
-    /// Runs mods that can import `note` and `change` from `core/test`.
+    /// Runs mods that can import `note`, `change` and `readFact` from `core/test`.
     struct Setup {
         folder: TemporaryFolder,
         runtime: Rc<ModRuntime>,
         /// What mods passed to `note`, after their ID.
         notes: Rc<RefCell<Vec<String>>>,
         told: Rc<RefCell<Told>>,
+    }
+
+    /// What every mod of [`Setup::write_mod`] reads.
+    const FACT: &str = "fact";
+
+    /// Any key will do, and this one can have a name.
+    fn fact(name: &str) -> Key {
+        Key::DataMod(name.into())
     }
 
     /// The latest that the runtime said about the only panel.
@@ -1385,9 +1415,14 @@ mod tests {
                                 true => Err(HostError::new("not while drawing")),
                                 false => Ok(HostValue::Null),
                             })
+                            .function("readFact", |arguments| {
+                                read(fact(arguments.string(0)?));
+                                Ok(HostValue::Null)
+                            })
                             .declarations(
                                 "export function note(text: string): void;\n\
-                                 export function change(): void;",
+                                 export function change(): void;\n\
+                                 export function readFact(name: string): void;",
                             );
                         vec![module]
                     }
@@ -1452,15 +1487,20 @@ export default class { init() { start(); } }"#,
             }
         }
 
-        /// Writes a mod that draws one large area, which can be clicked.
+        /// What the change notifier causes when a mod may have read this with `readFact`.
+        fn change_fact(&self, name: &str, cx: &mut App) {
+            self.runtime.redraw_mods_that_read(&fact(name), cx);
+        }
+
+        /// Writes a mod that reads [`FACT`] and draws one large area, which can be clicked.
         fn write_mod(&self, folder: &str, render: &str, on_click: &str) -> FoundMod {
             self.write_mod_file(
                 folder,
                 &format!(
                     r#"import {{ View, div }} from "gpui-kit";
-import {{ note, change }} from "core/test";
+import {{ note, change, readFact }} from "core/test";
 export default class TestMod extends View {{
-  render(cx) {{
+  render(cx) {{ readFact("{FACT}");
     {render}
     return div().id("area").size_full().on_click((event, cx) => {{ {on_click} }});
   }}
@@ -1551,7 +1591,7 @@ export default class TestMod extends View {{
 
         cx.update(|_, cx| {
             for _ in 0..100 {
-                setup.runtime.redraw_every_mod(cx);
+                setup.change_fact(FACT, cx);
             }
         });
         assert_eq!(setup.take_notes(), ["test-mod drew"]);
@@ -1575,7 +1615,7 @@ export default class TestMod extends View {{
 
         click(cx);
         assert_eq!(setup.take_notes(), ["test-mod clicked"]);
-        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        cx.update(|_, cx| setup.change_fact(FACT, cx));
         let mut notes = setup.take_notes();
         notes.sort();
         assert_eq!(notes, ["other-mod drew", "test-mod drew"]);
@@ -1610,14 +1650,14 @@ export default class TestMod extends View {{
         let cx = setup.start(vec![Ok(found_mod)], cx);
         assert!(setup.problems().is_empty());
 
-        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        cx.update(|_, cx| setup.change_fact(FACT, cx));
         cx.run_until_parked();
         assert!(setup.only_problem().contains("oh no"));
         // The last good view still works.
         click(cx);
         assert_eq!(setup.take_notes(), ["test-mod clicked"]);
 
-        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        cx.update(|_, cx| setup.change_fact(FACT, cx));
         cx.run_until_parked();
         assert!(setup.problems().is_empty());
     }
@@ -1638,7 +1678,7 @@ export default class TestMod extends View {{
         assert_eq!(contents.size.height, px(0.));
 
         // It still gets another chance.
-        cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        cx.update(|_, cx| setup.change_fact(FACT, cx));
         cx.run_until_parked();
         assert!(setup.problems().is_empty());
         click(cx);
@@ -1923,7 +1963,7 @@ export default class Rows extends View {
             // Nothing is left that could freeze the window again.
             setup.take_notes();
             cx.update(|window, cx| {
-                setup.runtime.redraw_every_mod(cx);
+                setup.change_fact(FACT, cx);
                 window.refresh();
             });
             click(cx);
@@ -1942,7 +1982,7 @@ export default class Rows extends View {
             setup.reload(vec![Ok(fixed)], cx);
             assert!(setup.problems().is_empty());
             setup.take_notes();
-            cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+            cx.update(|_, cx| setup.change_fact(FACT, cx));
             assert_eq!(setup.take_notes(), ["test-mod drew"]);
 
             // Now there is something to keep.
@@ -1955,24 +1995,99 @@ export default class Rows extends View {
         }
     }
 
+    const VIEW_INSIDE_A_VIEW: &str = r#"import { View, div } from "gpui-kit";
+import { note, readFact } from "core/test";
+class Inner extends View { render() { note("inner"); readFact("of inner"); return div(); } }
+export default class Outer extends View {
+  init(props, cx) { this.inner = cx.new(Inner, {}); }
+  render() { note("outer"); readFact("of outer"); return div().child(this.inner); }
+}"#;
+
     #[gpui::test]
     fn views_inside_a_mod_are_drawn_again_too(cx: &mut TestAppContext) {
         let setup = Setup::new(cx);
+        let found_mod = setup.write_mod_file("mod", VIEW_INSIDE_A_VIEW);
+        let cx = setup.start(vec![Ok(found_mod)], cx);
+        for name in ["of outer", "of inner", "of outer"] {
+            setup.take_notes();
+            cx.update(|_, cx| setup.change_fact(name, cx));
+            let notes = setup.take_notes();
+            assert_eq!(notes, ["test-mod outer", "test-mod inner"], "{name}");
+        }
+    }
+
+    #[gpui::test]
+    fn what_a_mod_stopped_reading_runs_it_once_more_at_most(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let found_mod = setup.write_mod(
+            "mod",
+            r#"note("drew"); if (!this.isClosed) readFact("open section");"#,
+            "this.isClosed = true; cx.notify();",
+        );
+        let cx = setup.start(vec![Ok(found_mod)], cx);
+        click(cx);
+        setup.take_notes();
+        // After the click only one view ran, and another may still show the fact.
+        cx.update(|_, cx| setup.change_fact("open section", cx));
+        assert_eq!(setup.take_notes(), ["test-mod drew"]);
+        cx.update(|_, cx| setup.change_fact("open section", cx));
+        assert!(setup.take_notes().is_empty());
+        cx.update(|_, cx| setup.change_fact(FACT, cx));
+        assert_eq!(setup.take_notes(), ["test-mod drew"]);
+    }
+
+    #[gpui::test]
+    fn what_rows_of_a_long_list_read_counts_too(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
         let found_mod = setup.write_mod_file(
             "mod",
-            r#"import { View, div } from "gpui-kit";
-import { note } from "core/test";
-class Inner extends View { render() { note("inner"); return div(); } }
-export default class Outer extends View {
-  init(props, cx) { this.inner = cx.new(Inner, {}); }
-  render() { note("outer"); return div().child(this.inner); }
+            r#"import { View, uniform_list, div } from "gpui-kit";
+import { note, readFact } from "core/test";
+export default class Rows extends View {
+  render() {
+    note("drew");
+    const drawRows = ({ start, end }) => {
+      readFact("of row");
+      return Array.from({ length: end - start }, () => div().h(20));
+    };
+    return uniform_list("rows", 3, (index) => `${index}`, drawRows).size_full();
+  }
 }"#,
         );
         let cx = setup.start(vec![Ok(found_mod)], cx);
-        for _ in 0..2 {
-            let notes = setup.take_notes();
-            assert_eq!(notes, ["test-mod outer", "test-mod inner"]);
-            cx.update(|_, cx| setup.runtime.redraw_every_mod(cx));
+        cx.run_until_parked();
+        for _ in 0..3 {
+            setup.take_notes();
+            cx.update(|_, cx| setup.change_fact("of row", cx));
+            assert_eq!(setup.take_notes(), ["test-mod drew"]);
+        }
+        assert!(setup.problems().is_empty(), "{:?}", setup.problems());
+    }
+
+    /// GPUI says that there is a new view only when the update ends, which may be after the
+    /// view was drawn. Here both views are drawn, and something changes, before that.
+    #[gpui::test]
+    fn a_change_just_after_a_mod_started_is_not_lost(cx: &mut TestAppContext) {
+        let setup = Setup::new(cx);
+        let found_mod = setup.write_mod_file("mod", VIEW_INSIDE_A_VIEW);
+        let cx = cx.add_empty_window();
+        let both = ["test-mod outer", "test-mod inner"];
+        cx.update(|window, cx| {
+            let runtime = &setup.runtime;
+            let copies = vec![Ok(found_mod)];
+            let mod_view = runtime.start_mod("test-mod", SizeOfPanel::Given, copies, window, cx);
+            window.replace_root(cx, |_, _| TestWindow { mod_view });
+            window.draw(cx).clear(cx);
+            assert_eq!(setup.take_notes(), both);
+            setup.change_fact("of outer", cx);
+            window.draw(cx).clear(cx);
+            assert_eq!(setup.take_notes(), ["test-mod outer"]);
+        });
+        // What the inner view read was forgotten in that drawing, so it had to run too.
+        assert!(setup.take_notes().contains(&both[1].into()));
+        for name in ["of inner", "of outer", "of inner"] {
+            cx.update(|_, cx| setup.change_fact(name, cx));
+            assert_eq!(setup.take_notes(), both, "{name}");
         }
     }
 
@@ -1995,7 +2110,7 @@ export default class Outer extends View {
         cx.run_until_parked();
         assert!(first.upgrade().is_some());
         cx.update(|_, cx| {
-            setup.runtime.redraw_every_mod(cx);
+            setup.change_fact(FACT, cx);
             assert!(first.upgrade().is_some());
         });
         cx.run_until_parked();

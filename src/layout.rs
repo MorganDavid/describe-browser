@@ -20,8 +20,8 @@ use crate::{
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, Window, canvas,
-    deferred, div, prelude::*, px, relative, rgb,
+    NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, StyleRefinement,
+    Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
 use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use place_over_pages::{AreaOfPages, PlacedOverPages};
@@ -45,9 +45,15 @@ const WIDTH_OF_BROKEN_FRAMELESS_PANEL: Pixels = px(440.);
 /// reaches.
 const MOST_STOPS_BEFORE_A_TEXT_FIELD: usize = 200;
 
-/// Redraws every window when something that one shows has changed.
+/// Redraws all of every window when the theme changes, because everything uses it. Each view
+/// asks for a redraw by itself after any other change.
 pub fn init(cx: &mut App) {
-    when_something_changes(|_, cx| cx.refresh_windows(), cx);
+    let redraw_everything = |key, cx: &mut App| {
+        if key == Key::Theme {
+            cx.refresh_windows();
+        }
+    };
+    when_something_changes(redraw_everything, cx);
 }
 
 pub struct WindowLayout {
@@ -160,16 +166,25 @@ impl WindowLayout {
         cx.observe(&browser, |this, _, cx| this.follow_tabs(cx))
             .detach();
         let this = cx.weak_entity();
-        let follow_tabs = move |key, cx: &mut App| {
-            if matches!(key, Key::Tabs | Key::ShownTab) {
+        let follow_what_it_shows = move |key, cx: &mut App| match key {
+            Key::Tabs | Key::ShownTab => {
                 let this = this.clone();
                 // The tabs are still being changed now.
                 cx.defer(move |cx| {
-                    this.update(cx, |this, cx| this.follow_tabs(cx)).ok();
+                    let follow_tabs = |this: &mut Self, cx: &mut Context<Self>| {
+                        this.follow_tabs(cx);
+                        cx.notify();
+                    };
+                    this.update(cx, follow_tabs).ok();
                 });
             }
+            // The titles of floating panels.
+            Key::InstalledMods => {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            }
+            _ => {}
         };
-        when_something_changes(follow_tabs, cx);
+        when_something_changes(follow_what_it_shows, cx);
         // A mod that had the keyboard may have gone. Without this, shortcuts
         // would stop working until the next click.
         cx.on_focus_lost(window, |this, window, cx| {
@@ -602,6 +617,9 @@ impl WindowLayout {
         cx: &App,
     ) -> impl IntoElement + use<> {
         let problems = self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx);
+        // GPUI repeats what it drew last until this view asks to be drawn again. It can only
+        // do that for a view with a size that doesn't depend on what is in it.
+        let fill_panel = |view: AnyView| view.cached(StyleRefinement::default().size_full());
         div()
             .size_full()
             .flex()
@@ -613,7 +631,7 @@ impl WindowLayout {
                 div()
                     .flex_1()
                     .min_h_0()
-                    .children(self.mod_views.get(&panel.id).cloned()),
+                    .children(self.mod_views.get(&panel.id).cloned().map(fill_panel)),
             )
     }
 
@@ -1169,6 +1187,7 @@ mod tests {
         causes::Cause,
         fake_web_engine::FakeWeb,
         mod_finder::TextFile,
+        reactivity::publish,
         tabs::TabId,
     };
     use gpui::{Bounds, Focusable, Modifiers, TestAppContext, VisualTestContext, point};
@@ -1176,6 +1195,11 @@ mod tests {
     const ADDRESS: &str = "https://example.com/";
     const PANEL_AND_PAGES: &str =
         r#"{ "row": [{ "mod": "panel", "size": 240 }, { "pages": true }] }"#;
+
+    const PANEL_PAGES_AND_FRAMELESS: &str = r#"{
+        "row": [{ "mod": "panel", "size": 240 }, { "pages": true }],
+        "floating": [{ "mod": "frameless", "frameless": true, "closeOnClickOutside": false }]
+    }"#;
 
     const IN_PANEL: Point<Pixels> = point(px(100.), px(100.));
     const ON_PAGE: Point<Pixels> = point(px(700.), px(400.));
@@ -1279,6 +1303,36 @@ mod tests {
         })
     }
 
+    /// How often the window was drawn: a panel without a size of its own can't be reused, so
+    /// it is drawn every time.
+    fn open_frameless_panel(
+        view: &Entity<WindowLayout>,
+        cx: &mut VisualTestContext,
+    ) -> Entity<RedrawCounter> {
+        view.update_in(cx, |view, window, cx| {
+            assert!(view.open_floating_panel("frameless", window, cx));
+        });
+        cx.run_until_parked();
+        counter_in("frameless", view, cx)
+    }
+
+    /// The only view with this mod.
+    fn counter_in(
+        mod_id: &str,
+        view: &Entity<WindowLayout>,
+        cx: &mut VisualTestContext,
+    ) -> Entity<RedrawCounter> {
+        view.read_with(cx, |view, _| {
+            let panel = view.panels().find(|panel| panel.mod_id == mod_id).unwrap();
+            let mod_view = view.mod_views[&panel.id].clone();
+            mod_view.downcast::<RedrawCounter>().unwrap()
+        })
+    }
+
+    fn redraws(counter: &Entity<RedrawCounter>, cx: &mut VisualTestContext) -> usize {
+        counter.read_with(cx, |counter, _| counter.0)
+    }
+
     /// Draws nothing, but counts how often it is asked to.
     struct RedrawCounter(usize);
 
@@ -1360,19 +1414,41 @@ mod tests {
 
     #[gpui::test]
     fn only_a_real_change_redraws(cx: &mut TestAppContext) {
-        let (view, web, cx) = open(cx);
+        let (view, web, cx) = open_with_layout(PANEL_PAGES_AND_FRAMELESS, cx);
         let tab = shown(&view, cx).unwrap();
-        // Any change redraws every window, so another one can do the counting.
-        let counter = cx.add_window(|_, _| RedrawCounter(0));
-        cx.run_until_parked();
-        let redraws =
-            |cx: &mut VisualTestContext| counter.read_with(cx, |counter, _| counter.0).unwrap();
+        let window_draws = open_frameless_panel(&view, cx);
 
-        let before = redraws(cx);
+        let before = redraws(&window_draws, cx);
         web.set_title(tab, "Title", cx);
-        assert_eq!(redraws(cx), before + 1);
+        assert_eq!(redraws(&window_draws, cx), before + 1);
         web.set_title(tab, "Title", cx);
-        assert_eq!(redraws(cx), before + 1);
+        assert_eq!(redraws(&window_draws, cx), before + 1);
+    }
+
+    #[gpui::test]
+    fn a_panel_is_reused_until_it_asks_to_be_drawn_again(cx: &mut TestAppContext) {
+        let (view, web, cx) = open_with_layout(PANEL_PAGES_AND_FRAMELESS, cx);
+        let tab = shown(&view, cx).unwrap();
+        let window_draws = open_frameless_panel(&view, cx);
+        let panel = counter_in("panel", &view, cx);
+        let count = |cx: &mut VisualTestContext| (redraws(&window_draws, cx), redraws(&panel, cx));
+
+        let (window_before, before) = count(cx);
+        web.set_title(tab, "Title", cx);
+        // The titles of floating panels may be different now.
+        cx.update(|_, cx| publish(Key::InstalledMods, cx));
+        assert_eq!(count(cx), (window_before + 2, before));
+        cx.update(|_, cx| publish(Key::Downloads, cx));
+        assert_eq!(count(cx), (window_before + 2, before));
+
+        panel.update(cx, |_, cx| cx.notify());
+        assert_eq!(count(cx), (window_before + 3, before + 1));
+        cx.update(|_, cx| publish(Key::Theme, cx));
+        assert_eq!(count(cx), (window_before + 4, before + 2));
+        // It has another size now.
+        let edge = edge_of("pages", Axis::Horizontal, cx);
+        drag(edge, point(px(20.), px(0.)), cx);
+        assert!(redraws(&panel, cx) > before + 2);
     }
 
     fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {

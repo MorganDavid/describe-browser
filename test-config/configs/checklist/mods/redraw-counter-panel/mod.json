@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Redraw counter",
+  "description": "Says how often its own code ran. It reads nothing, so that should stay the same while other things change.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

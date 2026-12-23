@@ -423,6 +423,12 @@ const STEPS = [
     expected: "The page slides away and the one before it comes back, and then the other way. The address and the arrows follow. Pinching and tapping twice make the page larger and smaller, but not the tabs around it.",
   },
   {
+    id: "only_what_changed_is_redrawn",
+    title: "See that only what changed is drawn again",
+    todo: "Open en.wikipedia.org and click a link. Then look at “The code of this panel ran …×”, above, and press Back and Forward at the top left several times.",
+    expected: "The number stays the same. The list of tabs on the left still follows: the title of the tab changes each time.",
+  },
+  {
     id: "add_a_menu_item_of_your_own",
     title: "Add a menu item of your own",
     todo: "Add { \"title\": \"Bring It Back\", \"action\": \"history.reopenLastClosedTab\" } to \"tabs\" in test-config/configs/checklist/layout.json. Close a tab, and choose “Bring It Back” in the menu Tabs.",

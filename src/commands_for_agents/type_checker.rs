@@ -192,6 +192,7 @@ mod tests {
         list_data_mods(&folder);
         for name in [
             "component-library-panel",
+            "redraw-counter-panel",
             "address-bar",
             "search-box",
             "vertical-tabs",

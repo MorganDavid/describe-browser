@@ -2,15 +2,14 @@
 //! through [`read`] and every change through [`publish`], each with a precise
 //! key. This file doesn't know who listens or what they do about a change.
 //!
-//! For now every listener hears about every change. Telling only those that
-//! read the key later means changing this file and nothing else. See
-//! docs/09-reactivity.md.
+//! Every listener hears about every change. One that only cares about what some
+//! code read can find that out with [`note_what_is_read`]. See docs/09-reactivity.md.
 
 use crate::tabs::TabId;
 use gpui::{App, Global};
-use std::rc::Rc;
+use std::{cell::RefCell, collections::HashSet, rc::Rc};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     /// Changes when a tab opens, closes or changes in any way.
     Tabs,
@@ -55,8 +54,53 @@ pub fn when_something_changes(listener: impl Fn(Key, &mut App) + 'static, cx: &m
         .push(Rc::new(listener));
 }
 
-/// Notes that whatever is being drawn depends on `key`.
-pub fn read(_key: Key) {}
+/// The keys that some code has read. Clones share them.
+#[derive(Clone, Default)]
+pub struct WhatWasRead(Rc<RefCell<HashSet<Key>>>);
+
+impl WhatWasRead {
+    pub fn includes(&self, key: &Key) -> bool {
+        self.0.borrow().contains(key)
+    }
+
+    /// Call this only if all of that code is about to run again. Otherwise it would miss
+    /// changes to what it read before.
+    pub fn forget_everything(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
+thread_local! {
+    /// Where [`read`] notes its keys. `None` while nobody wants to know.
+    static NOTED_IN: RefCell<Option<WhatWasRead>> = const { RefCell::new(None) };
+}
+
+/// Runs `work`, and adds everything that it reads to `what_was_read`. Work inside this
+/// work may have its own.
+pub fn note_what_is_read<Output>(
+    what_was_read: &WhatWasRead,
+    work: impl FnOnce() -> Output,
+) -> Output {
+    /// Goes on with the one before it, even after a panic.
+    struct PutBack(Option<WhatWasRead>);
+    impl Drop for PutBack {
+        fn drop(&mut self) {
+            NOTED_IN.set(self.0.take());
+        }
+    }
+    let _put_back = PutBack(NOTED_IN.replace(Some(what_was_read.clone())));
+    work()
+}
+
+/// Notes that whatever runs now depends on `key`. Outside [`note_what_is_read`] it does
+/// nothing.
+pub fn read(key: Key) {
+    NOTED_IN.with_borrow(|noted_in| {
+        if let Some(what_was_read) = noted_in {
+            what_was_read.0.borrow_mut().insert(key);
+        }
+    });
+}
 
 /// Says that `key` changed. Call it only if something really did.
 pub fn publish(key: Key, cx: &mut App) {
@@ -87,5 +131,27 @@ mod tests {
             *heard.borrow(),
             [("first", Key::ShownTab), ("second", Key::ShownTab)]
         );
+    }
+
+    #[test]
+    fn only_what_the_work_itself_read_is_noted() {
+        let (outer, inner) = (WhatWasRead::default(), WhatWasRead::default());
+        read(Key::Theme);
+        let answer = note_what_is_read(&outer, || {
+            read(Key::Tabs);
+            note_what_is_read(&inner, || read(Key::Downloads));
+            read(Key::ShownTab);
+            "done"
+        });
+        read(Key::InstalledMods);
+        assert_eq!(answer, "done");
+        assert_eq!(*outer.0.borrow(), [Key::Tabs, Key::ShownTab].into());
+        assert_eq!(*inner.0.borrow(), [Key::Downloads].into());
+
+        // More work adds to it, until someone empties it.
+        note_what_is_read(&outer, || read(Key::SiteIcons));
+        assert!(outer.includes(&Key::Tabs) && outer.includes(&Key::SiteIcons));
+        outer.forget_everything();
+        assert!(!outer.includes(&Key::Tabs) && !outer.includes(&Key::SiteIcons));
     }
 }
