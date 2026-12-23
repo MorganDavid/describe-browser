@@ -543,7 +543,7 @@ fn a_frameless_panel_is_as_large_as_its_mod_and_fits_in_the_window(cx: &mut Test
     for size in [11., 18.] {
         let file = "setup/themes/default-light.json";
         setup.folder.write(file, &theme(size));
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         let panel = bounds_of(FIELD_PANEL, cx);
         widths.push(f32::from(panel.size.width) / size);
         assert!(panel.size.height > px(size) && panel.size.height >= px(52.));
@@ -553,7 +553,7 @@ fn a_frameless_panel_is_as_large_as_its_mod_and_fits_in_the_window(cx: &mut Test
     // Wider than the page, also what the mod draws itself.
     let code = write_box("5000").replace("return h_flex()", "return h_flex().h(3000)");
     setup.write_mod("field", &code);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let (pages, panel) = (bounds_of("pages", cx), bounds_of(FIELD_PANEL, cx));
     assert_eq!(panel.left() - pages.left(), px(12.));
     assert_eq!(pages.bottom() - panel.bottom(), px(12.));

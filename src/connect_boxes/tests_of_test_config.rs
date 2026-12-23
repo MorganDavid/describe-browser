@@ -97,7 +97,7 @@ pub(super) fn read_from(
         )
     );
     setup.write_mod("vertical-tabs", &view);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     setup.click_and_get_report(cx)
@@ -276,7 +276,7 @@ fn switch_between_dark_and_light(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     // It would count from one again if it was started again.
     setup.write_mod("vertical-tabs", &test_mod("", "report(this.renders);"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let times_drawn = |cx: &mut VisualTestContext| setup.click_and_get_report(cx).as_u64().unwrap();
     let mut drawn_before = times_drawn(cx);
 
@@ -327,26 +327,26 @@ fn save_a_theme_of_your_own(cx: &mut TestAppContext) {
     let standard = color_of_panels(cx);
     let theme = "setup/themes/default-light.json";
     setup.folder.write(theme, GREEN_PANELS);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(color_of_panels(cx), gpui::rgb(0x00ff00));
 
     // A mistake changes nothing, until it is gone.
     setup.folder.write(theme, "{");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(color_of_panels(cx), gpui::rgb(0x00ff00));
     assert!(cx.debug_bounds("theme-problems").is_some());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
     assert!(text.contains(theme), "{text}");
     std::fs::remove_file(setup.folder.path().join(theme)).unwrap();
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(color_of_panels(cx), standard);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 
     // What was typed is still there.
     cx.simulate_input("way");
     press_keys("enter", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let tab = newest_tab(&setup);
     let last_call = setup.web.calls(tab).pop().unwrap();
     assert!(last_call.ends_with("?q=halfway"), "{last_call}");
@@ -358,14 +358,14 @@ fn choose_themes_in_the_settings(cx: &mut TestAppContext) {
     let settings = "setup/settings.json";
     let chosen = r#"{ "theme": { "light": "default-dark" } }"#;
     setup.folder.write(settings, chosen);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let dark = gpui::rgb(0x0c0d0f);
     assert_eq!(color_of_panels(cx), dark);
 
     setup
         .folder
         .write(settings, &chosen.replace("default-dark", "drak"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(color_of_panels(cx), dark);
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
@@ -509,7 +509,7 @@ fn an_icon_fits_the_light_or_dark_theme(cx: &mut TestAppContext) {
     // Websites are told, and then this one names another icon.
     click_in("panel theme-toggle-panel", 40., 24., cx);
     assert!(setup.web.is_dark.get());
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     icons.name_icon_in_mode(true, tab, url, "https://github.com/white.png");
     cx.run_until_parked();
     let white = make_icon_file([255, 255, 255]);
@@ -534,8 +534,8 @@ fn icons_are_still_there_after_a_restart(cx: &mut TestAppContext) {
         name_icon(&setup, tab, url, &icon, window);
         answer_with_icon(&setup, &icon, window);
     }
-    wait_a_second(window);
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
+    wait_until_saves_are_noticed(window);
 
     let (setup, cx) = open_again(setup, cx);
     // Only the page on screen has loaded.
@@ -578,7 +578,7 @@ fn middle_of_bottom_bar(cx: &mut VisualTestContext) -> f32 {
 fn open_a_tab_from_the_list(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     click_in(TABS, 60., 62., cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -618,7 +618,7 @@ fn put_a_tab_in_a_folder(cx: &mut TestAppContext) {
     let tabs = setup.web.open_tabs();
     let bottom_bar = middle_of_bottom_bar(cx);
     click_in(TABS, 28., bottom_bar, cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     click_in(TABS, 100., middle_of_row(0), cx);
     press_keys("cmd-a", cx);
     cx.simulate_input("Work");
@@ -641,11 +641,11 @@ fn reopen_a_closed_tab(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     open_new_tabs(1, cx);
     press_keys("cmd-w", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
     let bottom_bar = middle_of_bottom_bar(cx);
     click_in(TABS, LAST_BUTTON, bottom_bar, cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
 }
 
@@ -865,7 +865,7 @@ fn add_a_shortcut_of_your_own(cx: &mut TestAppContext) {
     press_keys("cmd-3", cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
     add_shortcut(&setup, r#""cmd-3": "tab-opener.openNewTab""#);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     press_keys("cmd-3", cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     // The shipped ones still work.
@@ -879,10 +879,10 @@ fn turn_a_shortcut_off(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     assert!(setup.find_shown_tab(cx).is_some());
     let before = add_shortcut(&setup, r#""cmd-r": null"#);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(setup.find_shown_tab(cx).is_none(), "it still reloads");
     setup.folder.write("setup/shortcuts.json", &before);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(setup.find_shown_tab(cx).is_some());
 }
 
@@ -891,7 +891,7 @@ fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     assert!(cx.debug_bounds("shortcuts-problems").is_none());
     let before = add_shortcut(&setup, r#""cmd-3": "tab-opener.openNewTap""#);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds("shortcuts-problems").is_some());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
@@ -904,7 +904,7 @@ fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
     open_new_tabs(1, cx);
     assert_eq!(setup.web.open_tabs().len(), 2);
     setup.folder.write("setup/shortcuts.json", &before);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds("shortcuts-problems").is_none());
 }
 
@@ -912,7 +912,7 @@ fn a_wrong_shortcut_is_explained(cx: &mut TestAppContext) {
 fn switch_tabs_in_the_order_you_see(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     open_new_tabs(2, cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let tabs = setup.web.open_tabs();
     let (first, below_second) = (middle_of_row(0), middle_of_row(1) + 7.);
     drag_to(
@@ -920,7 +920,7 @@ fn switch_tabs_in_the_order_you_see(cx: &mut TestAppContext) {
         point(px(60.), px(below_second)),
         cx,
     );
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     // The list is 1, 0, 2 now.
     for (key, expected) in [
         ("cmd-3", tabs[2]), // Nothing.
@@ -1023,7 +1023,7 @@ fn press_in_only_row(number: usize, cx: &mut VisualTestContext) {
         ONLY_ROW,
         cx,
     );
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
 }
 
 fn read_ended_downloads(setup: &Setup, cx: &mut VisualTestContext) -> Vec<Value> {
@@ -1057,11 +1057,11 @@ fn download_a_file(cx: &mut TestAppContext) {
             .join(folder)
             .join(format!("{name}.download"));
         setup.web.files.receive(id, "It wo");
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert_eq!(fs::read_to_string(&unfinished).unwrap(), "It wo");
         assert!(!file.exists());
         setup.web.files.finish(id, "It works.", cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
         assert!(!unfinished.exists());
         assert_eq!(fs::read_to_string(file).unwrap(), "It works.");
     }
@@ -1084,11 +1084,11 @@ fn replace_a_file(cx: &mut TestAppContext) {
     let id = send_file(&setup, "a.txt", cx);
     save_as(Some(&file), &setup, cx);
     setup.web.files.receive(id, "ne");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     // The old one stays until the new one is complete.
     assert_eq!(setup.folder.read("home/Downloads/a.txt"), "old");
     setup.web.files.finish(id, "new", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.folder.read("home/Downloads/a.txt"), "new");
     assert_eq!(list_files(&setup), [vec![], vec!["a.txt".to_string()]]);
 }
@@ -1099,7 +1099,7 @@ fn cancel_the_save_dialog(cx: &mut TestAppContext) {
     let id = send_file(&setup, "a.txt", cx);
     setup.web.files.receive(id, "It");
     save_as(None, &setup, cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(setup.web.files.look_at(id).is_stopped);
     assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
     assert!(cx.debug_bounds(DOWNLOADS).is_none());
@@ -1125,13 +1125,13 @@ fn the_list_opens_when_a_download_starts(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(DOWNLOADS).is_none());
     // It stays closed, whatever the first one does.
     setup.web.files.receive(first, "half");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds(DOWNLOADS).is_none());
     save("second.txt", cx);
     assert!(cx.debug_bounds(DOWNLOADS).is_some());
     press_keys("escape", cx);
     setup.web.files.finish(first, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds(DOWNLOADS).is_none());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -1243,7 +1243,7 @@ fn cancel_a_running_download(cx: &mut TestAppContext) {
     let file = setup.folder.path().join("home/Downloads/a.txt");
     save_as(Some(&file), &setup, cx);
     setup.web.files.receive(id, "half");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     press_in_only_row(0, cx);
     assert!(setup.web.files.look_at(id).is_stopped);
     assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
@@ -1258,7 +1258,7 @@ fn open_the_list_with_its_button(cx: &mut TestAppContext) {
     let file = setup.folder.path().join("home/Downloads/a.txt");
     save_as(Some(&file), &setup, cx);
     setup.web.files.finish(id, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     press_keys("escape", cx);
     assert!(cx.debug_bounds(DOWNLOADS).is_none());
     let bar = bounds_of("panel address-bar", cx);
@@ -1287,7 +1287,7 @@ fn find_a_download_after_a_restart(cx: &mut TestAppContext) {
     let file = setup.folder.path().join("home/Downloads/a.txt");
     save_as(Some(&file), &setup, window);
     setup.web.files.finish(id, "whole", window);
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
     // What a crash would leave.
     setup.folder.write("data/unfinished-downloads/left", "half");
     let (setup, cx) = open_again(setup, cx);
@@ -1312,7 +1312,7 @@ fn a_mod_chooses_the_folder_of_a_file(cx: &mut TestAppContext) {
         assert!(!cx.did_prompt_for_new_path());
         assert!(cx.debug_bounds(DOWNLOADS).is_some());
         setup.web.files.finish(id, contents, cx);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
     }
     let folder = "home/Downloads/change-browse test";
     for (name, contents) in [("", "first"), (" 2", "second")] {
@@ -1352,7 +1352,7 @@ fn a_finished_download_is_heard(cx: &mut TestAppContext) {
     let file = setup.folder.path().join("home/Downloads/a.txt");
     save_as(Some(&file), &setup, cx);
     setup.web.files.finish(id, "whole", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_ticked(
         &[
             "a_started_download_is_heard",
@@ -1371,7 +1371,7 @@ fn a_failed_download_is_heard(cx: &mut TestAppContext) {
     save_as(Some(&file), &setup, cx);
     setup.web.files.receive(id, "half");
     setup.web.files.fail(id, "The connection was lost.", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(list_files(&setup), [vec![], vec![]] as [Vec<String>; 2]);
     let ended = read_ended_downloads(&setup, cx);
     assert_eq!(ended[0]["state"], "failed");
@@ -1523,10 +1523,10 @@ fn hide_and_show_the_list_of_tabs(cx: &mut TestAppContext) {
     let file = "setup/mods/page-text-panel/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("{code}\n"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds(TABS).is_none());
     change_layout(&setup, "\"size\": 420", "\"size\": 400");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(bounds_of(TABS, cx), list);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -1594,7 +1594,7 @@ export default class extends View {
   }
 }"#;
     setup.write_mod("vertical-tabs", code);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     (setup, cx)
 }
 
@@ -1645,7 +1645,7 @@ fn a_mod_in_a_loop_is_stopped(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 1);
     let expected = "loop detected: run-actions-panel is behaving badly and keeps repeating calls";
     assert!(text.contains(expected), "{text}");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     // Whatever the window says about it is above the buttons, so this is measured from below.
     let buttons = bounds_of(RUN_ACTIONS_PANEL, cx);
     click(
@@ -1677,7 +1677,7 @@ fn the_address_bar_keeps_its_height(cx: &mut TestAppContext) {
 
     // Without the setting, the first line moves too.
     change_layout(&setup, ", \"resizable\": false", "");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     drag_to(line_below_bar, line_below_bar + point(px(0.), px(50.)), cx);
     let height = bounds_of(ADDRESS_BAR, cx).size.height;
     assert_eq!(height, bar.size.height + px(50.));
@@ -1720,7 +1720,7 @@ fn add_a_menu_item_of_your_own(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let item = r#"{ "title": "Bring It Back", "action": "history.reopenLastClosedTab" },"#;
     change_layout(&setup, "\"tabs\": [", &format!("\"tabs\": [{item}"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     open_new_tabs(1, cx);
     press_keys("cmd-w", cx);
     assert_eq!(setup.web.open_tabs().len(), 1);
@@ -1736,7 +1736,7 @@ fn a_wrong_menu_item_is_explained(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     assert!(can_choose("Tabs", "Reopen Closed Tab", cx));
     let before = change_layout(&setup, "reopenLastClosedTab", "reopenLastTab");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(!can_choose("Tabs", "Reopen Closed Tab", cx));
     assert!(can_choose("Tabs", "New Tab", cx));
     assert!(can_choose("Mods", "Restart Without Your Mods", cx));
@@ -1746,7 +1746,7 @@ fn a_wrong_menu_item_is_explained(cx: &mut TestAppContext) {
     let expected = "the menu item \"Reopen Closed Tab\": the mod \"history\" has no action";
     assert!(text.contains(expected), "{text}");
     setup.folder.write("setup/layout.json", &before);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(can_choose("Tabs", "Reopen Closed Tab", cx));
     assert!(cx.debug_bounds("menu-problems").is_none());
 }
@@ -1836,7 +1836,7 @@ fn count(setup: &Setup, cx: &mut VisualTestContext) -> String {
 fn read_open_tabs(setup: &Setup, cx: &mut VisualTestContext) -> Vec<Value> {
     let code = test_mod("", "report(core.getOpenTabs());");
     setup.write_mod("vertical-tabs", &code);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     setup.click_and_get_report(cx).as_array().unwrap().clone()
 }
 
@@ -1883,7 +1883,7 @@ fn a_mod_in_a_tab_keeps_its_state(cx: &mut TestAppContext) {
         ("\"size\": 400", "\"size\": 420"),
     ] {
         change_layout(&setup, from, to);
-        wait_a_second(cx);
+        wait_until_saves_are_noticed(cx);
     }
     assert_eq!(count(&setup, cx), "5");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -1913,11 +1913,11 @@ fn a_mod_in_a_tab_comes_back(cx: &mut TestAppContext) {
     assert_eq!(count(&setup, window), "1");
     press_keys("cmd-w", window);
     assert_eq!(setup.find_shown_tab(window), Some(page));
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
     press_keys("cmd-shift-t", window);
     assert_eq!(setup.find_shown_tab(window), None);
     assert_eq!(count(&setup, window), "1");
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
 
     let (setup, cx) = open_again(setup, cx);
     assert!(cx.debug_bounds(ICON_OF_COUNTER).is_some());
@@ -1933,7 +1933,7 @@ fn a_broken_mod_in_a_tab_says_why(cx: &mut TestAppContext) {
     let file = "setup/mods/counter-page/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("oops({code}"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     choose_menu_item("Mods", OPEN_COUNTER, cx);
     let problem = bounds_of("mod-problems", cx);
@@ -1942,7 +1942,7 @@ fn a_broken_mod_in_a_tab_says_why(cx: &mut TestAppContext) {
     assert_eq!(exit_code, 1);
     assert!(text.contains(file), "{text}");
     setup.folder.write(file, &code);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds("mod-problems").is_none());
     assert_eq!(count(&setup, cx), "1");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
@@ -1981,7 +1981,7 @@ const TEXT_OF_TEST_PAGE: &str = "A needle and a needle. Carrots are a vegetable.
 fn find(text: &str, cx: &mut VisualTestContext) {
     press_keys("cmd-f", cx);
     cx.simulate_input(text);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
 }
 
 fn open_page_with_text(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
@@ -2028,7 +2028,7 @@ fn find_words_on_a_page(cx: &mut TestAppContext) {
     assert_eq!(distance, point(px(12.), px(-12.)));
     // It waits until you stop typing, so it searches once.
     cx.simulate_input("needle");
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let searches = setup.web.take_searches(page);
     assert_eq!(searches.len(), 1);
     assert_eq!(searches[0].text, "needle");
@@ -2043,7 +2043,7 @@ fn find_words_on_a_page(cx: &mut TestAppContext) {
     cx.simulate_input("vegetable");
     press_keys("enter", cx);
     assert_eq!(read_colored(&setup, page)[0].1.len(), 2);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.web.take_searches(page).len(), 1);
     assert_eq!(read_colored(&setup, page)[0].1.len(), 2);
     let (text, exit_code) = setup.ask_for_problems(cx);
@@ -2086,7 +2086,7 @@ fn go_from_match_to_match(cx: &mut TestAppContext) {
     press_keys("cmd-f cmd-a", cx);
     cx.simulate_input("needle");
     press_keys("enter", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     cx.simulate_keystrokes("cmd-g cmd-g cmd-g");
     cx.run_until_parked();
     let last = read_colored(&setup, page).pop().unwrap();
@@ -2102,7 +2102,7 @@ fn the_find_box_follows_the_page(cx: &mut TestAppContext) {
     setup.web.set_text(first, "One needle.");
     find("needle", cx);
     click_in(TABS, 60., middle_of_row(0), cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.find_shown_tab(cx), Some(first));
     assert!(cx.debug_bounds(FIND_BOX).is_some());
     assert!(read_colored(&setup, page).is_empty());
@@ -2118,7 +2118,7 @@ fn the_find_box_follows_the_page(cx: &mut TestAppContext) {
     // Another address in the same tab.
     setup.web.set_text(first, "needle, needle");
     setup.web.set_url(first, "https://example.com/next", cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(read_colored(&setup, first)[0].1, [0, 8]);
     // The colours go with the box.
     let close = bounds_of(FIND_BOX, cx).top_right() + point(px(-20.), px(20.));
@@ -2194,7 +2194,7 @@ fn color_a_part_of_the_text(cx: &mut TestAppContext) {
     let file = "setup/mods/page-text-panel/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("{code}\n"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(read_colored(&setup, page).is_empty());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -2229,7 +2229,7 @@ fn a_frameless_box_grows_with_the_font(cx: &mut TestAppContext) {
     setup
         .folder
         .write("setup/themes/default-light.json", &larger);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     for (before, after) in before.iter().zip(sizes(cx)) {
         assert!(after.width > before.width * 1.2, "{before:?} {after:?}");
         assert!(after.height >= before.height, "{before:?} {after:?}");
@@ -2268,7 +2268,7 @@ fn a_broken_floating_panel_can_be_closed(cx: &mut TestAppContext) {
     let file = "setup/mods/pretend-search-box/main.js";
     let code = setup.folder.read(file);
     setup.folder.write(file, &format!("oops({code}"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     // Before anyone opens it.
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 1);
@@ -2281,7 +2281,7 @@ fn a_broken_floating_panel_can_be_closed(cx: &mut TestAppContext) {
         assert!(!is_floating_panel_open(cx));
     }
     setup.folder.write(file, &code);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
     choose_menu_item("Mods", SHOW_SEARCH_BOX, cx);
     assert!(cx.debug_bounds("mod-problems").is_none());
@@ -2299,7 +2299,7 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     let reader = r#"import { getInstalledMods } from "core/mods";"#;
     let code = test_mod("this.mods = getInstalledMods();", "report(this.mods);");
     setup.write_mod("vertical-tabs", &format!("{reader}\n{code}"));
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let find = |cx: &mut VisualTestContext| {
         press_keys("escape", cx);
         let mods = setup.click_and_get_report(cx);
@@ -2321,15 +2321,15 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     let before = setup.folder.read(file);
     let after = before.replace("Hide the text", "Another title");
     setup.folder.write(file, &after);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(find(cx).unwrap()["title"], "Another title");
     let folder = setup.folder.path().join("setup/mods/hide-text");
     let elsewhere = setup.folder.path().join("elsewhere");
     fs::rename(&folder, &elsewhere).unwrap();
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(find(cx), None);
     fs::rename(&elsewhere, &folder).unwrap();
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert_eq!(find(cx).unwrap()["title"], "Another title");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
@@ -2391,7 +2391,7 @@ fn a_new_config_has_a_layout_to_edit(cx: &mut TestAppContext) {
     setup
         .folder
         .write("setup/layout.json", &without_address_bar);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     assert!(cx.debug_bounds("panel address-bar").is_none());
 }
 

@@ -30,7 +30,7 @@ use std::{
 /// Files must look the same twice in a row before they are loaded, because
 /// programs often save in several steps. So a change takes one or two of these
 /// to be noticed.
-const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(150);
+pub(crate) const TIME_BETWEEN_LOOKS: Duration = Duration::from_secs(1);
 
 /// How often a mod that froze is started again by itself, before it stays stopped.
 const RESTARTS_AFTER_A_FREEZE: usize = 1;

@@ -29,7 +29,7 @@ fn run(code: &str, cx: &mut TestAppContext) -> String {
     let tab = setup.web.open_tabs()[0];
     setup.web.set_text(tab, "One needle, two Needles.");
     click_panel(100., cx);
-    wait_a_second(cx);
+    wait_until_saves_are_noticed(cx);
     let said = take_said(&setup);
     assert_eq!(said.len(), 1, "{code}: {said:?}");
     assert!(setup.web.highlights(tab).is_empty());
@@ -97,7 +97,7 @@ fn a_tab_without_a_page_has_no_text(cx: &mut TestAppContext) {
     let mut first = cx.new_app();
     let (setup, window) = open(None, &mut first);
     press_keys("cmd-n", window);
-    wait_a_second(window);
+    wait_until_saves_are_noticed(window);
     setup.write_mod("vertical-tabs", &click_mod(find_everywhere));
     let (setup, cx) = open_again(setup, cx);
     // Only the tab on screen has loaded.
