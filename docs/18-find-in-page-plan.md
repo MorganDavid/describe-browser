@@ -1,6 +1,6 @@
 # 18. Find in page: plan
 
-Written on 14 December 2026. Nothing is built yet. The [open decisions](#decisions) are yours.
+Written on 14 December 2026. Nothing is built yet, but everything is [decided](#decisions). Build step 3 first, then 1 and 4, and let the user try each one before the next.
 
 **The goal: Cmd+F opens a small box, and every match on the page lights up while you type.** The box is an ordinary view mod that you can replace. Finding, highlighting and scrolling are three functions of the browser that any mod can use.
 
@@ -100,6 +100,28 @@ So other mods can colour text that no search found: words you are learning, the 
 
 - **It waits until you stop typing**, 80 milliseconds, or 200 for one or two letters, because those have the most matches. Enter searches at once. This is in the mod and not in `findInPage`, so you can change it, and a mod that searches once never waits.
 - **An empty field** removes the highlights at once.
+
+### Next and previous
+
+They are ordinary [actions of the view mod](15-shortcuts-plan.md), so you can give them other keys. In the shipped `shortcuts.json`:
+
+```json
+"cmd-f": "find-in-page.openFloatingPanel",
+"cmd-g": "find-in-page.showNextMatch",
+"cmd-shift-g": "find-in-page.showPreviousMatch"
+```
+
+```js
+actions = {
+  showNextMatch: () => this.moveBy(1),
+  showPreviousMatch: () => this.moveBy(-1),
+};
+```
+
+- **The arrows, Enter and Shift+Enter in the box do the same.** After the last match comes the first.
+- **They also work while you type in the page**, as long as the box is open.
+- **With the box closed, the keys do nothing.** Today that is an error in the window. Instead, the terminal gets one line: `cmd-g was pressed, but "find-in-page" isn't on screen, so nothing happened`. This is for every shortcut of a view mod that is in `layout.json` but not on screen. If the mod isn't in `layout.json` at all, it stays an error, because then the shortcut can never work.
+- **Not now: shortcuts that only exist in some situations**, such as while a box is open. Until then, the page doesn't get the key either.
 
 ## How highlighting works
 
@@ -233,7 +255,7 @@ render() {
 
 **What the skill has to say**, because it is all that an agent can get wrong:
 
-1. What `render()` returns is the box. Don't put anything around it, such as a margin or a `div` to place it in the middle. The browser places it.
+1. **What `render()` returns is the box you see, with nothing around it.** Any empty space around it, from a margin or an outer `div` with padding, still belongs to the panel. It is invisible, but it catches clicks: they don't close the panel, and they don't reach the page. The browser already keeps the box away from the edges, so use `position` to place it. A shadow is fine, because it takes no space.
 2. Give it a width, in `rem`, so that it grows with the font. Without one, it is as wide as its text, and a text field is tiny. Leave the height out.
 3. A long list gets a `max_h` and scrolls.
 
@@ -248,11 +270,11 @@ render() {
 | 1. `core/page`, with its three functions and theme colours, for the main page | M | A test in real WebKit finds, highlights and returns the matches, also with strict rules for styles |
 | 2. Frames, and pages that change | M | A match in a frame of another site is counted |
 | 3. `position`, `frameless` and `closeOnClickOutside` for floating panels, also in the skill | M | You can click a link while a panel is open in a corner, nothing is cut off with a font twice as large, and a broken frameless mod can be closed. `search-box` is frameless too |
-| 4. The mod `find-in-page`, and Cmd+F, Cmd+G and Cmd+Shift+G | S | The steps in `test-config/` work, and typing a word quickly searches once |
+| 4. The mod `find-in-page`, and Cmd+F, Cmd+G and Cmd+Shift+G | M | The steps in `test-config/` work, typing a word quickly searches once, and Cmd+G with the box closed shows no error |
 
 Steps 1, 3 and 4 give a useful Cmd+F. Step 2 can follow.
 
-**Boxes that change:** the web engine (finds, highlights and scrolls), the browser (which page belongs to the tab), the theme (two colours), the core API (`core/page`, and which mod a highlight belongs to) and the layout (step 3).
+**Boxes that change:** the web engine (finds, highlights and scrolls), the browser (which page belongs to the tab), the theme (two colours), the core API (`core/page`, and which mod a highlight belongs to), the layout (step 3), and the shortcuts and actions (a key for a mod that isn't on screen is ignored, step 4).
 
 ## More powerful search, later
 
@@ -278,4 +300,4 @@ The same function can grow without changing any mod, such as to search all open 
 | What is the setting called? | `position`. `place` is close to it, but `position` is the usual word, also in CSS |
 | What is a panel without a frame called? | `frameless`. It is a setting of the same floating panel, not a second kind, so opening, closing and the keyboard work the same |
 | Does the position decide what a click outside does? | No, `closeOnClickOutside` does, so you can read it in the file and combine it with any position |
-| Does it keep your last search? | Yes, in the box, selected. Until the browser closes |
+| Does it keep your last search? | **Decided: no.** The box starts empty each time, like every floating panel, so it needs no data mod |
