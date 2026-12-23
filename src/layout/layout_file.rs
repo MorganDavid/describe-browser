@@ -163,6 +163,16 @@ impl EdgeOfWindow {
     }
 }
 
+/// What a panel sees at one of its edges.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WhatIsBeside {
+    Pages,
+    /// By its ID.
+    Panel(String),
+    /// A row or column with more than one entry along that edge.
+    Several,
+}
+
 pub(super) enum Shows {
     Split {
         axis: Axis,
@@ -411,6 +421,52 @@ impl LayoutTree {
             self.entries[entry].hidden = hidden;
         }
         answer
+    }
+
+    /// What is beside an entry at one of its edges, as in the file: hidden entries count too.
+    /// `None` where it is at the edge of the window.
+    pub fn find_what_is_beside(
+        &self,
+        entry: EntryIndex,
+        edge: EdgeOfWindow,
+    ) -> Option<WhatIsBeside> {
+        let path = self.find_path_to(entry)?;
+        for pair in path.windows(2).rev() {
+            let Shows::Split { axis, children } = &self.entries[pair[0]].shows else {
+                continue;
+            };
+            let place = children.iter().position(|&child| child == pair[1])?;
+            let next = match edge.is_at_start() {
+                true => place.checked_sub(1),
+                false => Some(place + 1),
+            };
+            if *axis == edge.axis()
+                && let Some(&next) = next.and_then(|next| children.get(next))
+            {
+                return Some(self.describe_side_of(next, edge));
+            }
+        }
+        None
+    }
+
+    /// The part of `entry` that faces back across `edge`.
+    fn describe_side_of(&self, entry: EntryIndex, edge: EdgeOfWindow) -> WhatIsBeside {
+        match &self.entries[entry].shows {
+            Shows::Pages => WhatIsBeside::Pages,
+            Shows::Mod(panel) => WhatIsBeside::Panel(panel.id.clone()),
+            Shows::Split { axis, children } => {
+                let facing = match (*axis == edge.axis(), edge.is_at_start()) {
+                    (true, true) => children.last(),
+                    (true, false) => children.first(),
+                    (false, _) if children.len() == 1 => children.first(),
+                    (false, _) => None,
+                };
+                match facing {
+                    Some(&child) => self.describe_side_of(child, edge),
+                    None => WhatIsBeside::Several,
+                }
+            }
+        }
     }
 
     fn find_path_to(&self, entry: EntryIndex) -> Option<Vec<EntryIndex>> {
@@ -1134,6 +1190,50 @@ mod tests {
             }
         }
         assert_eq!(edge_of("a", r#"{ "mod": "a" }"#), None);
+    }
+
+    #[test]
+    fn a_panel_knows_what_is_beside_it_at_each_edge() {
+        use WhatIsBeside::{Pages, Panel, Several};
+        // The Arc config: strips around the page, and a sidebar beside them.
+        let (_, layout) = choose(
+            r#"{ "row": [
+                { "mod": "tabs", "hidden": true },
+                { "column": [
+                    { "mod": "frame", "id": "frame-top" },
+                    { "row": [{ "pages": true }, { "mod": "frame", "id": "frame-right" }] },
+                    { "mod": "frame", "id": "frame-bottom" }
+                ] }
+            ] }"#,
+        );
+        let tree = layout.tree;
+        let beside = |id: &str| {
+            let is_it =
+                |entry: &&Entry| matches!(&entry.shows, Shows::Mod(panel) if panel.id == id);
+            let entry = tree.entries.iter().position(|entry| is_it(&entry)).unwrap();
+            let edges = [
+                EdgeOfWindow::Left,
+                EdgeOfWindow::Right,
+                EdgeOfWindow::Top,
+                EdgeOfWindow::Bottom,
+            ];
+            edges.map(|edge| tree.find_what_is_beside(entry, edge))
+        };
+        let panel = |id: &str| Some(Panel(id.into()));
+        // Hidden ones count, so that a panel that slides in knows it too.
+        assert_eq!(beside("tabs"), [None, Some(Several), None, None]);
+        assert_eq!(
+            beside("frame-top"),
+            [panel("tabs"), None, None, Some(Several)]
+        );
+        assert_eq!(
+            beside("frame-right"),
+            [Some(Pages), None, panel("frame-top"), panel("frame-bottom")]
+        );
+        assert_eq!(
+            beside("frame-bottom"),
+            [panel("tabs"), None, Some(Several), None]
+        );
     }
 
     #[test]

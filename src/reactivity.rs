@@ -27,6 +27,8 @@ pub enum Key {
     ConfigImages,
     /// Changes when a download starts, goes on or ends. At most twice a second for progress.
     Downloads,
+    /// Changes when `layout.json` is used again, which can move a panel.
+    Layout,
     /// Changes when another version of this data mod starts, or it stops.
     DataMod(Rc<str>),
     /// Changes when one query of a data mod, with these arguments, gives a

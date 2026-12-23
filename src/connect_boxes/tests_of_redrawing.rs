@@ -129,7 +129,7 @@ fn a_turning_reload_icon_does_not_draw_another_panel(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_turning_icon_does_not_draw_its_own_panel(cx: &mut TestAppContext) {
     let address_bar = include_str!("../../test-config/configs/checklist/mods/address-bar/main.js")
-        .replace("{ View }", "{ View, uniform_list }")
+        .replace("{ View, div }", "{ View, div, uniform_list }")
         .replace(
             ".child(renderBackAndForwardButtons())",
             r#".child(renderBackAndForwardButtons())
@@ -180,10 +180,11 @@ fn name_kind_of(key: &Key) -> &'static str {
         Key::Downloads => "Downloads",
         Key::DataMod(_) => "DataMod",
         Key::DataModResult { .. } => "DataModResult",
+        Key::Layout => "Layout",
     }
 }
 
-const EVERY_KIND: [&str; 10] = [
+const EVERY_KIND: [&str; 11] = [
     "Tabs",
     "Tab",
     "ShownTab",
@@ -194,10 +195,11 @@ const EVERY_KIND: [&str; 10] = [
     "Downloads",
     "DataMod",
     "DataModResult",
+    "Layout",
 ];
 
 /// What each view mod reads while it draws, as JavaScript, and what a click in it does.
-const READERS: [(&str, &str, &str); 11] = [
+const READERS: [(&str, &str, &str); 12] = [
     ("reads-nothing", "", "setAppearance('dark')"),
     ("reads-tab-list", "getOpenTabs()", ""),
     // Which tab is on screen, and the facts of that one tab.
@@ -219,6 +221,7 @@ const READERS: [(&str, &str, &str); 11] = [
         "runAction('fruit.addApple')",
     ),
     ("reads-pears", "readFromDataMod('fruit', 'pears')", ""),
+    ("reads-panel-position", "getPanelPosition()", ""),
     (
         "reads-other-data-mod",
         "readFromDataMod('letters', 'all')",
@@ -242,7 +245,6 @@ const LETTERS: &str = "export default { queries: { all: () => 'abc' } };";
 /// Opens a browser with every mod of [`READERS`], one above the other beside the page.
 fn open_readers(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
-    let mut panels = Vec::new();
     for (name, read, on_click) in READERS {
         let code = format!(
             r#"import {{ View, div }} from "gpui-kit";
@@ -251,6 +253,7 @@ import {{ runAction }} from "core/actions";
 import {{ readFromDataMod }} from "core/data";
 import {{ getRunningDownloads }} from "core/downloads";
 import {{ getInstalledMods }} from "core/mods";
+import {{ getPanelPosition }} from "core/panel";
 import {{ getOpenTabs, getShownTab }} from "core/tabs";
 import {{ getTheme, setAppearance }} from "core/theme";
 export default class Reader extends View {{
@@ -263,17 +266,26 @@ export default class Reader extends View {{
 }}"#
         );
         write_mod_in(&folder, name, &code);
-        panels.push(format!(r#"{{ "mod": "{name}", "size": 40 }}"#));
     }
     write_mod_of_kind(&folder, "data", "fruit", FRUIT);
     write_mod_of_kind(&folder, "data", "letters", LETTERS);
     folder.write(LOGO, &make_logo("red"));
-    let layout = format!(
-        r#"{{ "row": [{{ "size": 200, "column": [{}] }}, {{ "pages": true }}] }}"#,
-        panels.join(", ")
-    );
-    folder.write("setup/configs/test/layout.json", &layout);
+    folder.write(LAYOUT, &write_layout_of_readers(false));
     open_in(folder, cx)
+}
+
+const LAYOUT: &str = "setup/configs/test/layout.json";
+
+/// Every reader, one above the other, beside the page.
+fn write_layout_of_readers(page_is_first: bool) -> String {
+    let panels = READERS.map(|(name, _, _)| format!(r#"{{ "mod": "{name}", "size": 40 }}"#));
+    let readers = format!(r#"{{ "size": 200, "column": [{}] }}"#, panels.join(", "));
+    let pages = r#"{ "pages": true }"#.to_string();
+    let row = match page_is_first {
+        true => [pages, readers],
+        false => [readers, pages],
+    };
+    format!(r#"{{ "row": [{}] }}"#, row.join(", "))
 }
 
 /// One change that a person, a website or a mod can cause.
@@ -417,6 +429,16 @@ fn every_kind_of_change_runs_only_the_mods_that_read_it(cx: &mut TestAppContext)
             },
             publishes: &["DataMod", "DataModResult"],
             runs: &["reads-apples", "reads-apples", "reads-pears"],
+        },
+        // Where panels are. Views that stay are only moved, so only who asked where it is runs.
+        Change {
+            what: "layout.json moves the panels",
+            make: &|cx| {
+                setup.folder.write(LAYOUT, &write_layout_of_readers(true));
+                wait_until_saves_are_noticed(cx);
+            },
+            publishes: &["Layout"],
+            runs: &["reads-panel-position"],
         },
         // The colours and the font. The colour of found words is one of the two that gpui-shell
         // doesn't know, so only who reads the theme with `getTheme()` runs.

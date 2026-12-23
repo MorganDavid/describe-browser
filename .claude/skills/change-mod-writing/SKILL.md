@@ -97,6 +97,27 @@ Give a new data mod a name of its own, so that it can't read another one's data 
 
 `layout.json` has the whole window, so what you leave out of it is gone. `shortcuts.json` is different: the keys of the browser and of app mods work also without a line there.
 
+### Lines between panels
+
+The browser draws no line between panels, or between a panel and the page. A mod draws its own, so it decides their colour and width, or that there are none. Dragging an edge still resizes, also over a line that the mod draws: the browser takes presses within 3 pixels of the edge.
+
+`getPanelPosition()` from `core/panel` says what is beside the panel at each edge, so that the line is on the right side wherever `layout.json` puts it:
+
+- `{ type: "docked", left, right, top, bottom }`. Each is `"pages"`, the ID of another panel, `"several"` for a row or column, or `null` at the edge of the window. Hidden panels count.
+- `{ type: "floating" }` or `{ type: "inTab" }`, which have no lines.
+
+Draw it absolute, in the panel's outermost pixel, so that nothing in it moves. Give the panel `.relative()`:
+
+```js
+const { right } = getPanelPosition() ?? {};
+return div().relative().size_full()
+  .child(/* the panel */)
+  .when(Boolean(right), (panel) =>
+    panel.child(div().absolute().top(0).right(0).h_full().w(1).bg(getTheme().border)));
+```
+
+If two panels are beside each other and both draw a line toward the other, there are two. Let one of them draw it.
+
 ### Show a hidden panel when the mouse is at its edge
 
 Add `"autoShowOnHoverIfHidden": true` to the panel in `layout.json`, beside its `mod`. While it is hidden, such as by `showOrHidePanel`, it slides in over the page when the mouse is at its side of the window, or goes past it.
@@ -137,7 +158,7 @@ A mod can import only its own files and the browser's modules. To use code of an
 - `core/theme`: colours, and light or dark. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
 - `core/mods`: the list of installed mods.
-- `core/panel`: `closeFloatingPanel`.
+- `core/panel`: `closeFloatingPanel`, and `getPanelPosition`: what is beside the panel at each edge.
 - `core/setup-folder`: the full path of the setup folder, to show or copy it.
 - `gpui-kit`, `gpui-base`: elements and styles.
 

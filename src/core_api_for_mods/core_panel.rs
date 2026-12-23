@@ -1,13 +1,30 @@
 //! `core/panel`: what a view mod can do with the panel that it is in.
 
 use super::{Caller, read_types_inside_module, with_app};
-use gpui_shell::{HostModule, HostValue};
+use crate::{
+    layout::{PositionOfPanel, WhatIsBeside},
+    reactivity::{Key, read},
+};
+use gpui_shell::{HostError, HostModule, HostObject, HostValue};
 
 const TYPES_FOR_CORE_PANEL: &str = include_str!("../../types/core-panel.d.ts");
 
 pub(super) fn make_core_panel(caller: Caller) -> HostModule {
     HostModule::new("core/panel")
         .declarations(read_types_inside_module(TYPES_FOR_CORE_PANEL))
+        .function("getPanelPosition", {
+            let caller = caller.clone();
+            move |_| {
+                read(Key::Layout);
+                let layout = caller.window_layout.upgrade();
+                let layout = layout.ok_or_else(|| HostError::new("the browser is closing"))?;
+                let panel_id = caller.calling_mod.panel_id.as_deref().unwrap_or_default();
+                with_app(|cx| {
+                    let position = layout.read(cx).find_position_of_panel(panel_id);
+                    Ok(position.map_or(HostValue::Null, describe_position_of_panel))
+                })
+            }
+        })
         .function("closeFloatingPanel", move |_| {
             caller.refuse_while_only_reading("closeFloatingPanel")?;
             let (layout, window) = (caller.window_layout.clone(), caller.window);
@@ -28,4 +45,29 @@ pub(super) fn make_core_panel(caller: Caller) -> HostModule {
                 Ok(HostValue::Null)
             })
         })
+}
+
+fn describe_position_of_panel(position: PositionOfPanel) -> HostValue {
+    let describe_beside = |beside: Option<WhatIsBeside>| match beside {
+        None => HostValue::Null,
+        Some(WhatIsBeside::Pages) => "pages".into(),
+        Some(WhatIsBeside::Panel(id)) => id.into(),
+        Some(WhatIsBeside::Several) => "several".into(),
+    };
+    match position {
+        PositionOfPanel::Docked {
+            left,
+            right,
+            top,
+            bottom,
+        } => HostObject::new()
+            .field("type", "docked")
+            .field("left", describe_beside(left))
+            .field("right", describe_beside(right))
+            .field("top", describe_beside(top))
+            .field("bottom", describe_beside(bottom))
+            .into(),
+        PositionOfPanel::Floating => HostObject::new().field("type", "floating").into(),
+        PositionOfPanel::InTab => HostObject::new().field("type", "inTab").into(),
+    }
 }

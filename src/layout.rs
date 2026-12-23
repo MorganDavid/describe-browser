@@ -8,7 +8,21 @@ mod place_over_pages;
 mod room_for_window_buttons;
 mod where_mouse_is;
 
-pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
+pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, WhatIsBeside, choose_layout};
+
+/// Where a panel is. A docked one has what is beside it at each edge: `None` at the edge of the
+/// window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PositionOfPanel {
+    Docked {
+        left: Option<WhatIsBeside>,
+        right: Option<WhatIsBeside>,
+        top: Option<WhatIsBeside>,
+        bottom: Option<WhatIsBeside>,
+    },
+    Floating,
+    InTab,
+}
 pub use room_for_window_buttons::{
     describe_title_bar, find_window_buttons, render_strip_that_moves_window,
 };
@@ -17,7 +31,7 @@ use crate::{
     browser::Browser,
     installed_mods::InstalledMods,
     problem_list::{About, ProblemList},
-    reactivity::{Key, when_something_changes},
+    reactivity::{Key, publish, when_something_changes},
     styled_components_for_mods::{draw_floating_panel, is_text_field_focused},
     tabs::{ShownInTab, TabId},
     theme::{Theme, size_of_one_rem},
@@ -28,7 +42,7 @@ use gpui::{
     NavigationDirection, Pixels, Point, Render, SharedString, Size, Stateful, StyleRefinement,
     Window, canvas, deferred, div, prelude::*, px, relative, rgb,
 };
-use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
+use layout_file::{EdgeOfWindow, EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
 use panels_at_edges::PanelsAtEdges;
 use place_over_pages::{AreaInWindow, PlacedOverArea, StripAtEdge};
 use room_for_window_buttons::{CORNER, Room, make_room, move_window_with, render_corner};
@@ -543,7 +557,40 @@ impl WindowLayout {
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
         self.forget_panels_at_edges();
+        // Mods that asked where they are, while nothing holds the layout.
+        cx.defer(|cx| publish(Key::Layout, cx));
         cx.notify();
+    }
+
+    /// Where the panel with this ID is. `None` if there is none.
+    pub fn find_position_of_panel(&self, panel_id: &str) -> Option<PositionOfPanel> {
+        let is_it = |panel: &Panel| panel.id == panel_id;
+        if self
+            .panels_in_tabs
+            .iter()
+            .any(|in_tab| is_it(&in_tab.panel))
+        {
+            return Some(PositionOfPanel::InTab);
+        }
+        if self
+            .tree
+            .floating
+            .iter()
+            .any(|floating| is_it(&floating.panel))
+        {
+            return Some(PositionOfPanel::Floating);
+        }
+        let tree = &self.tree;
+        let entry = (0..tree.entries.len()).find(
+            |&entry| matches!(&tree.entries[entry].shows, Shows::Mod(panel) if is_it(panel)),
+        )?;
+        let beside = |edge| tree.find_what_is_beside(entry, edge);
+        Some(PositionOfPanel::Docked {
+            left: beside(EdgeOfWindow::Left),
+            right: beside(EdgeOfWindow::Right),
+            top: beside(EdgeOfWindow::Top),
+            bottom: beside(EdgeOfWindow::Bottom),
+        })
     }
 
     /// Gives the keyboard to the page.
@@ -887,7 +934,8 @@ impl WindowLayout {
                 all: visible.clone(),
             });
             // In the later entry, so that it is drawn over both.
-            children.push(child.children(line.map(|line| self.render_line(line, cx))));
+            let handle = line.and_then(|line| self.render_handle_to_drag_line(line, cx));
+            children.push(child.children(handle));
         }
         let drawn_lengths = self.drawn_lengths.clone();
         div()
@@ -904,33 +952,34 @@ impl WindowLayout {
             })
     }
 
-    fn render_line(&self, line: Line, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Only where the user can drag it, and invisible: mods draw their own edges.
+    fn render_handle_to_drag_line(
+        &self,
+        line: Line,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let entries = &self.tree.entries;
         let can_drag = entries[line.before].resizable && entries[line.after].resizable;
+        if !can_drag {
+            return None;
+        }
         let axis = line.axis;
         let name = format!("line {}", line.after);
-        let line_color = self.theme.read(cx).colors().border;
-        div()
-            .absolute()
-            .size_full()
-            .top_0()
-            .left_0()
-            .child(place_along(axis, px(0.), px(1.)).bg(line_color))
-            .when(can_drag, |area| {
-                area.child(
-                    place_along(axis, -REACH_OF_LINE, REACH_OF_LINE * 2.)
-                        .id(SharedString::from(name))
-                        // Without this, the page would get the press.
-                        .occlude()
-                        .cursor(resize_cursor(axis))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.start_dragging_line(line.clone(), event.position, cx);
-                            }),
-                        ),
-                )
-            })
+        Some(
+            div().absolute().size_full().top_0().left_0().child(
+                place_along(axis, -REACH_OF_LINE, REACH_OF_LINE * 2.)
+                    .id(SharedString::from(name))
+                    // Without this, the page would get the press.
+                    .occlude()
+                    .cursor(resize_cursor(axis))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.start_dragging_line(line.clone(), event.position, cx);
+                        }),
+                    ),
+            ),
+        )
     }
 
     /// Follows a drag wherever the pointer goes. Listeners on an element miss a
