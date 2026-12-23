@@ -31,11 +31,8 @@ import { IconButton, TabPage } from "core/ui";
 
 /** The `hiddenTabKind` of a glance's tab, which `glance` gives it. */
 const GLANCE_KIND = "glance";
-/**
- * Over the page behind: black, in dark mode too, so that the page goes back instead of being
- * tinted. The last two digits say how much it covers, from 00 to ff.
- */
-const DIMMING = "#0000008c";
+/** How much of the page behind the theme's `dimmed` covers, from 0 to 1. */
+const DIMMED_COVERS = 0.55;
 /** How long each movement takes, in milliseconds. */
 const OPENING_TAKES = 240;
 const CLOSING_TAKES = 160;
@@ -223,8 +220,8 @@ export default class GlanceCard extends View {
       })
       // The page behind shows through the dimming, which has its corners, so that they stay round.
       .child(div().id("glance-dimming").absolute().top(0).left(0).size_full()
-        .rounded(getCornerRadiusOfPages()).bg(DIMMING)
-        .opacity(look.shown).transition("opacity", motion))
+        .rounded(getCornerRadiusOfPages()).bg(theme.dimmed)
+        .opacity(look.shown * DIMMED_COVERS).transition("opacity", motion))
       .child(div().id("glance-place").relative().w(`${look.widthPercent}%`).h_full()
         .top(look.below).transition("top", motion)
         .opacity(this.movement === "expanding" ? 1 : look.shown).transition("opacity", motion)

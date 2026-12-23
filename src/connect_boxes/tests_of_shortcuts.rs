@@ -2,7 +2,7 @@
 //! this, these go all the way round, with only the web engine faked.
 
 use super::{tests::*, tests_of_floating_panels::*, tests_of_test_config::color_at};
-use crate::temporary_folder::TemporaryFolder;
+use crate::{tabs::TabId, temporary_folder::TemporaryFolder};
 use gpui::{Modifiers, NavigationDirection, Rgba, TestAppContext, VisualTestContext, point, px};
 
 const CMD_T_OPENS_A_BOX: &str = r#"{ "cmd-t": "search-box.openFloatingPanel" }"#;
@@ -472,4 +472,352 @@ fn wrong_actions_of_a_view_are_refused(cx: &mut TestAppContext) {
     let (setup, cx) = open_with_shortcuts("{}", &[("view", "vertical-tabs", &view)], cx);
     let (text, _) = setup.ask_for_problems(cx);
     assert_has(&text, "\"say\" in \"actions\" must be a function");
+}
+
+/// A data mod that says which of its actions ran.
+const SAYS_WHAT_RAN: &str = "export default { actions: {
+  press() { console.log('press'); },
+  back() { console.log('back'); },
+  chosen() { console.log('chosen'); },
+  up() { console.log('up'); },
+} };";
+
+/// A shortcut for each way that keys can be let go.
+const LINES_THAT_WAIT_FOR_RELEASE: &str = r#"{
+  "ctrl-tab": { "action": "mine.press", "whenModifiersAreReleased": "mine.chosen" },
+  "ctrl-shift-tab": { "action": "mine.back", "whenModifiersAreReleased": "mine.chosen" },
+  "cmd-1": { "action": "mine.press", "whenKeyIsReleased": "mine.up" },
+  "cmd-3": { "action": "mine.press", "whenKeyIsReleased": "mine.up",
+             "whenModifiersAreReleased": "mine.chosen" },
+  "cmd-2": "mine.press"
+}"#;
+
+fn open_with_lines_that_wait_for_release(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
+    let mods = [("data", "mine", SAYS_WHAT_RAN)];
+    let (setup, cx) = open_with_shortcuts(LINES_THAT_WAIT_FOR_RELEASE, &mods, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    take_said(&setup);
+    (setup, cx)
+}
+
+/// Exactly as macOS tells it: holding a modifier is a change of those held, and a key that
+/// is held down comes again, with `is_held`.
+pub(super) fn hold_modifiers(held: Modifiers, cx: &mut VisualTestContext) {
+    cx.simulate_modifiers_change(held);
+    cx.run_until_parked();
+}
+
+pub(super) fn press_key_down(key: &'static str, is_held: bool, cx: &mut VisualTestContext) {
+    let keystroke = gpui::Keystroke::parse(key).ok().unwrap();
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke,
+        is_held,
+        prefer_character_input: false,
+    });
+    cx.run_until_parked();
+}
+
+pub(super) fn let_key_up(key: &'static str, cx: &mut VisualTestContext) {
+    let keystroke = gpui::Keystroke::parse(key).ok().unwrap();
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+pub(super) fn ctrl_and_shift() -> Modifiers {
+    Modifiers {
+        control: true,
+        shift: true,
+        ..Modifiers::default()
+    }
+}
+
+#[gpui::test]
+fn a_release_action_runs_once_after_every_repeat(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    hold_modifiers(Modifiers::control(), cx);
+    press_key_down("ctrl-tab", false, cx);
+    press_key_down("ctrl-tab", true, cx);
+    press_key_down("ctrl-tab", true, cx);
+    let_key_up("ctrl-tab", cx);
+    assert_eq!(take_said(&setup), ["press", "press", "press"]);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["chosen"]);
+    // A second hold is a new one.
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["press", "chosen"]);
+}
+
+#[gpui::test]
+fn letting_go_of_shift_alone_runs_nothing(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    hold_modifiers(ctrl_and_shift(), cx);
+    press_keys("ctrl-shift-tab", cx);
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    assert_eq!(take_said(&setup), ["press", "back", "press"]);
+    // Both lines name the same action, so it runs once.
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["chosen"]);
+}
+
+#[gpui::test]
+fn a_line_that_waits_for_its_key_skips_repeats(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    hold_modifiers(Modifiers::command(), cx);
+    press_key_down("cmd-1", false, cx);
+    press_key_down("cmd-1", true, cx);
+    press_key_down("cmd-1", true, cx);
+    assert_eq!(take_said(&setup), ["press"]);
+    let_key_up("cmd-1", cx);
+    assert_eq!(take_said(&setup), ["up"]);
+    // Tapped again while Cmd stays held.
+    press_key_down("cmd-1", false, cx);
+    let_key_up("cmd-1", cx);
+    assert_eq!(take_said(&setup), ["press", "up"]);
+    hold_modifiers(Modifiers::none(), cx);
+    assert!(take_said(&setup).is_empty());
+}
+
+#[gpui::test]
+fn the_key_can_come_up_after_the_modifier(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    for key in ["cmd-1", "cmd-3"] {
+        hold_modifiers(Modifiers::command(), cx);
+        press_key_down(key, false, cx);
+        hold_modifiers(Modifiers::none(), cx);
+        let_key_up(key.strip_prefix("cmd-").unwrap(), cx);
+        let expected = match key {
+            "cmd-1" => vec!["press", "up"],
+            _ => vec!["press", "chosen", "up"],
+        };
+        assert_eq!(take_said(&setup), expected, "{key}");
+        // Nothing is left waiting.
+        hold_modifiers(Modifiers::command(), cx);
+        hold_modifiers(Modifiers::none(), cx);
+        let_key_up(key, cx);
+        assert!(take_said(&setup).is_empty(), "{key}");
+    }
+}
+
+#[gpui::test]
+fn losing_the_keyboard_ends_the_hold_once(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let ctrl_and_cmd = Modifiers {
+        control: true,
+        platform: true,
+        ..Modifiers::default()
+    };
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    hold_modifiers(ctrl_and_cmd, cx);
+    press_key_down("cmd-1", false, cx);
+    assert_eq!(take_said(&setup), ["press", "press"]);
+    cx.deactivate_window();
+    cx.run_until_parked();
+    let mut said = take_said(&setup);
+    said.sort();
+    assert_eq!(said, ["chosen", "up"]);
+    // What comes back later finds nothing to end.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let_key_up("cmd-1", cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert!(take_said(&setup).is_empty());
+}
+
+#[gpui::test]
+fn a_change_of_the_file_during_a_hold_keeps_what_it_runs(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    let text = save_shortcuts(&setup, r#"{ "ctrl-tab": "mine.back" }"#, cx);
+    assert!(!text.contains("shortcuts.json: "), "{text}");
+    press_keys("ctrl-tab", cx);
+    assert_eq!(take_said(&setup), ["press", "back"]);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["chosen"]);
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["back"]);
+}
+
+#[gpui::test]
+fn a_plain_line_runs_on_every_tap_and_repeat(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    hold_modifiers(Modifiers::command(), cx);
+    for _ in 0..3 {
+        press_key_down("cmd-2", false, cx);
+        let_key_up("cmd-2", cx);
+    }
+    press_key_down("cmd-2", false, cx);
+    press_key_down("cmd-2", true, cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["press"; 5]);
+}
+
+#[gpui::test]
+fn release_actions_are_checked_like_the_others(cx: &mut TestAppContext) {
+    let shortcuts = r#"{
+        "ctrl-tab": { "action": "mine.press", "whenModifiersAreReleased": "mine.chosne" },
+        "f5": { "action": "mine.press", "whenModifiersAreReleased": "mine.chosen" }
+    }"#;
+    let (setup, cx) = open_with_shortcuts(shortcuts, &[("data", "mine", SAYS_WHAT_RAN)], cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert_has(
+        &text,
+        "\"ctrl-tab\": the mod \"mine\" has no action \"chosne\"",
+    );
+    assert_has(
+        &text,
+        "\"f5\": \"whenModifiersAreReleased\" needs a key with a modifier",
+    );
+}
+
+#[gpui::test]
+fn a_release_is_heard_while_you_type(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_lines_that_wait_for_release(cx);
+    press_keys("cmd-l", cx);
+    cx.simulate_input("half an addr");
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab", cx);
+    hold_modifiers(Modifiers::command(), cx);
+    press_key_down("cmd-1", false, cx);
+    let_key_up("cmd-1", cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(take_said(&setup), ["press", "chosen", "press", "up"]);
+}
+
+/// Opens a tab that was never on screen, and closes it.
+const OPENS_AND_CLOSES_IN_THE_BACKGROUND: &str = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
+export default { actions: {
+  openInBackground() { openTab("https://background.example/", { show: false, hiddenTabKind: "background" }); },
+  closeTheOneInBackground() {
+    for (const tab of getOpenTabs()) if (tab.hiddenTabKind === "background") closeTab(tab.id);
+  },
+} };"#;
+
+const CTRL_TAB_IN_RECENTLY_VIEWED_ORDER: &str = r#"{
+  "ctrl-tab": { "action": "tab-organizer.showNextRecentlyViewedTab",
+                "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" },
+  "ctrl-shift-tab": { "action": "tab-organizer.showPreviousRecentlyViewedTab",
+                      "whenModifiersAreReleased": "tab-organizer.stopGoingThroughRecentlyViewedTabs" },
+  "cmd-n": "tab-opener.openNewTab",
+  "cmd-7": "helper.openInBackground",
+  "ctrl-9": "helper.closeTheOneInBackground"
+}"#;
+
+/// So that each tab that comes on screen has a time of its own, in milliseconds.
+pub(super) fn wait_a_moment() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+/// Holds Ctrl, presses these keys one after another, and lets go. Returns the tab on screen
+/// after each press.
+pub(super) fn hold_ctrl_and_press(
+    keys: &[&str],
+    setup: &Setup,
+    cx: &mut VisualTestContext,
+) -> Vec<Option<TabId>> {
+    hold_modifiers(Modifiers::control(), cx);
+    let mut shown_after_each_press = Vec::new();
+    for key in keys {
+        let held = match key.contains("shift") {
+            true => ctrl_and_shift(),
+            false => Modifiers::control(),
+        };
+        hold_modifiers(held, cx);
+        wait_a_moment();
+        press_keys(key, cx);
+        shown_after_each_press.push(setup.find_shown_tab(cx));
+    }
+    let shown_before_letting_go = setup.find_shown_tab(cx);
+    wait_a_moment();
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(setup.find_shown_tab(cx), shown_before_letting_go, "letting go");
+    shown_after_each_press
+}
+
+#[gpui::test]
+fn tabs_are_chosen_in_the_order_you_viewed_them(cx: &mut TestAppContext) {
+    let mods = [("data", "helper", OPENS_AND_CLOSES_IN_THE_BACKGROUND)];
+    let (setup, cx) = open_with_shortcuts(CTRL_TAB_IN_RECENTLY_VIEWED_ORDER, &mods, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    for _ in 0..3 {
+        wait_a_moment();
+        press_keys("cmd-n", cx);
+    }
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 4);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
+
+    // A quick tap goes to the one before, and back.
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[2]));
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[3]));
+    // Further back, in the order they were viewed: 3, 2, 1, 0. Each press shows its tab.
+    let shown = hold_ctrl_and_press(&["ctrl-tab", "ctrl-tab", "ctrl-tab"], &setup, cx);
+    assert_eq!(shown, [Some(tabs[2]), Some(tabs[1]), Some(tabs[0])]);
+    // Now 0, 3, 2, 1: the tabs it passed don't count as viewed. Shift goes the other way, and
+    // after the first comes the last.
+    let shown = hold_ctrl_and_press(
+        &["ctrl-tab", "ctrl-shift-tab", "ctrl-shift-tab"],
+        &setup,
+        cx,
+    );
+    assert_eq!(shown, [Some(tabs[3]), Some(tabs[0]), Some(tabs[1])]);
+    // Going round comes back to where it started.
+    hold_ctrl_and_press(&["ctrl-tab"; 4], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(tabs[1]));
+}
+
+#[gpui::test]
+fn a_tab_never_viewed_comes_last_and_a_closed_one_is_skipped(cx: &mut TestAppContext) {
+    let mods = [("data", "helper", OPENS_AND_CLOSES_IN_THE_BACKGROUND)];
+    let (setup, cx) = open_with_shortcuts(CTRL_TAB_IN_RECENTLY_VIEWED_ORDER, &mods, cx);
+    wait_a_moment();
+    press_keys("cmd-n cmd-7", cx);
+    let tabs = setup.web.open_tabs();
+    assert_eq!(tabs.len(), 3);
+    let is_in_background = |tab: &&TabId| {
+        let calls = setup.web.calls(**tab);
+        calls.iter().any(|call| call.contains("background.example"))
+    };
+    let background = *tabs.iter().find(is_in_background).unwrap();
+    let others: Vec<_> = tabs
+        .iter()
+        .copied()
+        .filter(|tab| *tab != background)
+        .collect();
+    // 1, 0, and last the one never viewed.
+    assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
+    hold_ctrl_and_press(&["ctrl-shift-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(background));
+    wait_a_moment();
+    hold_ctrl_and_press(&["ctrl-tab"], &setup, cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
+
+    // Now 1, background, 0. Go to 0, and close the one in the background during the hold.
+    hold_modifiers(Modifiers::control(), cx);
+    press_keys("ctrl-tab ctrl-tab", cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(others[0]));
+    press_keys("ctrl-9", cx);
+    assert_eq!(setup.web.open_tabs().len(), 2);
+    // Back from 0, past the closed one, to 1.
+    hold_modifiers(ctrl_and_shift(), cx);
+    press_keys("ctrl-shift-tab", cx);
+    hold_modifiers(Modifiers::none(), cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(others[1]));
 }

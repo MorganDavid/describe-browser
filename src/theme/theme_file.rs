@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn three_colours_are_enough() {
         let theme = LoadedTheme::understand("small", SMALLEST).unwrap();
-        assert_eq!(theme.colors.list_with_names().count(), 21);
+        assert_eq!(theme.colors.list_with_names().count(), 22);
         assert_eq!(theme.colors.surface.to_string(), "#0c0d0f");
         assert_eq!(theme.colors.ring, theme.colors.primary);
         assert_eq!(theme.font.family, "Inter");

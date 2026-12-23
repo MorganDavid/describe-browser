@@ -459,6 +459,13 @@ fn the_files_in_this_repository_fit_their_schemas() {
     }
 }
 
+/// Lines of the built-in `shortcuts.json` that a template has, but does something else with.
+/// See plans/37-ctrl-tab-in-recently-viewed-order-plan.md.
+const LINES_THAT_TEMPLATES_CHANGE: [(&str, &str); 2] = [
+    ("templates/vertical-tabs", "ctrl-tab"),
+    ("templates/vertical-tabs", "ctrl-shift-tab"),
+];
+
 /// The browser never changes a config, so these have to be right in the templates already.
 #[gpui::test]
 fn the_templates_have_every_app_mod_and_every_shortcut(cx: &mut TestAppContext) {
@@ -484,8 +491,16 @@ fn the_templates_have_every_app_mod_and_every_shortcut(cx: &mut TestAppContext) 
         if config.starts_with(repository().join("templates")) {
             let shortcuts = read_json(&config.join("shortcuts.json"));
             for (key, action) in built_in.as_object().unwrap() {
-                if key != "$schema" {
-                    assert_eq!(&shortcuts[key], action, "{key} in {}", config.display());
+                let is_changed_on_purpose = LINES_THAT_TEMPLATES_CHANGE
+                    .iter()
+                    .any(|(template, changed)| config.ends_with(template) && changed == key);
+                if key == "$schema" {
+                    continue;
+                }
+                let found = &shortcuts[key];
+                assert!(!found.is_null(), "{key} in {}", config.display());
+                if !is_changed_on_purpose {
+                    assert_eq!(found, action, "{key} in {}", config.display());
                 }
             }
         }
