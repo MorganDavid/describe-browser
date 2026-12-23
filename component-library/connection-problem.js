@@ -10,33 +10,36 @@ const SIDE_OF_CROSS = 9;
 /** From the left and the top of the lock. */
 const PLACE_OF_CROSS = 9.5;
 
-/** Why the certificate of a website can't be trusted, in words. */
+/** What is wrong with a certificate, in a word or two. */
 const CERTIFICATE_PROBLEMS = {
-  expired: "The certificate of this website has expired.",
-  notYetValid: "The certificate of this website isn't valid yet.",
-  wrongWebsite: "The certificate is for another website.",
-  notTrusted: "Nobody that your Mac trusts vouches for the certificate of this website.",
-  revoked: "The certificate of this website was taken back.",
-  other: "The certificate of this website breaks a rule that your Mac checks.",
+  expired: "Expired",
+  notYetValid: "Not valid yet",
+  wrongWebsite: "For another website",
+  notTrusted: "Not trusted",
+  revoked: "Revoked",
+  other: "Not valid",
 };
 
 /**
- * Why others may read or change what you and this website send, in words. `null` if nothing is
- * wrong, or if it isn't known yet.
+ * Why the connection to this website isn't private, in a sentence. `null` if nothing is wrong, or if
+ * it isn't known yet.
  *
  * @param {{ url: string, certificate?: import("core/tabs").Certificate | null } | null} tab
  */
 export function describeConnectionProblem(tab) {
   if (!tab) return null;
-  if (tab.certificate?.problem) return CERTIFICATE_PROBLEMS[tab.certificate.problem];
-  const host = /^http:\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)/i.exec(tab.url)?.[1];
+  const [, scheme, host] = /^(https?):\/\/(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)/i.exec(tab.url) ?? [];
+  if (tab.certificate?.problem) {
+    return `This website may be impersonating “${host}” to steal your personal or financial information.`;
+  }
   // Nothing leaves this computer.
-  if (host === undefined || /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/i.test(host)) return null;
-  return "This website doesn't use encryption.";
+  const isThisComputer = /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/i;
+  if (scheme?.toLowerCase() !== "http" || isThisComputer.test(host)) return null;
+  return `Information you send to “${host}” is not encrypted.`;
 }
 
 /**
- * A red lock with a small cross at its corner, for beside an address. A click says “Insecure” and why, and
+ * A red lock with a small cross at its corner, for beside an address. A click says why, and
  * shows the certificate if there is one. It is there only if something is wrong, so put it in
  * `.children()`:
  *
@@ -81,10 +84,8 @@ function renderDetails(problem, certificate) {
     .border_1().border_color(theme.border).shadow_lg()
     // What is behind it would hear of it too.
     .on_mouse_down("left", (event, cx) => cx.stop_propagation())
-    .child(div().font_semibold().text_color(theme.destructive).child("Insecure"))
-    .child(div().whitespace_normal().child(problem))
-    .child(div().whitespace_normal().text_color(theme.muted_foreground)
-      .child("Others could read or change what you send and see, so don't type passwords or credit cards here."))
+    .child(div().font_semibold().child("This Connection Is Not Private"))
+    .child(div().whitespace_normal().text_color(theme.muted_foreground).child(problem))
     .when(lines.length > 0, (card) => card.child(
       v_flex().mt(6).pt(12).gap(6).border_t_1().border_color(theme.border)
         .children(lines.map(([name, text]) => h_flex().items_start().gap(10)
@@ -95,6 +96,7 @@ function renderDetails(problem, certificate) {
 /** What the certificate says, without what it leaves out. @param {import("core/tabs").Certificate} certificate */
 function listDetails({ problem, issuedTo, issuedBy, websites, validFrom, validUntil }) {
   return [
+    ["Problem", problem === null ? "" : CERTIFICATE_PROBLEMS[problem]],
     ["Issued to", issuedTo],
     // Only then does it say more than the line above.
     ["Websites", problem === "wrongWebsite" ? websites.slice(0, 5).join(", ") : ""],

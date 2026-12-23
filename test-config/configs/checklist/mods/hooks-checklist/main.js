@@ -90,7 +90,7 @@ const STEPS = [
     id: "an_unsafe_certificate_is_shown",
     title: "Go on to a website with an expired certificate",
     todo: "On the test page, click “Link to an expired certificate”. Press “Close Page”. Click the link again, and click the red lock beside the address. Then press “Show Details”, “view the certificate” and “visit this website”. Open the same address in a new tab. Restart the browser, and open it once more.",
-    expected: "A card warns that this connection is not private, light or dark like the browser. “Close Page” closes the tab. Only “Show Details” says how long ago the certificate expired, and has the certificate and the way on. The red lock says why the website is insecure and whose certificate it is, and is still there after “visit this website”, when the website shows. The new tab doesn't warn again, but after the restart it does.",
+    expected: "A card warns that this connection is not private, light or dark like the browser. “Close Page” closes the tab. Only “Show Details” has the way on, and the certificate, which says how long ago it expired. The red lock says that the connection is not private, that the certificate has expired, and whose it is, and is still there after “visit this website”, when the website shows. The new tab doesn't warn again, but after the restart it does.",
   },
   {
     id: "an_empty_answer_is_explained",

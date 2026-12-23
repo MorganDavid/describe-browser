@@ -136,7 +136,7 @@ svg { flex: none; width: 30px; height: 30px; fill: none; stroke: light-dark(#c62
 h1 { font-size: 24px; line-height: 1.25; margin: 0 }
 p { margin: 0 0 12px }
 p:last-child { margin: 0 }
-b, dd { overflow-wrap: anywhere }
+p, dd { overflow-wrap: anywhere }
 .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
 .buttons button { font: inherit; padding: 5px 14px; border: 0; border-radius: 7px; color: inherit;
   background: light-dark(#e6e6e9, #3a3a3e) }
@@ -161,53 +161,13 @@ pub(super) fn write_warning(
 ) -> String {
     let certificate = website.certificate;
     let host = escape(website.host);
-    let problem = certificate.problem.unwrap_or(CertificateProblem::Other);
-    let reason = match problem {
-        CertificateProblem::Expired => match certificate.valid_until {
-            Some(time) => format!(
-                "The certificate of this website expired {}.",
-                describe_time_since(time, now)
-            ),
-            None => "The certificate of this website has expired.".into(),
-        },
-        CertificateProblem::NotYetValid => {
-            "The certificate of this website isn't valid yet.".into()
-        }
-        CertificateProblem::WrongWebsite => {
-            let owner = certificate
-                .websites
-                .first()
-                .unwrap_or(&certificate.issued_to);
-            format!(
-                "The certificate is for another website, <b>{}</b>.",
-                escape(owner)
-            )
-        }
-        CertificateProblem::NotTrusted => {
-            "Nobody that your Mac trusts vouches for the certificate of this website.".into()
-        }
-        CertificateProblem::Revoked => {
-            "The certificate of this website was taken back by whoever issued it.".into()
-        }
-        CertificateProblem::Other => {
-            "The certificate of this website breaks a rule that your Mac checks.".into()
-        }
-    };
-    let clock = match problem {
-        CertificateProblem::Expired | CertificateProblem::NotYetValid => {
-            r#"<p>Your Mac's clock says that today is <span id="today"></span>. If that is wrong, correct it and load this page again.</p>"#
-        }
-        _ => "",
-    };
     let way_on = match website.can_be_accepted {
         true => {
-            r#"If you understand the risks, you can <button class="link" id="visit">visit this website</button>."#
+            r#" If you understand the risks involved, you can <button class="link" id="visit">visit this website</button>."#
         }
-        false => {
-            "You can't visit this website, because nobody should trust this certificate any more."
-        }
+        false => "",
     };
-    let lines = describe_certificate(certificate);
+    let lines = describe_certificate(certificate, now);
     let [domain, nonce, secret] = [website.domain, nonce, secret].map(escape);
     let code = website.code;
     // The script removes itself, so that the secret isn't in the page. It wants a real click or
@@ -217,24 +177,23 @@ pub(super) fn write_warning(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'">
-<title>This connection is not private</title>
+<title>This Connection Is Not Private</title>
 <style>{STYLE_OF_WARNING}</style>
 <main>
 <section>
 <header>
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11V7a5 5 0 0 1 10 0v4M12 21H5a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2M16.5 16.5l5 5M21.5 16.5l-5 5"/></svg>
-<h1>This connection is not private</h1>
+<h1>This Connection Is Not Private</h1>
 </header>
-<p>Someone may be pretending to be <b>{host}</b> to steal your passwords, messages or credit cards. You should close this page.</p>
+<p>This website may be impersonating “{host}” to steal your personal or financial information. You should close this page.</p>
 <div class="buttons">
 <button id="show-details" aria-expanded="false" aria-controls="details">Show Details</button>
 <button id="close">Close Page</button>
 </div>
 </section>
 <section id="details" hidden>
-<p>{reason} The website may be set up wrong, or someone may be intercepting your connection.</p>
-{clock}
-<p>To learn more, you can <button class="link" id="view-certificate" aria-expanded="false" aria-controls="certificate">view the certificate</button>. {way_on}</p>
+<p>Describe warns you when a website has a certificate that is not valid. This may happen if the website is misconfigured or an attacker has compromised your connection.</p>
+<p>To learn more, you can <button class="link" id="view-certificate" aria-expanded="false" aria-controls="certificate">view the certificate</button>.{way_on}</p>
 <dl id="certificate" hidden>{lines}</dl>
 <p class="error">{domain} {code}</p>
 </section>
@@ -253,7 +212,6 @@ pub(super) fn write_warning(
   const writeDate = (time) => new Date(time).toLocaleDateString(undefined, {{ dateStyle: "long" }});
   find("close").onclick = ask("close");
   if (find("visit")) find("visit").onclick = ask("visit");
-  if (find("today")) find("today").textContent = writeDate(Date.now());
   for (const date of document.querySelectorAll("[data-time]")) date.textContent = writeDate(Number(date.dataset.time));
   find("view-certificate").onclick = ({{ currentTarget }}) => unfold(currentTarget, "certificate");
   find("show-details").onclick = ({{ currentTarget }}) => {{
@@ -266,13 +224,25 @@ pub(super) fn write_warning(
 
 /// Lines for a `<dl>`, without what the certificate leaves out. The script writes the dates, as
 /// the user's language does.
-fn describe_certificate(certificate: &Certificate) -> String {
+fn describe_certificate(certificate: &Certificate, now: SystemTime) -> String {
+    let problem = match certificate.problem.unwrap_or(CertificateProblem::Other) {
+        CertificateProblem::Expired => match certificate.valid_until {
+            Some(time) => format!("Expired {}", describe_time_since(time, now)),
+            None => "Expired".into(),
+        },
+        CertificateProblem::NotYetValid => "Not valid yet".into(),
+        CertificateProblem::WrongWebsite => "For another website".into(),
+        CertificateProblem::NotTrusted => "Not trusted".into(),
+        CertificateProblem::Revoked => "Revoked".into(),
+        CertificateProblem::Other => "Not valid".into(),
+    };
     let date = |time: Option<SystemTime>| {
         let since_1970 = time?.duration_since(UNIX_EPOCH).ok()?.as_millis();
         Some(format!(r#"<span data-time="{since_1970}"></span>"#))
     };
     let websites: Vec<_> = certificate.websites.iter().take(5).cloned().collect();
     [
+        ("Problem", Some(problem)),
         ("Issued to", Some(escape(&certificate.issued_to))),
         ("Issued by", Some(escape(&certificate.issued_by))),
         ("Websites", Some(escape(&websites.join(", ")))),
@@ -417,9 +387,8 @@ mod tests {
     #[test]
     fn the_warning_hides_the_way_on_behind_show_details() {
         let page = warn_of(CertificateProblem::Expired, true);
-        assert!(page.contains("<h1>This connection is not private</h1>"));
-        assert!(page.contains("The certificate of this website expired 8 days ago."));
-        assert!(page.contains("Your Mac's clock"));
+        assert!(page.contains("<h1>This Connection Is Not Private</h1>"));
+        assert!(page.contains("<dt>Problem</dt><dd>Expired 8 days ago</dd>"));
         assert!(page.contains("<dt>Issued by</dt><dd>Somebody</dd>"));
         assert!(page.contains(r#"<dt>Valid until</dt><dd><span data-time="7948800000">"#));
         assert!(!page.contains("Valid from"));
@@ -435,17 +404,16 @@ mod tests {
     fn the_warning_escapes_what_the_certificate_says() {
         let page = warn_of(CertificateProblem::WrongWebsite, true);
         assert!(
-            page.contains("another website, <b>*.&lt;b&gt;evil&lt;/b&gt;</b>")
+            page.contains("<dt>Websites</dt><dd>*.&lt;b&gt;evil&lt;/b&gt;</dd>")
                 && !page.contains("<b>evil"),
             "{page}"
         );
-        assert!(!page.contains("clock"));
     }
 
     #[test]
     fn a_revoked_certificate_has_no_way_on() {
         let page = warn_of(CertificateProblem::Revoked, false);
-        assert!(!page.contains(r#"id="visit""#) && page.contains("You can't visit"));
+        assert!(!page.contains(r#"id="visit""#));
     }
 
     #[test]

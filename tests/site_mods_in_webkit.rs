@@ -944,7 +944,7 @@ export default {
   events: {
     async "page.onLoadFail"({ tabId, url, problem }) {
       const isWarning = url.startsWith("https:");
-      const text = isWarning ? "This connection is not private" : "This page isn't working";
+      const text = isWarning ? "This Connection Is Not Private" : "This page isn't working";
       for (let tries = 0; tries < 50 && !(await seesText(tabId, text)); tries++) await wait(100);
       if (isWarning) {
         // A site mod presses the button all this time.
