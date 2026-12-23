@@ -747,7 +747,7 @@ impl WindowLayout {
     }
 
     fn render_entry(&self, index: EntryIndex, cx: &mut Context<Self>) -> AnyElement {
-        let entry = match &self.tree.entries[index].shows {
+        match &self.tree.entries[index].shows {
             Shows::Split { axis, children } => {
                 self.render_split(*axis, children, cx).into_any_element()
             }
@@ -755,11 +755,8 @@ impl WindowLayout {
                 .render_panel(panel, cx)
                 .on_any_mouse_down(cx.listener(Self::stop_typing_after_press_on_blank_part))
                 .into_any_element(),
-            Shows::Pages => self
-                .render_pages_below_messages(cx)
-                .into_any_element(),
-        };
-        entry
+            Shows::Pages => self.render_pages_below_messages(cx).into_any_element(),
+        }
     }
 
     /// A mod, and above it what is wrong with it.

@@ -66,7 +66,8 @@ impl SystemTrafficLightButtons {
     /// Put it after every panel, so that its turn comes after theirs.
     pub(super) fn render_element_that_moves_them(self: &Rc<Self>) -> AnyElement {
         let this = self.clone();
-        let move_buttons = move |_, window: &mut Window, cx: &mut App| this.move_buttons(window, cx);
+        let move_buttons =
+            move |_, window: &mut Window, cx: &mut App| this.move_buttons(window, cx);
         canvas(move_buttons, |_, _, _, _| {})
             .absolute()
             .size_0()
@@ -74,10 +75,14 @@ impl SystemTrafficLightButtons {
     }
 
     fn move_buttons(&self, window: &mut Window, cx: &mut App) {
-        let before = self.where_they_are.get().unwrap_or(WhereTheButtonsAre::NotDecided);
+        let before = self
+            .where_they_are
+            .get()
+            .unwrap_or(WhereTheButtonsAre::NotDecided);
         // macOS shows its own at the top of the screen, and would hide them too.
         if window.is_fullscreen() {
-            self.where_they_are.set(Some(WhereTheButtonsAre::NotDecided));
+            self.where_they_are
+                .set(Some(WhereTheButtonsAre::NotDecided));
             return;
         }
         let now = match self.find_first_drawn(cx) {
@@ -121,15 +126,6 @@ impl SystemTrafficLightButtons {
             _ => Vec::new(),
         }
     }
-
-    /// Where the first one is, for tests. `None` while they are hidden.
-    #[cfg(test)]
-    pub(super) fn find_place(&self) -> Option<Bounds<Pixels>> {
-        match self.where_they_are.get() {
-            Some(WhereTheButtonsAre::At(place)) => Some(place),
-            _ => None,
-        }
-    }
 }
 
 /// The buttons are as high as the place, with the same space between them.
@@ -161,6 +157,10 @@ mod tests {
         let buttons = find_each_button_in(place);
         let lefts: Vec<_> = buttons.iter().map(|button| button.left()).collect();
         assert_eq!(lefts, [px(10.), px(33.), px(56.)]);
-        assert!(buttons.iter().all(|button| button.size == size(px(14.), px(14.))));
+        assert!(
+            buttons
+                .iter()
+                .all(|button| button.size == size(px(14.), px(14.)))
+        );
     }
 }
