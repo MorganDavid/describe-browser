@@ -7,7 +7,7 @@ use crate::{
     temporary_folder::TemporaryFolder,
 };
 use gpui::{TestAppContext, VisualTestContext};
-use std::fs;
+use std::{fs, time::Duration};
 
 const ORDINARY: &str = r#"{ "type": "site" }"#;
 const FOR_EVERY_SITE: &str = r#"{ "type": "site", "permissions": ["site:access:all"] }"#;
@@ -164,4 +164,164 @@ fn an_older_mac_says_that_it_is_too_old(cx: &mut TestAppContext) {
     setup.web.site_mods.is_too_old.set(true);
     setup.folder.write("setup/mods/hide/hide.js", "another");
     assert_problem(&["site mods need macOS 15.4"], &setup, cx);
+}
+
+const BLOCKER: &str = r#"{ "manifest_version": 3, "name": "Blocker", "version": "1",
+    "permissions": ["declarativeNetRequest"],
+    "declarative_net_request": { "rule_resources": [
+        { "id": "ads", "enabled": true, "path": "ads.json" }
+    ] } }"#;
+const RULES: &str = r#"[{ "id": 1, "action": { "type": "block" }, "condition": {} }]"#;
+
+fn write_blocker(folder: &TemporaryFolder, rules: &str) {
+    folder.write("setup/mods/hide/mod.json", FOR_EVERY_SITE);
+    folder.write("setup/mods/hide/manifest.json", BLOCKER);
+    folder.write("setup/mods/hide/ads.json", rules);
+}
+
+#[gpui::test]
+fn a_mod_can_block_with_rules_that_were_checked(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_blocker(&folder, RULES);
+    let (setup, cx) = open_in(folder, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(!text.contains("Warnings"), "{text}");
+    let running = find_running(&setup).unwrap();
+    assert_eq!(running.permissions, ["declarativeNetRequest"]);
+    let manifest = fs::read_to_string(running.folder.join("manifest.json")).unwrap();
+    assert!(manifest.contains("change-browse-rules.json"), "{manifest}");
+
+    write_blocker(&setup.folder, &RULES.replace("block", "modifyHeaders"));
+    let expected = ["mods/hide/ads.json: rule 1 changes headers"];
+    assert_problem(&expected, &setup, cx);
+    write_blocker(&setup.folder, RULES);
+    fs::remove_file(setup.folder.path().join("setup/mods/hide/ads.json")).unwrap();
+    assert_problem(&["there is no file \"ads.json\""], &setup, cx);
+}
+
+#[gpui::test]
+fn pages_load_as_soon_as_site_mods_are_ready(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_site_mod(ORDINARY, "https://example.com/*", cx);
+    assert!(setup.web.site_mods.pages_may_load.get());
+    assert!(!setup.ask_for_problems(cx).0.contains("Reload them"));
+}
+
+#[gpui::test]
+fn pages_wait_for_site_mods_but_not_forever(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_site_mod(&folder, ORDINARY, "https://example.com/*");
+    folder.write(NEVER_READY, "");
+    let (setup, cx) = open_in(folder, cx);
+    let site_mods = &setup.web.site_mods;
+    assert!(find_running(&setup).is_some() && !site_mods.pages_may_load.get());
+    cx.executor().advance_clock(Duration::from_millis(1900));
+    cx.run_until_parked();
+    assert!(!site_mods.pages_may_load.get());
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert!(site_mods.pages_may_load.get());
+
+    // That is said until another version is loaded.
+    let version = find_running(&setup).unwrap().version;
+    site_mods.tell(version, SiteModNews::IsReady);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0);
+    assert!(
+        text.contains("hide: it wasn't ready 2 seconds after"),
+        "{text}"
+    );
+    site_mods.are_never_ready.set(false);
+    setup.folder.write("setup/mods/hide/hide.js", "another");
+    assert!(!setup.ask_for_problems(cx).0.contains("wasn't ready"));
+}
+
+#[gpui::test]
+fn pages_do_not_wait_without_site_mods(cx: &mut TestAppContext) {
+    let (setup, _) = open(None, cx);
+    assert!(setup.web.site_mods.pages_may_load.get());
+}
+
+const SETTINGS: &str = "setup/settings.json";
+const NEVER_ON_MY_BANK: &str = r#"{ "siteMods": { "neverOn": ["mybank.com"] } }"#;
+
+#[gpui::test]
+fn no_mod_touches_the_sites_in_the_settings(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_blocker(&folder, RULES);
+    folder.write(SETTINGS, NEVER_ON_MY_BANK);
+    let (setup, cx) = open_in(folder, cx);
+    let left_alone = || setup.web.site_mods.sites_left_alone.borrow().clone();
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    // Also not from the box that reads the themes there.
+    assert!(!text.contains("settings.json"), "{text}");
+    assert_eq!(left_alone(), ["mybank.com"]);
+    assert!(find_running(&setup).is_some());
+
+    // A mistake never makes the list shorter.
+    setup
+        .folder
+        .write(SETTINGS, &NEVER_ON_MY_BANK.replace("neverOn", "neveron"));
+    assert_problem(&["neveron", "list before"], &setup, cx);
+    assert_eq!(left_alone(), ["mybank.com"]);
+
+    setup
+        .folder
+        .write(SETTINGS, &NEVER_ON_MY_BANK.replace("mybank", "example"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert_eq!(left_alone(), ["example.com"]);
+}
+
+#[gpui::test]
+fn no_mod_runs_before_the_settings_can_be_read(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_site_mod(&folder, ORDINARY, "https://example.com/*");
+    folder.write(
+        SETTINGS,
+        &NEVER_ON_MY_BANK.replace("mybank.com", "https://mybank.com"),
+    );
+    let (setup, cx) = open_in(folder, cx);
+    let expected = [
+        "setup/settings.json: \"neverOn\" has",
+        "No site mod runs until",
+    ];
+    assert_problem(&expected, &setup, cx);
+    assert_eq!(find_running(&setup), None);
+    // Pages aren't held up by that.
+    assert!(setup.web.site_mods.pages_may_load.get());
+
+    setup.folder.write(SETTINGS, NEVER_ON_MY_BANK);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(find_running(&setup).is_some());
+}
+
+/// What the block rules of the mod that runs say.
+fn read_rules(setup: &Setup) -> String {
+    let folder = find_running(setup).unwrap().folder;
+    fs::read_to_string(folder.join("ads.json")).unwrap()
+}
+
+#[gpui::test]
+fn block_rules_follow_the_settings(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_blocker(&folder, RULES);
+    let (setup, cx) = open_in(folder, cx);
+    assert!(!read_rules(&setup).contains("allowAllRequests"));
+    setup.folder.write(SETTINGS, NEVER_ON_MY_BANK);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(read_rules(&setup).contains("||mybank.com^"));
+
+    // The version that runs doesn't know the new site, and the new one has a mistake.
+    write_blocker(&setup.folder, "{");
+    assert_problem(&["ads.json", "still running"], &setup, cx);
+    assert!(find_running(&setup).is_some());
+    let another = NEVER_ON_MY_BANK.replace("mybank", "another");
+    setup.folder.write(SETTINGS, &another);
+    assert_problem(&["ads.json", "It doesn't run."], &setup, cx);
+    assert_eq!(find_running(&setup), None);
+    write_blocker(&setup.folder, RULES);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert!(read_rules(&setup).contains("||another.com^"));
 }

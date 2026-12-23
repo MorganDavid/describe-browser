@@ -508,6 +508,8 @@ Give an agent only a config folder and the mod-writing skill, with no Rust sourc
 
 ## Later: shortcuts
 
+> **Now planned in [Shortcuts](15-shortcuts-plan.md).** Where this section disagrees with it, that one is newer.
+
 **Not now.** The seven shortcuts stay in Rust until then, and Ctrl+Tab keeps following the order in which tabs were opened.
 
 **Decided: one central file, `shortcuts.json`, beside `layout.json`.** Mods never mention keys. They only offer actions:
@@ -737,5 +739,5 @@ Nothing is open for steps 1 to 6.
 |---|---|
 | May the shipped mods be the way out when yours are broken, instead of a Rust screen that lists tabs? | **Yes.** It changes [ARC-2](01-architecture.md), see [step 3](#step-3-a-way-out-when-your-mods-are-broken-s). A release must test every shipped mod |
 | Is a 5 second freeze acceptable until data mods have their own thread? | **Yes, for now.** Not for mods from people you don't know |
-| May we patch gpui-shell, if focusing a text field fails without it? | Decide it with the [shortcuts](#later-shortcuts) |
+| May we patch gpui-shell, if focusing a text field fails without it? | **Not needed.** The text field is our own now, and [focusing it worked](15-shortcuts-plan.md#what-we-tested) |
 | May mods send each other events? | [Later](#later-events-from-mods), when a mod needs it |

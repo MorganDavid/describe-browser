@@ -10,11 +10,12 @@ Written on 13 December 2026. The prototype is done, and [its answers](#what-the-
 
 | Step | Size | Status |
 |---|---|---|
-| 1. [Prototype](#step-1-prototype-s) | S | Done, except trying uBlock Origin Lite |
+| 1. [Prototype](#step-1-prototype-s) | S | Done |
 | 2. [The site mod system, and making your own](#step-2-the-site-mod-system-and-making-your-own-m) | M | Done |
-| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Not started |
+| 3. [Ad blocking](#step-3-ad-blocking-m) | M | Works, also with uBlock Origin Lite. **Not shipped with the browser yet. YouTube ads are still open** |
 | 4. [Site mods and view mods together](#step-4-site-mods-and-view-mods-together-l) | L | Not started |
 | 5. [Site mods from other people](#step-5-site-mods-from-other-people-m) | M | Not started |
+| Later: [turning site mods on and off](#later-turning-site-mods-on-and-off) | Not sized | Wanted, but not now |
 | Later: [a permission pop-up](#later-a-permission-pop-up) | M | Not started. Must be there before step 5 |
 
 ## The idea
@@ -232,9 +233,9 @@ flowchart LR
 
 | Box | What changes at its edge |
 |---|---|
-| Mod finder | A third type, `Site`. `entry` and `core` are only for the other two. It notices changes to every file of a site mod, not only `.js` and `.json` |
-| Web engine | A second, separate set of functions: `run_site_mod`, `stop_site_mod`, `every_site_mod_was_started`. It sends events back. `WebEngine` and `WebPage` don't change |
-| Live reload | Tells the new box about saved and removed site mods |
+| Mod finder | Reads `settings.json` for two boxes. A third type, `Site`. `entry` and `core` are only for the other two. It notices changes to every file of a site mod, not only `.js` and `.json` |
+| Web engine | A second, separate set of functions: `run_site_mod`, `stop_site_mod`, `let_pages_load`, `leave_sites_alone`. It sends events back. `WebEngine` and `WebPage` don't change, but pages wait until they may load |
+| Live reload | Tells the new box about saved and removed site mods, and gives it the text of `settings.json` |
 | Storage | Saves and loads the random ID of each site mod |
 | Problem list | One more thing a problem can be about: a site mod |
 | Layout | An error for a site mod in `layout.json` |
@@ -270,9 +271,9 @@ Tried on 13 December 2026 with macOS 27.2.1, with two local sites. The program w
 |---|---|
 | Are sites that weren't allowed untouched? | **Yes**, also in frames, after a redirect and in windows that a page opened. A refused site wins over "every site". Pages from a file are untouched too |
 | Do block rules follow the allowed sites? | **No. They work on every site, even on a refused one**, whatever the manifest says. Redirect rules do need access to the site, and even that doesn't help for a refused one. So both blocking permissions need `site:access:all`, and "never on these sites" needs a second protection |
-| Can block rules be kept away from a site? | Yes, with a switch for each page load, `_setContentBlockersEnabled:`. **It isn't in Apple's public headers.** If a macOS doesn't have it, mods with rules don't run while the "never" list has sites |
+| Can block rules be kept away from a site? | Yes, with the standard rule `allowAllRequests` for that site. The prototype used a private switch, which we left out |
 | Do header rules work? | Those that change a request do. Removing a site's content security policy had no effect. WebKit has no way to turn them off, so we refuse them in the mod's rule files. **A mod that may redirect can still add one while it runs** |
-| When are rules active? | 1.0 to 1.6 seconds after the start for 113,000 rules, also the second time. Pages that load before that have ads. WebKit doesn't say when, so we add a rule of our own to the copy, and try its address in a page that is never shown |
+| When are rules active? | With 113,000 rules, 1.0 to 1.6 seconds after they change, and at once when they stayed the same. The real rules of uBlock Origin Lite need 1.3 seconds even then. The prototype changed them at each start, so it seemed slow every time. WebKit doesn't say when |
 | Are mistakes in rule files reported? | **No.** WebKit ignores the whole file, or the rule. We check them ourselves |
 | Must WebKit know about our tabs? | **Yes, or a mod's scripts in pages can't talk to its background code** ("Tab not found"). Then a mod may also move a tab to another address, unless our tab refuses it. Addresses of sites without access stay hidden |
 | Does a new version change open pages? | Yes, at once, without a reload. Styles are replaced. **Scripts run again in the same page**, so mods must allow for that |
@@ -280,7 +281,7 @@ Tried on 13 December 2026 with macOS 27.2.1, with two local sites. The program w
 | What if the background code is broken? | WebKit reports that it failed, and never says that it is ready |
 | What about private pages? | WebKit leaves them out, unless a setting is on that we never touch |
 | Do a mod's styles work on every page? | **No.** WebKit leaves them out in a page that has a doctype and no style of its own. Almost every real page has one |
-| Does uBlock Origin Lite work? | **Not tried yet.** We read its manifest, and all of its permissions are allowed |
+| Does uBlock Origin Lite work? | **Yes**, tried in step 3. All of its permissions are allowed |
 
 ### Step 2: the site mod system, and making your own (M)
 
@@ -313,11 +314,28 @@ You or an agent write a site mod in the mods folder, and it runs.
 
 **Done when** ads are blocked on the first page after opening the browser, YouTube plays without ads as well as in Safari with the same blocker, a site on your "never" list is untouched.
 
+**What is there:**
+
+- Ads are blocked on the first page with small lists, and with 113,000 simple rules. Pages wait for mods to load, at most 2 seconds. WebKit keeps what it made of the rules. **After rules change, pages can have ads for some seconds**, until WebKit has prepared them again. It doesn't say when, and we don't try to find out.
+- **uBlock Origin Lite works** (version 2026.1210.1510, tried on 14 December 2026). adblock-tester.com gave 91 points instead of 41, and the ad spaces of CNN and Speedtest were gone.
+- The list is `{ "siteMods": { "neverOn": ["mybank.com"] } }`, and means subdomains too. **With a mistake in `settings.json`, the list before it stays. If the browser starts with one, no site mod runs.**
+- Rule files with a mistake or a header change are refused, with the file and the number of the rule.
+- **Only documented parts of WebKit**, and standard rules. On a site from the "never" list, Apple's site permissions stop scripts, and an `allowAllRequests` rule in every rule list of the copy stops blocking.
+
+**What isn't:**
+
+- **With uBlock Origin Lite, pages can have ads for 4 to 5 seconds after each start.** WebKit needs 1.3 seconds for its 117,669 rules, also when they stayed the same. The rest comes from its own code, which loads its lists again at each start because of [a WebKit bug](https://bugs.webkit.org/show_bug.cgi?id=300236).
+- You add uBlock Origin Lite by hand, as the [skill](../.claude/skills/change-mod-writing/SKILL.md#blocking-ads) says. Whether YouTube plays without ads is open: the video we tried had none without it either.
+- The "never" list is about the page you are on. Inside that page, a frame from another website still gets scripts, but no blocking. The frame can't read the page around it.
+- A mod that turns off all its rule lists and adds rules while it runs can still block on a "never" site. It can't read or change the page there.
+- **WebKit forgets which rule lists are on** (seen on macOS 27.2.1). If a mod turns one list on or off, the next start only has the lists that it ever turned on or off. So a mod that does this must check all its lists at each start.
+- A WebKit bug can [crash the browser](https://bugs.webkit.org/show_bug.cgi?id=305585) on macOS 26 if a mod with rules stops just after it started, says DuckDuckGo, which waits 3 seconds. We saw no crash on macOS 27.2.1, and don't protect against it.
+
 ### Step 4: site mods and view mods together (L)
 
 **A site mod never draws in the browser window.** It works only inside pages. Buttons, popups and settings in the window belong to a view mod, which talks to the site mod through the core.
 
-- A view mod can list site mods, and turn them on or off. From here on, we also save which are off.
+- A view mod can list site mods, and [turn them on or off](#later-turning-site-mods-on-and-off).
 - A view mod and a site mod can send each other named messages with a fixed shape. For example, a button says "hide Shorts", and the site mod answers "12 hidden".
 - **Everything from a site mod is treated as hostile text**, because a page may have influenced it. The core checks the shape, and which mods may talk to each other.
 - A click on a view mod's button can give a site mod access to the tab on screen, until it moves on. The core must see a real click. A view mod can't just call a function.
@@ -332,6 +350,26 @@ You or an agent write a site mod in the mods folder, and it runs.
 - Updating shows what changed in access and which files changed, then asks.
 - Downloaded ones are always pinned, even for named sites.
 - **No installing from the Chrome Web Store**, and no updates by themselves.
+
+## Later: turning site mods on and off
+
+**You will want to turn a site mod off and on again without removing its folder.** Decided on 14 December 2026: it comes later, and nothing is built for it now.
+
+Today there are only two ways to stop one:
+
+- Move its folder out of `mods`. That doesn't work for a mod that ships with the browser.
+- Name sites in `neverOn` in `settings.json`. That stops every site mod there, not just one.
+
+**It matters most for a blocker that ships with the browser.** You can't remove that one, and "Restart Without Your Mods" would keep it running.
+
+Still to decide, when we build it:
+
+| Question | Why it matters |
+|---|---|
+| Where is the switch: in `settings.json`, in the [list of mods](16-installed-mods-list-plan.md), or both? | That list only shows mods in its first version |
+| Is it also possible for one site, such as "no ad blocker here"? | `neverOn` covers only all site mods together |
+| Does what the mod saved stay while it is off? | Otherwise it starts from nothing when you turn it on again |
+| Do open pages change at once? | Styles and scripts that already ran may stay until a reload |
 
 ## Later: a permission pop-up
 
@@ -406,6 +444,9 @@ Each uses real WebKit and two local test sites, unless it says otherwise.
 8. Removing a mod's folder stops it after a reload. So does **Restart Without Your Mods**.
 9. A mod that asks for every site without `site:access:all` doesn't run, also when it uses a broad pattern such as `*://*.com/*`. (No WebKit needed.)
 10. A mod with `site:access:all` that names one site runs only there.
+11. Ads are blocked on the first page after the browser opens.
+12. No script, style, block rule or redirect rule touches a site on the "never" list, also after a redirect to it.
+13. A mistake in `settings.json` never makes that list shorter. (No WebKit needed.)
 
 ## Other documents that changed
 
@@ -427,7 +468,7 @@ Each uses real WebKit and two local test sites, unless it says otherwise.
 | 6 | Do only site mods run code in pages, instead of [data mods too](#how-this-fits-the-hooks-plan)? | **Decided: yes** |
 | 7 | When? | Step 1 can start now, since it changes nothing |
 | 8 | Is this plan only for ad blocking? | **Decided: no.** A full system for making your own site mods comes first, and ad blocking runs on it |
-| 9 | How do you get the blocker: offered at first start, on from the start, or added by hand? | By hand first. It is the least to build, and the others can come later |
+| 9 | How do you get the blocker: offered at first start, on from the start, or added by hand? | **Decided: on from the start**, shipped with the browser. Not built yet. Until then, by hand. Its licence must be checked before other people get the browser |
 | 10 | How does it update: you click, by itself after some days, or with the browser? | You click. A hijacked update could read every page |
 | 11 | Which controls does the blocker get? | **Decided: none of its own yet** |
 | 12 | What happens to the popup and settings that an extension brings, as uBlock does? | Leave them out at first. Later, perhaps a view mod's button opens them in a tab |

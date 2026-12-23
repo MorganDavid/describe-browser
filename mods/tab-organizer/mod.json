@@ -1,4 +1,6 @@
 {
+  "title": "Tab organizer",
+  "description": "Remembers the order, folders and pins of your tabs.",
   "type": "data",
   "entry": "main.js",
   "core": "1"

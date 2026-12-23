@@ -118,7 +118,7 @@ impl WebEngine for WebKit {
 
 struct WebKitPage {
     /// Closes before the page does.
-    _tab_for_site_mods: Option<TabOfPage>,
+    tab_for_site_mods: Option<TabOfPage>,
     web_view: Retained<WKWebView>,
     // The web view doesn't keep this alive.
     observer: Retained<PageObserver>,
@@ -155,7 +155,7 @@ impl WebKitPage {
             web_view
         };
         Self {
-            _tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
+            tab_for_site_mods: site_mods.map(|site_mods| site_mods.add_page(&web_view)),
             web_view,
             observer,
         }
@@ -188,6 +188,14 @@ impl WebPage for WebKitPage {
     }
 
     fn state(&self) -> PageState {
+        let waits = self.tab_for_site_mods.as_ref();
+        if let Some(url) = waits.and_then(TabOfPage::waits_with) {
+            return PageState {
+                url: address(&url),
+                title: String::new(),
+                live: Live::Loading,
+            };
+        }
         unsafe {
             PageState {
                 url: self.web_view.URL().and_then(|url| address(&url)),
@@ -208,10 +216,11 @@ impl WebPage for WebKitPage {
     fn load(&self, url: &str) -> Result<()> {
         let url = NSURL::URLWithString(&NSString::from_str(url))
             .with_context(|| format!("not a valid address: {url}"))?;
-        unsafe {
-            self.web_view
-                .loadRequest(&NSURLRequest::requestWithURL(&url))
-        };
+        let request = NSURLRequest::requestWithURL(&url);
+        let tab = self.tab_for_site_mods.as_ref();
+        if !tab.is_some_and(|tab| tab.must_wait_with(&request)) {
+            unsafe { self.web_view.loadRequest(&request) };
+        }
         Ok(())
     }
 
@@ -245,9 +254,10 @@ fn settled_address(web_view: &WKWebView) -> Option<String> {
 
 /// Not a failure: something else was loaded instead, or a link opened elsewhere.
 fn was_on_purpose(error: &NSError) -> bool {
-    /// WebKit has no names for these in its public interface. A navigation was refused
-    /// or became a download, and something else shows the file.
+    /// `WebKitErrorFrameLoadInterruptedByPolicyChange` in Apple's headers: a navigation
+    /// was refused, or became a download.
     const REFUSED: isize = 102;
+    /// Not in Apple's headers. Something else shows the file.
     const SHOWN_BY_SOMETHING_ELSE: isize = 204;
     // SAFETY: This is a constant.
     let is_about_connection = *error.domain() == *unsafe { NSURLErrorDomain };

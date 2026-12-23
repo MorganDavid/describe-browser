@@ -12,7 +12,7 @@ use objc2::{
 use objc2_app_kit::NSImage;
 use objc2_foundation::{
     NSArray, NSDate, NSError, NSNotification, NSNotificationCenter, NSNumber, NSObject,
-    NSObjectProtocol, NSSet, NSString, NSURL, NSUUID, ns_string,
+    NSObjectProtocol, NSSet, NSString, NSURL, NSURLRequest, NSUUID, ns_string,
 };
 use objc2_web_kit::{
     WKSnapshotConfiguration, WKWebExtension, WKWebExtensionContext,
@@ -24,6 +24,7 @@ use objc2_web_kit::{
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    net::IpAddr,
     ptr::{self, NonNull},
     rc::{Rc, Weak},
 };
@@ -47,10 +48,16 @@ pub(super) struct SiteModsInWebKit {
     /// The newest version of each mod that should run. It may still be starting.
     wanted: RefCell<HashMap<String, Uuid>>,
     running: RefCell<HashMap<String, RunningSiteMod>>,
+    /// The pages that wait, with what they will load. `None` once pages may load.
+    waiting_pages: RefCell<Option<Vec<WaitingPage>>>,
+    /// Names of sites, which mean their subdomains too.
+    sites_left_alone: RefCell<Vec<String>>,
     events: UnboundedSender<SiteModEvent>,
     main_thread: MainThreadMarker,
     this: Weak<Self>,
 }
+
+type WaitingPage = (WeakObject<WKWebView>, Retained<NSURLRequest>);
 
 struct RunningSiteMod {
     version: Uuid,
@@ -104,6 +111,8 @@ impl SiteModsInWebKit {
             _delegate: delegate,
             wanted: RefCell::default(),
             running: RefCell::default(),
+            waiting_pages: RefCell::new(Some(Vec::new())),
+            sites_left_alone: RefCell::default(),
             events,
             main_thread,
             this: this.clone(),
@@ -126,6 +135,22 @@ impl SiteModsInWebKit {
             tab,
             site_mods: self.clone(),
         }
+    }
+
+    fn set_status_of_sites(
+        &self,
+        context: &WKWebExtensionContext,
+        sites: &[String],
+        status: WKWebExtensionContextPermissionStatus,
+    ) -> Result<(), String> {
+        for site in sites {
+            let is_address = site.parse::<IpAddr>().is_ok() || site.starts_with('[');
+            let subdomains = if is_address { "" } else { "*." };
+            let pattern = self.make_pattern(&format!("*://{subdomains}{site}/*"))?;
+            // SAFETY: We are on the main thread.
+            unsafe { context.setPermissionStatus_forMatchPattern(status, &pattern) };
+        }
+        Ok(())
     }
 
     fn tell(&self, version: Uuid, what: SiteModNews) {
@@ -184,6 +209,9 @@ impl SiteModsInWebKit {
                 let pattern = self.make_pattern(site)?;
                 context.setPermissionStatus_forMatchPattern(allowed, &pattern);
             }
+            // This wins over what was just allowed.
+            let denied = WKWebExtensionContextPermissionStatus::DeniedExplicitly;
+            self.set_status_of_sites(&context, &self.sites_left_alone.borrow(), denied)?;
             Ok(context)
         }
     }
@@ -243,18 +271,11 @@ impl SiteModsInWebKit {
                 this.tell_new_errors(&mod_id);
             }
         });
-        // The value of `WKWebExtensionContextErrorsDidUpdateNotification`, which isn't the
-        // same as its name. Using it would stop the app from opening on older macOS.
-        let name = ns_string!("WKWebExtensionContextErrorsDidUpdate");
+        let name = find_name_of_notification();
         let center = NSNotificationCenter::defaultCenter();
         // SAFETY: WebKit posts this on the main thread, and the object is of the right type.
         let token = unsafe {
-            center.addObserverForName_object_queue_usingBlock(
-                Some(name),
-                Some(context),
-                None,
-                &hear,
-            )
+            center.addObserverForName_object_queue_usingBlock(name, Some(context), None, &hear)
         };
         Listening(token)
     }
@@ -315,6 +336,49 @@ impl SiteModsInWebKit {
         if !site_mod.is_ready.replace(true) {
             self.tell(site_mod.version, SiteModNews::IsReady);
         }
+    }
+}
+
+impl TabOfPage {
+    /// Whether the page must wait with this. Then it loads by itself when it may, unless
+    /// it is told to load something else first.
+    pub fn must_wait_with(&self, request: &Retained<NSURLRequest>) -> bool {
+        let mut waiting = self.site_mods.waiting_pages.borrow_mut();
+        let (Some(waiting), Some(web_view)) = (&mut *waiting, self.tab.ivars().web_view.load())
+        else {
+            return false;
+        };
+        waiting.retain(|(other, _)| {
+            other
+                .load()
+                .is_some_and(|other| !ptr::eq(&*other, &*web_view))
+        });
+        waiting.push((WeakObject::from_retained(&web_view), request.clone()));
+        true
+    }
+
+    /// What the page will load once it may.
+    pub fn waits_with(&self) -> Option<Retained<NSURL>> {
+        let waiting = self.site_mods.waiting_pages.borrow();
+        let web_view = self.tab.ivars().web_view.load()?;
+        let mut waiting = waiting.as_ref()?.iter();
+        let is_it = |other: &WeakObject<WKWebView>| {
+            other
+                .load()
+                .is_some_and(|other| ptr::eq(&*other, &*web_view))
+        };
+        waiting.find(|(other, _)| is_it(other))?.1.URL()
+    }
+}
+
+/// `WKWebExtensionContextErrorsDidUpdateNotification`. Naming it in the ordinary way would
+/// stop the app from opening on a macOS that doesn't have it.
+fn find_name_of_notification() -> Option<&'static NSString> {
+    let name = c"WKWebExtensionContextErrorsDidUpdateNotification";
+    // SAFETY: Apple declares it as a constant `NSString *`, which stays there forever.
+    unsafe {
+        let constant = libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()).cast::<*const NSString>();
+        constant.as_ref()?.as_ref()
     }
 }
 
@@ -394,6 +458,42 @@ impl SiteModEngine for EngineForSiteMods {
         let running = site_mods.running.borrow_mut().remove(mod_id);
         if let Some(running) = running {
             site_mods.unload(&running.context);
+        }
+    }
+
+    fn let_pages_load(&self) {
+        let Some(site_mods) = &self.0 else { return };
+        let waiting = site_mods.waiting_pages.take();
+        for (web_view, request) in waiting.into_iter().flatten() {
+            if let Some(web_view) = web_view.load() {
+                // SAFETY: We are on the main thread.
+                unsafe { web_view.loadRequest(&request) };
+            }
+        }
+    }
+
+    fn leave_sites_alone(&self, sites: &[String]) {
+        use WKWebExtensionContextPermissionStatus as Status;
+        let Some(site_mods) = &self.0 else { return };
+        let before = site_mods.sites_left_alone.replace(sites.to_vec());
+        for (mod_id, running) in &*site_mods.running.borrow() {
+            let allowed_again: Vec<_> = before
+                .iter()
+                .filter(|site| !sites.contains(site))
+                .cloned()
+                .collect();
+            for (sites, status) in [
+                (&*allowed_again, Status::Unknown),
+                (sites, Status::DeniedExplicitly),
+            ] {
+                let changed = site_mods.set_status_of_sites(&running.context, sites, status);
+                if let Err(problem) = changed {
+                    // Better no mod than one where it must not be.
+                    site_mods.unload(&running.context);
+                    let problem = format!("{mod_id} was stopped: {problem}");
+                    site_mods.tell(running.version, SiteModNews::HasMistake { problem });
+                }
+            }
         }
     }
 }
