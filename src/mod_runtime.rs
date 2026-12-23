@@ -15,7 +15,7 @@ use crate::{
 use actions_of_views::{ActionsOfView, WhenDone};
 use anyhow::{Context as _, Result, bail, ensure};
 use copy_of_mod::{CopyOfMod, FileNames, FolderForCopies};
-use futures::StreamExt;
+use futures::{StreamExt, channel::oneshot};
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, AsyncApp, AvailableSpace, Bounds, Context, Element,
     ElementId, Entity, GlobalElementId, InspectorElementId, LayoutId, Pixels, Render, Style,
@@ -33,6 +33,7 @@ use gpui_shell::{
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    convert::Infallible,
     panic::Location,
     path::{Path, PathBuf},
     rc::{Rc, Weak},
@@ -71,11 +72,23 @@ pub struct CallingMod {
     file_names: FileNames,
     /// Tells which version of the mod this is. See [`Version::capabilities`].
     capabilities: Capabilities,
+    /// Gone once the mod has stopped.
+    stopped: Weak<WaitingForEnd>,
 }
 
+/// Those that want to know when a mod stops. Dropping it tells them.
+type WaitingForEnd = RefCell<Vec<oneshot::Sender<Infallible>>>;
+
 impl CallingMod {
-    fn new(id: &str, kind: ModKind, version: &Version) -> Self {
+    /// It runs for as long as `waiting_for_end` is there.
+    fn new(
+        id: &str,
+        kind: ModKind,
+        version: &Version,
+        waiting_for_end: &Rc<WaitingForEnd>,
+    ) -> Self {
         Self {
+            stopped: Rc::downgrade(waiting_for_end),
             id: id.into(),
             panel_id: version.panel_id.as_deref().map(Into::into),
             kind,
@@ -92,6 +105,16 @@ impl CallingMod {
     /// Different each time the mod is loaded.
     pub fn version(&self) -> &Rc<str> {
         &self.version
+    }
+
+    /// Is done when this loading of the mod stops, for whatever reason. `None` if it already
+    /// has, though its code may still finish something.
+    pub fn when_it_stops(&self) -> Option<impl Future<Output = ()> + 'static> {
+        let (sender, stopped) = oneshot::channel();
+        self.stopped.upgrade()?.borrow_mut().push(sender);
+        Some(async move {
+            stopped.await.ok();
+        })
     }
 
     /// For something that is wrong with what the mod draws now, though it draws. It
@@ -175,8 +198,12 @@ pub enum ModEvent {
         /// The folder of the copy that runs, if any.
         running_from: Option<PathBuf>,
     },
-    /// It was drawn. These are all the problems with that, usually none.
-    Drawn { problems: Vec<String> },
+    /// It was drawn. These are all the problems with that, usually none, and what looks
+    /// like a mistake though it works.
+    Drawn {
+        problems: Vec<String>,
+        warnings: Vec<String>,
+    },
     /// Something else failed, such as a click, or a row of a long list.
     Failed { problem: String },
     /// Its code had to be stopped, because it ran for too long. A view mod is gone by
@@ -194,6 +221,16 @@ pub enum ModEvent {
         level: String,
         text: String,
     },
+}
+
+/// Who decides how large a panel is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SizeOfPanel {
+    /// The mod fills the space that its panel has.
+    Given,
+    /// It is exactly as large as what the mod draws, if there is room. Then the mod may
+    /// also draw a shadow outside it.
+    OfTheMod,
 }
 
 type TellNews = Rc<dyn Fn(ModNews, &mut App)>;
@@ -303,11 +340,12 @@ impl ModRuntime {
     pub fn start_mod(
         &self,
         panel_id: &str,
+        size: SizeOfPanel,
         copies: Vec<Result<FoundMod, ModFailure>>,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
-        self.start_mod_in_panel(panel_id, copies, true, window, cx)
+        self.start_mod_in_panel(panel_id, size, copies, true, window, cx)
     }
 
     /// Like [`Self::start_mod`], for a panel whose mod worked and should begin again,
@@ -316,16 +354,18 @@ impl ModRuntime {
     pub fn start_mod_afresh(
         &self,
         panel_id: &str,
+        size: SizeOfPanel,
         copies: Vec<Result<FoundMod, ModFailure>>,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyView {
-        self.start_mod_in_panel(panel_id, copies, false, window, cx)
+        self.start_mod_in_panel(panel_id, size, copies, false, window, cx)
     }
 
     fn start_mod_in_panel(
         &self,
         panel_id: &str,
+        size: SizeOfPanel,
         copies: Vec<Result<FoundMod, ModFailure>>,
         is_new_version: bool,
         window: &mut Window,
@@ -340,6 +380,7 @@ impl ModRuntime {
         let panel = cx.new(|_| ModPanel {
             panel_id: panel_id.into(),
             mod_id,
+            size,
             shown,
             trial: None,
             shows_only_an_error: false,
@@ -592,7 +633,7 @@ impl ModRuntime {
     /// TypeScript declarations for everything a mod can import.
     pub fn type_declarations(&self) -> Result<String> {
         let version = Version::default();
-        let calling_mod = CallingMod::new("types", ModKind::View, &version);
+        let calling_mod = CallingMod::new("types", ModKind::View, &version, &Rc::default());
         let modules = (self.core_api.make_modules_for_types)(calling_mod);
         self.with_policy_for(&version, modules, || {
             Ok(self.shell_runtime.type_declarations())
@@ -693,7 +734,8 @@ impl ModRuntime {
             (ModKind::Site, _) => bail!("a site mod has no code for this engine"),
         };
         version.file_names = copy.names().clone();
-        let calling_mod = CallingMod::new(&found_mod.id, found_mod.kind, version);
+        let waiting_for_end = Rc::default();
+        let calling_mod = CallingMod::new(&found_mod.id, found_mod.kind, version, &waiting_for_end);
         self.versions.borrow_mut().push(version.clone());
         let mut modules = (self.core_api.make_modules_for)(calling_mod.clone());
         let actions = Rc::new(ActionsOfView::default());
@@ -717,6 +759,7 @@ impl ModRuntime {
             script_view,
             actions,
             other_problems: Vec::new(),
+            _waiting_for_end: waiting_for_end,
             _copy: copy,
         })
     }
@@ -893,6 +936,7 @@ struct RunningMod {
     actions: Rc<ActionsOfView>,
     /// What went wrong outside `render()` while it was on trial.
     other_problems: Vec<String>,
+    _waiting_for_end: Rc<WaitingForEnd>,
     /// What it runs from. Last, so that it is deleted after the mod stops.
     _copy: CopyOfMod,
 }
@@ -901,6 +945,7 @@ struct RunningMod {
 struct ModPanel {
     panel_id: String,
     mod_id: String,
+    size: SizeOfPanel,
     /// `None` if no copy of the mod could be loaded, or it froze.
     shown: Option<RunningMod>,
     /// Drawn out of sight, to see whether it works.
@@ -1014,22 +1059,58 @@ impl ModPanel {
             let noted = shown.calling_mod.problems_while_drawing.borrow();
             problems.extend(noted.iter().cloned());
         }
-        self.tell(ModEvent::Drawn { problems }, cx);
+        let warnings = self.find_mistakes_in_look(cx);
+        self.tell(ModEvent::Drawn { problems, warnings }, cx);
     }
+
+    /// What is drawn around the box that you see, such as a margin, still belongs to a
+    /// panel of this size. It can't be seen, but it catches clicks. Then the outermost
+    /// element usually has no background.
+    fn find_mistakes_in_look(&self, cx: &App) -> Vec<String> {
+        let shown = self
+            .shown
+            .as_ref()
+            .filter(|_| self.size == SizeOfPanel::OfTheMod);
+        let has_invisible_edge = shown.is_some_and(|shown| {
+            let script_view = shown.script_view.read(cx);
+            let described = script_view.snapshot().map(|snapshot| snapshot.debug_tree());
+            described.is_some_and(|described| is_plain_element_without_background(&described))
+        });
+        let warning = has_invisible_edge.then(|| NO_BACKGROUND.to_string());
+        warning.into_iter().collect()
+    }
+}
+
+const NO_BACKGROUND: &str = "the outermost element that render() returns has no background. In a \
+     frameless panel, that element should be the box you see. Empty space around it can't be \
+     seen, but it catches clicks";
+
+/// Reads what gpui-shell says about a view. Its first line is the outermost element, with
+/// everything that was called on it.
+fn is_plain_element_without_background(described: &str) -> bool {
+    let outermost = described.lines().next().unwrap_or_default();
+    let name = outermost.split(' ').next().unwrap_or_default();
+    ["div", "h_flex", "v_flex"].contains(&name) && !outermost.contains(" .bg[")
 }
 
 impl Render for ModPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_given = self.size == SizeOfPanel::Given;
+        // In a row, what a mod draws is as wide as it wants, and narrower if it must be.
+        let fit_the_mod = |area: gpui::Div| area.flex().min_w_0().min_h_0();
         let shown = self.shown.as_ref().map(|running_mod| {
             div()
                 .debug_selector(|| "mod-contents".into())
-                .overflow_hidden()
+                .when(is_given || self.shows_only_an_error, |contents| {
+                    contents.overflow_hidden()
+                })
                 // gpui-shell shows a large message of its own if a mod has never
                 // been drawn. It must still be laid out, because that is how it
                 // tries again.
                 .map(|contents| match self.shows_only_an_error {
                     true => contents.h_0(),
-                    false => contents.size_full(),
+                    false if is_given => contents.size_full(),
+                    false => fit_the_mod(contents),
                 })
                 .child(MarkedAsDrawing {
                     calling_mod: running_mod.calling_mod.clone(),
@@ -1049,7 +1130,14 @@ impl Render for ModPanel {
                 .size_full()
                 .child(out_of_sight)
         });
-        div().size_full().relative().children(shown).children(trial)
+        div()
+            .relative()
+            .map(|panel| match is_given {
+                true => panel.size_full(),
+                false => fit_the_mod(panel),
+            })
+            .children(shown)
+            .children(trial)
     }
 }
 
@@ -1271,7 +1359,7 @@ export default class { init() { start(); } }"#,
                         told.used_instead = used_instead;
                         told.is_new_version = is_new_version;
                     }
-                    ModEvent::Drawn { problems } => told.drawing = problems,
+                    ModEvent::Drawn { problems, .. } => told.drawing = problems,
                     ModEvent::Failed { problem } => told.other_failures.push(problem),
                     ModEvent::Froze {
                         problem,
@@ -1339,7 +1427,7 @@ export default class TestMod extends View {{
                 Err(failure) => failure.mod_id.clone(),
             };
             let (_, cx) = cx.add_window_view(move |window, cx| TestWindow {
-                mod_view: runtime.start_mod(&panel_id, copies, window, cx),
+                mod_view: runtime.start_mod(&panel_id, SizeOfPanel::Given, copies, window, cx),
             });
             cx
         }
@@ -1911,7 +1999,9 @@ export default class TestMod extends View {{
             let runtime = setup.runtime.clone();
             let window = cx
                 .open_window(size(px(400.), px(200.)), |window, cx| {
-                    let mod_view = runtime.start_mod("test-mod", vec![Ok(found_mod)], window, cx);
+                    let copies = vec![Ok(found_mod)];
+                    let mod_view =
+                        runtime.start_mod("test-mod", SizeOfPanel::Given, copies, window, cx);
                     cx.new(|_| TestWindow { mod_view })
                 })
                 .unwrap()

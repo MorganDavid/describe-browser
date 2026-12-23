@@ -1,7 +1,10 @@
 //! For tests: stands in for WebKit, which they can't use off the main thread.
 
 use crate::{
-    browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    browser::{
+        FoundText, HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState,
+        TextHighlight, TextMatch, TextRange, TextSearch, WebEngine, WebPage,
+    },
     page_questions::PageQuestion,
     site_icons::{IconDownloader, IconLink, PageIconEvent},
     site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
@@ -76,6 +79,11 @@ struct FakeState {
     title: String,
     is_loading: bool,
     zoom: f64,
+    text: String,
+    /// Whether it never answers a search.
+    is_busy: bool,
+    searches: Vec<TextSearch>,
+    highlights: Vec<TextHighlight>,
     calls: Vec<String>,
 }
 
@@ -133,6 +141,10 @@ impl FakeWeb {
             title: String::new(),
             is_loading: self.pages_keep_loading.get(),
             zoom: 1.,
+            text: String::new(),
+            is_busy: false,
+            searches: Vec::new(),
+            highlights: Vec::new(),
             calls: Vec::new(),
         });
         Box::new(FakePage {
@@ -177,6 +189,24 @@ impl FakeWeb {
 
     pub fn calls(&self, tab: TabId) -> Vec<String> {
         self.with_page(tab, |page| page.calls.clone())
+    }
+
+    pub fn set_text(&self, tab: TabId, text: &str) {
+        self.with_page(tab, |page| page.text = text.into());
+    }
+
+    pub fn make_busy(&self, tab: TabId) {
+        self.with_page(tab, |page| page.is_busy = true);
+    }
+
+    /// What was searched for since the last time.
+    pub fn take_searches(&self, tab: TabId) -> Vec<TextSearch> {
+        self.with_page(tab, |page| std::mem::take(&mut page.searches))
+    }
+
+    /// The highlights that are there, in the order they were set.
+    pub fn highlights(&self, tab: TabId) -> Vec<TextHighlight> {
+        self.with_page(tab, |page| page.highlights.clone())
     }
 
     fn with_page<Output>(&self, tab: TabId, act: impl FnOnce(&mut FakeState) -> Output) -> Output {
@@ -333,6 +363,74 @@ impl WebPage for FakePage {
         self.web.with_page(self.tab, |page| page.zoom = zoom);
         self.call(format!("zoom {zoom}"));
     }
+    /// Knows only plain text. The real one is tested in tests/site_mods_in_webkit.rs.
+    fn find_text(&self, search: &TextSearch) -> LaterFoundText {
+        let (sender, receiver) = oneshot::channel();
+        self.web.with_page(self.tab, |page| {
+            page.searches.push(search.clone());
+            let found = match search.is_pattern && search.text == "(" {
+                true => Err("missing )".into()),
+                false => Ok(find_in(&page.text, search)),
+            };
+            match page.is_busy {
+                true => std::mem::forget(sender),
+                false => drop(sender.send(found)),
+            }
+        });
+        receiver
+    }
+    fn highlight_text(&self, highlight: &TextHighlight) {
+        self.web.with_page(self.tab, |page| {
+            let is_replaced = |known: &TextHighlight| {
+                (&known.owner, &known.name) == (&highlight.owner, &highlight.name)
+            };
+            page.highlights.retain(|known| !is_replaced(known));
+            if !highlight.ranges.is_empty() {
+                page.highlights.push(highlight.clone());
+            }
+        });
+    }
+    fn remove_highlights_of(&self, owner: &str) {
+        self.web.with_page(self.tab, |page| {
+            page.highlights.retain(|known| known.owner != owner);
+        });
+    }
+    fn recolor_highlights(&self, colors: &[HighlightColor]) {
+        self.web.with_page(self.tab, |page| {
+            for highlight in &mut page.highlights {
+                let mut colors = colors.iter();
+                let color = colors.find(|color| color.name == highlight.color.name);
+                highlight.color = color.unwrap().clone();
+            }
+        });
+    }
+    fn scroll_to_text(&self, range: &TextRange) {
+        self.call(format!("scroll to {} at {}", range.text, range.start));
+    }
+}
+
+fn find_in(text: &str, search: &TextSearch) -> FoundText {
+    let (searched, wanted) = match search.match_case {
+        true => (text.to_string(), search.text.clone()),
+        false => (text.to_lowercase(), search.text.to_lowercase()),
+    };
+    let found = searched.match_indices(&wanted).map(|(start, _)| {
+        let end = start + wanted.len();
+        TextMatch {
+            range: TextRange {
+                start,
+                end,
+                text: text[start..end].into(),
+                frame: String::new(),
+            },
+            before: text[..start].into(),
+            after: text[end..].into(),
+        }
+    });
+    let mut matches: Vec<_> = found.collect();
+    let count = matches.len();
+    matches.truncate(search.limit);
+    FoundText { count, matches }
 }
 
 struct FakeLink {

@@ -291,6 +291,54 @@ const STEPS = [
     expected: "Each time, a box opens over the page and you can type at once. example.com opens in a new tab, and the words are searched for in another.",
   },
   {
+    id: "find_words_on_a_page",
+    title: "Find words on a page",
+    todo: "Press “Open test page”, above. Press Cmd+F and type needle.",
+    expected: "A box opens at the top right of the page and says 1/4. All four light up, also the one in two parts and the one in a frame. The first has a stronger colour.",
+  },
+  {
+    id: "go_from_match_to_match",
+    title: "Go from match to match",
+    todo: "Do the same, and press Enter three times. Click in the page and press Cmd+G, and then Cmd+Shift+G.",
+    expected: "The page scrolls down to the last needle, then the first one is next, and then the last one again. The box counts along.",
+  },
+  {
+    id: "the_find_box_follows_the_page",
+    title: "Find on another page",
+    todo: "While the box still has needle in it, show another tab, and come back. Then press × in the box.",
+    expected: "The box stays, and counts again for each page. After ×, nothing is coloured.",
+  },
+  {
+    id: "use_the_page_beside_the_find_box",
+    title: "Use the page beside the find box",
+    todo: "Open the test page and press Cmd+F. Scroll, select some text, and click “Ordinary link”.",
+    expected: "All of it works, and the box stays where it is.",
+  },
+  {
+    id: "the_next_match_needs_the_find_box",
+    title: "Press Cmd+G without the find box",
+    todo: "Close the find box, and press Cmd+G.",
+    expected: "Nothing happens, and the window shows no error. The terminal says why.",
+  },
+  {
+    id: "color_a_part_of_the_text",
+    title: "Let a mod colour a word",
+    todo: "Open the test page and scroll to the bottom. Press “Colour a word”, above this list, and then “Remove colour”.",
+    expected: "Only “vegetable” in the last line gets a colour, not the one after “Carrots”. Then it is gone again.",
+  },
+  {
+    id: "scroll_to_a_part_of_the_text",
+    title: "Let a mod scroll to a word",
+    todo: "Open the test page, and press “Scroll to it”, above this list.",
+    expected: "The last line of the page comes into view, and nothing gets a colour.",
+  },
+  {
+    id: "a_frameless_box_grows_with_the_font",
+    title: "Make the font larger",
+    todo: "Copy themes/default-light.json to test-config/themes/, and add \"font\": { \"size\": 18 } to it. Press Cmd+F, and then Cmd+T. Then delete the copy.",
+    expected: "Both boxes are larger, and no text is cut off.",
+  },
+  {
     id: "the_floating_header_fits_the_theme",
     title: "Switch to dark in a box over the page",
     todo: "Choose “Show the Theme Switch…” in the menu Mods, and turn on “Dark” in the box. Then turn it off again.",
@@ -300,7 +348,7 @@ const STEPS = [
     id: "a_broken_floating_panel_can_be_closed",
     title: "Break a box over the page",
     todo: "Write “oops(” at the top of test-config/mods/pretend-search-box/main.js. Choose “Show the Search Box…” in the menu Mods, and press ×. Then take it out again.",
-    expected: "The box says what is wrong, and × closes it. Afterwards the search box works again.",
+    expected: "The box has a frame now and says what is wrong, and × closes it. Afterwards the search box works again, without a frame.",
   },
   {
     id: "the_list_of_mods_follows_your_files",

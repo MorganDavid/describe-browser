@@ -703,6 +703,17 @@ fn press_listed_shortcut(key: &str, setup: &Setup, cx: &mut VisualTestContext) {
             assert!(is_floating_panel_open(cx));
             assert_eq!(after, before);
         }
+        "cmd-f" => assert!(cx.debug_bounds(FIND_BOX).is_some()),
+        "cmd-g" | "cmd-shift-g" => {
+            // The last of the three, or the second.
+            let expected = if key == "cmd-g" { 8 } else { 16 };
+            assert!(asked_of_page().is_empty());
+            setup.web.set_text(shown, "needle, needle, needle");
+            find("needle", cx);
+            press_keys(key, cx);
+            let scrolled = asked_of_page().pop().unwrap();
+            assert_eq!(scrolled, format!("scroll to needle at {expected}"));
+        }
         "cmd-w" => {
             assert!(!after.contains(&shown));
             assert_eq!(after.len(), before.len() - 1);
@@ -1121,6 +1132,270 @@ fn search_or_open_an_address_in_a_new_tab(cx: &mut TestAppContext) {
         assert_eq!(setup.web.open_tabs().len(), before + 1);
         assert_eq!(address_of_newest_tab(&setup), expected);
         assert_eq!(setup.find_shown_tab(cx), Some(newest_tab(&setup)));
+    }
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+const FIND_BOX: &str = "panel floating find-in-page";
+const PAGE_TEXT_PANEL: &str = "panel page-text-panel";
+const TEXT_OF_TEST_PAGE: &str = "A needle and a needle. Carrots are a vegetable. A needle in a \
+    frame. The last needle. Spinach is a vegetable too.";
+
+fn find(text: &str, cx: &mut VisualTestContext) {
+    press_keys("cmd-f", cx);
+    cx.simulate_input(text);
+    wait_a_second(cx);
+}
+
+fn open_page_with_text(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
+    let page = press_open_test_page(setup, cx);
+    setup.web.set_text(page, TEXT_OF_TEST_PAGE);
+    page
+}
+
+/// Where each needle of the test page is.
+fn places_of_needles() -> Vec<usize> {
+    let found = TEXT_OF_TEST_PAGE.match_indices("needle");
+    found.map(|(place, _)| place).collect()
+}
+
+/// What is coloured, with the colour on top last: its name, and where each part begins.
+fn read_colored(setup: &Setup, page: TabId) -> Vec<(String, Vec<usize>)> {
+    let highlights = setup.web.highlights(page).into_iter();
+    highlights
+        .map(|highlight| {
+            let places = highlight.ranges.iter().map(|range| range.start);
+            (highlight.color.name, places.collect())
+        })
+        .collect()
+}
+
+/// All needles are coloured, and this one stands out.
+fn assert_on_needle(place: usize, setup: &Setup, page: TabId) {
+    let places = places_of_needles();
+    let current = vec![places[place]];
+    let expected = [
+        ("highlight".to_string(), places),
+        ("highlight_strong".to_string(), current),
+    ];
+    assert_eq!(read_colored(setup, page), expected);
+}
+
+#[gpui::test]
+fn find_words_on_a_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = open_page_with_text(&setup, cx);
+    press_keys("cmd-f", cx);
+    let (pages, panel) = (bounds_of("pages", cx), bounds_of(FIND_BOX, cx));
+    let distance = pages.top_right() - panel.top_right();
+    assert_eq!(distance, point(px(12.), px(-12.)));
+    // It waits until you stop typing, so it searches once.
+    cx.simulate_input("needle");
+    wait_a_second(cx);
+    let searches = setup.web.take_searches(page);
+    assert_eq!(searches.len(), 1);
+    assert_eq!(searches[0].text, "needle");
+    assert_on_needle(0, &setup, page);
+    let scrolled = setup.web.calls(page).pop().unwrap();
+    assert_eq!(scrolled, "scroll to needle at 2");
+
+    // Without any text, nothing is coloured at once.
+    press_keys("cmd-a backspace", cx);
+    assert!(read_colored(&setup, page).is_empty());
+    // Enter doesn't wait.
+    cx.simulate_input("vegetable");
+    press_keys("enter", cx);
+    assert_eq!(read_colored(&setup, page)[0].1.len(), 2);
+    wait_a_second(cx);
+    assert_eq!(setup.web.take_searches(page).len(), 1);
+    assert_eq!(read_colored(&setup, page)[0].1.len(), 2);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(!text.contains("find-in-page:"), "{text}");
+}
+
+#[gpui::test]
+fn go_from_match_to_match(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = open_page_with_text(&setup, cx);
+    find("needle", cx);
+    assert_on_needle(0, &setup, page);
+    for place in [1, 2, 3, 0, 1] {
+        press_keys("enter", cx);
+        assert_on_needle(place, &setup, page);
+        let scrolled = setup.web.calls(page).pop().unwrap();
+        let place = places_of_needles()[place];
+        assert_eq!(scrolled, format!("scroll to needle at {place}"));
+    }
+    for place in [0, 3] {
+        press_keys("shift-enter", cx);
+        assert_on_needle(place, &setup, page);
+    }
+    // Also while the page has the keyboard.
+    click(bounds_of(TABS, cx).origin + point(px(60.), px(600.)), cx);
+    for (key, place) in [("cmd-g", 0), ("cmd-shift-g", 3), ("cmd-shift-g", 2)] {
+        press_keys(key, cx);
+        assert_on_needle(place, &setup, page);
+    }
+    // The page has changed, and what you were on is now somewhere else in the list.
+    let (first, rest) = TEXT_OF_TEST_PAGE.split_once(' ').unwrap();
+    let longer = format!("{first} needle {rest}");
+    setup.web.set_text(page, &longer);
+    press_keys("cmd-g", cx);
+    let all = &read_colored(&setup, page)[0].1;
+    assert_eq!(all.len(), 5);
+    // Keys that come faster than the page answers all count.
+    setup.web.set_text(page, TEXT_OF_TEST_PAGE);
+    press_keys("cmd-f cmd-a", cx);
+    cx.simulate_input("needle");
+    press_keys("enter", cx);
+    wait_a_second(cx);
+    cx.simulate_keystrokes("cmd-g cmd-g cmd-g");
+    cx.run_until_parked();
+    let last = read_colored(&setup, page).pop().unwrap();
+    assert_eq!(last.1.len(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn the_find_box_follows_the_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = open_page_with_text(&setup, cx);
+    let first = setup.web.open_tabs()[0];
+    setup.web.set_text(first, "One needle.");
+    find("needle", cx);
+    click_in(TABS, 60., middle_of_row(0), cx);
+    wait_a_second(cx);
+    assert_eq!(setup.find_shown_tab(cx), Some(first));
+    assert!(cx.debug_bounds(FIND_BOX).is_some());
+    assert!(read_colored(&setup, page).is_empty());
+    assert_eq!(read_colored(&setup, first)[0].1, [4]);
+    // You didn't ask for it now, so the page doesn't move.
+    assert!(
+        !setup
+            .web
+            .calls(first)
+            .iter()
+            .any(|call| call.contains("scroll"))
+    );
+    // Another address in the same tab.
+    setup.web.set_text(first, "needle, needle");
+    setup.web.set_url(first, "https://example.com/next", cx);
+    wait_a_second(cx);
+    assert_eq!(read_colored(&setup, first)[0].1, [0, 8]);
+    // The colours go with the box.
+    let close = bounds_of(FIND_BOX, cx).top_right() + point(px(-20.), px(20.));
+    click(close, cx);
+    assert!(cx.debug_bounds(FIND_BOX).is_none());
+    assert!(read_colored(&setup, first).is_empty());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn use_the_page_beside_the_find_box(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = open_page_with_text(&setup, cx);
+    find("needle", cx);
+    let panel = bounds_of(FIND_BOX, cx);
+    click(panel.origin + point(px(-5.), px(5.)), cx);
+    press_link(&setup, page, ORDINARY_LINK, cx);
+    let last_call = setup.web.calls(page).pop().unwrap();
+    assert_eq!(last_call, format!("follow {ORDINARY_LINK}"));
+    assert_eq!(bounds_of(FIND_BOX, cx), panel);
+    // With the keyboard in a page, Escape is for the page. Only a real page takes it when you
+    // click there, and here another tab does.
+    click_in(TABS, 60., middle_of_row(0), cx);
+    press_keys("escape", cx);
+    assert!(cx.debug_bounds(FIND_BOX).is_some());
+    press_keys("cmd-f escape", cx);
+    assert!(cx.debug_bounds(FIND_BOX).is_none());
+}
+
+#[gpui::test]
+fn the_next_match_needs_the_find_box(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    press_keys("cmd-f escape", cx);
+    setup.take_problems();
+    press_keys("cmd-g", cx);
+    let message = "cmd-g was pressed, but \"find-in-page\" isn't on screen, so nothing happened";
+    assert_eq!(setup.take_problems(), [message]);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0);
+    assert!(text.contains(message), "{text}");
+    assert!(cx.debug_bounds("shortcut-problems").is_none());
+}
+
+const COLOR_A_WORD: f32 = 60.;
+const SCROLL_TO_IT: f32 = 190.;
+const REMOVE_COLOR: f32 = 320.;
+
+#[gpui::test]
+fn color_a_part_of_the_text(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = open_page_with_text(&setup, cx);
+    let last = TEXT_OF_TEST_PAGE.rfind("vegetable").unwrap();
+    click_in(PAGE_TEXT_PANEL, COLOR_A_WORD, 24., cx);
+    let expected = [("selection".to_string(), vec![last])];
+    assert_eq!(read_colored(&setup, page), expected);
+    // The find box has colours of its own, also when it closes.
+    find("needle", cx);
+    assert_eq!(read_colored(&setup, page).len(), 3);
+    press_keys("escape", cx);
+    assert_eq!(read_colored(&setup, page), expected);
+    // They follow the theme.
+    let before = setup.web.highlights(page)[0].color.clone();
+    click_in("panel theme-toggle-panel", 40., 24., cx);
+    let after = setup.web.highlights(page)[0].color.clone();
+    assert_ne!(before.background, after.background);
+    assert_eq!((&*before.text, &*after.text), ("#000000", "#ffffff"));
+    click_in(PAGE_TEXT_PANEL, REMOVE_COLOR, 24., cx);
+    assert!(read_colored(&setup, page).is_empty());
+
+    // A view that starts again has coloured nothing.
+    click_in(PAGE_TEXT_PANEL, COLOR_A_WORD, 24., cx);
+    assert_eq!(read_colored(&setup, page).len(), 1);
+    let file = "setup/mods/page-text-panel/main.js";
+    let code = setup.folder.read(file);
+    setup.folder.write(file, &format!("{code}\n"));
+    wait_a_second(cx);
+    assert!(read_colored(&setup, page).is_empty());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn scroll_to_a_part_of_the_text(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let page = open_page_with_text(&setup, cx);
+    let last = TEXT_OF_TEST_PAGE.rfind("vegetable").unwrap();
+    click_in(PAGE_TEXT_PANEL, SCROLL_TO_IT, 24., cx);
+    let scrolled = setup.web.calls(page).pop().unwrap();
+    assert_eq!(scrolled, format!("scroll to vegetable at {last}"));
+    assert!(read_colored(&setup, page).is_empty());
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_frameless_box_grows_with_the_font(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    // Both are as high as what is in them, so nothing is cut off.
+    let sizes = |cx: &mut VisualTestContext| {
+        press_keys("cmd-f", cx);
+        let find_box = bounds_of(FIND_BOX, cx).size;
+        press_keys("cmd-t", cx);
+        let search_box = bounds_of("panel floating search-box", cx).size;
+        press_keys("escape", cx);
+        [find_box, search_box]
+    };
+    let before = sizes(cx);
+    let theme = fs::read_to_string("themes/default-light.json").unwrap();
+    let larger = theme.replacen('{', r#"{ "font": { "size": 18 },"#, 1);
+    setup
+        .folder
+        .write("setup/themes/default-light.json", &larger);
+    wait_a_second(cx);
+    for (before, after) in before.iter().zip(sizes(cx)) {
+        assert!(after.width > before.width * 1.2, "{before:?} {after:?}");
+        assert!(after.height >= before.height, "{before:?} {after:?}");
     }
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }

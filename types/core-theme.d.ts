@@ -1,0 +1,59 @@
+declare module "core/theme" {
+  type Color = import("gpui-kit").Color;
+
+  // For view mods only, because data mods draw nothing.
+
+  /** The colours of the theme. Every theme has them all. */
+  export interface Theme {
+    /** Text fields, menus, popovers and the selected row. */
+    readonly background: Color;
+    /** Normal text. Inherited, so you rarely need it. */
+    readonly foreground: Color;
+    /** Panels. The browser draws it, so you rarely need it. */
+    readonly surface: Color;
+    /** Text on `surface`. */
+    readonly surface_foreground: Color;
+    /** The one main button in a view. The bright colour. */
+    readonly primary: Color;
+    /** Text on `primary`. */
+    readonly primary_foreground: Color;
+    /** Ordinary buttons. */
+    readonly secondary: Color;
+    /** Text on `secondary`. */
+    readonly secondary_foreground: Color;
+    /** A quiet area, such as a group or a code block. */
+    readonly muted: Color;
+    /** Less important text: addresses, dates, hints, icons. */
+    readonly muted_foreground: Color;
+    /** A row or button under the mouse. Quiet: the bright colour is `primary`. */
+    readonly accent: Color;
+    /** Text on `accent`. */
+    readonly accent_foreground: Color;
+    /** Error text, and buttons that delete. */
+    readonly destructive: Color;
+    /** Text on `destructive`. */
+    readonly destructive_foreground: Color;
+    /** Lines between things, and around menus. */
+    readonly border: Color;
+    /** The edge of a text field. */
+    readonly input: Color;
+    /** Keyboard focus, and the line where something will be dropped. */
+    readonly ring: Color;
+    /** Behind selected text. Text fields use it by themselves. */
+    readonly selection: Color;
+    /** Behind text that `highlightRanges()` of `core/page` colours in a page. */
+    readonly highlight: Color;
+    /** The same, for the one that should stand out. */
+    readonly highlight_strong: Color;
+  }
+
+  /** Call it in `render()`, so that the colours follow the theme. */
+  export function getTheme(): Theme;
+  /** Which of the two themes in `settings.json` is used now: the one for light, or the one for dark. */
+  export function getAppearance(): "light" | "dark";
+  /**
+   * Uses the theme for light or the one for dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
+   * The change happens just after the event.
+   */
+  export function setAppearance(appearance: "light" | "dark"): void;
+}

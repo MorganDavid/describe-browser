@@ -18,6 +18,9 @@ export const SHORTCUTS = [
     from: "shortcuts.json of the browser",
     shortcuts: [
       { key: "cmd-t", name: "Cmd+T", does: "Opens a box to search, or to type an address for a new tab" },
+      { key: "cmd-f", name: "Cmd+F", does: "Opens a small box to search the page" },
+      { key: "cmd-g", name: "Cmd+G", does: "Goes to the next match, if that box is open" },
+      { key: "cmd-shift-g", name: "Cmd+Shift+G", does: "Goes to the previous match, if that box is open" },
       { key: "cmd-shift-t", name: "Cmd+Shift+T", does: "Reopens the last closed tab" },
       { key: "cmd-w", name: "Cmd+W", does: "Closes the tab on screen" },
       { key: "ctrl-tab", name: "Ctrl+Tab", does: "Shows the next tab in the list" },

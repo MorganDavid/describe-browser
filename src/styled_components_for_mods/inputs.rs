@@ -1,7 +1,7 @@
 //! `TextField`, with the `TextFieldState` that keeps its text, and `Switch`.
 
 use super::describe_to_mods::{
-    describe_component, describe_component_of_state, describe_disabled_method,
+    describe_component, describe_component_of_state, describe_disabled_method, describe_method,
     describe_method_with_listener, describe_method_with_switch, describe_method_with_text,
     finish_without_children, read_changes, read_made,
 };
@@ -123,6 +123,11 @@ pub(super) fn describe_text_field() -> ComponentDescriptor {
                 "What VoiceOver says. Give one if nothing beside the field does.",
                 |text| Ok(TextFieldChange::AccessibilityLabel(text)),
             ),
+            describe_method(
+                "plain",
+                "Without a border and a background, for a field inside a box that has them.",
+                TextFieldChange::Plain,
+            ),
             describe_disabled_method(),
         ],
         draw_text_field,
@@ -132,14 +137,18 @@ pub(super) fn describe_text_field() -> ComponentDescriptor {
 #[derive(Clone)]
 enum TextFieldChange {
     AccessibilityLabel(String),
+    Plain,
 }
 
 fn draw_text_field(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
     let state: ComponentArgument = read_made(&request)?;
     let state = request.with_state::<Entity<InputState>, _>(&state, Clone::clone)?;
     let mut drawn = input::Input::new(&state).disabled(request.disabled());
-    for TextFieldChange::AccessibilityLabel(text) in read_changes(&request) {
-        drawn = drawn.aria_label(text);
+    for change in read_changes(&request) {
+        drawn = match change {
+            TextFieldChange::AccessibilityLabel(text) => drawn.aria_label(text),
+            TextFieldChange::Plain => drawn.appearance(false),
+        };
     }
     let drawn = Styled::h(drawn, px(TEXT_FIELD_HEIGHT))
         .px(px(TEXT_FIELD_PADDING))

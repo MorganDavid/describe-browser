@@ -1,0 +1,7 @@
+{
+  "title": "Page text",
+  "description": "Colours one word on the test page and scrolls to it, to try those two functions without the find box.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

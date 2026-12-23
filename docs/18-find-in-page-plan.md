@@ -1,6 +1,6 @@
 # 18. Find in page: plan
 
-Written on 14 December 2026. Nothing is built yet, but everything is [decided](#decisions). Build step 3 first, then 1 and 4, and let the user try each one before the next.
+Written on 14 December 2026, and built on the same day: all four [steps](#steps). It works everywhere except in [PDFs](#what-to-expect).
 
 **The goal: Cmd+F opens a small box, and every match on the page lights up while you type.** The box is an ordinary view mod that you can replace. Finding, highlighting and scrolling are three functions of the browser that any mod can use.
 
@@ -141,12 +141,12 @@ Tested on 14 December 2026, in a `WKWebView` on macOS 27.2, with a script in a w
 
 | | |
 |---|---|
-| **A word in two parts**, such as `<b>nee</b>dle` | Must be found. The test above didn't, so the script has to join the text of neighbours |
+| **A word in two parts**, such as `<b>nee</b>dle` | Is found. The script joins the text of neighbours |
 | **Hidden text** | Is skipped, so that "next" never leads nowhere |
 | **Frames**, such as comments of another website | Each gets its own search, and the browser adds the numbers. Step 2 |
 | **Pages that change**, such as a chat | The numbers are from the moment of the search. The box searches again when you press Enter and the page has changed. Step 2 |
 | **Google Docs, and other sites that draw their own text** | Won't work. They have a search of their own, on the same key |
-| **PDFs** | To test. Perhaps only `findString` works there |
+| **PDFs** | Don't work: tested, and there are 0 matches. The script can't see their text. Perhaps `findString` can, but that only finds one match at a time |
 
 **A website can notice a search**: it can see that there is a highlight, and perhaps which words. Other browsers hide that. I think it is acceptable, because the website already has the text, but it does learn what you looked for.
 
@@ -249,7 +249,7 @@ render() {
 | And a click in the box? | Only the mod |
 | `closeOnClickOutside`: what does a click beside it do? | It closes the box, and the page doesn't hear it |
 
-**What went wrong:** one mod had an invisible margin of 50 around its box. The panel was then 50 larger on each side, and a click there did nothing. The other was larger than the window, see the end of this section.
+**What went wrong:** one mod had an invisible margin of 50 around its box. The panel was then 50 larger on each side, and a click there did nothing. The other was larger than the window, which is solved since then.
 
 **Why not a fixed size in `layout.json`, which the mod fills?** It was tried too. Two lines of text needed 77, but the file said 60, so they were cut off. With a larger font they needed 99. The file can't know that, and whoever changes the mod would have to change the file as well.
 
@@ -259,9 +259,9 @@ render() {
 2. Give it a width, in `rem`, so that it grows with the font. Without one, it is as wide as its text, and a text field is tiny. Leave the height out.
 3. A long list gets a `max_h` and scrolls.
 
-**`check` also warns** if the outermost element of a frameless mod has no background, because that is how the mistake with the margin looks. gpui-shell can describe what a mod draws, but this warning hasn't been tried.
+**`check` also warns** if the outermost element of a frameless mod has no background, because that is how the mistake with the margin looks.
 
-**Still to solve in step 3:** a box that is wider than the window. The panel stops at the window, but the mod's box went on.
+**Solved in step 3:** a box that is wider than the window is made as narrow as the window.
 
 ## Steps
 
@@ -272,7 +272,7 @@ render() {
 | 3. `position`, `frameless` and `closeOnClickOutside` for floating panels, also in the skill | M | You can click a link while a panel is open in a corner, nothing is cut off with a font twice as large, and a broken frameless mod can be closed. `search-box` is frameless too |
 | 4. The mod `find-in-page`, and Cmd+F, Cmd+G and Cmd+Shift+G | M | The steps in `test-config/` work, typing a word quickly searches once, and Cmd+G with the box closed shows no error |
 
-Steps 1, 3 and 4 give a useful Cmd+F. Step 2 can follow.
+All four are built.
 
 **Boxes that change:** the web engine (finds, highlights and scrolls), the browser (which page belongs to the tab), the theme (two colours), the core API (`core/page`, and which mod a highlight belongs to), the layout (step 3), and the shortcuts and actions (a key for a mod that isn't on screen is ignored, step 4).
 

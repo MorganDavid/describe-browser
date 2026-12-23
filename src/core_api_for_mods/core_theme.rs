@@ -1,6 +1,6 @@
 //! `core/theme`: the colours of the window, for what a view mod draws itself.
 
-use super::{Caller, with_app};
+use super::{Caller, read_types_inside_module, with_app};
 use crate::{
     reactivity::{Key, read},
     theme::{Appearance, Theme},
@@ -8,66 +8,12 @@ use crate::{
 use gpui::{Entity, WeakEntity};
 use gpui_shell::{HostError, HostModule, HostObject, HostResult, HostValue};
 
-/// The same names as in gpui-base, and a test checks that.
-const TYPES_FOR_CORE_THEME: &str = r#"
-  type Color = import("gpui-kit").Color;
-
-  // For view mods only, because data mods draw nothing.
-
-  /** The colours of the theme. Every theme has them all. */
-  export interface Theme {
-    /** Text fields, menus, popovers and the selected row. */
-    readonly background: Color;
-    /** Normal text. Inherited, so you rarely need it. */
-    readonly foreground: Color;
-    /** Panels. The browser draws it, so you rarely need it. */
-    readonly surface: Color;
-    /** Text on `surface`. */
-    readonly surface_foreground: Color;
-    /** The one main button in a view. The bright colour. */
-    readonly primary: Color;
-    /** Text on `primary`. */
-    readonly primary_foreground: Color;
-    /** Ordinary buttons. */
-    readonly secondary: Color;
-    /** Text on `secondary`. */
-    readonly secondary_foreground: Color;
-    /** A quiet area, such as a group or a code block. */
-    readonly muted: Color;
-    /** Less important text: addresses, dates, hints, icons. */
-    readonly muted_foreground: Color;
-    /** A row or button under the mouse. Quiet: the bright colour is `primary`. */
-    readonly accent: Color;
-    /** Text on `accent`. */
-    readonly accent_foreground: Color;
-    /** Error text, and buttons that delete. */
-    readonly destructive: Color;
-    /** Text on `destructive`. */
-    readonly destructive_foreground: Color;
-    /** Lines between things, and around menus. */
-    readonly border: Color;
-    /** The edge of a text field. */
-    readonly input: Color;
-    /** Keyboard focus, and the line where something will be dropped. */
-    readonly ring: Color;
-    /** Behind selected text. Text fields use it by themselves. */
-    readonly selection: Color;
-  }
-
-  /** Call it in `render()`, so that the colours follow the theme. */
-  export function getTheme(): Theme;
-  /** Which of the two themes in `settings.json` is used now: the one for light, or the one for dark. */
-  export function getAppearance(): "light" | "dark";
-  /**
-   * Uses the theme for light or the one for dark, until the browser is closed. It starts light. Works in clicks and other events, but not while drawing.
-   * The change happens just after the event.
-   */
-  export function setAppearance(appearance: "light" | "dark"): void;
-"#;
+/// The same names as in gpui-base and two of our own, and a test checks that.
+const TYPES_FOR_CORE_THEME: &str = include_str!("../../types/core-theme.d.ts");
 
 pub(super) fn make_core_theme(caller: Caller) -> HostModule {
     HostModule::new("core/theme")
-        .declarations(TYPES_FOR_CORE_THEME)
+        .declarations(read_types_inside_module(TYPES_FOR_CORE_THEME))
         .function("getTheme", {
             let theme = caller.theme.clone();
             move |_| read_theme(&theme, describe_theme)
@@ -130,6 +76,7 @@ mod tests {
     fn the_types_name_the_colours_of_gpui_base() {
         let colors = serde_json::to_value(gpui_base::ColorTokens::light()).unwrap();
         let mut expected: Vec<_> = colors.as_object().unwrap().keys().cloned().collect();
+        expected.extend(["highlight", "highlight_strong"].map(String::from));
         expected.sort();
         let types = TYPES_FOR_CORE_THEME
             .split("export interface Theme {")

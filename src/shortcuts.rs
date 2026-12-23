@@ -5,7 +5,7 @@
 mod shortcut_files;
 
 use crate::{
-    actions::{ActionToRun, Actions},
+    actions::{ActionToRun, Actions, WhyItDidNotRun},
     mod_finder::{ShortcutFiles, TextFile},
     problem_list::{About, LoadResult, ProblemList},
 };
@@ -196,10 +196,24 @@ impl Shortcuts {
         .detach();
     }
 
-    fn note_outcome(&mut self, key: String, outcome: Result<(), String>, cx: &mut Context<Self>) {
+    fn note_outcome(
+        &mut self,
+        key: String,
+        outcome: Result<(), WhyItDidNotRun>,
+        cx: &mut Context<Self>,
+    ) {
         match outcome {
             Ok(()) => self.failed.remove(&key),
-            Err(error) => self.failed.insert(key, error),
+            // Such as the key for the next match, while the box for that is closed.
+            Err(WhyItDidNotRun::NotOnScreen { mod_id, .. }) => {
+                let message = format!(
+                    "{key} was pressed, but \"{mod_id}\" isn't on screen, so nothing happened"
+                );
+                self.problems
+                    .update(cx, |problems, _| problems.add_message(message));
+                self.failed.remove(&key)
+            }
+            Err(WhyItDidNotRun::Failed(error)) => self.failed.insert(key, error),
         };
         self.tell_failures(cx);
     }

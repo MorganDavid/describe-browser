@@ -2,6 +2,7 @@
 //! that a mod has a panel, but not what the mod is for. See docs/05-ui.md.
 
 mod layout_file;
+mod place_over_pages;
 
 pub use layout_file::{ChosenLayout, MenuItem, MenuItems, Panel, choose_layout};
 
@@ -16,9 +17,11 @@ use crate::{
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Context, CursorStyle, Div, Entity, EventEmitter,
     FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    Point, Render, SharedString, Window, canvas, deferred, div, prelude::*, px, relative, rgb,
+    Point, Render, SharedString, Size, Window, canvas, deferred, div, prelude::*, px, relative,
+    rgb,
 };
-use layout_file::{EntryIndex, FloatingPanel, LayoutTree, Shows};
+use layout_file::{EntryIndex, FloatingPanel, FloatingPosition, LayoutTree, Shows};
+use place_over_pages::{AreaOfPages, PlacedOverPages};
 use std::{cell::RefCell, collections::HashMap, path::Path, path::PathBuf, rc::Rc};
 
 /// How close to a line the pointer must be to drag it, on each side.
@@ -26,6 +29,13 @@ const REACH_OF_LINE: Pixels = px(3.);
 /// Dragging leaves at least this much, unless the layout says otherwise, so that
 /// nothing gets lost.
 const USUAL_MIN: Pixels = px(40.);
+
+/// Between a floating panel and the edges of what it is over.
+const SPACE_AROUND_FLOATING_PANEL: Pixels = px(16.);
+/// The same for one in a corner of the page.
+const SPACE_AROUND_PANEL_IN_CORNER: Pixels = px(12.);
+/// A frameless mod that doesn't work gets a frame, so that you can read why and close it.
+const WIDTH_OF_BROKEN_FRAMELESS_PANEL: Pixels = px(440.);
 
 /// Looking for a text field in a floating panel stops after this many things that Tab
 /// reaches.
@@ -51,7 +61,9 @@ pub struct WindowLayout {
     /// How long each entry was when it was last drawn.
     drawn_lengths: Rc<RefCell<HashMap<EntryIndex, Pixels>>>,
     line_drag: Option<LineDrag>,
-    open_floating_panel: Option<OpenFloatingPanel>,
+    /// Those that stay come first, because the other kind is drawn over them.
+    open_floating_panels: Vec<OpenFloatingPanel>,
+    area_of_pages: AreaOfPages,
 }
 
 /// A floating panel was open, and isn't any more. Its view has been used, so the next time
@@ -60,14 +72,21 @@ pub struct FloatingPanelClosed(pub Panel);
 
 impl EventEmitter<FloatingPanelClosed> for WindowLayout {}
 
-/// The one that is on screen. While it is, it has the keyboard.
+/// One that is on screen.
 struct OpenFloatingPanel {
     panel: Panel,
     /// Of the whole box, with everything in it.
     focus: FocusHandle,
     /// What gets the keyboard when it closes.
     focus_afterwards: Option<FocusHandle>,
+    /// Whether a click outside closes it. Then it has the keyboard for as long as it is
+    /// there, and nothing behind it can be used.
+    blocks_window: bool,
+    /// Whether it should get the keyboard as soon as it is drawn.
+    wants_keyboard: bool,
 }
+
+type ClosePanel = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The line between two entries that are beside or above each other.
 #[derive(Clone)]
@@ -102,7 +121,8 @@ impl WindowLayout {
         // would stop working until the next click.
         cx.on_focus_lost(window, |this, window, cx| {
             // A floating panel takes it back by itself.
-            if this.open_floating_panel.is_none() {
+            let mut open = this.open_floating_panels.iter();
+            if !open.any(|open| open.blocks_window) {
                 this.focus_page(window, cx);
             }
         })
@@ -117,7 +137,8 @@ impl WindowLayout {
             mod_views: HashMap::new(),
             drawn_lengths: Rc::default(),
             line_drag: None,
-            open_floating_panel: None,
+            open_floating_panels: Vec::new(),
+            area_of_pages: Rc::default(),
         };
         // Nothing has had the keyboard yet, so it can't be lost either. Without this,
         // shortcuts wouldn't work in a window without tabs.
@@ -130,10 +151,10 @@ impl WindowLayout {
         self.tree.panels()
     }
 
-    /// Those that you can see, in the order of the layout. An open floating one is last.
+    /// Those that you can see, in the order of the layout. Open floating ones are last.
     pub fn panels_on_screen(&self) -> Vec<&Panel> {
         let mut panels = self.tree.panels_on_screen();
-        panels.extend(self.open_floating_panel.iter().map(|open| &open.panel));
+        panels.extend(self.open_floating_panels.iter().map(|open| &open.panel));
         panels
     }
 
@@ -148,36 +169,54 @@ impl WindowLayout {
         floating.find(|floating| floating.panel.mod_id == mod_id)
     }
 
-    /// Opens the floating panel with this mod, and gives it the keyboard. If another is
-    /// open, that one closes. Returns whether there is one.
+    fn find_floating(&self, panel: &Panel) -> Option<&FloatingPanel> {
+        let mut floating = self.tree.floating.iter();
+        floating.find(|floating| floating.panel == *panel)
+    }
+
+    /// Opens the floating panel with this mod, and gives it the keyboard. It replaces the one
+    /// that a click outside would close, and one that stays in the same position. Returns
+    /// whether there is one.
     pub fn open_floating_panel(
         &mut self,
         mod_id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(FloatingPanel { panel, .. }) = self.find_floating_panel(mod_id) else {
+        let Some(wanted) = self.find_floating_panel(mod_id).cloned() else {
             return false;
         };
-        let panel = panel.clone();
+        cx.notify();
+        let mut open = self.open_floating_panels.iter_mut();
+        let already_open = open.find(|open| open.panel == wanted.panel);
+        let is_already_open = already_open.is_some();
+        if let Some(open) = already_open {
+            open.wants_keyboard = true;
+        }
         let mut focus_afterwards = window.focused(cx);
-        if let Some(open) = self.open_floating_panel.take() {
-            if open.panel == panel {
-                // It has the keyboard already, or takes it when it is drawn again.
-                self.open_floating_panel = Some(open);
-                return true;
+        for open in std::mem::take(&mut self.open_floating_panels) {
+            let takes_its_place = !wanted.closes_on_click_outside
+                && self
+                    .find_floating(&open.panel)
+                    .is_some_and(|floating| floating.position == wanted.position);
+            if open.panel == wanted.panel || !(open.blocks_window || takes_its_place) {
+                self.open_floating_panels.push(open);
+                continue;
             }
             if open.focus.contains_focused(window, cx) {
                 focus_afterwards = open.focus_afterwards;
             }
             cx.emit(FloatingPanelClosed(open.panel));
         }
-        self.open_floating_panel = Some(OpenFloatingPanel {
-            panel,
-            focus: cx.focus_handle(),
-            focus_afterwards,
-        });
-        cx.notify();
+        if !is_already_open {
+            self.open_floating_panels.push(OpenFloatingPanel {
+                panel: wanted.panel,
+                focus: cx.focus_handle(),
+                focus_afterwards,
+                blocks_window: wanted.closes_on_click_outside,
+                wants_keyboard: true,
+            });
+        }
         true
     }
 
@@ -188,10 +227,11 @@ impl WindowLayout {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let open = &mut self.open_floating_panel;
-        let Some(open) = open.take_if(|open| open.panel.id == panel_id) else {
+        let mut open = self.open_floating_panels.iter();
+        let Some(place) = open.position(|open| open.panel.id == panel_id) else {
             return;
         };
+        let open = self.open_floating_panels.remove(place);
         // Otherwise something else took it, such as the page of a tab that the mod opened.
         if open.focus.contains_focused(window, cx) {
             match open.focus_afterwards {
@@ -203,13 +243,19 @@ impl WindowLayout {
         cx.notify();
     }
 
-    /// Call this after the open floating panel was drawn. Whatever else has the keyboard
-    /// gets it back later, or Escape would go to the page and not close the panel.
-    fn keep_keyboard_in_floating_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.open_floating_panel else {
+    /// Call this after the open floating panels were drawn. Whatever else has the keyboard
+    /// gets it back later. One that blocks the window always takes it, or Escape would go to
+    /// the page and not close the panel.
+    fn give_keyboard_to_floating_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut open = self.open_floating_panels.iter_mut();
+        let Some(open) = open.rfind(|open| open.blocks_window || open.wants_keyboard) else {
             return;
         };
-        if open.focus.contains_focused(window, cx) || !open.focus.is_rendered(window) {
+        if !open.focus.is_rendered(window) {
+            return;
+        }
+        open.wants_keyboard = false;
+        if open.focus.contains_focused(window, cx) {
             return;
         }
         // What has gone from the screen can't have it later.
@@ -258,11 +304,14 @@ impl WindowLayout {
         let tree = &self.tree;
         self.mod_views
             .retain(|id, _| tree.panels().any(|panel| panel.id == *id));
-        let can_stay = |open: &OpenFloatingPanel| {
+        self.open_floating_panels.retain_mut(|open| {
             let mut floating = tree.floating.iter();
-            floating.any(|floating| floating.panel == open.panel)
-        };
-        self.open_floating_panel = self.open_floating_panel.take().filter(can_stay);
+            let floating = floating.find(|floating| floating.panel == open.panel);
+            open.blocks_window = floating.is_some_and(|floating| floating.closes_on_click_outside);
+            floating.is_some()
+        });
+        self.open_floating_panels
+            .sort_by_key(|open| open.blocks_window);
         self.drawn_lengths.borrow_mut().clear();
         self.line_drag = None;
         cx.notify();
@@ -385,37 +434,130 @@ impl WindowLayout {
             )
     }
 
-    /// The floating panel that is open, and a shield between it and everything else.
+    /// A frameless mod, which is as large as it wants to be. With what is wrong with it, if
+    /// anything is.
+    fn render_frameless_contents(&self, panel: &Panel, cx: &App) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .min_h_0()
+            .debug_selector(|| format!("panel {}", panel.id))
+            .children(self.render_problems(&About::Panel(panel.id.clone()), "mod-problems", cx))
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .min_h_0()
+                    .children(self.mod_views.get(&panel.id).cloned()),
+            )
+    }
+
+    /// The floating panels that are open. Behind one that blocks the window is a shield,
+    /// between it and everything else.
+    fn render_floating_panels(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.open_floating_panels.is_empty() {
+            return Vec::new();
+        }
+        // The text fields in them are only known once they have been drawn.
+        cx.defer_in(window, Self::give_keyboard_to_floating_panel);
+        let mut drawn = Vec::new();
+        for open in &self.open_floating_panels {
+            let Some(floating) = self.find_floating(&open.panel) else {
+                continue;
+            };
+            let close: ClosePanel = {
+                let (layout, id) = (cx.weak_entity(), open.panel.id.clone());
+                Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let close = |this: &mut Self, cx: &mut Context<Self>| {
+                        this.close_floating_panel(&id, window, cx);
+                    };
+                    layout.update(cx, close).ok();
+                })
+            };
+            let panel = self.render_floating_panel(open, floating.size, close.clone(), cx);
+            if open.blocks_window {
+                let shield = div()
+                    .id("around the floating panel")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    // The page never hears of a click here.
+                    .occlude()
+                    .on_any_mouse_down(move |_, window, cx| close(window, cx));
+                drawn.push(shield.into_any_element());
+            }
+            drawn.push(self.place_floating_panel(panel, floating.position));
+        }
+        drawn
+    }
+
+    /// It isn't wider or higher than what it is over.
+    fn place_floating_panel(&self, panel: AnyElement, position: FloatingPosition) -> AnyElement {
+        let area = div().size_full().flex().child(panel);
+        let in_corner = |area: Div| {
+            let area = area.p(SPACE_AROUND_PANEL_IN_CORNER).into_any_element();
+            PlacedOverPages {
+                area: self.area_of_pages.clone(),
+                contents: area,
+            }
+            .into_any_element()
+        };
+        match position {
+            FloatingPosition::Center => area
+                .absolute()
+                .top_0()
+                .left_0()
+                .p(SPACE_AROUND_FLOATING_PANEL)
+                .items_center()
+                .justify_center()
+                .into_any_element(),
+            FloatingPosition::TopLeft => in_corner(area.items_start().justify_start()),
+            FloatingPosition::TopRight => in_corner(area.items_start().justify_end()),
+            FloatingPosition::BottomLeft => in_corner(area.items_end().justify_start()),
+            FloatingPosition::BottomRight => in_corner(area.items_end().justify_end()),
+        }
+    }
+
+    /// `size` is `None` for a frameless one. That has a frame after all while something is
+    /// wrong with it.
     fn render_floating_panel(
         &self,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement + use<>> {
-        let open = self.open_floating_panel.as_ref()?;
-        let mut floating = self.tree.floating.iter();
-        let size = floating.find(|it| it.panel == open.panel)?.size;
-        // The text fields in it are only known once it has been drawn.
-        cx.defer_in(window, Self::keep_keyboard_in_floating_panel);
-        let close = {
-            let (layout, id) = (cx.weak_entity(), open.panel.id.clone());
-            Rc::new(move |window: &mut Window, cx: &mut App| {
-                let close = |this: &mut Self, cx: &mut Context<Self>| {
-                    this.close_floating_panel(&id, window, cx);
-                };
-                layout.update(cx, close).ok();
-            })
+        open: &OpenFloatingPanel,
+        size: Option<Size<Pixels>>,
+        close: ClosePanel,
+        cx: &App,
+    ) -> AnyElement {
+        let about = About::Panel(open.panel.id.clone());
+        let is_broken = self.problems.read(cx).text_about(&about).is_some();
+        let draw_frame = |contents: AnyElement| {
+            let title = self.installed_mods.read(cx).title_of(&open.panel.mod_id);
+            let title = SharedString::from(title.to_string());
+            let close = close.clone();
+            let on_close = move |window: &mut Window, cx: &mut App| close(window, cx);
+            draw_floating_panel(title, contents, on_close, cx).flex_none()
         };
-        let (close_with_button, close_with_key) = (close.clone(), close.clone());
-        let title = self.installed_mods.read(cx).title_of(&open.panel.mod_id);
-        let title = SharedString::from(title.to_string());
-        let contents = self.render_panel(&open.panel, cx);
-        let on_close = move |window: &mut Window, cx: &mut App| close_with_button(window, cx);
-        let panel = draw_floating_panel(title, contents, on_close, cx)
-            .id("floating panel")
+        let panel = match size {
+            Some(size) => draw_frame(self.render_panel(&open.panel, cx).into_any_element())
+                .w(size.width)
+                .h(size.height),
+            None if is_broken => {
+                let contents = self.render_frameless_contents(&open.panel, cx);
+                draw_frame(contents.into_any_element()).w(WIDTH_OF_BROKEN_FRAMELESS_PANEL)
+            }
+            None => div()
+                .flex()
+                .min_w_0()
+                .min_h_0()
+                .child(self.render_frameless_contents(&open.panel, cx)),
+        };
+        panel
+            .id(SharedString::from(format!(
+                "floating panel {}",
+                open.panel.id
+            )))
             .debug_selector(|| "floating panel".into())
-            .flex_none()
-            .w(size.width)
-            .h(size.height)
             .max_w_full()
             .max_h_full()
             .occlude()
@@ -425,23 +567,10 @@ impl WindowLayout {
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
                     cx.stop_propagation();
-                    close_with_key(window, cx);
+                    close(window, cx);
                 }
-            });
-        let shield = div()
-            .id("around the floating panel")
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .p_4()
-            .flex()
-            .items_center()
-            .justify_center()
-            // The page never hears of a click here.
-            .occlude()
-            .on_any_mouse_down(move |_, window, cx| close(window, cx));
-        Some(shield.child(panel))
+            })
+            .into_any_element()
     }
 
     fn render_split(
@@ -576,8 +705,15 @@ impl WindowLayout {
 
     fn render_pages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let browser = self.browser.read(cx);
+        let area_of_pages = self.area_of_pages.clone();
+        let note_area = canvas(
+            move |bounds, _, _| area_of_pages.set(Some(bounds)),
+            |_, _, _, _| {},
+        );
         div()
             .size_full()
+            .relative()
+            .child(note_area.absolute().top_0().left_0().size_full())
             .debug_selector(|| "pages".into())
             .map(|area| match browser.shown_view() {
                 Some(page) => area.child(page),
@@ -669,7 +805,9 @@ impl Render for WindowLayout {
         window.set_rem_size(px(size_of_one_rem(theme.font())));
         let entry = self.render_entry(self.tree.root, cx);
         let drag_listeners = self.render_drag_listeners(cx);
-        let floating_panel = self.render_floating_panel(window, cx);
+        // Noted again if they are drawn.
+        self.area_of_pages.set(None);
+        let floating_panels = self.render_floating_panels(window, cx);
         let problems = self.problems.read(cx);
         let notice = problems.notice().map(str::to_string);
         let frozen = problems.text_about_frozen_data_mods();
@@ -703,7 +841,7 @@ impl Render for WindowLayout {
             .child(drag_listeners)
             // Last, so that it is above the pages and every panel. Menus of mods are drawn
             // later still, so one that opens in it is above it.
-            .children(floating_panel)
+            .children(floating_panels)
     }
 }
 

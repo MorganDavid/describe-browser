@@ -6,7 +6,7 @@ use super::{
     BUSY, Caller, OnlyReads,
     decisions::{NAMES_OF_DECISIONS, TYPES_OF_DECISIONS},
     events::{NAMES_OF_EVENTS, TYPES_OF_EVENTS},
-    with_app,
+    read_types_inside_module, with_app,
 };
 use crate::{
     data_mods::{DataMods, OfferedFunctions, ReadingStatus, Request, RequestKind, say_it_froze},
@@ -27,121 +27,42 @@ pub(super) const CODE_THAT_STARTS_DATA_MODS: &str = include_str!("start_data_mod
 /// Less than a data mod may take to answer, which the data mods box decides.
 const LONGEST_WAIT: Duration = Duration::from_secs(9);
 
-const TYPES_FOR_VIEW_MODS: &str = r#"
-  // For view mods only. A data mod can't use another data mod.
+const TYPES_FOR_VIEW_MODS: &str = include_str!("../../types/core-data-for-view-mods.d.ts");
 
-  /** The browser lists every installed data mod here, in `data-mods.d.ts`. */
-  export interface InstalledDataMods {}
-
-  type FunctionsOf<Name extends keyof InstalledDataMods, Group extends "queries" | "actions"> =
-    InstalledDataMods[Name] extends { [Key in Group]: infer Functions } ? Functions : {};
-  type ArgumentsOf<Called> = Called extends (...given: infer Given) => any ? Given : never;
-  type ResultOf<Called> = Called extends (...given: any) => infer Result ? Awaited<Result> : never;
-
-  /** What is known now about the result of a query. */
-  export interface DataModReading<Data = any> {
-    /**
-     * - `loading`: there is no result yet. Your view draws again when it comes.
-     * - `ready`: `data` is the result.
-     * - `missing`: no data mod with this name is installed.
-     * - `error`: it failed, and `error` says why.
-     */
-    readonly status: "loading" | "ready" | "missing" | "error";
-    /** The latest result that worked, or `null` if there never was one. */
-    readonly data: Data | null;
-    /** Only there if the status is `error`. */
-    readonly error?: string;
-  }
-
-  /**
-   * Reads a query of a data mod, while drawing. It never waits, and your view
-   * draws again by itself when the result changes.
-   */
-  export function readFromDataMod<
-    Name extends keyof InstalledDataMods,
-    Query extends keyof FunctionsOf<Name, "queries">,
-  >(
-    dataMod: Name,
-    query: Query,
-    ...queryArguments: ArgumentsOf<FunctionsOf<Name, "queries">[Query]>
-  ): DataModReading<ResultOf<FunctionsOf<Name, "queries">[Query]>>;
-  /**
-   * Asks a data mod for a change, in clicks and other events. The promise has what
-   * the action returned, and fails if the action does.
-   */
-  export function runDataModAction<
-    Name extends keyof InstalledDataMods,
-    Action extends keyof FunctionsOf<Name, "actions">,
-  >(
-    dataMod: Name,
-    action: Action,
-    ...actionArguments: ArgumentsOf<FunctionsOf<Name, "actions">[Action]>
-  ): Promise<ResultOf<FunctionsOf<Name, "actions">[Action]>>;
-"#;
-
-const TYPES_FOR_DATA_MODS: &str = r#"
-  // For data mods only.
-
-  /**
-   * What a data mod exports. Put this above it, so that `check` finds mistakes:
-   * `/** @satisfies {import("core/data").DataMod} *\/`
-   */
-  export interface DataMod {
-    /** Views read these. They run again by themselves, and must not change anything. */
-    queries?: { [name: string]: (queryArguments: any) => any };
-    /** Views ask for these. They run one at a time, and may change things. */
-    actions?: { [name: string]: (actionArguments: any) => any };
-    /**
-     * Run when something happens, one at a time and between actions. They may change
-     * things too. Every data mod that lists an event gets it, in no promised order.
-     */
-    events?: Events;
-    /** What the browser asks before it goes on. Only for that: to hear what happened, use events. */
-    decisions?: Decisions;
-  }
-
-  /**
-   * Saves one object, or several at once. Several are all saved, or none of them.
-   * Only in actions and events. `await` it, or you won't hear that it failed.
-   *
-   * Without an `id` it is new, and what you get back has one. With an `id` it
-   * replaces what was saved, so include the fields that stay the same.
-   */
-  export function saveItem<Item extends object>(items: Item[]): Promise<(Item & { id: string })[]>;
-  export function saveItem<Item extends object>(item: Item): Promise<Item & { id: string }>;
-  /** What was saved with this `id`, or `null` if there is nothing. */
-  export function getItem(id: string): Promise<any>;
-  /** Everything this data mod saved, in the order it was first saved. At most 10,000. */
-  export function getAllItems(): Promise<any[]>;
-  /** Deletes one item, or several at once. Only in actions and events. One that has gone is fine. */
-  export function deleteItem(id: string | string[]): Promise<void>;
-  /**
-   * Waits this many milliseconds, at most 9,000. `await` it. An action or event gets 10
-   * seconds in total, and the others wait for it meanwhile.
-   */
-  export function wait(milliseconds: number): Promise<void>;
-  /** A new GUID, for something inside an item. Don't sort by it. */
-  export function newId(): string;
-"#;
+const TYPES_FOR_DATA_MODS: &str = include_str!("../../types/core-data-for-data-mods.d.ts");
 
 /// For view mods.
 pub(super) fn make_core_data_for_view_mods(caller: &Caller) -> HostModule {
-    add_functions_for_view_mods(new_core_data(), caller).declarations(TYPES_FOR_VIEW_MODS)
+    add_functions_for_view_mods(new_core_data(), caller)
+        .declarations(read_types_inside_module(TYPES_FOR_VIEW_MODS))
 }
 
 /// For data mods.
 pub(super) fn make_core_data_for_data_mods(caller: &Caller) -> HostModule {
-    add_functions_for_data_mods(new_core_data(), caller).declarations(format!(
-        "{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}{TYPES_OF_DECISIONS}"
-    ))
+    add_functions_for_data_mods(new_core_data(), caller).declarations(join_types(&[
+        TYPES_FOR_DATA_MODS,
+        TYPES_OF_EVENTS,
+        TYPES_OF_DECISIONS,
+    ]))
 }
 
 /// Editors and `check` have one file of types for all mods, so it has both.
 pub(super) fn make_core_data_for_types(caller: &Caller) -> HostModule {
     let module = add_functions_for_view_mods(new_core_data(), caller);
-    add_functions_for_data_mods(module, caller).declarations(format!(
-        "{TYPES_FOR_VIEW_MODS}{TYPES_FOR_DATA_MODS}{TYPES_OF_EVENTS}{TYPES_OF_DECISIONS}"
-    ))
+    add_functions_for_data_mods(module, caller).declarations(join_types(&[
+        TYPES_FOR_VIEW_MODS,
+        TYPES_FOR_DATA_MODS,
+        TYPES_OF_EVENTS,
+        TYPES_OF_DECISIONS,
+    ]))
+}
+
+fn join_types(files: &[&'static str]) -> String {
+    files
+        .iter()
+        .copied()
+        .map(read_types_inside_module)
+        .collect()
 }
 
 fn new_core_data() -> HostModule {

@@ -31,6 +31,21 @@ const OTHER_SITE: &str = "localhost";
 /// WebKit could show this, but the website says that it is for saving.
 const REPORT: &str = "A report.";
 
+/// A page with strict rules for styles. Each needle that counts is hard to find in another way.
+const TEXT: &str = r#"<div id="text"><p>One <i>plain</i> needle.</p>
+<p id="split">A <b>nee</b>dle in two parts.</p><p>Not a nee</p><p>dle.</p>
+<p hidden>A hidden needle.</p><script>"a needle in code"</script>
+<div id="host"></div><div id="box"><p>At the top.</p>BREAKS<p>A needle in a box.</p></div>
+<p>Caf&eacute;, 3 x 4, Needlework.</p>BREAKS<p>The last needle.</p></div>
+<iframe src="http://OTHER_SITE/frame-with-text"></iframe>
+<script>
+host.attachShadow({ mode: "open" }).innerHTML = "<p>A needle in a shadow.</p>";
+Object.assign(box.style, { height: "100px", overflowY: "auto" });
+if (location.search === "?changes") {
+  setTimeout(() => { split.textContent = "This was replaced by longer text."; }, 600);
+}
+</script>"#;
+
 const LONGEST_WAIT: Duration = Duration::from_secs(20);
 /// Says what it looks like, and then goes where the test wants.
 /// It has a style of its own, because WebKit leaves out the styles of site mods in a page
@@ -42,6 +57,9 @@ const PAGE: &str = r##"<!doctype html><title>PAGE_TITLE</title><link rel="icon" 
 document.cookie = "who=you; path=/";
 window.loaded = window.loaded ?? [];
 const id = String(Math.random());
+// WebKit gives a page its own copy of this list, made when the page first looks. What another
+// script adds later isn't in it, so the page must not look too early.
+let mayReadHighlights = false;
 const look = () => ({
   id,
   address: location.pathname + location.search,
@@ -51,13 +69,25 @@ const look = () => ({
   isHidden: getComputedStyle(document.querySelector("#target")).display === "none",
   loaded: window.loaded,
   canFillScreen: document.fullscreenEnabled,
+  highlights: !mayReadHighlights ? [] : [...CSS.highlights].sort(([one], [other]) => one.localeCompare(other)).map(([name, ranges]) => ({
+    color: getComputedStyle(document.body, `::highlight(${name})`).backgroundColor,
+    texts: [...ranges].map((range) =>
+      range.startContainer.data.slice(range.startOffset, range.endOffset)),
+  })),
+  scrolledBy: scrollY,
+  boxIsScrolledBy: document.querySelector("#box")?.scrollTop,
+  html: document.querySelector("#text")?.outerHTML,
 });
 const tell = () => fetch("/told", { method: "POST", body: JSON.stringify(look()) });
 async function obey() {
   await tell();
+  if (location.pathname === "/frame-with-text") {
+    setTimeout(() => { mayReadHighlights = true; tell(); }, 1500);
+  }
   while (window === top && !window.opener) {
     const order = await (await fetch("/order?" + id)).text();
-    if (order === "look") await tell();
+    if (order === "look highlights") mayReadHighlights = true;
+    if (order.startsWith("look")) await tell();
     else if (order.startsWith("click ")) {
       document.querySelector(order.slice(6))?.click();
       await tell();
@@ -176,6 +206,13 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
             let script = |site| format!(r#"<script src="http://{site}:{port}/ad.js"></script>"#);
             let content = match page {
                 "/frames" => [frame(SITE), frame(OTHER_SITE)].concat(),
+                "/text" => {
+                    // Scripts may still change a style, but the page can't have its own.
+                    headers = "Content-Security-Policy: style-src 'none'\r\n".into();
+                    let text = TEXT.replace("BREAKS", &"<br>".repeat(120));
+                    text.replace("OTHER_SITE", &format!("{OTHER_SITE}:{port}"))
+                }
+                "/frame-with-text" => "<p>A needle in a frame.</p>".into(),
                 "/ads" => format!(
                     "<script>window.loaded = [];</script>{}{}<script src=\"/swap.js\"></script>",
                     script(SITE),
@@ -566,7 +603,7 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 8] = [
+    let checks: [(&str, Check); 9] = [
         ("files are downloaded", files_are_downloaded),
         ("icons are found", icons_are_found_without_cookies),
         ("a mod stays on its own site", a_mod_stays_on_its_own_site),
@@ -577,6 +614,7 @@ fn site_mods_work_in_webkit() {
         ),
         ("the text of the checklist", a_site_mod_hides_and_shows_text),
         ("ads are blocked", ads_are_blocked),
+        ("text is found and coloured", text_is_found_and_coloured),
         ("the never list", a_site_on_the_never_list_is_untouched),
     ];
     for (name, check) in checks {
@@ -632,6 +670,149 @@ fn files_are_downloaded(browser: &Browser) {
     let after = browser.click("#download");
     assert_eq!(after["id"], page["id"]);
     browser.wait_for_file("home/Downloads/report 2.txt");
+}
+
+/// Says what it found, and colours it. It is a data mod, so the colours stay.
+const FINDER: &str = r##"import { wait } from "core/data";
+import { findInPage, highlightRanges, scrollToRange } from "core/page";
+
+const SEARCHES = {
+  needle: { text: "needle" },
+  matchCase: { text: "Needle", matchCase: true },
+  wholeWords: { text: "NEEDLE", wholeWords: true },
+  withAccent: { text: "café" },
+  withoutAccent: { text: "cafe" },
+  ignoreAccents: { text: "cafe", ignoreAccents: true },
+  spaces: { text: "plain  needle." },
+  notAPattern: { text: "3 x 4." },
+  pattern: { text: "\\d x \\d", pattern: true },
+  nothing: { text: "" },
+  limited: { text: "needle", limit: 2 },
+};
+
+/** @satisfies {import("core/data").DataMod} */
+const dataMod = {
+  events: {
+    async "page.onLoad"({ tabId, url }) {
+      if (!url.includes("/text?")) return;
+      const found = {};
+      for (const [name, search] of Object.entries(SEARCHES)) {
+        const { count, matches } = await findInPage({ tabId, ...search });
+        found[name] = [count, matches.length];
+      }
+      await findInPage({ tabId, text: "(", pattern: true }).catch((error) => {
+        found.mistake = error.message;
+      });
+      const { matches } = await findInPage({ tabId, text: "needle", wholeWords: true });
+      const ranges = matches.map(({ range }) => range);
+      if (url.endsWith("changes")) await wait(1500);
+      // What is coloured later is on top, and the same name replaces what was there.
+      highlightRanges({ tabId, highlightName: "one", ranges: [], themeColor: "primary" });
+      highlightRanges({ tabId, highlightName: "all", ranges: ranges.slice(0, 1) });
+      highlightRanges({ tabId, highlightName: "all", ranges });
+      const wrong = { ...ranges[0], text: "noodle" };
+      const one = url.endsWith("box") ? 3 : url.endsWith("frame") ? 5 : 4;
+      highlightRanges({
+        tabId, highlightName: "one", ranges: [wrong, ranges[one]], themeColor: "highlight_strong",
+      });
+      if (!url.endsWith("still")) scrollToRange({ tabId, range: ranges[one] });
+      console.log("found " + JSON.stringify({ url, found, matches }));
+    },
+  },
+};
+
+export default dataMod;
+"##;
+
+/// Nor is this one. The unit tests have a fake page, so only this tries the script in it.
+fn text_is_found_and_coloured(browser: &Browser) {
+    let data = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/finder/mod.json", data);
+    browser.write("mods/finder/main.js", FINDER);
+    browser.assert_no_problems();
+    let visit = |address: &str| {
+        browser.visit(SITE, address);
+        let is_about_it = |line: &&str| line.contains("found {") && line.contains(address);
+        browser.wait_until_page(|_| browser.log().lines().any(|line| is_about_it(&line)));
+        // The mod says it just after it asked for the colours.
+        thread::sleep(Duration::from_millis(300));
+        let page = browser.order("look highlights");
+        let log = browser.log();
+        let said = log.lines().find(is_about_it).unwrap();
+        let said: Value = serde_json::from_str(said.split_once("found ").unwrap().1).unwrap();
+        (page, said)
+    };
+
+    let (page, said) = visit("/text?still");
+    let expected = json!({
+        "needle": [7, 7],
+        "matchCase": [1, 1],
+        "wholeWords": [6, 6],
+        "withAccent": [1, 1],
+        "withoutAccent": [0, 0],
+        "ignoreAccents": [1, 1],
+        "spaces": [1, 1],
+        "notAPattern": [0, 0],
+        "pattern": [1, 1],
+        "nothing": [0, 0],
+        "limited": [7, 2],
+        "mistake": said["found"]["mistake"],
+    });
+    assert_eq!(said["found"], expected);
+    let mistake = said["found"]["mistake"].as_str().unwrap();
+    assert!(
+        mistake.contains("findInPage() failed: Invalid regular expression"),
+        "{mistake}"
+    );
+    let found = |place: usize| &said["matches"][place];
+    let around = |place: usize, side: &str| found(place)[side].as_str().unwrap().to_string();
+    assert_eq!(around(0, "before"), "Hello One plain ");
+    assert!(around(1, "after").starts_with(" in two parts. Not a nee dle. A needle in a shadow."));
+    assert!(around(3, "after").starts_with(" in a box."));
+    assert!(around(4, "before").ends_with("The last "));
+    assert_eq!(around(5, "after").trim_end(), " in a frame.");
+    assert!(found(4)["range"]["frame"].is_null() && found(5)["range"]["frame"].is_string());
+
+    // The website's own rules allow no style, and nothing in the page has changed.
+    let main_texts = json!(["needle", "nee", "dle", "needle", "needle", "needle"]);
+    assert_eq!(page["highlights"][0]["texts"], main_texts);
+    assert_eq!(page["highlights"][1]["texts"], json!(["needle"]));
+    assert_eq!(page["highlights"][0]["color"], "rgb(255, 224, 102)");
+    assert_eq!(page["highlights"][1]["color"], "rgb(255, 150, 50)");
+    assert!(
+        page["html"]
+            .as_str()
+            .unwrap()
+            .contains("A <b>nee</b>dle in")
+    );
+    assert_eq!(
+        (&page["scrolledBy"], &page["boxIsScrolledBy"]),
+        (&json!(0), &json!(0))
+    );
+    // The frame is of another website, so the page can't look into it.
+    browser.wait_for(|told| {
+        told["address"] == "/frame-with-text" && told["highlights"][0]["texts"] == json!(["needle"])
+    });
+
+    let is_scrolled = |page: &Value, name: &str| page[name].as_f64().unwrap() > 100.;
+    visit("/text?last");
+    browser.wait_until_page(|page| is_scrolled(page, "scrolledBy"));
+    visit("/text?box");
+    browser.wait_until_page(|page| is_scrolled(page, "boxIsScrolledBy"));
+    visit("/text?frame");
+    browser.wait_until_page(|page| is_scrolled(page, "scrolledBy"));
+
+    // Everything after the change has moved, and is still found. What has gone is skipped.
+    let (page, _) = visit("/text?changes");
+    assert!(is_scrolled(&page, "scrolledBy"), "{page}");
+    assert_eq!(page["highlights"].as_array().unwrap().len(), 2, "{page}");
+    let texts = &page["highlights"][0]["texts"];
+    assert_eq!(texts.as_array().unwrap().len(), 4, "{page}");
+    for highlight in page["highlights"].as_array().unwrap() {
+        for text in highlight["texts"].as_array().unwrap() {
+            assert_eq!(text, "needle", "{page}");
+        }
+    }
 }
 
 /// It isn't a site mod that does this. It is here because the browser is open anyway.

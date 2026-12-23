@@ -14,7 +14,7 @@ use crate::{
 use futures::channel::oneshot;
 use gpui::{AnyWindowHandle, App, Context, Entity, Task, Window};
 use serde_json::Value;
-use std::rc::Rc;
+use std::{fmt, rc::Rc};
 
 /// What the browser can do without any mod, so that you can always close a tab and go
 /// back. Each is about the tab on screen, and does nothing without one.
@@ -81,8 +81,33 @@ enum FoundAction {
     CannotTellNow,
 }
 
-/// `Err` says why it didn't work.
-pub type LaterOutcome = Task<Result<(), String>>;
+pub type LaterOutcome = Task<Outcome>;
+type Outcome = Result<(), WhyItDidNotRun>;
+
+/// Its text is a whole sentence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WhyItDidNotRun {
+    /// Its view mod is in the layout, but closed now. That isn't a mistake.
+    NotOnScreen {
+        action: String,
+        mod_id: String,
+    },
+    Failed(String),
+}
+
+impl fmt::Display for WhyItDidNotRun {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotOnScreen { action, mod_id } => {
+                write!(
+                    formatter,
+                    "{action} can't run, because \"{mod_id}\" isn't on screen"
+                )
+            }
+            Self::Failed(problem) => formatter.write_str(problem),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Actions {
@@ -224,8 +249,11 @@ impl Actions {
         cx.spawn(async move |_| {
             // Canceled if its mod stopped first.
             let outcome = outcome.await;
-            outcome
-                .unwrap_or_else(|_| Err(format!("{name_for_later} was stopped before it was done")))
+            outcome.unwrap_or_else(|_| {
+                Err(WhyItDidNotRun::Failed(format!(
+                    "{name_for_later} was stopped before it was done"
+                )))
+            })
         })
     }
 
@@ -233,13 +261,28 @@ impl Actions {
         &self,
         name: &str,
         arguments: Value,
-        sender: oneshot::Sender<Result<(), String>>,
+        sender: oneshot::Sender<Outcome>,
         window: &mut Window,
         cx: &mut App,
     ) {
         // Nobody may be listening any more.
-        let tell = move |outcome| {
+        let tell_outcome = move |outcome| {
             sender.send(outcome).ok();
+        };
+        let is_closed = split_name(name).is_ok_and(|(mod_id, action)| {
+            action != OPEN_FLOATING_PANEL && self.find_panel_on_screen(mod_id, cx).is_none() && {
+                let mut panels = self.window_layout.read(cx).panels();
+                panels.any(|panel| panel.mod_id == mod_id)
+            }
+        });
+        if is_closed && let Ok((mod_id, _)) = split_name(name) {
+            return tell_outcome(Err(WhyItDidNotRun::NotOnScreen {
+                action: name.into(),
+                mod_id: mod_id.into(),
+            }));
+        }
+        let tell = move |outcome: Result<(), String>| {
+            tell_outcome(outcome.map_err(WhyItDidNotRun::Failed));
         };
         let (mod_id, action) = match split_name(name) {
             Ok(parts) => parts,

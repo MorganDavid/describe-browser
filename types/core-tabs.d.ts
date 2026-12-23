@@ -1,0 +1,60 @@
+declare module "core/tabs" {
+  /** A copy of what the browser knows about a tab. Changing it does nothing. */
+  export interface Tab {
+    /** A GUID. Permanent, and never used for another tab. */
+    readonly id: string;
+    /** Empty until the page has one. */
+    readonly title: string;
+    readonly url: string;
+    /**
+     * `none`: the tab is from before the browser was closed, and its page loads when
+     * it is shown.
+     */
+    readonly live: "none" | "loading" | "ready";
+    /** In milliseconds, like `Date.now()`. */
+    readonly openedAt: number;
+    /** When the tab was last on screen, in milliseconds. Missing if it never was. */
+    readonly lastViewedAt?: number;
+    /**
+     * The `id` of the tab it was opened from, which may have closed since. Missing if
+     * there is none, and after a restart.
+     */
+    readonly openerId?: string;
+  }
+
+  // These work anywhere. Your view draws again by itself when tabs change.
+
+  /** Every open tab, in the order they were opened. */
+  export function getOpenTabs(): readonly Tab[];
+  /** The tab on screen, or `null` if none is open. */
+  export function getShownTab(): Tab | null;
+
+  // These work in clicks, and in the actions and events of a data mod, but not while
+  // drawing. The change happens just after the event, so reading tabs before then shows the old
+  // state. An ID of a tab that has gone does nothing. Text that isn't an ID, or
+  // isn't a full address, is an error.
+
+  /**
+   * Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com".
+   * Returns the tab's `id`, though `getOpenTabs()` doesn't have it until later.
+   */
+  export function openTab(url: string, options?: {
+    /** `false` loads it in the background. Default: `true`. */
+    show?: boolean,
+    /** The `id` of the tab it is opened from. */
+    openerId?: string | null,
+  }): string;
+  export function showTab(id: string, options?: {
+    /** `false` leaves the keyboard where it is. Default: `true`, so the page gets it. */
+    focusPage?: boolean,
+  }): void;
+  /** Loads the page of a tab that is `none`, without showing it. */
+  export function loadTab(id: string): void;
+  /** If the tab is on screen, the most recently viewed one is shown next. */
+  export function closeTab(id: string): void;
+  /** Loads a full address in a tab. */
+  export function navigateTab(id: string, url: string): void;
+  export function goBackInTab(id: string): void;
+  export function goForwardInTab(id: string): void;
+  export function reloadTab(id: string): void;
+}
