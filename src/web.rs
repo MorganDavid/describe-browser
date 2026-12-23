@@ -1,12 +1,12 @@
 //! Everything that touches WebKit. No WebKit type leaves this file.
 
 use crate::{
-    browser::{HeldLink, LinkPress, PageEvent, PageState, WebEngine, WebPage},
+    browser::{HeldLink, LinkPress, PageEvent, PageState, Search, WebEngine, WebPage},
     tabs::{Live, TabId},
 };
 use anyhow::{Context as _, Result};
 use block2::{DynBlock, RcBlock};
-use futures::channel::mpsc::UnboundedSender;
+use futures::channel::{mpsc::UnboundedSender, oneshot};
 use gpui::{Modifiers, MouseButton};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
@@ -21,9 +21,9 @@ use objc2_foundation::{
     NSURLRequest, ns_string,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
-    WKWindowFeatures,
+    WKFindConfiguration, WKFindResult, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKNavigationDelegate, WKNavigationType, WKUIDelegate, WKWebView, WKWebViewConfiguration,
+    WKWebsiteDataStore, WKWindowFeatures,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -195,6 +195,32 @@ impl WebPage for WebKitPage {
 
     fn reload(&self) {
         unsafe { self.web_view.reload() };
+    }
+
+    fn find(&self, search: Search, found: oneshot::Sender<bool>) {
+        let found = Cell::new(Some(found));
+        let tell = RcBlock::new(move |result: NonNull<WKFindResult>| {
+            if let Some(found) = found.take() {
+                // SAFETY: WebKit calls this once, on the main thread, with a live result.
+                found.send(unsafe { result.as_ref().matchFound() }).ok();
+            }
+        });
+        unsafe {
+            let options = WKFindConfiguration::new(self.web_view.mtm());
+            options.setBackwards(search.backwards);
+            options.setCaseSensitive(search.case_sensitive);
+            options.setWraps(true);
+            self.web_view
+                .findString_withConfiguration_completionHandler(
+                    &NSString::from_str(&search.text),
+                    Some(&options),
+                    &tell,
+                );
+        }
+    }
+
+    fn set_zoom(&self, zoom: f64) {
+        unsafe { self.web_view.setPageZoom(zoom) };
     }
 }
 

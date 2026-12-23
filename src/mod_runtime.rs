@@ -7,7 +7,10 @@
 mod copy_of_data_mod;
 mod messages_from_mods;
 
-use crate::mod_finder::{FoundMod, ModFailure, ModKind};
+use crate::{
+    mod_finder::{FoundMod, ModFailure, ModKind},
+    permissions::Permission,
+};
 use anyhow::{Context as _, Result, bail, ensure};
 use copy_of_data_mod::{CopyOfDataMod, FileNames, FolderForCopies};
 use futures::StreamExt;
@@ -58,6 +61,7 @@ pub struct CallingMod {
     problems_while_drawing: Rc<RefCell<Vec<String>>>,
     version: Rc<str>,
     file_names: FileNames,
+    may: Rc<[Permission]>,
     /// Tells which version of the mod this is. See [`Version::capabilities`].
     capabilities: Capabilities,
 }
@@ -73,6 +77,7 @@ impl CallingMod {
             problems_while_drawing: Rc::default(),
             version: version.name.as_str().into(),
             file_names: version.file_names.clone(),
+            may: version.may.clone(),
             capabilities: version.capabilities(),
         }
     }
@@ -80,6 +85,11 @@ impl CallingMod {
     /// Different each time the mod is loaded.
     pub fn version(&self) -> &Rc<str> {
         &self.version
+    }
+
+    /// Whether you allowed this.
+    pub fn may(&self, permission: &Permission) -> bool {
+        self.may.contains(permission)
     }
 
     /// For something that is wrong with what the mod draws now, though it draws. It
@@ -113,7 +123,7 @@ impl CallingMod {
     /// Changes an error from this mod's code so that it names your files. A data mod
     /// runs from a copy.
     pub fn use_original_file_names(&self, error: &str) -> String {
-        self.file_names.use_original_names(error)
+        say_how_to_allow(self.file_names.use_original_names(error))
     }
 
     /// Call this when a frame begins.
@@ -418,7 +428,7 @@ impl ModRuntime {
             let mut versions = versions.iter();
             let version = versions.find(|version| version.owns(&message.capabilities));
             let version = version.cloned().unwrap_or_default();
-            let text = version.file_names.use_original_names(&message.text);
+            let text = say_how_to_allow(version.file_names.use_original_names(&message.text));
             let event = if message.level == tracing::Level::ERROR && !message.is_from_console {
                 if !self.may_tell_failure(&version, &text, cx) {
                     continue;
@@ -557,6 +567,7 @@ impl ModRuntime {
             panel_id: panel_id.map(Into::into),
             mod_id: found_mod.id.clone(),
             file_names: FileNames::default(),
+            may: found_mod.may.as_slice().into(),
         };
         let loaded = self.load_version(&found_mod, &mut version, window, cx);
         loaded.map_err(|error| {
@@ -633,8 +644,8 @@ impl ModRuntime {
 
     /// Loading uses gpui-shell's default policy, and a view keeps the one it was
     /// loaded with, as do the views it makes. So this makes one mod's policy the
-    /// default for a moment. It allows no files, network or programs, only the
-    /// core functions.
+    /// default for a moment. It allows the core functions, what you allowed this mod,
+    /// and nothing else.
     fn with_policy_for<Output>(
         &self,
         version: &Version,
@@ -660,6 +671,29 @@ impl ModRuntime {
         policy::set_default(mod_policy);
         act()
     }
+}
+
+/// gpui-shell names its own settings, which mods here don't have.
+fn say_how_to_allow(mut problem: String) -> String {
+    const NETWORK: &str = "add it to capabilities.network.hosts or capabilities.network.http";
+    const IN_MOD_JSON: &str = "to \"needs\" in its mod.json, and allow it in the window";
+    if !problem.contains("capabilities.") {
+        return problem;
+    }
+    problem = problem.replace(
+        NETWORK,
+        &format!("add \"network:\" and the name of the website {IN_MOD_JSON}"),
+    );
+    for access in ["read", "write"] {
+        for its_words in [
+            format!("declare capabilities.fs.{access} in the manifest"),
+            format!("add its directory to capabilities.fs.{access} in the manifest"),
+        ] {
+            let words = format!("add \"files:~/Some Folder\" {IN_MOD_JSON}");
+            problem = problem.replace(&its_words, &words);
+        }
+    }
+    problem
 }
 
 /// gpui-shell's own words don't say what to do about it.
@@ -698,6 +732,7 @@ struct Version {
     panel_id: Option<String>,
     mod_id: String,
     file_names: FileNames,
+    may: Rc<[Permission]>,
 }
 
 impl Version {
@@ -705,8 +740,23 @@ impl Version {
     /// version may reach a network address of its own. It leads nowhere: names
     /// that end in `.invalid` are reserved for that.
     fn capabilities(&self) -> Capabilities {
-        let address = Some(self.name.clone()).filter(|name| !name.is_empty());
-        Capabilities::new().network_hosts(address)
+        let mut hosts: Vec<_> = Some(self.name.clone()).into_iter().collect();
+        hosts.retain(|name| !name.is_empty());
+        let mut folders = Vec::new();
+        for permission in &*self.may {
+            match permission {
+                Permission::Network(host) => hosts.push(host.clone()),
+                Permission::Files(folder) => folders.push(folder.clone()),
+                // The core API has functions for these, which ask `CallingMod::may`.
+                Permission::ReadClipboard
+                | Permission::WriteClipboard
+                | Permission::ShowNotifications => {}
+            }
+        }
+        Capabilities::new()
+            .network_hosts(hosts)
+            .read_roots(folders.clone())
+            .write_roots(folders)
     }
 
     fn owns(&self, capabilities: &Capabilities) -> bool {
@@ -1187,6 +1237,8 @@ export default class TestMod extends View {{
                 folder: self.folder.path().join(folder),
                 entry_file: "main.js".into(),
                 core_version: "1".into(),
+                needs: Vec::new(),
+                may: Vec::new(),
             }
         }
 

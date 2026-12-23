@@ -158,5 +158,6 @@ fn restore_tab(saved: &SavedTab) -> Tab {
         opened_at: time(saved.opened_at),
         last_viewed_at: saved.last_viewed_at.map(time),
         opener: None,
+        zoom: 1.,
     }
 }
