@@ -66,12 +66,19 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/layout.json`. Add `"autoShowOnHoverIfHidden": true` to the panel
 - Read first: "Show a hidden panel when the mouse is at its edge" in `SKILL.md`
 
+### A terminal in the window
+
+- Edit: `configs/<config>/layout.json`. Add `{ "terminalId": "main", "size": 300 }` to a `row` or `column`, like a panel. It can be hidden, and slide in at its edge
+- Keys and menu items: `terminal.giveKeyboard`, `terminal.showOrHidePanel`, `terminal.showPanel` and `terminal.hidePanel`, each with `"arguments": { "terminalId": "main" }`
+- Read first: "A terminal" in `SKILL.md`
+
 ### Keyboard shortcuts
 
 - Edit: `configs/<config>/shortcuts.json`
 - Read first: `reference/schemas/shortcuts.schema.json`, and the file itself
 - To run an action when keys are let go, such as Ctrl+Tab that shows a tab when Ctrl comes up: `whenModifiersAreReleased` or `whenKeyIsReleased`. Read "Run an action when keys are let go" in `SKILL.md`
 - Cmd+Shift+C copies the address of the tab in front: `tab-organizer.copyAddressOfTabInFront`
+- In a terminal, only keys with Cmd and those in `shortcutsThatAlsoWorkInsideTerminals` run shortcuts. The shell gets the others
 
 ### Clear cookies or website data
 

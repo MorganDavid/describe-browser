@@ -177,6 +177,19 @@ An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
 - `"goesUnderPanel"` stays put, and the sliding panel is drawn over it. `"movesWithPanel"` moves it aside, to stay beside the sliding panel; only corners can.
 - Defaults: `"fullPage"` goes under, a corner moves with the panel, and `center` stays above everything, unless it is `"goesUnderPanel"`.
 
+### A terminal
+
+`{ "terminalId": "main", "size": 300 }` in a `row` or `column` of `layout.json` is a terminal with the user's login shell, which starts in their home folder. Ghostty draws it, in the theme's colours: `terminal_black` to `terminal_bright_white`, `background` and `foreground`.
+
+- Each name is one terminal. Moving it in the file, resizing or hiding it keeps its shell. A new name starts another shell, and taking it out of the file ends it.
+- `size`, `min`, `max`, `resizable`, `hidden` and `autoShowOnHoverIfHidden` work as for a panel. Nothing else can be set: no command, folder, font or colours of its own.
+- It can't float. Nothing is drawn over it, not even a box or a menu, so keep boxes over the page away from it, and don't put a panel that slides in beside it.
+- Actions, each with `"arguments": { "terminalId": "main" }`: `terminal.giveKeyboard`, which shows it first if it is hidden, `terminal.showPanel`, `terminal.hidePanel` and `terminal.showOrHidePanel`.
+- No mod can read it, type into it or start one. `getPanelPosition` says `"terminal"` for one beside a panel.
+- While it has the keyboard, a key with Cmd runs its shortcut, and the shell gets every other key, such as Ctrl+R. To let one through, list it in `shortcutsThatAlsoWorkInsideTerminals` in `shortcuts.json`, such as `["ctrl-tab", "ctrl-shift-tab"]`, the shipped list. Showing another tab, or closing one, gives the keyboard to the page.
+- When the shell ends, it says so, and Enter starts a new one.
+- Dead keys, such as Option+E then E for é, don't work yet.
+
 ### Actions
 
 Keys and menu items run **actions**: `<mod>.<action>`, such as `history.reopenLastClosedTab`. The browser gives view mods some, such as `showOrHidePanel` and `openFloatingPanel`. Never write one with such a name yourself.
