@@ -2,10 +2,10 @@
 // then a text field. So the tab can be dragged by its address, and a click always selects all of it.
 // While you type, suggestions are below it. Up and Down choose one, and Enter opens it.
 
-import { div, svg } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { runAction } from "core/actions";
-import { describeConnectionProblem, renderConnectionProblem } from "core/component-library";
+import { renderConnectionProblem } from "core/component-library";
 import { getShownTab, navigateTab, openTab, showTab } from "core/tabs";
 import { getTheme } from "core/theme";
 import { TextField, TextFieldState } from "core/ui";
@@ -137,24 +137,23 @@ export class AddressField {
   }
 }
 
-/** The website stands out, because that is what tells you where you are. */
+/**
+ * The website stands out, because that is what tells you where you are. Before it is a sign, only if
+ * the connection isn't secure.
+ */
 function renderAddress(url, certificate) {
-  const quiet = getTheme().muted_foreground;
-  const { website, rest, isEncrypted } = splitAddress(url);
-  const tab = { url, certificate };
-  const hasProblem = describeConnectionProblem(tab) !== null;
+  const { website, rest } = splitAddress(url);
   return h_flex().flex_1().min_w_0().items_center()
-    .children(renderConnectionProblem("connection-problem", tab))
-    .when(isEncrypted !== null && !hasProblem, (row) => row.child(
-      svg(`icons/${isEncrypted ? "lock" : "lock-open"}.svg`).flex_none().size(12).mr(6).text_color(quiet)))
+    // Its icon is in the middle of a wider button, so this makes the room on both sides alike.
+    .children(renderConnectionProblem("connection-problem", { url, certificate })
+      .map((sign) => sign.ml(-4).mr(4)))
     .child(div().min_w_0().truncate().child(website))
-    .child(div().flex_1().min_w_0().truncate().text_color(quiet).child(rest));
+    .child(div().flex_1().min_w_0().truncate().text_color(getTheme().muted_foreground).child(rest));
 }
 
-/** `isEncrypted` is `null` if that says nothing, such as for a mod. */
 function splitAddress(url) {
-  const parts = /^(https?):\/\/(?:[^/?#]*@)?(?:www\.)?([^/?#]+)(.*)$/is.exec(url);
-  if (!parts) return { website: url, rest: "", isEncrypted: null };
-  const [, protocol, website, rest] = parts;
-  return { website, rest: rest === "/" ? "" : rest, isEncrypted: protocol.toLowerCase() === "https" };
+  const parts = /^https?:\/\/(?:[^/?#]*@)?(?:www\.)?([^/?#]+)(.*)$/is.exec(url);
+  if (!parts) return { website: url, rest: "" };
+  const [, website, rest] = parts;
+  return { website, rest: rest === "/" ? "" : rest };
 }

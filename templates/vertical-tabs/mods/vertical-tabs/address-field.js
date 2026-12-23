@@ -40,23 +40,26 @@ export class AddressField {
     const theme = getTheme();
     if (!this.isTyping) this.showText(shorten(getTabInFront()));
     return v_flex().flex_none().gap(4)
-      .child(h_flex().id("address").h(36).px(4).items_center().rounded(10)
+      .child(h_flex().id("address").h(36).items_center().rounded(10)
         .bg(this.isTyping ? theme.background : theme.secondary)
         .border_1().border_color(this.isTyping ? theme.ring : theme.secondary)
         // Behind the whole panel is an area that moves the window.
         .on_mouse_down("left", (event, cx) => cx.stop_propagation())
-        // Not as soon as the field has the keyboard, because the same click then puts the
-        // cursor somewhere.
-        .on_mouse_up("left", (event, cx) => {
-          if (!this.isTyping) this.field.focus();
-          this.selectEverythingOnce(cx);
-        })
         .on_key_down((event, cx) => {
           if (event.keystroke === "escape") this.giveKeyboardToPage(cx);
         })
-        .children(this.isTyping ? [] : renderConnectionProblem("connection-problem", getTabInFront()))
-        .child(TextField.new(this.field).plain().accessibility_label("Address")
-          .flex_1().min_w_0().h(30)))
+        .children(this.isTyping ? [] : renderConnectionProblem("connection-problem", getTabInFront(),
+          { background: theme.secondary })
+          .map((sign) => sign.ml(6).mr(-6)))
+        .child(h_flex().id("address-text").flex_1().min_w_0().h_full().px(4).items_center()
+          // Only here, because a click on the sign beside it doesn't start typing. And not as soon as
+          // the field has the keyboard, because the same click then puts the cursor somewhere.
+          .on_mouse_up("left", (event, cx) => {
+            if (!this.isTyping) this.field.focus();
+            this.selectEverythingOnce(cx);
+          })
+          .child(TextField.new(this.field).plain().accessibility_label("Address")
+            .flex_1().min_w_0().h(30))))
       .when(this.problem !== "", (column) => column.child(
         div().px(8).whitespace_normal().text_size(12).text_color(theme.destructive)
           .child(this.problem)));

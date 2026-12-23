@@ -1369,7 +1369,7 @@ export default class TestMod extends View {{
     /// With the newest tab on screen, and its address drawn somewhere. Only what is unsafe is
     /// shown, and a click on that shows why.
     pub(super) fn assert_says_when_it_is_not_secure(setup: &Setup, cx: &mut VisualTestContext) {
-        const SIGN: &str = "still icons/triangle-alert.svg";
+        const SIGN: &str = "still icons/lock.svg";
         const URL: &str = "https://dev.example/";
         let tab = *setup.web.open_tabs().last().unwrap();
         for (url, problem, is_shown) in [

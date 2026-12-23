@@ -32,8 +32,8 @@ export default class AddressBar extends View {
       .children(isInTopLeftCorner() ? [SystemTrafficLightButtons.new().ml(5).mr(8)] : [])
       .child(renderBackAndForwardButtons())
       .child(renderReloadButton())
-      // “Not secure”, only if something is wrong.
-      .children(renderConnectionProblem("connection-problem", getTabInFront()))
+      // A red lock with a cross, only if something is wrong.
+      .children(renderConnectionProblem("connection-problem", getTabInFront(), { background: getTheme().surface }))
       .child(this.addressField.render())
       .child(renderNewTabButton())
       .child(renderDownloadsButton())
