@@ -20,7 +20,7 @@ All changes go in the **setup folder**: the one given with `--config`, or `~/.co
 ## Always work like this
 
 1. Find the file to change in `AGENTS.md`, and read what it says to read first. For a JSON file, that is its schema. It has every setting, and an example.
-2. If `settings.json` names `default-modern`, which can't be edited, do what `AGENTS.md` says under "Configs" first. To change a built-in mod, copy it into `configs/<config>/mods/` and edit the copy, which is then used instead: `mkdir -p configs/<config>/mods && cp -R reference/built-in-mods/vertical-tabs configs/<config>/mods/`. If the config has a copy already, edit that. A config without a `layout.json` uses default-modern's: copy `reference/configs/default-modern/layout.json` to change it.
+2. If `settings.json` names `default-modern`, which can't be edited, do what `AGENTS.md` says under "Configs" first. Most mods of a config have their code in it: edit that. If a mod's folder has only a link to the app, its `AGENTS.md` says how to put the code there first. A config without a `layout.json` uses default-modern's: copy `reference/configs/default-modern/layout.json` to change it.
 3. Before you use a `core/…` module, read all of `reference/api/core-<module>.d.ts`. It is short. For `core/component-library`, read the files in `reference/component-library/`.
 4. Save, run `check`, and fix what it reports until it exits with 0. Do this after every change, without being asked.
 5. If you changed how something looks, take a picture with `shot` and look at it.
@@ -70,13 +70,13 @@ init(props, cx) {
 
 A config is a folder in `configs/` that has everything of one way the browser can look and work: `config.json`, `layout.json`, `shortcuts.json`, `themes/` and `mods/`. Only the one that `settings.json` names runs. A new user has `my-config`, which began as a copy of `default-modern`. `AGENTS.md` says how to start another one.
 
-- **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. The built-in mods run in every config, unless a config has its own copy with the same name.
+- **Shared by every config:** saved data, by the name of the mod that saved it. Tabs, history and logins stay when the user switches. 
 - **Not shared:** the code of mods, the layout, the shortcuts and the themes.
 - Edits to the config in use load as soon as you save. Only choosing another config needs a restart: after you set `"config"`, ask the user to choose Mods → Restart Browser. You can't restart it. Users can also switch in Mods → Load Config.
 
 Data that a data mod saves is read by mods with its name in every config. So:
 
-1. Saved data starts in the format of the built-in mod. Every config can expect those fields.
+1. Saved data starts in the format of the app mod. Every config can expect those fields.
 2. Items may have fields that another config's copy added, such as a `colour` on a bookmark. Your code must not break on fields it doesn't know.
 3. Keep fields you don't know. Saving replaces the whole item, so leaving one out erases it for the other config:
 
@@ -87,7 +87,7 @@ await saveItem({ ...bookmark, title });
 await saveItem({ id: bookmark.id, url: bookmark.url, title });
 ```
 
-4. Never rename a built-in field, or change what it means.
+4. Never rename a field of an app mod, or change what it means.
 
 Give a new data mod a name of its own, so that it can't read another one's data by chance.
 
@@ -121,7 +121,7 @@ A theme has the colours, font and text size of the whole window. There is one fo
 2. Put a view mod in `layout.json`, or open it [in a tab](#a-mod-in-a-tab). Data and site mods need neither, and start by themselves.
 3. Run `check`.
 
-A mod can import only its own files and the browser's modules. To use code of another mod, copy it. The mods in `reference/built-in-mods/` are good examples.
+A mod can import only its own files and the browser's modules. To use code of another mod, copy it. The mods in `reference/app-mods/` are good examples.
 
 ### Modules for view and data mods
 
@@ -352,17 +352,18 @@ If a site mod breaks a website, such as the ad blocker on a bank, turn them all 
 **If the user removes a part of the window, they don't want to lose what it could do.** Before you take a mod out of `layout.json`:
 
 1. Read its `main.js`, and list its buttons, what it shows, and its actions.
-2. Search the config's `shortcuts.json`, `layout.json` and other mods for its name, also in `reference/defaults/`, `reference/built-in-mods/` and `reference/configs/`.
-3. Put those things in a view that stays, such as the bottom of a copy of `vertical-tabs`. Parts of the address bar are in `core/component-library`.
+2. Search the config's `shortcuts.json`, `layout.json` and other mods for its name, also in `reference/defaults/`, `reference/app-mods/` and `reference/configs/`.
+3. Put those things in a view that stays, such as the bottom of `vertical-tabs`. Parts of the address bar are in `core/component-library`.
 4. If an action moved, change its key in `shortcuts.json`: `"cmd-l": "vertical-tabs.focusAddressField"`.
 5. Tell the user where everything went, and what is gone.
 
-To go back to a built-in mod, theme or `shortcuts.json`, remove the config's copy. Without a `layout.json`, the config uses default-modern's. Ask first, because the user's changes are lost. To go back to the default for everything, set `"config"` in `settings.json` to `default-modern`: the user's config stays.
+To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. To go back to a built-in theme or `shortcuts.json`, remove the config's copy. Without a `layout.json`, the config uses default-modern's. Ask first, because the user's changes are lost. To go back to the default for everything, set `"config"` in `settings.json` to `default-modern`: the user's config stays.
 
 ## When something goes wrong
 
 - Run `check`. It has every error that the window shows.
-- If the config's copy of a built-in mod doesn't work or froze twice, the built-in one may run instead. "Running now" says which.
+- "not installed" means that the config has no folder for that mod. If it is an app mod, `check` says how to add its link.
+- A mod that froze twice stays stopped until you save it.
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
 - If the window can't be used any more, the user can choose **Mods → Restart Without Your Mods**. Their files and data stay.
 

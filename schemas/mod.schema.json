@@ -1,12 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "mod.json",
-  "description": "Says what a mod is. It is in `configs/<config>/mods/<name>/`, and the folder's name is the mod's ID, which can't be `browser`. A mod with the name of a built-in one replaces it in that config. Mods with the same name share their saved data in every config.",
+  "description": "Says what a mod is. It is in `configs/<config>/mods/<name>/`, and the folder's name is the mod's ID, which can't be `browser`. A mod runs only if the config has a folder for it. It has its own code, or is a link to a mod of the app, with only `use`. Mods with the same name share their saved data in every config.",
   "type": "object",
   "properties": {
     "$schema": {
       "type": "string",
       "description": "The path to this schema. Keep it as the first line."
+    },
+    "use": {
+      "description": "Runs a mod from the app: `core/` and its name, which must be the name of this folder. Then there is no code here, and nothing else is allowed in this file. To change the mod, replace the folder with a copy of `reference/app-mods/<name>/`.",
+      "type": "string",
+      "pattern": "^core/[^/]+$"
     },
     "title": {
       "description": "A short name for people. It is also the title of a floating panel.",
@@ -34,10 +39,18 @@
       "items": { "const": "site:access:all" }
     }
   },
-  "required": ["title", "description", "type"],
-  "if": { "properties": { "type": { "const": "site" } } },
-  "then": { "properties": { "entry": false, "core": false } },
-  "else": { "required": ["entry", "core"], "properties": { "permissions": false } },
+  "if": { "required": ["use"] },
+  "then": {
+    "properties": {
+      "title": false, "description": false, "type": false, "entry": false, "core": false, "permissions": false
+    }
+  },
+  "else": {
+    "required": ["title", "description", "type"],
+    "if": { "properties": { "type": { "const": "site" } } },
+    "then": { "properties": { "entry": false, "core": false } },
+    "else": { "required": ["entry", "core"], "properties": { "permissions": false } }
+  },
   "additionalProperties": false,
   "examples": [
     {
@@ -53,6 +66,10 @@
       "title": "Hide Shorts",
       "description": "Hides Shorts on YouTube.",
       "type": "site"
+    },
+    {
+      "$schema": "../../../../reference/schemas/mod.schema.json",
+      "use": "core/history"
     }
   ]
 }

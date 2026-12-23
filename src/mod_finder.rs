@@ -6,7 +6,7 @@
 mod config_of_a_new_user;
 mod reference_folder;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use config_of_a_new_user::{
     CONFIG_OF_A_NEW_USER, give_config_to_new_user, update_config_if_unchanged,
 };
@@ -175,7 +175,7 @@ pub struct FilesSeen {
     pub settings: FileStamps,
     /// The folder of each of your configs, and its `config.json`.
     pub configs: FileStamps,
-    /// Every copy of each mod that was asked about, by its ID.
+    /// The folder in the config of each mod that was asked about, by its ID.
     pub mods: BTreeMap<String, FileStamps>,
 }
 
@@ -215,6 +215,7 @@ pub struct FoundMod {
     /// What it does, for people, if its `mod.json` says so.
     pub description: Option<String>,
     pub kind: ModKind,
+    /// Where its code is: in the app if the config only links to it.
     pub folder: PathBuf,
     /// What our JavaScript engine runs. `None` for a site mod, which has a
     /// [`MANIFEST_OF_SITE_MODS`] instead.
@@ -232,6 +233,9 @@ pub struct ModCode {
     pub core_version: String,
 }
 
+/// What `use` in a `mod.json` starts with, such as `core/history` for the app's `history`.
+const START_OF_APP_MODS: &str = "core/";
+
 /// Every web extension has this file, and no other mod does.
 pub const MANIFEST_OF_SITE_MODS: &str = "manifest.json";
 
@@ -243,11 +247,11 @@ pub struct InstalledMod {
     pub title: String,
     /// Empty if its `mod.json` has none.
     pub description: String,
-    /// `None` if no copy has a `mod.json` that makes sense.
+    /// `None` if its `mod.json` doesn't make sense.
     pub kind: Option<ModKind>,
 }
 
-/// Why a mod, or one copy of it, can't be used.
+/// Why a mod can't be used.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModFailure {
     pub mod_id: String,
@@ -263,9 +267,11 @@ impl fmt::Display for ModFailure {
 
 #[derive(Deserialize)]
 struct ModDescriptionFile {
+    /// Only in a link to an app mod, which has nothing else.
+    r#use: Option<String>,
     title: Option<String>,
     description: Option<String>,
-    r#type: ModKind,
+    r#type: Option<ModKind>,
     entry: Option<String>,
     core: Option<String>,
     #[serde(default)]
@@ -612,36 +618,29 @@ impl ModFinder {
         found
     }
 
-    /// Whether a folder of this mod looks like a site mod, even if its `mod.json` can't
-    /// be understood.
+    /// Whether the config's folder of this mod looks like a site mod, even if its `mod.json`
+    /// can't be understood.
     pub fn looks_like_a_site_mod(&self, mod_id: &str) -> bool {
-        is_mod_name(mod_id)
-            && self
-                .folders_with_mods()
-                .iter()
-                .any(|folder| is_site_mod_folder(&folder.join(mod_id)))
+        is_mod_name(mod_id) && is_site_mod_folder(&self.mods_folder().join(mod_id))
     }
 
-    /// The ID of every installed mod, yours and the shipped ones, whether or not it
-    /// can be used.
+    /// The ID of every mod in the config in use, whether or not it can be used.
     pub fn list_mods(&self) -> BTreeSet<String> {
-        let folders = self.folders_with_mods().into_iter();
         // A folder that isn't there has no mods in it.
-        let entries = folders.filter_map(|folder| fs::read_dir(folder).ok());
+        let entries = fs::read_dir(self.mods_folder()).into_iter().flatten();
         entries
-            .flat_map(|entries| entries.flatten())
+            .flatten()
             .filter(|entry| entry.path().join("mod.json").is_file())
             .filter_map(|entry| entry.file_name().into_string().ok())
             .filter(|name| !name.starts_with('.'))
             .collect()
     }
 
-    /// What to call each installed mod, and what it does, in the order of their IDs. From
-    /// the first copy whose `mod.json` makes sense, even if its code doesn't work.
+    /// What to call each installed mod, and what it does, in the order of their IDs. Also if
+    /// its code doesn't work.
     pub fn describe_installed_mods(&self) -> Vec<InstalledMod> {
         let describe = |id: String| {
-            let mut copies = self.find_mod_folders(&id).into_iter().flatten();
-            let found_mod = copies.next();
+            let found_mod = self.find_mod(&id).ok();
             let kind = found_mod.as_ref().map(|found_mod| found_mod.kind);
             let (title, description) = found_mod
                 .map(|found_mod| (found_mod.title, found_mod.description))
@@ -656,46 +655,80 @@ impl ModFinder {
         self.list_mods().into_iter().map(describe).collect()
     }
 
-    /// Every copy of a mod, in the order to try them. A copy that can't be used
-    /// keeps its place, so that the next one can be tried and the problem shown.
-    /// The list is never empty.
-    pub fn find_mod_folders(&self, mod_id: &str) -> Vec<Result<FoundMod, ModFailure>> {
+    /// A mod of the config in use. If its folder there is only a link, the mod in the app.
+    pub fn find_mod(&self, mod_id: &str) -> Result<FoundMod, ModFailure> {
+        self.read_mod(mod_id).map_err(|error| ModFailure {
+            mod_id: mod_id.into(),
+            message: format!("{error:#}"),
+        })
+    }
+
+    fn read_mod(&self, mod_id: &str) -> Result<FoundMod> {
         if !is_mod_name(mod_id) {
-            return vec![Err(ModFailure {
-                mod_id: mod_id.into(),
-                message: "not a mod's name. It should be the name of a folder in \"mods\"".into(),
-            })];
+            bail!("not a mod's name. It should be the name of a folder in \"mods\"");
         }
         if mod_id == NAME_OF_THE_BROWSER {
-            return vec![Err(ModFailure {
-                mod_id: mod_id.into(),
-                message: format!(
-                    "no mod can be called \"{mod_id}\", because the browser's own actions start \
-                     with that. Give its folder another name"
-                ),
-            })];
+            bail!(
+                "no mod can be called \"{mod_id}\", because the browser's own actions start with \
+                 that. Give its folder another name"
+            );
         }
-        let folders_to_search = self.folders_with_mods();
-        let mut copies: Vec<_> = folders_to_search
-            .iter()
-            .map(|folder| folder.join(mod_id))
-            .filter(|mod_folder| mod_folder.is_dir())
-            .map(|mod_folder| {
-                read_mod_description(mod_id, &mod_folder).map_err(|error| ModFailure {
-                    mod_id: mod_id.into(),
-                    message: format!("{error:#}"),
-                })
-            })
+        let folder = self.mods_folder().join(mod_id);
+        if !folder.is_dir() {
+            let mut message = format!("not installed. It should be in {}", folder.display());
+            if self.app_mods_folder().join(mod_id).is_dir() {
+                let config = &self.choose_config_from_settings().name;
+                message.push_str(&format!(
+                    ". To use the one that comes with the app, run `mkdir -p \
+                     configs/{config}/mods && cp -R reference/app-mod-links/{mod_id} \
+                     configs/{config}/mods/{mod_id}`"
+                ));
+            }
+            bail!(message);
+        }
+        match read_link(&folder)? {
+            None => read_mod_description(mod_id, &folder),
+            Some(used) => {
+                let path = folder.join("mod.json");
+                self.read_app_mod(mod_id, &used)
+                    .with_context(|| path.display().to_string())
+            }
+        }
+    }
+
+    /// `used` is what the link says.
+    fn read_app_mod(&self, mod_id: &str, used: &str) -> Result<FoundMod> {
+        let Some(name) = used.strip_prefix(START_OF_APP_MODS) else {
+            bail!("\"use\" must be \"{START_OF_APP_MODS}\" and the name of an app mod");
+        };
+        let folder = self.app_mods_folder().join(name);
+        if !is_mod_name(name) || !folder.is_dir() {
+            let there_are = self.list_app_mods();
+            bail!(
+                "the app has no mod \"{used}\". It has: {}",
+                there_are.join(", ")
+            );
+        }
+        // Its data, its actions and the mods that use it all go by this name.
+        ensure!(
+            name == mod_id,
+            "a link to \"{used}\" must be in a folder called \"{name}\""
+        );
+        read_mod_description(mod_id, &folder)
+    }
+
+    /// What `use` can say.
+    fn list_app_mods(&self) -> Vec<String> {
+        let entries = fs::read_dir(self.app_mods_folder()).into_iter().flatten();
+        let names = entries
+            .flatten()
+            .filter(|entry| entry.path().join("mod.json").is_file())
+            .filter_map(|entry| entry.file_name().into_string().ok());
+        let mut names: Vec<_> = names
+            .map(|name| format!("{START_OF_APP_MODS}{name}"))
             .collect();
-        if copies.is_empty() {
-            let folders = folders_to_search.iter();
-            let folders: Vec<_> = folders.map(|it| it.display().to_string()).collect();
-            copies.push(Err(ModFailure {
-                mod_id: mod_id.into(),
-                message: format!("not installed. It should be in {}", folders.join(" or ")),
-            }));
-        }
-        copies
+        names.sort();
+        names
     }
 
     /// Whether this folder of a mod is in the config in use, and not run from the app.
@@ -704,23 +737,9 @@ impl ModFinder {
         !config.runs_from_the_app && mod_folder.starts_with(&config.folder)
     }
 
-    /// The built-in copy of a mod that the config has a copy of too, or `None` if there
-    /// aren't both. For when the config's loads, but doesn't work.
-    pub fn find_built_in_copy_behind_the_configs(
-        &self,
-        mod_id: &str,
-    ) -> Option<Result<FoundMod, ModFailure>> {
-        let mut copies = self.find_mod_folders(mod_id);
-        // At most one in each folder, the config's first.
-        (copies.len() == self.folders_with_mods().len() && copies.len() > 1)
-            .then(|| copies.pop())
-            .flatten()
-    }
-
-    /// Notes what the layout, the shortcuts, the themes, `settings.json` and these mods look like
-    /// now, the config's and the built-in ones. Look before reading them, so that a save in between isn't missed. A shipped
-    /// site mod can have a thousand files, which don't change while the app runs, so this
-    /// only looks at two of them.
+    /// Notes what the layout, the shortcuts, the themes, `settings.json` and these mods of the
+    /// config look like now. Look before reading them, so that a save in between isn't missed.
+    /// The app's own mods don't change while it runs.
     pub fn look_at_files(&self, mod_ids: impl IntoIterator<Item = String>) -> FilesSeen {
         let mut seen = FilesSeen::default();
         for file in self.read_layout_files() {
@@ -744,16 +763,10 @@ impl ModFinder {
         for mod_id in mod_ids {
             let mut stamps = FileStamps::default();
             if is_mod_name(&mod_id) {
-                for folder in self.folders_with_mods() {
-                    let mod_folder = folder.join(&mod_id);
-                    if !is_site_mod_folder(&mod_folder) {
-                        stamps.add_folder(&mod_folder, 0);
-                    } else if self.is_in_your_folder(&mod_folder) {
-                        stamps.add_every_file_in(&mod_folder);
-                    } else {
-                        stamps.add_file(mod_folder.join("mod.json"));
-                        stamps.add_file(mod_folder.join(MANIFEST_OF_SITE_MODS));
-                    }
+                let mod_folder = self.mods_folder().join(&mod_id);
+                match is_site_mod_folder(&mod_folder) {
+                    true => stamps.add_every_file_in(&mod_folder),
+                    false => stamps.add_folder(&mod_folder, 0),
                 }
             }
             seen.mods.insert(mod_id, stamps);
@@ -766,9 +779,14 @@ impl ModFinder {
         vec![self.config_folder(), &self.shipped_folder]
     }
 
-    fn folders_with_mods(&self) -> Vec<PathBuf> {
-        let folders = self.folders_to_search().into_iter();
-        folders.map(|folder| folder.join("mods")).collect()
+    /// The only place where mods are found.
+    fn mods_folder(&self) -> PathBuf {
+        self.config_folder().join("mods")
+    }
+
+    /// Those that a config can link to.
+    fn app_mods_folder(&self) -> PathBuf {
+        self.shipped_folder.join("mods")
     }
 
     /// Writes `reference/` in your setup folder, for agents, editors and `check`, and the
@@ -904,8 +922,7 @@ impl ModFinder {
         // A JSON string is a TypeScript string too.
         let quote = |text: &str| serde_json::Value::from(text).to_string();
         let describe = |mod_id: String| {
-            let copies = self.find_mod_folders(&mod_id).into_iter().flatten();
-            let found_mod = copies.into_iter().next()?;
+            let found_mod = self.find_mod(&mod_id).ok()?;
             // Relative, so that the folder can be moved. A default's own mods are in the app,
             // so the copy in `reference/` stands in for them.
             let config = self.choose_config_from_settings();
@@ -913,7 +930,7 @@ impl ModFinder {
             let mods = match (is_the_configs, config.runs_from_the_app) {
                 (true, false) => format!("../../configs/{}/mods", config.name),
                 (true, true) => format!("../configs/{}/mods", config.name),
-                (false, _) => "../built-in-mods".into(),
+                (false, _) => "../app-mods".into(),
             };
             let entry_file = &found_mod.code.as_ref()?.entry_file;
             let entry = Path::new(&mods).join(&found_mod.id).join(entry_file);
@@ -1117,14 +1134,38 @@ fn identify_setup(home_folder: &Path, setup_folder: &Path) -> Option<Uuid> {
     (!is_usual).then(|| Uuid::new_v5(&Uuid::NAMESPACE_URL, path))
 }
 
-/// Reads the `mod.json` in this folder, which may also be a copy of a mod.
-pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
+fn read_description_file(folder: &Path) -> Result<ModDescriptionFile> {
     let path = folder.join("mod.json");
     let text =
         fs::read_to_string(&path).with_context(|| format!("could not read {}", path.display()))?;
-    let description: ModDescriptionFile =
-        serde_json::from_str(&text).with_context(|| path.display().to_string())?;
-    let (code, permissions) = match description.r#type {
+    serde_json::from_str(&text).with_context(|| path.display().to_string())
+}
+
+/// Which app mod the `mod.json` in this folder links to, if it does.
+fn read_link(folder: &Path) -> Result<Option<String>> {
+    let description = read_description_file(folder)?;
+    let has_more = description.r#type.is_some()
+        || description.entry.is_some()
+        || description.core.is_some()
+        || description.title.is_some()
+        || description.description.is_some()
+        || !description.permissions.is_null();
+    ensure!(
+        description.r#use.is_none() || !has_more,
+        "{}: with \"use\", the app's own mod.json says everything else. To change the mod, \
+         replace this folder with its code: see AGENTS.md in it",
+        folder.join("mod.json").display()
+    );
+    Ok(description.r#use)
+}
+
+/// Reads the `mod.json` in this folder, which may also be a copy of a mod. It isn't a link.
+pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
+    let path = folder.join("mod.json");
+    let description = read_description_file(folder)?;
+    let kind = description.r#type.context("missing field `type`");
+    let kind = kind.with_context(|| path.display().to_string())?;
+    let (code, permissions) = match kind {
         ModKind::Site => (None, read_permissions(&description)),
         ModKind::View | ModKind::Data => (
             Some(read_mod_code(description.entry, description.core)),
@@ -1136,7 +1177,7 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
         id: mod_id.into(),
         title: keep_if_any(description.title),
         description: keep_if_any(description.description),
-        kind: description.r#type,
+        kind,
         folder: folder.into(),
         code: code
             .transpose()
@@ -1190,108 +1231,115 @@ mod tests {
     }
 
     #[test]
-    fn every_mod_is_described_by_the_first_copy_that_makes_sense() {
+    fn every_mod_in_the_config_is_described() {
         let folder = TemporaryFolder::new();
         let describe = |kind: &str, more: &str| {
             format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1"{more} }}"#)
         };
-        let shipped = r#", "title": "Shipped", "description": "It ships.""#;
-        for name in ["yours", "broken"] {
-            let path = format!("shipped/mods/{name}/mod.json");
-            folder.write(&path, &describe("view", shipped));
+        let mine = r#", "title": "Mine", "description": "It works.""#;
+        for (path, description) in [
+            ("mine", describe("view", mine)),
+            ("wrong", describe("view", r#", "title": 5"#)),
+            ("unreadable", "{".into()),
+            ("empty", describe("data", r#", "title": " ""#)),
+            ("linked", r#"{ "use": "core/linked" }"#.into()),
+            ("site", r#"{ "type": "site", "title": "Site" }"#.into()),
+        ] {
+            let path = format!("setup/configs/test/mods/{path}/mod.json");
+            folder.write(&path, &description);
         }
-        let yours = describe("view", r#", "title": "Yours""#);
-        folder.write("setup/configs/test/mods/yours/mod.json", &yours);
-        let wrong_title = describe("view", r#", "title": 5"#);
-        folder.write("setup/configs/test/mods/broken/mod.json", &wrong_title);
-        folder.write("setup/configs/test/mods/unreadable/mod.json", "{");
-        folder.write(
-            "setup/configs/test/mods/empty/mod.json",
-            &describe("data", r#", "title": " ""#),
-        );
-        let site = r#"{ "type": "site", "title": "Site", "description": "Blocks." }"#;
-        folder.write("setup/configs/test/mods/site/mod.json", site);
-
-        let described = |finder: &ModFinder| -> Vec<_> {
-            let mods = finder.describe_installed_mods().into_iter();
-            mods.map(|it| (it.id, it.title, it.description, it.kind))
-                .collect()
-        };
-        let expect = |mods: &[(&str, &str, &str, Option<ModKind>)]| -> Vec<_> {
-            let mods = mods.iter();
-            mods.map(|&(id, title, description, kind)| {
-                (id.into(), title.into(), description.into(), kind)
-            })
-            .collect()
-        };
+        let in_the_app = describe("data", r#", "title": "In the app""#);
+        for name in ["linked", "not-linked"] {
+            folder.write(&format!("shipped/mods/{name}/mod.json"), &in_the_app);
+        }
         let finder = finder_in(&folder);
-        assert_eq!(
-            described(&finder),
-            expect(&[
-                ("broken", "Shipped", "It ships.", Some(ModKind::View)),
-                ("empty", "empty", "", Some(ModKind::Data)),
-                ("site", "Site", "Blocks.", Some(ModKind::Site)),
-                ("unreadable", "unreadable", "", None),
-                ("yours", "Yours", "", Some(ModKind::View)),
-            ])
-        );
-        let refused = finder.find_mod_folders("broken").swap_remove(0);
-        let message = refused.unwrap_err().message;
-        assert!(message.contains("broken/mod.json"), "{message}");
-        assert_eq!(
-            described(&finder.ignoring_your_files()),
-            expect(&[
-                ("broken", "Shipped", "It ships.", Some(ModKind::View)),
-                ("yours", "Shipped", "It ships.", Some(ModKind::View)),
-            ])
-        );
+        let mods = finder.describe_installed_mods().into_iter();
+        let described: Vec<_> = mods
+            .map(|it| (it.id, it.title, it.description, it.kind))
+            .collect();
+        let expected = [
+            ("empty", "empty", "", Some(ModKind::Data)),
+            ("linked", "In the app", "", Some(ModKind::Data)),
+            ("mine", "Mine", "It works.", Some(ModKind::View)),
+            ("site", "Site", "", Some(ModKind::Site)),
+            ("unreadable", "unreadable", "", None),
+            ("wrong", "wrong", "", None),
+        ]
+        .map(|(id, title, description, kind)| (id.into(), title.into(), description.into(), kind));
+        assert_eq!(described, expected);
     }
 
     #[test]
-    fn your_copy_comes_before_the_shipped_one() {
+    fn a_mod_is_code_in_the_config_or_a_link_to_the_app() {
         let folder = TemporaryFolder::new();
         folder.write("shipped/mods/tabs/mod.json", GOOD);
         let finder = finder_in(&folder);
-        let shipped = FoundMod {
+        let failure = || finder.find_mod("tabs").unwrap_err().message;
+        // By itself, a mod in the app never runs.
+        assert!(finder.list_mods().is_empty());
+        let missing = failure();
+        assert!(missing.starts_with("not installed"), "{missing}");
+        let how = "cp -R reference/app-mod-links/tabs configs/test/mods/tabs";
+        assert!(missing.contains(how), "{missing}");
+
+        let mod_in = |mod_folder: &str, entry_file: &str, core_version: &str| FoundMod {
             id: "tabs".into(),
             title: None,
             description: None,
             kind: ModKind::View,
-            folder: folder.path().join("shipped/mods/tabs"),
+            folder: folder.path().join(mod_folder),
             code: Some(ModCode {
-                entry_file: "main.js".into(),
-                core_version: "1".into(),
+                entry_file: entry_file.into(),
+                core_version: core_version.into(),
             }),
             permissions: Vec::new(),
         };
-        assert_eq!(finder.find_mod_folders("tabs"), [Ok(shipped.clone())]);
+        let description = "setup/configs/test/mods/tabs/mod.json";
+        folder.write(description, r#"{ "$schema": "x", "use": "core/tabs" }"#);
+        let in_the_app = mod_in("shipped/mods/tabs", "main.js", "1");
+        assert!(!finder.is_in_your_folder(&in_the_app.folder));
+        assert_eq!(finder.find_mod("tabs"), Ok(in_the_app));
+        assert_eq!(finder.list_mods().into_iter().collect::<Vec<_>>(), ["tabs"]);
+
+        for (link, expected) in [
+            (r#"{ "use": "tabs" }"#, "\"use\" must be \"core/\""),
+            (
+                r#"{ "use": "core/gone" }"#,
+                "the app has no mod \"core/gone\". It has: core/other, core/tabs",
+            ),
+            (r#"{ "use": "core/../tabs" }"#, "the app has no mod"),
+            (
+                r#"{ "use": "core/other" }"#,
+                "must be in a folder called \"other\"",
+            ),
+            (
+                r#"{ "use": "core/tabs", "title": "Mine" }"#,
+                "with \"use\", the app's own mod.json says everything else",
+            ),
+        ] {
+            folder.write("shipped/mods/other/mod.json", GOOD);
+            folder.write(description, link);
+            let message = failure();
+            assert!(message.contains(expected), "{message}");
+            assert!(message.contains(description), "{message}");
+        }
 
         folder.write(
-            "setup/configs/test/mods/tabs/mod.json",
+            description,
             r#"{ "type": "view", "entry": "src/mine.js", "core": "2", "version": "1.0.0" }"#,
         );
-        let yours = FoundMod {
-            id: "tabs".into(),
-            title: None,
-            description: None,
-            kind: ModKind::View,
-            folder: folder.path().join("setup/configs/test/mods/tabs"),
-            code: Some(ModCode {
-                entry_file: "src/mine.js".into(),
-                core_version: "2".into(),
-            }),
-            permissions: Vec::new(),
-        };
-        assert_eq!(finder.find_mod_folders("tabs"), [Ok(yours), Ok(shipped)]);
+        let yours = mod_in("setup/configs/test/mods/tabs", "src/mine.js", "2");
+        assert!(finder.is_in_your_folder(&yours.folder));
+        assert_eq!(finder.find_mod("tabs"), Ok(yours));
     }
 
     #[test]
-    fn a_copy_with_a_bad_description_is_reported_in_its_place() {
+    fn a_bad_description_is_reported() {
         let folder = TemporaryFolder::new();
-        folder.write("shipped/mods/tabs/mod.json", GOOD);
         let finder = finder_in(&folder);
         for (description, expected) in [
             ("{", "line 1"),
+            (r#"{ "entry": "main.js", "core": "1" }"#, "`type`"),
             (r#"{ "type": "view", "core": "1" }"#, "`entry`"),
             (
                 r#"{ "type": "theme", "entry": "main.js", "core": "1" }"#,
@@ -1308,8 +1356,7 @@ mod tests {
             ),
         ] {
             folder.write("setup/configs/test/mods/tabs/mod.json", description);
-            let copies = finder.find_mod_folders("tabs");
-            let failure = copies[0].as_ref().unwrap_err();
+            let failure = finder.find_mod("tabs").unwrap_err();
             assert_eq!(failure.mod_id, "tabs");
             assert!(failure.message.contains(expected), "{failure}");
             assert!(
@@ -1317,17 +1364,15 @@ mod tests {
                     .message
                     .contains("setup/configs/test/mods/tabs/mod.json")
             );
-            assert!(copies[1].is_ok());
         }
     }
 
     #[test]
-    fn every_installed_mod_is_listed_once_and_says_its_kind() {
+    fn every_installed_mod_is_listed_and_says_its_kind() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
         assert!(finder.list_mods().is_empty());
 
-        folder.write("shipped/mods/tabs/mod.json", GOOD);
         folder.write("setup/configs/test/mods/tabs/mod.json", GOOD);
         let data = GOOD.replace("view", "data");
         folder.write("setup/configs/test/mods/bookmarks/mod.json", &data);
@@ -1338,7 +1383,7 @@ mod tests {
         }
         let listed: Vec<_> = finder.list_mods().into_iter().collect();
         assert_eq!(listed, ["bookmarks", "broken", "tabs"]);
-        let kind = |mod_id| finder.find_mod_folders(mod_id)[0].as_ref().unwrap().kind;
+        let kind = |mod_id| finder.find_mod(mod_id).unwrap().kind;
         assert_eq!(kind("bookmarks"), ModKind::Data);
         assert_eq!(kind("tabs"), ModKind::View);
     }
@@ -1347,7 +1392,7 @@ mod tests {
     fn a_site_mod_has_permissions_and_no_code() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
-        let find = || finder.find_mod_folders("blocker").remove(0).unwrap();
+        let find = || finder.find_mod("blocker").unwrap();
         folder.write(
             "setup/configs/test/mods/blocker/mod.json",
             r#"{ "type": "site" }"#,
@@ -1377,23 +1422,14 @@ mod tests {
         }
         folder.write("setup/configs/test/mods/blocker/.DS_Store", "");
         assert_eq!(look(), before);
-
-        // Of a shipped one, only what says which version it is.
-        folder.write("shipped/mods/blocker/mod.json", "{}");
-        folder.write("shipped/mods/blocker/manifest.json", "{}");
-        let with_shipped = look();
-        assert_ne!(with_shipped, before);
-        folder.write("shipped/mods/blocker/style.css", "");
-        assert_eq!(look(), with_shipped);
     }
 
     #[test]
     fn a_mod_that_is_nowhere_is_reported() {
         let folder = TemporaryFolder::new();
-        let copies = finder_in(&folder).find_mod_folders("tabs");
-        assert_eq!(copies.len(), 1);
-        let failure = copies[0].as_ref().unwrap_err().to_string();
+        let failure = finder_in(&folder).find_mod("tabs").unwrap_err().to_string();
         assert!(failure.starts_with("tabs: not installed"), "{failure}");
+        assert!(!failure.contains("app-mod-links"), "{failure}");
     }
 
     #[test]
@@ -1404,9 +1440,7 @@ mod tests {
         folder.write("shipped/mods/tabs/mod.json", GOOD);
         let elsewhere = folder.path().join("shipped/other").display().to_string();
         for name in ["", ".", "..", "../other", "./tabs", "tabs/", &elsewhere] {
-            let copies = finder_in(&folder).find_mod_folders(name);
-            assert_eq!(copies.len(), 1);
-            let failure = copies[0].as_ref().unwrap_err();
+            let failure = finder_in(&folder).find_mod(name).unwrap_err();
             assert!(failure.message.contains("not a mod's name"), "{failure}");
         }
     }
@@ -1573,7 +1607,7 @@ mod tests {
 
         folder.write("setup/.gitignore", "mine");
         folder.write("setup/jsconfig.json", "out of date");
-        folder.write("setup/reference/built-in-mods/gone/main.js", "");
+        folder.write("setup/reference/app-mods/gone/main.js", "");
         folder.write("setup/types/mine.d.ts", "mine");
         write("new");
         let reference = |path: &str| folder.read(&format!("setup/reference/{path}"));
@@ -1596,15 +1630,23 @@ mod tests {
         assert!(reference("schemas/config.schema.json").contains("theme"));
         assert_eq!(reference("defaults/themes/light.json"), "a theme");
         let in_a_config = r#"{ "$schema": "../../../../reference/schemas/mod.schema.json" }"#;
-        assert_eq!(reference("built-in-mods/tabs/mod.json"), in_a_config);
-        assert_eq!(reference("built-in-mods/tabs/parts/row.js"), "a row");
+        assert_eq!(reference("app-mods/tabs/mod.json"), in_a_config);
+        assert_eq!(reference("app-mods/tabs/parts/row.js"), "a row");
         assert!(reference("schemas/layout.schema.json").contains("floating"));
         // Git ignores all of it, also if your own file doesn't say so.
         assert!(reference(".gitignore").ends_with("\n*\n"));
         assert!(reference("AGENTS.md").contains("Never edit anything in this folder."));
         assert_eq!(reference("CLAUDE.md"), "@AGENTS.md\n");
-        let mods = folder.path().join("setup/reference/built-in-mods");
+        let mods = folder.path().join("setup/reference/app-mods");
         assert!(!mods.join("gone").exists() && !mods.join("blocker").exists());
+        for name in ["tabs", "blocker"] {
+            let link = |file: &str| reference(&format!("app-mod-links/{name}/{file}"));
+            let used = format!("\"use\": \"core/{name}\"");
+            assert!(link("mod.json").contains(&used));
+            assert_eq!(link("AGENTS.md"), link("CLAUDE.md"));
+            let can_be_changed = link("AGENTS.md").contains("cp -R reference/app-mods/tabs ");
+            assert_eq!(can_be_changed, name == "tabs");
+        }
         assert!(folder.read("setup/jsconfig.json").contains("checkJs"));
         assert_eq!(folder.read("setup/.gitignore"), "mine");
         assert_eq!(folder.read("setup/types/mine.d.ts"), "mine");
@@ -1850,11 +1892,14 @@ mod tests {
         folder.write("setup/configs/test/mods/yours/mod.json", &describe("data"));
         folder.write("setup/configs/test/mods/panel/mod.json", &describe("view"));
         folder.write("setup/configs/test/mods/broken/mod.json", "{");
-        folder.write("shipped/mods/broken/mod.json", &describe("data"));
+        let link = r#"{ "use": "core/linked" }"#;
+        folder.write("setup/configs/test/mods/linked/mod.json", link);
+        folder.write("shipped/mods/linked/mod.json", &describe("data"));
         finder.describe_installed_mods_for_editors().unwrap();
         let types = folder.read("setup/reference/api/data-mods.d.ts");
-        let shipped = r#""broken": typeof import("../built-in-mods/broken/main.js").default;"#;
-        assert!(types.contains(shipped), "{types}");
+        let linked = r#""linked": typeof import("../app-mods/linked/main.js").default;"#;
+        assert!(types.contains(linked), "{types}");
+        assert!(!types.contains("broken"), "{types}");
         let yours = r#""yours": typeof import("../../configs/test/mods/yours/main.js").default;"#;
         assert!(types.contains(yours), "{types}");
         assert!(!types.contains("panel"), "{types}");

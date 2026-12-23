@@ -117,10 +117,10 @@ const STEPS = [
     expected: "The answer begins with “Config in use: Checklist (configs/checklist)”.",
   },
   {
-    id: "a_config_uses_the_built_in_mods",
-    title: "Use a built-in mod",
-    todo: "Look in test-config/configs/checklist/mods/. Then look at the left of the window.",
-    expected: "There is no vertical-tabs in that folder, and still the list of tabs is on the left: the built-in one.",
+    id: "a_config_links_to_a_mod_of_the_app",
+    title: "Use a mod of the app",
+    todo: "Look in test-config/configs/checklist/mods/find-in-page/, and press Cmd+F. Then move that folder somewhere else, and press Cmd+F again. Move it back afterwards.",
+    expected: "The folder has no code, only a link, and still the box opens. Without the folder the box is gone, and the window says which command puts it back.",
   },
   {
     id: "a_missing_config_is_explained",

@@ -85,8 +85,8 @@ fn compare(files: Files, cx: &mut TestAppContext) {
     assert!(!examples.is_empty());
     for example in examples {
         assert!(validator.is_valid(&example), "{example}");
-        // That one needs a `manifest.json` too.
-        if example["type"] != "site" {
+        // Those need a `manifest.json` too, or a folder with another name.
+        if example["type"] != "site" && example["use"].is_null() {
             let complains = browser_complains(&setup, files.file, &example, cx);
             assert!(!complains, "{example}");
         }
@@ -386,8 +386,16 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "title": 5 })),
             // A site mod has neither `entry` nor `core`.
             describe(json!({ "type": "site" })),
+            // A link has nothing else.
+            describe(json!({ "use": "core/history" })),
+            json!({ "use": "history" }),
         ],
-        bad_for_us: vec![describe(json!({ "entry": "../main.js" }))],
+        // It can't know the name of the folder, or which mods the app has.
+        bad_for_us: vec![
+            describe(json!({ "entry": "../main.js" })),
+            json!({ "use": "core/history" }),
+            json!({ "use": "core/mine" }),
+        ],
         // The browser works without these, but the list of mods looks bad.
         bad_for_schema: vec![
             describe(json!({ "title": null })),
@@ -406,6 +414,7 @@ fn the_files_in_this_repository_fit_their_schemas() {
         "configs/default-modern",
         "configs/default-traditional",
         "test-config/configs/checklist",
+        "test-config/configs/checklist-other",
         "examples/bookmarks-test/configs/bookmarks-test",
     ];
     for config in configs {
