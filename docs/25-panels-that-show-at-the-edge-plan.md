@@ -1,6 +1,16 @@
 # 25. Hidden panels that show when the mouse is at their edge: plan
 
-Written on 16 December 2026. Nothing is built yet.
+Written on 16 December 2026, and built the same day.
+
+## What we found while building it
+
+- **The page doesn't follow Cmd+S.** We tried it on three pages. Each slide froze the page for about 130 ms, and typically left it 80 to 180 pixels behind. So we use the second choice of step 10: the panel slides over the page, and the page is resized once. The app then draws about 120 frames a second.
+- **One frame of a slide takes 2 to 4 ms, typically**, with 50 tabs, in a release build on an M4 MacBook Pro. The first takes 10 to 22 ms, which misses the target of 4 ms. Sliding a clip over a still panel wouldn't help, because GPUI also draws a view again when its clip changes. Instead, a slide goes on by at most 17 ms per frame (`longest_step_of_slide`), so a slow frame delays it a little and it never jumps.
+- **Moves over a web page do reach GPUI.** Nothing has to be asked while no panel is there.
+- **`MouseExitEvent` has the real position outside, but `window.mouse_position()` doesn't.** That is the position of the last event. So `src/layout/where_mouse_is.rs` asks macOS.
+- **The layout can't see a menu of a mod that is drawn outside its panel.** Menus and lists of choices take the keyboard, so R25 keeps the panel there. Something that opens on hover and reaches outside the panel doesn't. No shipped mod has that.
+- **The names in the struct are in lower case**, as Rust wants. It also has `darkness_of_shadow`.
+- **Not tried with a real mouse:** a drag that goes out of the window, full screen, and edges other than the left. Tests with made-up events cover the first and the last.
 
 **The goal: hide the list of tabs with Cmd+S, move the mouse towards the left side of the window, and the list slides in over the page.** As in Arc, it must be easy: it also works when the mouse overshoots a window that isn't full screen.
 
@@ -19,7 +29,7 @@ How smooth each must be:
 - **Peeking must never stutter, and the page must never move.** It is used many times a day: hover the left side, pick a tab. This comes first.
 - **Cmd+S should be as smooth.** A little stutter there is tolerable if it can't be avoided.
 
-In this document, **read** means in the source, and **inferred** is my own reasoning. Nothing here was measured yet.
+In this document, **read** means in the source, and **inferred** is my own reasoning. Only what is in the section above was measured.
 
 ## Words
 

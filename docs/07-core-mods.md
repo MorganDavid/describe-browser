@@ -34,7 +34,7 @@ flowchart TB
 | **`address-bar`** | View | Shows and edits the address; decides whether text is an address or a search | `address-bar.focus`, `address-bar.new-tab` |
 | **`pane-header`** | View, once per pane | Shows a pane's title, with split and close buttons, when there is more than one pane | `pane-header.split`, `pane-header.close` |
 
-Hiding the sidebar is `vertical-tabs.showOrHidePanel`, on Cmd+S. The browser gives that action to every mod in a row or column, and `showPanel` and `hidePanel` too. The pages themselves are drawn by the core.
+Hiding the sidebar is `vertical-tabs.showOrHidePanel`, on Cmd+S and, in default-modern, on a button beside the buttons of the window. The browser gives that action to every mod in a row or column, and `showPanel` and `hidePanel` too. The pages themselves are drawn by the core.
 
 ### First launch
 

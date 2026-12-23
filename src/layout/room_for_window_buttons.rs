@@ -71,6 +71,15 @@ pub(super) fn make_room(tree: &LayoutTree) -> HashMap<EntryIndex, Room> {
     rooms
 }
 
+/// For a panel that peeks over the corner, with its height if it is at the top. The same as
+/// when it is docked there.
+pub(super) fn make_room_while_peeking(height: Option<Pixels>) -> Room {
+    match height {
+        Some(height) if height <= HIGHEST_BAR => Room::AtTheLeft(CORNER.width),
+        _ => Room::OnlyForProblems(CORNER.width),
+    }
+}
+
 fn make_room_in(
     tree: &LayoutTree,
     entry: EntryIndex,
