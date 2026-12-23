@@ -54,7 +54,7 @@ use crate::{
 use copy_error_for_agent_button::CopyErrorForAgentButton;
 use gpui::{
     Along, AnyElement, AnyView, App, Axis, Bounds, Context, CursorStyle, Div, Entity, EventEmitter,
-    FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    FocusHandle, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     NavigationDirection, Pixels, Point, Render, SharedString, Stateful, StyleRefinement, Window,
     canvas, deferred, div, prelude::*, px, relative, rgb,
 };
@@ -123,6 +123,8 @@ pub struct WindowLayout {
     is_full_screen: bool,
     /// `None` until someone wants those presses.
     use_side_button_of_mouse: Option<UseSideButtonOfMouse>,
+    /// `None` until someone wants to know.
+    hear_keys_let_go: Option<HearKeysLetGo>,
     /// `None` until someone knows.
     ask_for_open_popover: Option<AskForOpenPopover>,
     /// Those that slide in or out, and the mouse that makes them.
@@ -164,6 +166,20 @@ struct OpenFloatingPanel {
 
 /// Returns whether it used the press. Then nothing else gets it.
 type UseSideButtonOfMouse = Rc<dyn Fn(NavigationDirection, &mut App) -> bool>;
+/// Told about every key that is let go, wherever the keyboard is in the window.
+type HearKeysLetGo = Rc<dyn Fn(KeysLetGo, &mut App)>;
+
+/// What GPUI's key bindings never hear of: keys that are let go. See
+/// [`WindowLayout::when_keys_are_let_go`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum KeysLetGo {
+    /// Some modifier was pressed or let go. These are the ones held now.
+    ModifiersHeldNow(Modifiers),
+    /// A key that isn't a modifier came up, such as `"tab"`, as GPUI names it.
+    KeyCameUp(String),
+    /// Another app, or nothing, has the keyboard now. Keys let go meanwhile are never heard.
+    WindowLostTheKeyboard,
+}
 /// Gets the ID of a panel.
 type AskForOpenPopover = Box<dyn Fn(&str, &App) -> bool>;
 type ClosePanel = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -243,6 +259,14 @@ impl WindowLayout {
         })
         .detach();
         Self::follow_activation(window, cx);
+        let tell_when_keyboard_is_lost = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let hear = this.hear_keys_let_go.clone();
+            if let Some(hear) = hear.filter(|_| !window.is_window_active()) {
+                hear(KeysLetGo::WindowLostTheKeyboard, cx);
+            }
+        };
+        cx.observe_window_activation(window, tell_when_keyboard_is_lost)
+            .detach();
         let mut this = Self {
             browser,
             problems,
@@ -261,6 +285,7 @@ impl WindowLayout {
             hidden_entries_that_mods_know: Vec::new(),
             is_full_screen: false,
             use_side_button_of_mouse: None,
+            hear_keys_let_go: None,
             ask_for_open_popover: None,
             at_edges: PanelsAtEdges::default(),
         };
@@ -279,6 +304,13 @@ impl WindowLayout {
         use_press: impl Fn(NavigationDirection, &mut App) -> bool + 'static,
     ) {
         self.use_side_button_of_mouse = Some(Rc::new(use_press));
+    }
+
+    /// Tells this about every key that is let go, and every change of the modifiers held,
+    /// wherever the keyboard is in the window, also in a page. And when the window loses the
+    /// keyboard, because then the rest is never heard.
+    pub fn when_keys_are_let_go(&mut self, hear: impl Fn(KeysLetGo, &mut App) + 'static) {
+        self.hear_keys_let_go = Some(Rc::new(hear));
     }
 
     /// Asks this whether the mod in a panel shows something in front of everything else, also
@@ -1198,6 +1230,21 @@ impl WindowLayout {
         div().absolute().child(listener)
     }
 
+    /// On the element around everything, so that it hears wherever the keyboard is. The key
+    /// that comes up is heard first, so that nothing inside can keep it.
+    fn listen_for_keys_let_go(&self, root: Div) -> Div {
+        let Some(hear) = self.hear_keys_let_go.clone() else {
+            return root;
+        };
+        let hear_key = hear.clone();
+        root.capture_key_up(move |event: &KeyUpEvent, _, cx| {
+            hear_key(KeysLetGo::KeyCameUp(event.keystroke.key.clone()), cx);
+        })
+        .on_modifiers_changed(move |event: &ModifiersChangedEvent, _, cx| {
+            hear(KeysLetGo::ModifiersHeldNow(event.modifiers), cx);
+        })
+    }
+
     /// Messages about the whole browser are only above the page, so that they never move or
     /// cover a panel.
     fn render_pages_below_messages(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1545,6 +1592,7 @@ impl Render for WindowLayout {
             // First, because listeners are asked in the order in which they are drawn.
             .children(self.render_listener_for_edges(cx))
             .child(self.render_side_button_listener())
+            .map(|root| self.listen_for_keys_let_go(root))
             .bg(background)
             .text_sm()
             .text_color(foreground)

@@ -1,6 +1,8 @@
 //! Which key, or button on the side of a mouse, runs which action. It is the only box that
 //! knows keys: it understands `shortcuts.json`, yours and the shipped one, and tells GPUI
-//! about them. What an action does is up to the actions box. See plans/15-shortcuts-plan.md.
+//! about them. What an action does is up to the actions box. See plans/15-shortcuts-plan.md,
+//! and plans/37-ctrl-tab-in-recently-viewed-order-plan.md for the actions that run when keys
+//! are let go.
 
 mod shortcut_files;
 
@@ -11,11 +13,14 @@ use crate::{
     problem_list::{About, LoadResult, ProblemList},
 };
 use gpui::{
-    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, NativeView,
+    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, Modifiers, NativeView,
     NavigationDirection,
 };
 use serde_json::Value;
-use shortcut_files::{MOUSE_BACK, MOUSE_FORWARD, UnderstoodFile, understand_shortcuts};
+use shortcut_files::{
+    MOUSE_BACK, MOUSE_FORWARD, UnderstoodFile, WhatAKeyRuns, split_into_modifiers_and_key,
+    understand_shortcuts,
+};
 use std::{collections::BTreeMap, rc::Rc};
 
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
@@ -40,9 +45,31 @@ pub struct Shortcuts {
     yours: UsedFile,
     shipped: UsedFile,
     /// What each key runs now.
-    working: BTreeMap<String, ActionToRun>,
+    working: BTreeMap<String, WhatAKeyRuns>,
+    /// The lines that were pressed and still wait for their keys to be let go. What they run
+    /// then is kept from the press, so that a change of the files meanwhile changes nothing.
+    held: Vec<HeldLine>,
     /// Why a key's action failed the last time, by the key.
     failed: BTreeMap<String, String>,
+}
+
+/// A line whose keys are still held, as far as its actions for letting go know.
+struct HeldLine {
+    /// As in `shortcuts.json`, such as `ctrl-tab`. For failures.
+    key: String,
+    /// Those of the line, and not those held now.
+    modifiers: Modifiers,
+    /// The key that isn't a modifier, as GPUI names it when it comes up.
+    key_without_modifiers: String,
+    /// `None` once it ran, or if the line has none.
+    waiting_for_modifiers: Option<ActionToRun>,
+    waiting_for_key: Option<ActionToRun>,
+}
+
+impl HeldLine {
+    fn is_done(&self) -> bool {
+        self.waiting_for_modifiers.is_none() && self.waiting_for_key.is_none()
+    }
 }
 
 /// The last version of a file that was JSON.
@@ -80,6 +107,7 @@ impl Shortcuts {
             yours: UsedFile::default(),
             shipped: UsedFile::default(),
             working: BTreeMap::new(),
+            held: Vec::new(),
             failed: BTreeMap::new(),
         });
         let shortcuts = this.downgrade();
@@ -87,7 +115,7 @@ impl Shortcuts {
             if pressed.owner != shortcuts.entity_id() {
                 return cx.propagate();
             }
-            let run = |this: &mut Self, cx: &mut Context<Self>| this.run(&pressed.key, cx);
+            let run = |this: &mut Self, cx: &mut Context<Self>| this.press(&pressed.key, cx);
             shortcuts.update(cx, run).ok();
         });
         this
@@ -122,15 +150,78 @@ impl Shortcuts {
         };
         let has_shortcut = self.working.contains_key(name);
         if has_shortcut {
-            self.run(name, cx);
+            self.press(name, cx);
         }
         has_shortcut
+    }
+
+    /// Call this whenever a modifier is pressed or let go, with those held now. Lines whose
+    /// modifiers are all let go run their `whenModifiersAreReleased`.
+    pub fn modifiers_are_held_now(&mut self, held_now: Modifiers, cx: &mut Context<Self>) {
+        let is_still_held = |line: &HeldLine| {
+            let of_line = line.modifiers;
+            (of_line.control && held_now.control)
+                || (of_line.alt && held_now.alt)
+                || (of_line.shift && held_now.shift)
+                || (of_line.platform && held_now.platform)
+                || (of_line.function && held_now.function)
+        };
+        let ends = |line: &HeldLine| !is_still_held(line);
+        self.let_go(ends, |line| &mut line.waiting_for_modifiers, cx);
+    }
+
+    /// Call this when a key that isn't a modifier comes up, with its name as GPUI gives it,
+    /// such as `"tab"`. Lines with this key run their `whenKeyIsReleased`.
+    pub fn key_came_up(&mut self, key: &str, cx: &mut Context<Self>) {
+        let ends = |line: &HeldLine| line.key_without_modifiers == key;
+        self.let_go(ends, |line| &mut line.waiting_for_key, cx);
+    }
+
+    /// Call this when the window loses the keyboard, such as when another app comes in front.
+    /// Whatever is let go then is never heard, so everything that waits runs now.
+    pub fn window_lost_the_keyboard(&mut self, cx: &mut Context<Self>) {
+        self.let_go(|_| true, |line| &mut line.waiting_for_key, cx);
+        self.let_go(|_| true, |line| &mut line.waiting_for_modifiers, cx);
+    }
+
+    /// Runs what the lines that `ends` waits for, once. Two lines that wait for the same action
+    /// run it once, when the last of them ends.
+    fn let_go(
+        &mut self,
+        ends: impl Fn(&HeldLine) -> bool,
+        waiting: impl Fn(&mut HeldLine) -> &mut Option<ActionToRun>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut ended = Vec::new();
+        for line in &mut self.held {
+            if waiting(line).is_some() && ends(line) {
+                let runs = waiting(line).take();
+                ended.extend(runs.map(|runs| (line.key.clone(), runs)));
+            }
+        }
+        let is_waiting_still = |runs: &ActionToRun| {
+            self.held.iter().any(|line| {
+                let waits = [&line.waiting_for_modifiers, &line.waiting_for_key];
+                waits.into_iter().flatten().any(|waits| waits == runs)
+            })
+        };
+        let mut to_run: Vec<(String, ActionToRun)> = Vec::new();
+        for (key, runs) in ended {
+            let is_there = to_run.iter().any(|(_, there)| *there == runs);
+            if !is_there && !is_waiting_still(&runs) {
+                to_run.push((key, runs));
+            }
+        }
+        self.held.retain(|line| !line.is_done());
+        for (key, runs) in to_run {
+            self.run_action(key, runs, cx);
+        }
     }
 
     /// Your line for a key comes before the shipped one, unless yours is wrong.
     fn use_what_makes_sense(&mut self, is_new_version: bool, cx: &mut Context<Self>) {
         let mut problems = Vec::new();
-        let mut decided: BTreeMap<String, Option<ActionToRun>> = BTreeMap::new();
+        let mut decided: BTreeMap<String, Option<WhatAKeyRuns>> = BTreeMap::new();
         for (file, is_yours) in [(&self.yours, true), (&self.shipped, false)] {
             let path = &file.path;
             let unreadable = file.unreadable.iter();
@@ -140,8 +231,8 @@ impl Shortcuts {
                 if decided.contains_key(key) {
                     continue;
                 }
-                let runs = line.runs.as_ref();
-                let is_for_nobody = runs.is_some_and(|runs| match is_yours {
+                let actions: Vec<_> = line.runs.iter().flat_map(WhatAKeyRuns::every_action).collect();
+                let is_for_nobody = actions.iter().any(|runs| match is_yours {
                     // So that the line can stay while its mod is off.
                     true => self.actions.is_turned_off(runs),
                     // The built-in file is for every config, also one without this mod.
@@ -150,7 +241,8 @@ impl Shortcuts {
                 if is_for_nobody {
                     continue;
                 }
-                let checked = runs.map_or(Ok(()), |runs| self.actions.check(runs, cx));
+                let mut checked = actions.into_iter().map(|runs| self.actions.check(runs, cx));
+                let checked = checked.find(Result::is_err).unwrap_or(Ok(()));
                 match checked {
                     Ok(()) => {
                         decided.insert(key.clone(), line.runs.clone());
@@ -215,12 +307,43 @@ impl Shortcuts {
         cx.bind_keys(ours);
     }
 
-    fn run(&mut self, key: &str, cx: &mut Context<Self>) {
+    fn press(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(runs) = self.working.get(key).cloned() else {
             return;
         };
+        let is_held = |line: &&mut HeldLine| line.key == key;
+        // The key repeats. The line waits for it to come up instead.
+        let is_repeat = |line: &HeldLine| line.key == key && line.waiting_for_key.is_some();
+        if runs.when_key_is_released.is_some() && self.held.iter().any(is_repeat) {
+            return;
+        }
+        self.run_action(key.to_string(), runs.when_pressed, cx);
+        match self.held.iter_mut().find(is_held) {
+            // Pressed again, while its modifiers were held all along.
+            Some(line) => {
+                line.waiting_for_key = runs.when_key_is_released;
+                if line.waiting_for_modifiers.is_none() {
+                    line.waiting_for_modifiers = runs.when_modifiers_are_released;
+                }
+            }
+            None => {
+                let (modifiers, key_without_modifiers) = split_into_modifiers_and_key(key);
+                let line = HeldLine {
+                    key: key.to_string(),
+                    modifiers,
+                    key_without_modifiers: key_without_modifiers.to_string(),
+                    waiting_for_modifiers: runs.when_modifiers_are_released,
+                    waiting_for_key: runs.when_key_is_released,
+                };
+                if !line.is_done() {
+                    self.held.push(line);
+                }
+            }
+        }
+    }
+
+    fn run_action(&mut self, key: String, runs: ActionToRun, cx: &mut Context<Self>) {
         let outcome = self.actions.run_action(runs, Cause::browser(), cx);
-        let key = key.to_string();
         cx.spawn(async move |this, cx| {
             let outcome = outcome.await;
             let note =
