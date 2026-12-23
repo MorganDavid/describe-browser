@@ -64,13 +64,13 @@ fn press_open_two_tabs(cx: &mut VisualTestContext) {
 }
 
 /// With the start page, like the row “New tab” in the list. Cmd+T asks what to open.
-fn open_new_tabs(count: usize, cx: &mut VisualTestContext) {
+pub(super) fn open_new_tabs(count: usize, cx: &mut VisualTestContext) {
     for _ in 0..count {
         choose_menu_item("Tabs", "New Tab", cx);
     }
 }
 
-fn newest_tab(setup: &Setup) -> TabId {
+pub(super) fn newest_tab(setup: &Setup) -> TabId {
     *setup.web.open_tabs().last().unwrap()
 }
 
@@ -1267,7 +1267,7 @@ fn send_file(setup: &Setup, name: &str, cx: &mut VisualTestContext) -> Uuid {
 }
 
 /// Answers the save dialog, which must have opened in the Downloads folder.
-fn save_as(file: Option<&Path>, setup: &Setup, cx: &mut VisualTestContext) {
+pub(super) fn save_as(file: Option<&Path>, setup: &Setup, cx: &mut VisualTestContext) {
     assert!(cx.did_prompt_for_new_path());
     let usual = setup.folder.path().join("home/Downloads");
     cx.simulate_new_path_selection(|folder| {
@@ -1291,10 +1291,10 @@ fn list_files(setup: &Setup) -> [Vec<String>; 2] {
 }
 
 /// The middle of the only row of the list, if that is a file that has ended.
-const ONLY_ROW: f32 = 40.;
+pub(super) const ONLY_ROW: f32 = 40.;
 
 /// Presses a button at the right end of the only row, counted from the right.
-fn press_in_only_row(number: usize, cx: &mut VisualTestContext) {
+pub(super) fn press_in_only_row(number: usize, cx: &mut VisualTestContext) {
     let list = bounds_of(DOWNLOADS, cx);
     let from_right = 32. + 30. * number as f32;
     click_in(
@@ -2506,10 +2506,10 @@ fn search_or_open_an_address_in_a_new_tab(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-const VISITED_PAGE: &str = "https://apple.example/visited";
+pub(super) const VISITED_PAGE: &str = "https://apple.example/visited";
 
 /// The first tab has a page about apples, and had another one before. A newer tab is on screen.
-fn visit_two_pages_about_apples(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
+pub(super) fn visit_two_pages_about_apples(setup: &Setup, cx: &mut VisualTestContext) -> TabId {
     let tab = setup.web.open_tabs()[0];
     for url in [VISITED_PAGE, "https://apple.example/open"] {
         setup.web.set_url(tab, url, cx);
@@ -2541,42 +2541,6 @@ fn suggestions_in_a_box_with_another_look(cx: &mut TestAppContext) {
     assert_eq!(setup.web.open_tabs().len(), 3);
     let loaded = address_of_newest_tab(&setup);
     assert_eq!(loaded, format!("load {VISITED_PAGE}"));
-    assert_eq!(setup.ask_for_problems(cx).1, 0);
-}
-
-/// No step of the checklist, because that has the built-in box and not the one of default-modern.
-#[gpui::test]
-fn the_search_box_of_default_modern_finds_tabs_and_visited_pages(cx: &mut TestAppContext) {
-    let folder = TemporaryFolder::new();
-    folder.write("setup/settings.json", r#"{ "config": "default-modern" }"#);
-    let (setup, cx) = open_in(folder, cx);
-    let tab = visit_two_pages_about_apples(&setup, cx);
-    let search = |text: &str, keys: &str, cx: &mut VisualTestContext| {
-        press_keys("cmd-t", cx);
-        cx.simulate_input(text);
-        press_keys(keys, cx);
-        assert!(!is_floating_panel_open(cx));
-    };
-    // What was typed comes first, then the open tab.
-    search("apple", "down enter", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(tab));
-    assert_eq!(setup.web.open_tabs().len(), 2);
-    // The tab on screen isn't offered, so now the visited page is next, and also the last one.
-    for keys in ["down enter", "up enter"] {
-        search("apple", keys, cx);
-        assert_eq!(setup.web.open_tabs().len(), 3);
-        let loaded = address_of_newest_tab(&setup);
-        assert_eq!(loaded, format!("load {VISITED_PAGE}"));
-        press_keys("cmd-w", cx);
-        assert_eq!(setup.find_shown_tab(cx), Some(tab));
-    }
-    // Without any text, the tab that was on screen before is first.
-    let before = newest_tab(&setup);
-    search("", "enter", cx);
-    assert_eq!(setup.find_shown_tab(cx), Some(before));
-    search("apple", "enter", cx);
-    let loaded = address_of_newest_tab(&setup);
-    assert_eq!(loaded, "load https://duckduckgo.com/?q=apple");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -2739,7 +2703,7 @@ fn websites_can_not_open_a_mod(cx: &mut TestAppContext) {
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
-const FIND_BOX: &str = "panel floating find-in-page";
+pub(super) const FIND_BOX: &str = "panel floating find-in-page";
 const PAGE_TEXT_PANEL: &str = "panel page-text-panel";
 const TEXT_OF_TEST_PAGE: &str = "A needle and a needle. Carrots are a vegetable. A needle in a \
     frame. The last needle. Spinach is a vegetable too.";
