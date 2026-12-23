@@ -21,8 +21,12 @@ for (const component of [HoverCard, Popover, Popup]) {
   component.new = (...given) => {
     const popover = makeNew(...given);
     const setContent = popover.content;
-    popover.content = (content) =>
-      setContent.call(popover, NotesThatItIsDrawn.new("popover").child(content));
+    popover.content = (content) => {
+      // The library says what is wrong with anything that isn't an element.
+      const isElement = typeof content?.__id === "number";
+      const given = isElement ? NotesThatItIsDrawn.new("popover").child(content) : content;
+      return setContent.call(popover, given);
+    };
     return popover;
   };
 }
