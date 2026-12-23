@@ -193,7 +193,7 @@ Describe writes `reference/` again at every start. Never edit it.
 
 - `~/Library/Logs/describe-browser/browser.log`: what the browser said lately, with the time
 - `~/Library/Logs/describe-browser/crash-<time>.txt`: one for each crash
-- Read only. The user can attach them to an issue
+- Read only. The user can attach them to an issue at https://github.com/MorganDavid/describe-browser/issues
 
 ### Settings
 

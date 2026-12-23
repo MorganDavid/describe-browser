@@ -26,7 +26,7 @@ All changes go in the **setup folder**: the one given with `--config`, or `~/.co
 5. If you changed how something looks, take a picture with `shot` and look at it.
 6. Tell the user what changed, and what you haven't tried, such as clicks.
 
-Don't restart the browser, open a second one, capture the screen or read the browser's Rust source, unless the user asks. If this guide and `reference/` don't offer something, it can't be done: say so, and don't work around it.
+Don't restart the browser, open a second one or capture the screen, unless the user asks. If this guide and `reference/` don't offer something, it can't be done: say so, and don't work around it. For a critical problem that may need a change to the browser itself, see "A problem in the browser itself" below.
 
 ## Commands
 
@@ -537,6 +537,14 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
 - If the window can't be used any more, the user can choose **Mods → Restart in Safe Mode**. Their files and data stay.
 - If the browser crashed or acts strangely, read `~/Library/Logs/describe-browser/`: `browser.log` has what it said lately, and `crash-<time>.txt` what it was doing when it crashed. Never edit these files.
+
+## A problem in the browser itself
+
+If you hit a critical problem that may need a change to the browser's core, such as a crash, a `core/…` module that doesn't do what its `.d.ts` says, or something the user needs that no mod can do:
+
+- Read the source to find out why: https://github.com/MorganDavid/describe-browser. Don't change it: the user's browser is built from it.
+- Tell the user what you found.
+- Only with the user's permission, open an issue there, for example with `gh issue create --repo MorganDavid/describe-browser`. Show them the title and text first. Say what happened, what you expected, and how to make it happen again. Leave out their files, data and logs unless they agree to share them.
 
 ## Not possible yet
 
