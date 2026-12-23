@@ -1,4 +1,5 @@
 {
   "$schema": "./reference/schemas/settings.schema.json",
-  "config": "checklist"
+  "config": "checklist",
+  "tabs": { "maximumLoadedTabs": 3 }
 }

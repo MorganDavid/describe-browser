@@ -32,7 +32,16 @@ use uuid::Uuid;
 const CHECKLIST: &str = "panel checklist-panel";
 
 /// From a copy, because the browser writes into it.
+/// Without unloading tabs, because most tests count pages to know how many tabs there are.
 fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    open_test_config_that_may_unload_tabs(false, cx)
+}
+
+/// With `may_unload_tabs`, the `settings.json` of the test config is used as it is.
+fn open_test_config_that_may_unload_tabs(
+    may_unload_tabs: bool,
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let folder = TemporaryFolder::new();
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config");
     let copy = |file: &Path| {
@@ -51,6 +60,14 @@ fn open_test_config(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) 
                 false => copy(&path),
             }
         }
+    }
+    if !may_unload_tabs {
+        let settings = folder.read("setup/settings.json");
+        let mut settings: Value = serde_json::from_str(&settings).unwrap();
+        settings["tabs"] = serde_json::json!({
+            "unloadTabsNotShownForMinutes": null, "maximumLoadedTabs": null,
+        });
+        folder.write("setup/settings.json", &settings.to_string());
     }
     open_in(folder, cx)
 }
@@ -177,6 +194,37 @@ fn a_closed_tab_is_heard(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(setup.web.open_tabs(), before);
     assert_ticked(&["a_closed_tab_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn an_unloaded_tab_is_heard(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config_that_may_unload_tabs(true, cx);
+    let page = press_open_test_page(&setup, cx);
+    open_new_tabs(3, cx);
+    // Only 3 may keep their page, and the test page was shown before the 3 new ones.
+    assert!(!setup.web.is_open(page));
+    assert_eq!(setup.web.open_tabs().len(), 3);
+    // Then the test page is next, and comes back where it was.
+    for _ in 0..3 {
+        press_keys("cmd-w", cx);
+    }
+    let calls = setup.web.calls(page);
+    assert!(calls[0].starts_with("restore "), "{calls:?}");
+    let closed = "a_closed_tab_is_heard";
+    assert_ticked(&[TEST_PAGE, closed, "an_unloaded_tab_is_heard"], &setup, cx);
+}
+
+#[gpui::test]
+fn a_tab_playing_a_video_stays_loaded(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config_that_may_unload_tabs(true, cx);
+    let page = press_open_test_page(&setup, cx);
+    setup.web.set_playing_video_or_audio(page, true);
+    open_new_tabs(3, cx);
+    assert!(setup.web.is_open(page));
+    // Once it is paused, the next look unloads it.
+    setup.web.set_playing_video_or_audio(page, false);
+    open_new_tabs(1, cx);
+    assert!(!setup.web.is_open(page));
 }
 
 #[gpui::test]

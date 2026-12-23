@@ -1132,8 +1132,18 @@ export default class TestMod extends View {{
             y: f32,
             cx: &mut VisualTestContext,
         ) -> serde_json::Value {
+            let calls_before: Vec<_> = (self.web.open_tabs().into_iter())
+                .map(|tab| (tab, self.web.calls(tab).len()))
+                .collect();
             click_panel(y, cx);
-            let calls = self.web.calls(self.web.open_tabs()[0]);
+            // The first tab's page, or a new one if that tab was unloaded.
+            let is_new = |tab: &TabId| {
+                let before = calls_before.iter().find(|(known, _)| known == tab);
+                self.web.calls(*tab).len() > before.map_or(0, |(_, count)| *count)
+            };
+            let tabs = self.web.open_tabs();
+            let tab = tabs.into_iter().find(is_new).unwrap();
+            let calls = self.web.calls(tab);
             let report = calls.last().unwrap().strip_prefix("load data:,").unwrap();
             serde_json::from_str(report).unwrap()
         }
