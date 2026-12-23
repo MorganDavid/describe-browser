@@ -32,19 +32,21 @@ fn the_toolbar_and_the_address_work(cx: &mut TestAppContext) {
     let last_call = |setup: &Setup| setup.web.calls(tab).last().unwrap().clone();
     assert_eq!(last_call(&setup), "load https://example.com");
 
-    // The button opens a menu that adds the page, and then lists it.
+    // The button opens a menu that pins the tab, and then lists it.
     setup.web.set_url(tab, VISITED_PAGE, cx);
     setup.web.reach(tab, VISITED_PAGE, cx);
     click(bounds_of(FAVORITES, cx).center(), cx);
     assert!(cx.debug_bounds(FAVORITE).is_none());
     click(bounds_of(ADD_TO_FAVORITES, cx).center(), cx);
-    setup.web.set_url(tab, "https://example.com/", cx);
-    setup.web.reach(tab, "https://example.com/", cx);
+    press_keys("cmd-n", cx);
+    assert_ne!(setup.find_shown_tab(cx), Some(tab));
     click(bounds_of(FAVORITES, cx).center(), cx);
     click(bounds_of(FAVORITE, cx).center(), cx);
-    assert_eq!(last_call(&setup), format!("load {VISITED_PAGE}"));
+    assert_eq!(setup.find_shown_tab(cx), Some(tab));
+    // It isn't opened once more.
+    assert_eq!(setup.web.open_tabs(), [tab]);
 
-    // Another tab is blank, and suggests visited pages below the address.
+    // The other tab is blank, and suggests visited pages below the address.
     setup.web.set_url(tab, "https://example.com/", cx);
     press_keys("cmd-n", cx);
     cx.simulate_input("visited");

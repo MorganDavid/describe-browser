@@ -9,7 +9,7 @@ export const END = "end";
  */
 
 /**
- * What to ask of `tab-organizer`. Nothing can be pinned here, but a tab may be pinned in another config.
+ * What to ask of `tab-organizer`. Dragging never pins a tab: only the menu Favorites does.
  * `tab-organizer` keeps those first, so they can only change places with each other, and nothing else can
  * go before them. One that you drag behind another tab, or in a folder, isn't pinned any more.
  * @param {Item[]} items Every tab and folder, in order.

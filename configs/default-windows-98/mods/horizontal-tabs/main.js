@@ -4,8 +4,9 @@
 // It works like `horizontal-tabs` of default-traditional, and looks like Windows 98.
 // The data mod `tab-organizer` remembers the order and folders. Without it, this is a plain row of tabs.
 //
-// There are no pins here. But every config shares the saved tabs, and others have pins. So a pinned tab
-// looks like any other, and stays pinned for them. `dropping.js` says what that means for dragging.
+// Pinned tabs are the favorites: the toolbar and the menu Favorites list them, and pin or unpin the tab
+// on screen. In the row they come first, and look like any other tab. `dropping.js` says what that means
+// for dragging.
 //
 // To stay fast with many tabs:
 // - Hovering is only a style (`hover` and `group_hover`), so it runs no code here.
@@ -79,6 +80,7 @@ export default class HorizontalTabs extends View {
       menu: this.contextMenu,
       addressField: this.addressField,
       openNewTab: () => this.openNewTab(),
+      findPinnedTabs: () => this.items.flatMap((item) => item.type === "tab" && item.pinned ? [item.tab] : []),
       run: (cx, act) => this.change(cx, act),
     });
     /** Why the last change failed. */
@@ -328,7 +330,7 @@ export default class HorizontalTabs extends View {
 
   /** @param {TabItem} item */
   listTabChoices({ id, tab }) {
-    const others = this.items.filter((item) => item.type === "tab" && item.id !== id);
+    const others = this.items.filter((item) => item.type === "tab" && item.id !== id && !item.pinned);
     const choices = [
       { label: "Reload", image: "toolbar-colour/refresh.png", onChoose: () => reloadTab(id) },
     ];
@@ -346,7 +348,7 @@ export default class HorizontalTabs extends View {
     choices.push({ label: "Close", image: "toolbar-colour/delete.png", onChoose: () => closeTab(id) });
     if (others.length > 0) {
       choices.push({
-        label: "Close others",
+        label: "Close others, keep favorites",
         image: "toolbar-colour/delete.png",
         onChoose: () => others.forEach((other) => closeTab(other.id)),
       });
@@ -406,7 +408,7 @@ export default class HorizontalTabs extends View {
     this.change(cx, async (cx) => {
       const id = await runAction("tab-organizer.createFolder", { name });
       if (item?.type === "tab") {
-        // A new folder is already just behind those that are pinned in another config.
+        // A new folder is already just behind those that are pinned.
         if (!item.pinned) await runAction("tab-organizer.move", { id, after: item.folder ?? item.id });
         await runAction("tab-organizer.move", { id: item.id, folder: id });
       }

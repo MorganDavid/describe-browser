@@ -246,7 +246,7 @@ The tests check the notice, the menu item and the dialog with the fake web engin
 Not planned here:
 
 - **default-traditional**, Chrome-like, with tabs on top. It is in the repository, in `configs/default-traditional/`, with its mods `horizontal-tabs` and `new-tab`, but the browser doesn't offer it yet. Once it is in `DEFAULT_CONFIGS` in `src/mod_finder.rs`, the finder writes it like default-modern. Then `src/mod_finder/index_for_agents.md` must list it and its mods. Until then, open it with `./run.sh --config edit-defaults`.
-- **default-windows-98**, which works like default-traditional and looks like Internet Explorer on Windows 98. It is in the repository, in `configs/default-windows-98/`, with its mods `horizontal-tabs`, `new-tab`, `status-bar` and `favorites`, its theme, and the pictures of its buttons in `images/`. The browser doesn't offer it yet either. Microsoft owns the pictures (see `SOURCES.md` beside them), so decide about those before the browser is given to others.
+- **default-windows-98**, which works like default-traditional and looks like Internet Explorer on Windows 98. It is in the repository, in `configs/default-windows-98/`, with its mods `horizontal-tabs`, `new-tab` and `status-bar`, its theme, and the pictures of its buttons in `images/`. The browser doesn't offer it yet either. Microsoft owns the pictures (see `SOURCES.md` beside them), so decide about those before the browser is given to others.
 - **The choice between the two defaults** at the first launch.
 - **Sharing configs on GitHub**, with a warning before using someone else's, and that the same mod name means the same data.
 
