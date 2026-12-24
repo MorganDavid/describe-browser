@@ -168,6 +168,7 @@ const look = () => ({
   isPlaying: ((sound) => sound ? !sound.paused && sound.currentTime > 0 : null)(document.querySelector("#sound")),
   historyLength: history.length,
   boxIsScrolledBy: document.querySelector("#box")?.scrollTop,
+  canSendNativeMessages: [globalThis.browser, globalThis.chrome].some((it) => typeof it?.runtime?.sendNativeMessage === "function"),
   html: document.querySelector("#text")?.outerHTML,
 });
 const tell = () => fetch("/told", { method: "POST", body: JSON.stringify(look()) });
@@ -842,7 +843,7 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 20] = [
+    let checks: [(&str, Check); 21] = [
         (
             "the terminal starts your shell",
             the_terminal_starts_your_shell,
@@ -850,6 +851,10 @@ fn site_mods_work_in_webkit() {
         (
             "an agent in the terminal calls tools of a page",
             an_agent_in_the_terminal_calls_tools_of_a_page,
+        ),
+        (
+            "a site mod asks the browser to run a command",
+            a_site_mod_asks_the_browser_to_run_a_command_and_a_website_can_not,
         ),
         ("files are downloaded", files_are_downloaded),
         ("a page that fails shows why", a_page_that_fails_shows_why),
@@ -1749,6 +1754,38 @@ fn an_agent_in_the_terminal_calls_tools_of_a_page(browser: &Browser) {
     let answer: Value = serde_json::from_str(answer.trim()).unwrap();
     assert_eq!(answer["result"]["isError"], true, "{answer}");
     browser.assert_no_problems();
+}
+
+/// The checklist's mod, with a command that its `mod.json` doesn't declare, so that no dialog
+/// opens: a test can't press one. Its answer comes back all the way from the browser.
+fn a_site_mod_asks_the_browser_to_run_a_command_and_a_website_can_not(browser: &Browser) {
+    copy_from_checklist(
+        browser,
+        "run-a-test-command",
+        "https://example.com/*",
+        &format!("http://{SITE}/*"),
+    );
+    let file = "setup/configs/test/mods/run-a-test-command/background.js";
+    let background = browser.folder.read(file);
+    assert!(background.contains(r#"command: "echoTestCommand""#));
+    let background = background.replace(r#"command: "echoTestCommand""#, r#"command: "notDeclared""#);
+    browser.write("mods/run-a-test-command/background.js", &background);
+    browser.write(
+        "mods/run-a-test-command/button.js",
+        "browser.runtime.sendMessage({ runTestCommand: true }).then((answer) => {
+           document.documentElement.dataset.testCommand = JSON.stringify(answer);
+         });",
+    );
+    browser.assert_no_problems();
+    let page = browser.visit(SITE, "/page?command");
+    assert_eq!(page["canSendNativeMessages"], false, "{page}");
+    let page = browser.wait_until_page(|page| !page["marks"]["testCommand"].is_null());
+    let answer: Value = serde_json::from_str(page["marks"]["testCommand"].as_str().unwrap()).unwrap();
+    let error = answer["error"].as_str().unwrap_or_else(|| panic!("{answer}"));
+    assert!(
+        error.contains("\"notDeclared\" isn't in commandsOnThisMac of this mod's mod.json."),
+        "{error}"
+    );
 }
 
 /// Whatever macOS says, because both themes of the config are the same. The browser follows
