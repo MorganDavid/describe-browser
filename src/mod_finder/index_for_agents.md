@@ -80,6 +80,12 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Only the user can allow a site, in the dialog that `request_connection` opens. Never try to allow one yourself or look for where it is kept. The bar at the top of the terminal shows what it may use
 - A site mod can give a website tools: "Tools for agents" in `SKILL.md`
 
+### A button on a website that runs a program on this Mac, such as opening a file in Zed
+
+- Edit: a `site` mod. Its `mod.json` names each program with `"commandsOnThisMac": { "openInZed": "zed" }`. Its background code asks with `browser.runtime.sendNativeMessage("describe", { command: "openInZed", arguments: ["/path/to/file:42"] })`, and gets `{ exitCode, stdout, stderr }`
+- Only the user can allow a command, in the browser's dialog, until it quits or for 5 minutes. Never try to allow one yourself or look for where it is kept
+- Read first: "Programs on this Mac" in `SKILL.md`, and `reference/site-mod-commands.d.ts`
+
 ### Keyboard shortcuts
 
 - Edit: `configs/<config>/shortcuts.json`

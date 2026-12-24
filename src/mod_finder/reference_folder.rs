@@ -58,6 +58,9 @@ const GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS: &str =
 const NOTE_FOR_AGENTS: &str = include_str!("note_in_reference_folder.md");
 /// Claude Code reads this file, and not `AGENTS.md`.
 const NOTE_FOR_CLAUDE: &str = "@AGENTS.md\n";
+/// In `reference/`.
+const NAME_OF_THE_TYPES_OF_SITE_MOD_COMMANDS: &str = "site-mod-commands.d.ts";
+const TYPES_OF_SITE_MOD_COMMANDS: &str = include_str!("../../types/site-mod-commands.d.ts");
 
 pub(super) struct ReferenceFolder {
     folder: PathBuf,
@@ -99,6 +102,12 @@ impl ReferenceFolder {
         for (name, text) in types {
             write_file(&api.join(name), text)?;
         }
+        // Not in `api/`, which editors check view and data mods with: it is for the background
+        // code of site mods, which WebKit runs.
+        write_file(
+            &self.folder.join(NAME_OF_THE_TYPES_OF_SITE_MOD_COMMANDS),
+            TYPES_OF_SITE_MOD_COMMANDS,
+        )?;
         let library = self.make_empty_folder("component-library")?;
         for (name, code) in component_library {
             write_file(&library.join(name), &format!("{NOTE_IN_LIBRARY}{code}"))?;

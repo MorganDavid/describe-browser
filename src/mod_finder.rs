@@ -1751,7 +1751,9 @@ mod tests {
         );
         for guide in [MOD_WRITING_SKILL, INSTRUCTIONS_FOR_AGENTS] {
             assert!(guide.contains("`reference/adding-or-building-site-mods.md`"));
+            assert!(guide.contains("`reference/site-mod-commands.d.ts`"));
         }
+        assert!(reference("site-mod-commands.d.ts").contains("function sendNativeMessage("));
         let mods = folder.path().join("setup/reference/app-mods");
         assert!(!mods.join("gone").exists() && !mods.join("blocker").exists());
         for name in ["tabs", "blocker"] {
