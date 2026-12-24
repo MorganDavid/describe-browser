@@ -1,0 +1,7 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Run a test command",
+  "description": "Adds a button to example.com that runs /bin/echo, once you allow it, and shows what it printed.",
+  "type": "site",
+  "commandsOnThisMac": { "echoTestCommand": "/bin/echo" }
+}

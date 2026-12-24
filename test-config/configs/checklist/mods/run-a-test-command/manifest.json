@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Run a test command",
+  "version": "1",
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://example.com/*"], "js": ["button.js"] }
+  ]
+}

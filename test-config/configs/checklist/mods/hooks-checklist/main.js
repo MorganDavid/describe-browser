@@ -567,6 +567,24 @@ const STEPS = [
     expected: "The agent says that you chose Don't Ask Again, and that you must restart Describe before it can ask. The second request opens no dialog. Sites already allowed still work. After the restart, asking opens the dialog again.",
   },
   {
+    id: "a_site_mod_runs_a_command_until_the_browser_quits",
+    title: "Let a site mod run a program until you quit",
+    todo: "Open https://example.com/. Press “Run the test command” at the top of the page, and press Allow Until Quit in the dialog. Then press the button again.",
+    expected: "The dialog says that “Run a test command” wants to run a program, and that it will run /bin/echo with arguments it chooses and read what it prints. Return or Escape would refuse. The page shows “Exit code 0” and what echo printed: “Hello from /bin/echo. $(not a shell); rm -rf ~”, as plain letters, because no shell ran it. The second press shows it again, without a dialog. No terminal is needed.",
+  },
+  {
+    id: "a_site_mod_runs_a_command_for_5_minutes",
+    title: "Let a site mod run a program for 5 minutes",
+    todo: "Quit the browser and open it again with ./open-test-config.sh. On https://example.com/, press “Run the test command”, and press Allow for 5 Minutes. Press it again at once, and again after 5 minutes.",
+    expected: "The first two presses show what echo printed, and only the first asks. After 5 minutes the dialog asks again.",
+  },
+  {
+    id: "a_restart_forgets_the_commands_of_site_mods_but_not_the_sites_of_terminals",
+    title: "A restart forgets allowed programs, not sites of terminals",
+    todo: "Allow the test command until you quit, and have the agent in the terminal ask for https://example.com/* and press Always Allow, as in “Always allow a site”. Quit the browser, open it again with ./open-test-config.sh, and press “Run the test command”.",
+    expected: "The dialog asks again about /bin/echo. The bar of the terminal still shows https://example.com/*, without minutes.",
+  },
+  {
     id: "cancel_a_running_download",
     title: "Cancel a download",
     todo: "While that still runs, press Cmd+Shift+J, and then × beside the file.",

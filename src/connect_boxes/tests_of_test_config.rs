@@ -4761,3 +4761,94 @@ fn terminals_need_your_permission(cx: &mut TestAppContext) {
     assert_eq!(setup.terminals.count_kept(), 1);
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
+
+/// What `test-config/configs/checklist/mods/run-a-test-command/background.js` sends when you
+/// press its button. The fake web engine runs no JavaScript; tests/site_mods_in_webkit.rs runs
+/// the mod itself.
+const TEST_COMMAND: &str = r#"{"command":"echoTestCommand","arguments":["Hello from /bin/echo.","$(not a shell); rm -rf ~"]}"#;
+
+/// example.com in a new tab on screen, in the window in front, and what pressing “Run the test
+/// command” there gives back: `None` while a dialog asks.
+fn press_run_the_test_command(setup: &Setup, cx: &mut VisualTestContext) -> Option<Result<String, String>> {
+    let background = include_str!("../../test-config/configs/checklist/mods/run-a-test-command/background.js");
+    assert!(background.contains(r#"command: "echoTestCommand""#));
+    assert!(background.contains(r#"arguments: ["Hello from /bin/echo.", "$(not a shell); rm -rf ~"]"#));
+    choose_menu_item("Tabs", "New Tab", cx);
+    setup.web.set_url(newest_tab(setup), "https://example.com/", cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    let answer = setup.web.site_mods.send_message("run-a-test-command", TEST_COMMAND);
+    cx.run_until_parked();
+    answer.take()
+}
+
+fn answer_command_dialog(setup: &Setup, choice: crate::page_questions::CommandChoice, cx: &mut VisualTestContext) {
+    let dialogs = setup.command_dialogs.borrow();
+    let open = dialogs.iter().rev().find(|dialog| dialog.answer.borrow().is_some());
+    let sender = open.expect("a dialog is open").answer.borrow_mut().take().unwrap();
+    drop(dialogs);
+    sender.send(choice).unwrap();
+    cx.run_until_parked();
+}
+
+/// What the page shows: what echo printed.
+fn assert_echo_printed(answer: Option<Result<String, String>>) {
+    let answer: Value = serde_json::from_str(&answer.expect("answered").expect("worked")).unwrap();
+    let printed = "Hello from /bin/echo. $(not a shell); rm -rf ~\n";
+    assert_eq!(answer, serde_json::json!({ "exitCode": 0, "stdout": printed, "stderr": "" }));
+}
+
+#[gpui::test]
+fn a_site_mod_runs_a_command_until_the_browser_quits(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let running = setup.web.site_mods.running.borrow()["run-a-test-command"].clone();
+    assert_eq!(running.sites, [EXAMPLE_COM]);
+    assert!(running.permissions.contains(&"nativeMessaging".to_string()));
+    assert!(press_run_the_test_command(&setup, cx).is_none());
+    let dialog = setup.command_dialogs.borrow()[0].dialog.clone();
+    assert_eq!(dialog.title_of_mod, "Run a test command");
+    assert_eq!(dialog.program, "/bin/echo");
+    let (title, message) = crate::page_questions::describe_command_dialog(&dialog);
+    assert_eq!(title, "“Run a test command” wants to run a program");
+    assert!(message.contains("/bin/echo with arguments it chooses, and read what it prints"));
+    let waiting = setup.web.site_mods.send_message("run-a-test-command", TEST_COMMAND);
+    answer_command_dialog(&setup, crate::page_questions::CommandChoice::AllowUntilQuit, cx);
+    assert_echo_printed(waiting.take());
+    let started = setup.programs.started.borrow()[0].clone();
+    let arguments = ["Hello from /bin/echo.", "$(not a shell); rm -rf ~"].map(String::from);
+    assert_eq!(started, (PathBuf::from("/bin/echo"), arguments.to_vec()));
+    assert_echo_printed(press_run_the_test_command(&setup, cx));
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_site_mod_runs_a_command_for_5_minutes(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    assert!(press_run_the_test_command(&setup, cx).is_none());
+    answer_command_dialog(&setup, crate::page_questions::CommandChoice::AllowForAWhile, cx);
+    assert_echo_printed(press_run_the_test_command(&setup, cx));
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+    cx.executor().advance_clock(Duration::from_secs(5 * 60 + 1));
+    assert!(press_run_the_test_command(&setup, cx).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 2);
+}
+
+#[gpui::test]
+fn a_restart_forgets_the_commands_of_site_mods_but_not_the_sites_of_terminals(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    assert!(press_run_the_test_command(&setup, window).is_none());
+    answer_command_dialog(&setup, crate::page_questions::CommandChoice::AllowUntilQuit, window);
+    let secret = secret_of_newest_shell(&setup, window);
+    let waiting = send(&setup, request_pattern(&secret, EXAMPLE_COM), window);
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::AlwaysAllow, window);
+    waiting.try_recv().unwrap();
+
+    let (setup, cx) = open_again(setup, cx);
+    assert!(press_run_the_test_command(&setup, cx).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+    let site = format!("site {EXAMPLE_COM} of terminal main").leak();
+    assert!(cx.debug_bounds(site).is_some());
+    assert!(cx.debug_bounds(format!("minutes left of {site}").leak()).is_none());
+}
