@@ -1,5 +1,4 @@
-<!-- Describe writes this file again at every start, so changes to it are lost.
-Put your own instructions in ../AGENTS.user.md. -->
+<!-- Describe writes this file again at every start, so changes to it are lost. -->
 
 # You are in a terminal inside Describe, the user's web browser
 
