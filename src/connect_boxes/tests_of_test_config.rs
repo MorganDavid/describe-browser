@@ -22,7 +22,7 @@ use crate::{
     styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
-    terminals::fake_terminal_engine::FakeShell,
+    terminals::test_utilities_for_terminals::FakeShell,
     theme::Appearance,
 };
 use gpui::{

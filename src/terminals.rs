@@ -8,7 +8,7 @@
 //! start. Hidden: the library, the secrets, which shell, and when shells start and end.
 
 #[cfg(test)]
-pub mod fake_terminal_engine;
+pub mod test_utilities_for_terminals;
 mod ghostty_engine;
 mod place_of_terminal;
 mod start_scripts;

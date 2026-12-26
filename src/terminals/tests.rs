@@ -1,4 +1,4 @@
-use super::{fake_terminal_engine::FakeTerminals, *};
+use super::{test_utilities_for_terminals::FakeTerminals, *};
 use crate::{temporary_folder::TemporaryFolder, theme::Appearance};
 use gpui::{
     Focusable as _, IntoElement, Render, TestAppContext, VisualTestContext, div, prelude::*,

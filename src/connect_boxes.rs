@@ -1087,7 +1087,7 @@ mod tests {
         styled_components_for_mods,
         tabs::{Certificate, CertificateProblem, TabId},
         temporary_folder::TemporaryFolder,
-        terminals::fake_terminal_engine::FakeTerminals,
+        terminals::test_utilities_for_terminals::FakeTerminals,
         theme::Appearance,
     };
     use futures::channel::mpsc::{UnboundedSender, unbounded};

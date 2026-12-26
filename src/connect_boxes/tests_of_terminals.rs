@@ -4,7 +4,7 @@
 use super::{
     tests::*, tests_of_floating_panels::choose_menu_item, tests_of_test_config::watch_for,
 };
-use crate::{temporary_folder::TemporaryFolder, terminals::fake_terminal_engine::FakeShell};
+use crate::{temporary_folder::TemporaryFolder, terminals::test_utilities_for_terminals::FakeShell};
 use gpui::{Focusable as _, TestAppContext, VisualTestContext};
 
 /// The usual layout of tests, with a terminal at the right.
