@@ -4835,6 +4835,49 @@ fn a_site_mod_runs_a_command_for_5_minutes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn don_t_allow_refuses_a_site_mod_s_program_until_you_quit(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_test_config(&mut first);
+    let (_, message) = crate::page_questions::describe_command_dialog(&crate::page_questions::CommandDialog {
+        title_of_mod: "Run a test command".into(),
+        program: "/bin/echo".into(),
+    });
+    assert!(message.ends_with("Don't Allow refuses it until you quit Describe."), "{message}");
+    assert!(press_run_the_test_command(&setup, window).is_none());
+    let waiting = setup.web.site_mods.send_message("run-a-test-command", TEST_COMMAND);
+    answer_command_dialog(&setup, crate::page_questions::CommandChoice::DontAllow, window);
+    let refused = Some(Err(crate::commands_of_site_mods::REFUSED_UNTIL_THE_BROWSER_QUITS.to_string()));
+    assert_eq!(waiting.take(), refused);
+    for _ in 0..2 {
+        assert_eq!(press_run_the_test_command(&setup, window), refused);
+    }
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+    assert!(setup.programs.started.borrow().is_empty());
+    let (setup, cx) = open_again(setup, cx);
+    assert!(press_run_the_test_command(&setup, cx).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn an_agent_s_question_waits_behind_a_site_mod_s_question(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    assert!(press_run_the_test_command(&setup, cx).is_none());
+    let waiting = setup.web.site_mods.send_message("run-a-test-command", TEST_COMMAND);
+    cx.executor().advance_clock(Duration::from_secs(10));
+    let connection = send(&setup, request_pattern(&secret, "https://github.com/*"), cx);
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert!(setup.connection_dialogs.borrow().is_empty());
+    answer_command_dialog(&setup, crate::page_questions::CommandChoice::AllowUntilQuit, cx);
+    assert_echo_printed(waiting.take());
+    assert_eq!(setup.connection_dialogs.borrow().len(), 1);
+    assert_eq!(setup.connection_dialogs.borrow()[0].dialog.pattern, "https://github.com/*");
+    answer_dialog(&setup, crate::page_questions::ConnectionChoice::DontAllow, cx);
+    assert!(connection.try_recv().unwrap().text.starts_with("refused"));
+}
+
+#[gpui::test]
 fn a_restart_forgets_the_commands_of_site_mods_but_not_the_sites_of_terminals(cx: &mut TestAppContext) {
     let mut first = cx.new_app();
     let (setup, window) = open_test_config(&mut first);

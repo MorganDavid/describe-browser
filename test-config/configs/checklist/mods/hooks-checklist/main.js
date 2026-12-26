@@ -570,7 +570,7 @@ const STEPS = [
     id: "a_site_mod_runs_a_command_until_the_browser_quits",
     title: "Let a site mod run a program until you quit",
     todo: "Open https://example.com/. Press “Run the test command” at the top of the page, and press Allow Until Quit in the dialog. Then press the button again.",
-    expected: "The dialog says that “Run a test command” wants to run a program, and that it will run /bin/echo with arguments it chooses and read what it prints. Return or Escape would refuse. The page shows “Exit code 0” and what echo printed: “Hello from /bin/echo. $(not a shell); rm -rf ~”, as plain letters, because no shell ran it. The second press shows it again, without a dialog. No terminal is needed.",
+    expected: "The dialog says that “Run a test command” wants to run a program, and that it will run /bin/echo with arguments it chooses and read what it prints, and that Don't Allow refuses it until you quit Describe. Return or Escape would refuse. The page shows “Exit code 0” and what echo printed: “Hello from /bin/echo. $(not a shell); rm -rf ~”, as plain letters, because no shell ran it. The second press shows it again, without a dialog. No terminal is needed.",
   },
   {
     id: "a_site_mod_runs_a_command_for_5_minutes",
@@ -583,6 +583,18 @@ const STEPS = [
     title: "A restart forgets allowed programs, not sites of terminals",
     todo: "Allow the test command until you quit, and have the agent in the terminal ask for https://example.com/* and press Always Allow, as in “Always allow a site”. Quit the browser, open it again with ./open-test-config.sh, and press “Run the test command”.",
     expected: "The dialog asks again about /bin/echo. The bar of the terminal still shows https://example.com/*, without minutes.",
+  },
+  {
+    id: "don_t_allow_refuses_a_site_mod_s_program_until_you_quit",
+    title: "Don't Allow a site mod's program",
+    todo: "Quit the browser and open it again with ./open-test-config.sh. On https://example.com/, press “Run the test command”, and press Don't Allow. Press the button twice more. Then quit, open the browser again, and press it once more.",
+    expected: "The page shows “Refused:” and that you chose Don't Allow, so it is refused until you quit Describe. The next presses show the same at once, without a dialog. After the restart, the dialog asks again.",
+  },
+  {
+    id: "an_agent_s_question_waits_behind_a_site_mod_s_question",
+    title: "One dialog at a time",
+    todo: "Quit the browser and open it again with ./open-test-config.sh. Ask the agent in the terminal: “Run sleep 10, then request a connection to https://github.com/*”. While it sleeps, press “Run the test command” on https://example.com/. Wait 15 seconds, then press Allow Until Quit.",
+    expected: "Only the dialog about /bin/echo is on the window, also after the 10 seconds. Once you answer it, the page shows what echo printed, and only then the dialog about https://github.com/* opens. Answer it with Don't Allow.",
   },
   {
     id: "cancel_a_running_download",
