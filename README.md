@@ -76,15 +76,7 @@ Layout, colours and keyboard shortcuts are plain JSON files, so your agent can c
 
 ## My agent isn't doing what I expect
 
-[Open an issue](https://github.com/MorganDavid/describe-browser/issues/new) and tell us:
-
-- what you asked for
-- what you got instead, with a screenshot if you can see the problem
-- which agent and model you used
-
-If you can, attach a transcript, so we can see where the agent went wrong. In Claude Code, `/export` saves one.
-
-Issues are public. Before you post a transcript, remove passwords, API keys, private web addresses and anything else you wouldn't want strangers to read.
+[Open an issue](https://github.com/MorganDavid/describe-browser/issues/new) with what you asked for, what you got and, if possible, a transcript with anything private removed.
 
 ## Build from source
 
