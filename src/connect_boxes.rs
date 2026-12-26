@@ -33,7 +33,8 @@ use crate::{
         ask_questions_of_pages,
     },
     page_tools_for_terminals::{
-        PageToolRequest, PageToolsForTerminals, WantedConnection, WhatPageToolsNeed,
+        ListSkillsOfSiteMods, PageToolRequest, PageToolsForTerminals, WantedConnection,
+        WhatPageToolsNeed,
     },
     permissions::Permissions,
     problem_list::{About, LoadResult, ProblemList},
@@ -407,8 +408,14 @@ fn connect_boxes(
     );
     // One sheet at a time, for both.
     let line_of_sheets = LineOfSheets::default();
+    let skills_of = site_mods.downgrade();
+    let list_skills_of_site_mods: ListSkillsOfSiteMods = Rc::new(move |cx: &App| {
+        let skills = skills_of.upgrade().map(|site_mods| site_mods.read(cx).list_skills_for_agents());
+        skills.unwrap_or_default()
+    });
     let page_tools = PageToolsForTerminals::new(
         WhatPageToolsNeed {
+            list_skills_of_site_mods,
             permissions: permissions.clone(),
             terminals: terminals.clone(),
             browser: browser.clone(),
@@ -769,6 +776,16 @@ fn understand_request_about_pages(request: &Request) -> Result<PageToolRequest, 
             tool,
             arguments,
         },
+        Request::ReadSkill {
+            secret,
+            name,
+            with_the_tab_on_screen,
+        } => PageToolRequest::ReadSkill {
+            secret,
+            name,
+            with_the_tab_on_screen,
+        },
+        Request::ListSkills { secret } => PageToolRequest::ListSkills { secret },
         Request::ConfigProblems | Request::Picture => return Err("That isn't about pages."),
     })
 }
@@ -801,7 +818,9 @@ async fn answer_questions(
             }
             Request::ListTabs { .. }
             | Request::RequestConnection { .. }
-            | Request::CallPageTool { .. } => Answer {
+            | Request::CallPageTool { .. }
+            | Request::ReadSkill { .. }
+            | Request::ListSkills { .. } => Answer {
                 text: "That question is about pages, and goes another way.".into(),
                 exit_code: COULD_NOT_TELL,
                 picture: Vec::new(),

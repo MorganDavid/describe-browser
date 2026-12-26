@@ -5,11 +5,12 @@ use super::{
     tests::*,
     tests_of_terminals::{SHORTCUTS_OF_TERMINALS, TERMINAL_AT_THE_RIGHT, open_with_layout_and_shortcuts},
 };
+use std::path::Path;
 use crate::{
     commands_for_agents::{Answer, Question, Request},
     page_questions::ConnectionChoice,
     page_tools_for_terminals::{
-        MAY_NOT_USE_THE_TAB, NO_ANSWER_IN_TIME, NO_SUCH_TAB, NOT_IN_A_TERMINAL, WAITED_TOO_LONG_FOR_THE_USER,
+        A_TAB_WITH_A_SKILL, NO_SUCH_SKILL, MAY_NOT_USE_THE_TAB, NO_ANSWER_IN_TIME, NO_SUCH_TAB, NOT_IN_A_TERMINAL, WAITED_TOO_LONG_FOR_THE_USER,
         RESTART_TO_ASK_AGAIN, SHELL_HAS_ENDED, TERMINALS_ARE_OFF, TIME_RAN_OUT,
     },
     tabs::TabId,
@@ -490,4 +491,169 @@ fn a_question_waits_for_the_one_on_screen_and_then_gets_its_own_60_seconds(
     let shown = setup.connection_dialogs.borrow();
     assert!(shown.iter().all(|dialog| dialog.dialog.pattern != "https://behind.example/*"));
     assert!(shown.iter().all(|dialog| dialog.is_closed.get() || dialog.answer.borrow().is_none()));
+}
+
+const SKILL_OF_PULL_REQUESTS: &str =
+    "---\nname: review-pull-request\ndescription: For pull requests on code.example.\n---\n\n# Review\n\nUse the tools.\n";
+
+/// A site mod `reviews` for `https://code.example/*`, with the skill `review-pull-request`.
+fn write_mod_with_a_skill(folder: &TemporaryFolder, name: &str, skill: &str, skill_text: &str) {
+    let mod_folder = format!("setup/configs/test/mods/{name}");
+    folder.write(&format!("{mod_folder}/mod.json"), r#"{ "type": "site", "title": "Reviews" }"#);
+    folder.write(
+        &format!("{mod_folder}/manifest.json"),
+        r#"{ "manifest_version": 3, "name": "Reviews", "version": "1",
+             "content_scripts": [{ "matches": ["https://code.example/*"], "js": ["tools.js"], "world": "MAIN" }] }"#,
+    );
+    folder.write(&format!("{mod_folder}/tools.js"), "");
+    folder.write(&format!("{mod_folder}/skills/{skill}/SKILL.md"), skill_text);
+}
+
+fn open_with_a_skill(cx: &mut TestAppContext) -> (Setup, &mut VisualTestContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    folder.write("setup/configs/test/shortcuts.json", SHORTCUTS_OF_TERMINALS);
+    write_mod_with_a_skill(&folder, "reviews", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    open_in(folder, cx)
+}
+
+fn names_of_skills(tab: &Value) -> Vec<&str> {
+    let skills = tab["skills"].as_array().map(Vec::as_slice).unwrap_or_default();
+    skills.iter().map(|skill| skill["name"].as_str().unwrap()).collect()
+}
+
+fn read_skill(secret: &str, name: &str, with_the_tab_on_screen: bool) -> Request {
+    Request::ReadSkill {
+        secret: secret.into(),
+        name: name.into(),
+        with_the_tab_on_screen,
+    }
+}
+
+#[gpui::test]
+fn a_tab_lists_the_skill_of_its_site_and_the_agent_reads_it_without_a_connection(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_a_skill(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(text.contains("skills for agents (review-pull-request)"), "{text}");
+    let copy = setup.web.site_mods.running.borrow()["reviews"].folder.clone();
+    assert!(!copy.join("skills").exists() && copy.join("tools.js").exists());
+
+    let tabs = open_tabs_at(&setup, &["https://other.example/", "https://code.example/a/pull/1?token=x#y"], cx);
+    let listed = list_tabs(&setup, &secret, cx);
+    // Not allowed yet, and still listed with its skill.
+    assert_eq!(listed[0]["id"], id(tabs[1]));
+    assert_eq!(listed[0]["mayUse"], false);
+    assert_eq!(names_of_skills(&listed[0]), ["review-pull-request"]);
+    assert_eq!(listed[0]["skills"][0]["description"], "For pull requests on code.example.");
+    assert_eq!(listed[0]["aboutSkills"], A_TAB_WITH_A_SKILL);
+    assert_eq!(listed[1]["id"], id(tabs[0]));
+    assert!(listed[1].get("skills").is_none() && listed[1].get("aboutSkills").is_none());
+
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", false), cx);
+    assert_eq!(answer.exit_code, 0, "{}", answer.text);
+    assert_eq!(
+        answer.text,
+        "From the user's own mod `reviews`, in their Describe setup folder.\n\n# Review\n\nUse the tools."
+    );
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", true), cx);
+    assert!(answer.text.contains(&format!("The tab on screen now: ID {}, address https://code.example/a/pull/1,", id(tabs[1]))), "{}", answer.text);
+    assert!(answer.text.contains("It is one of this skill's sites.") && answer.text.contains("ask with request_connection"), "{}", answer.text);
+    assert!(!answer.text.contains("token"), "{}", answer.text);
+    let answer = ask(&setup, read_skill(&secret, "nothing", false), cx);
+    assert_eq!((answer.text.as_str(), answer.exit_code), (NO_SUCH_SKILL, 1));
+    let answer = ask(&setup, Request::ListSkills { secret: secret.clone() }, cx);
+    let skills: Value = serde_json::from_str(&answer.text).unwrap();
+    assert_eq!(skills["skills"][0]["name"], "review-pull-request");
+
+    // No secret, no skill.
+    for request in [read_skill("", "review-pull-request", false), Request::ListSkills { secret: "wrong".into() }] {
+        let answer = ask(&setup, request, cx);
+        assert_eq!(answer.exit_code, 1);
+        assert!(!answer.text.contains("Review"), "{}", answer.text);
+    }
+
+    // The page changes its address without loading: the skill follows the address.
+    setup.web.set_url(tabs[1], "https://elsewhere.example/", cx);
+    assert!(list_tabs(&setup, &secret, cx)[0].get("skills").is_none());
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", true), cx);
+    assert!(answer.text.contains("It is not one of this skill's sites"), "{}", answer.text);
+    setup.web.set_url(tabs[1], "https://code.example/b", cx);
+    assert_eq!(names_of_skills(&list_tabs(&setup, &secret, cx)[0]), ["review-pull-request"]);
+}
+
+#[gpui::test]
+fn a_saved_skill_is_read_anew_and_a_mod_turned_off_has_none(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_a_skill(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let skill_file = "setup/configs/test/mods/reviews/skills/review-pull-request/SKILL.md";
+    setup.folder.write(skill_file, &SKILL_OF_PULL_REQUESTS.replace("Use the tools.", "Changed."));
+    wait_until_saves_are_noticed(cx);
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", false), cx);
+    assert!(answer.text.ends_with("Changed."), "{}", answer.text);
+
+    // A mistake: the mod is refused, and its version before keeps its skill.
+    setup.folder.write(skill_file, "---\nname: wrong\ndescription: d\n---\n");
+    wait_until_saves_are_noticed(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1);
+    assert!(text.contains("its name is \"wrong\", but its folder is \"review-pull-request\""), "{text}");
+    assert!(text.contains(&Path::new(skill_file).file_name().unwrap().to_string_lossy().to_string()), "{text}");
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", false), cx);
+    assert!(answer.text.ends_with("Changed."), "{}", answer.text);
+
+    setup.folder.write(skill_file, SKILL_OF_PULL_REQUESTS);
+    setup.folder.write(
+        "setup/configs/test/mods/reviews/mod.json",
+        r#"{ "type": "site", "title": "Reviews", "enabled": false }"#,
+    );
+    wait_until_saves_are_noticed(cx);
+    open_tabs_at(&setup, &["https://code.example/a"], cx);
+    assert!(list_tabs(&setup, &secret, cx)[0].get("skills").is_none());
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", false), cx);
+    assert_eq!(answer.text, NO_SUCH_SKILL);
+}
+
+#[gpui::test]
+fn two_mods_can_not_have_a_skill_with_the_same_name(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    write_mod_with_a_skill(&folder, "reviews", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    write_mod_with_a_skill(&folder, "second", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    let (setup, cx) = open_in(folder, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 1, "{text}");
+    assert!(text.contains("has a skill called \"review-pull-request\" too"), "{text}");
+    let secret = secret_of_newest_shell(&setup, cx);
+    let answer = ask(&setup, Request::ListSkills { secret }, cx);
+    let skills: Value = serde_json::from_str(&answer.text).unwrap();
+    assert_eq!(skills["skills"].as_array().unwrap().len(), 1);
+}
+
+
+#[gpui::test]
+fn a_mod_refused_for_a_skill_name_runs_once_the_other_mod_is_off(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    write_mod_with_a_skill(&folder, "reviews", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    write_mod_with_a_skill(&folder, "second", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    let (setup, cx) = open_in(folder, cx);
+    let running: Vec<String> = setup.web.site_mods.running.borrow().keys().cloned().collect();
+    assert_eq!(running.len(), 1, "{running:?}");
+    let (winner, loser) = match running[0].as_str() {
+        "reviews" => ("reviews", "second"),
+        _ => ("second", "reviews"),
+    };
+    setup.folder.write(
+        &format!("setup/configs/test/mods/{winner}/mod.json"),
+        r#"{ "type": "site", "title": "Reviews", "enabled": false }"#,
+    );
+    wait_until_saves_are_noticed(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(setup.web.site_mods.running.borrow().contains_key(loser));
+    let secret = secret_of_newest_shell(&setup, cx);
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", false), cx);
+    assert!(answer.text.contains(&format!("mod `{loser}`")), "{}", answer.text);
 }

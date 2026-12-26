@@ -5,6 +5,10 @@
 //! Site mods have no connection to other mods or the core. Their background code may send the
 //! browser a message, to run a command that their `mod.json` declares: this passes it on with
 //! what the mod declared, and the commands box decides.
+//!
+//! A site mod may also hold skills for agents, in `skills/`. The mod finder reads them when the
+//! mod is checked, and this keeps them with the sites of the version that runs, for the page
+//! tools box. The web engine never gets them.
 
 mod block_rules;
 mod copy_of_site_mod;
@@ -14,7 +18,8 @@ mod what_is_allowed;
 
 use crate::{
     mod_finder::{
-        FoundMod, MANIFEST_OF_SITE_MODS, ModFailure, ModKind, TextFile, read_mod_description,
+        FoundMod, MANIFEST_OF_SITE_MODS, ModFailure, ModKind, SkillForAgents, TextFile,
+        read_mod_description, read_skills_for_agents,
     },
     problem_list::{About, LoadResult, ProblemList},
     site_patterns::SitePattern,
@@ -184,6 +189,15 @@ impl SitesOfSiteMod {
     }
 }
 
+/// A skill for agents of a site mod that runs, for the page tools box.
+#[derive(Clone, Debug)]
+pub struct SkillOfSiteMod {
+    pub mod_id: String,
+    pub skill: SkillForAgents,
+    /// The mod's own sites, where the skill is listed.
+    pub sites: SitesOfSiteMod,
+}
+
 type HearMessage = Box<dyn Fn(MessageOfSiteMod, &mut App)>;
 
 pub struct SiteMods {
@@ -211,6 +225,9 @@ struct SiteMod {
     was_too_late: bool,
     /// What was found last, for when `settings.json` changes.
     found: Option<FoundMod>,
+    /// Refused because another mod has a skill with the same name. It is loaded again when
+    /// another mod runs, is refused or is removed, which may free the name.
+    waits_for_a_skill_name: bool,
 }
 
 struct Starting {
@@ -240,6 +257,8 @@ struct CheckedMod {
     title: String,
     /// From `commandsOnThisMac`.
     commands: BTreeMap<String, String>,
+    /// From `skills/`, read from the mod's own folder.
+    skills: Vec<SkillForAgents>,
 }
 
 impl SiteMods {
@@ -369,6 +388,54 @@ impl SiteMods {
         self.mods.keys()
     }
 
+    /// The skills of the version of each mod that runs now, with its sites, sorted by name.
+    /// A mod that is off, or doesn't run, has none here.
+    pub fn list_skills_for_agents(&self) -> Vec<SkillOfSiteMod> {
+        let left_alone = self.sites_to_leave_alone.clone().unwrap_or_default();
+        let mut skills = Vec::new();
+        for (mod_id, site_mod) in &self.mods {
+            let Some(running) = &site_mod.running else { continue };
+            let checked = &running.checked;
+            if checked.skills.is_empty() {
+                continue;
+            }
+            let sites = SitesOfSiteMod {
+                patterns: understand_patterns(&checked.sites),
+                left_alone: left_alone.clone(),
+            };
+            for skill in &checked.skills {
+                skills.push(SkillOfSiteMod {
+                    mod_id: mod_id.clone(),
+                    skill: skill.clone(),
+                    sites: sites.clone(),
+                });
+            }
+        }
+        skills.sort_by(|a, b| a.skill.name.cmp(&b.skill.name));
+        skills
+    }
+
+    /// Another mod that has a skill with one of these names, and the name.
+    fn find_other_mod_with_skill(&self, mod_id: &str, skills: &[SkillForAgents]) -> Option<(String, String)> {
+        for (other_id, other) in &self.mods {
+            if other_id == mod_id {
+                continue;
+            }
+            let running = other.running.as_ref().map(|running| &running.checked);
+            let starting = other.starting.as_ref().and_then(|starting| starting.checked.as_ref());
+            for checked in running.into_iter().chain(starting) {
+                let same = checked
+                    .skills
+                    .iter()
+                    .find(|theirs| skills.iter().any(|ours| ours.name == theirs.name));
+                if let Some(same) = same {
+                    return Some((other_id.clone(), same.name.clone()));
+                }
+            }
+        }
+        None
+    }
+
     /// Runs what is in this folder now. It is copied and checked first, so this doesn't
     /// wait. If it can't run, the version before it stays, and the problem list says why.
     pub fn load(
@@ -385,6 +452,7 @@ impl SiteMods {
         let site_mod = self.mods.entry(mod_id.into()).or_default();
         site_mod.starting = Some(starting);
         site_mod.was_too_late = false;
+        site_mod.waits_for_a_skill_name = false;
         site_mod.found = found.as_ref().ok().cloned();
         let found_mod = match found {
             Ok(found_mod) => found_mod,
@@ -430,7 +498,22 @@ impl SiteMods {
         let about = About::SiteMod(mod_id.into());
         self.problems
             .update(cx, |problems, cx| problems.forget(&about, cx));
+        // First, so that nobody hears that all have started just before they start again.
+        self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
         self.look_whether_all_have_started();
+    }
+
+    /// After a change of another mod, which may have freed a skill's name.
+    fn load_again_mods_that_wait_for_a_skill_name(&mut self, changed: &str, cx: &mut Context<Self>) {
+        let waiting: Vec<(String, FoundMod)> = self
+            .mods
+            .iter()
+            .filter(|(id, it)| it.waits_for_a_skill_name && id.as_str() != changed)
+            .filter_map(|(id, it)| Some((id.clone(), it.found.clone()?)))
+            .collect();
+        for (mod_id, found) in waiting {
+            self.load(&mod_id, Ok(found), cx);
+        }
     }
 
     /// Waits until nothing is starting any more, but not forever. Then the problem list
@@ -470,6 +553,16 @@ impl SiteMods {
             Ok(checked) => checked,
             Err(problems) => return self.refuse(mod_id, problems, cx),
         };
+        if let Some((other, name)) = self.find_other_mod_with_skill(mod_id, &checked.skills) {
+            let problem = format!(
+                "{}: the mod \"{other}\" has a skill called \"{name}\" too. An agent asks for a skill by its name, so rename one of the two folders",
+                checked.source.join("skills").join(&name).display()
+            );
+            if let Some(site_mod) = self.mods.get_mut(mod_id) {
+                site_mod.waits_for_a_skill_name = true;
+            }
+            return self.refuse(mod_id, vec![problem], cx);
+        }
         let data_id = match data_id {
             Some(Ok(data_id)) => data_id,
             Some(Err(problem)) => return self.refuse(mod_id, vec![problem], cx),
@@ -499,6 +592,9 @@ impl SiteMods {
             return;
         };
         site_mod.starting = None;
+        // Its new version may have taken a name that another mod waits for. Not when it waits
+        // itself, or two that wait would load each other without end.
+        let may_free_a_name = !site_mod.waits_for_a_skill_name;
         let has_old_list = |running: &mut Running| {
             let sites = &running.checked.sites_to_leave_alone;
             running.checked.can_block && Some(sites) != self.sites_to_leave_alone.as_ref()
@@ -520,6 +616,9 @@ impl SiteMods {
             running_from: running.map(|running| running.checked.source.display().to_string()),
         };
         self.list_load_result(mod_id, result, cx);
+        if may_free_a_name {
+            self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
+        }
         self.look_whether_all_have_started();
     }
 
@@ -573,13 +672,12 @@ impl SiteMods {
             return reply.give(Err("This version of the mod has stopped.".into()));
         };
         let checked = &running.checked;
-        let patterns = checked.sites.iter().filter_map(|site| SitePattern::understand(site).ok());
         let sent = MessageOfSiteMod {
             mod_id: mod_id.into(),
             title_of_mod: checked.title.clone(),
             commands: checked.commands.clone(),
             sites: SitesOfSiteMod {
-                patterns: patterns.collect(),
+                patterns: understand_patterns(&checked.sites),
                 left_alone: self.sites_to_leave_alone.clone().unwrap_or_default(),
             },
             message,
@@ -609,6 +707,8 @@ impl SiteMods {
             checked,
         });
         self.list_what_runs(mod_id, true, cx);
+        // Its version before may have had a skill that another mod waits for.
+        self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
     }
 
     fn list_what_runs(&self, mod_id: &str, is_new_version: bool, cx: &mut Context<Self>) {
@@ -740,6 +840,17 @@ fn check_mod(
         })?;
     }
     copy.replace_manifest(&manifest).map_err(describe)?;
+    // From the mod's own folder, because the copy leaves them out.
+    let skills = read_skills_for_agents(source)?;
+    let mut warnings: Vec<String> = allowed.warnings.into_iter().map(name_file).collect();
+    if !skills.is_empty() {
+        let names: Vec<&str> = skills.iter().map(|skill| skill.name.as_str()).collect();
+        warnings.push(format!(
+            "{}: it has skills for agents ({}), text that steers the agent in a terminal on its sites. If someone else wrote this mod, read them first",
+            source.join("skills").display(),
+            names.join(", ")
+        ));
+    }
     Ok(CheckedMod {
         source: source.into(),
         copy,
@@ -747,10 +858,16 @@ fn check_mod(
         permissions: allowed.permissions,
         can_block: allowed.can_block,
         sites_to_leave_alone,
-        warnings: allowed.warnings.into_iter().map(name_file).collect(),
+        warnings,
         title: write_title_in_one_line(description.title.as_deref().unwrap_or(mod_id)),
         commands: allowed.commands,
+        skills,
     })
+}
+
+/// WebKit's way of writing them, which the site patterns box understands.
+fn understand_patterns(sites: &[String]) -> Vec<SitePattern> {
+    sites.iter().filter_map(|site| SitePattern::understand(site).ok()).collect()
 }
 
 /// For the dialog, which a long title would fill.

@@ -4656,6 +4656,34 @@ fn an_agent_calls_a_tool_of_an_allowed_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_agent_reads_the_skill_of_the_tab_on_screen(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let tab = open_example_com_with_tools(&setup, cx);
+    let listed = list_tabs(&setup, &secret, cx);
+    assert_eq!(listed[0]["id"], tab.uuid().to_string());
+    assert_eq!(listed[0]["skills"][0]["name"], "try-the-example-tools");
+    assert_eq!(listed[0]["aboutSkills"], crate::page_tools_for_terminals::A_TAB_WITH_A_SKILL);
+    let read = |with_the_tab_on_screen| crate::commands_for_agents::Request::ReadSkill {
+        secret: secret.clone(),
+        name: "try-the-example-tools".into(),
+        with_the_tab_on_screen,
+    };
+    let answer = ask_about_pages(&setup, read(false), cx);
+    assert_eq!(answer.exit_code, 0, "{}", answer.text);
+    assert!(answer.text.contains("marmalade"), "{}", answer.text);
+    // The prompt: the same, with example.com as the tab on screen.
+    let answer = ask_about_pages(&setup, read(true), cx);
+    assert!(answer.text.contains("marmalade"), "{}", answer.text);
+    assert!(answer.text.contains("address https://example.com/,"), "{}", answer.text);
+    assert!(answer.text.contains("It is one of this skill's sites."), "{}", answer.text);
+    setup.web.set_url(tab, "https://www.wikipedia.org/", cx);
+    assert!(list_tabs(&setup, &secret, cx)[0].get("skills").is_none());
+    let copy = setup.web.site_mods.running.borrow()["page-tools-for-agents"].folder.clone();
+    assert!(!copy.join("skills").exists());
+}
+
+#[gpui::test]
 fn always_allow_stays_after_a_restart_of_the_shell(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let secret = secret_of_newest_shell(&setup, cx);

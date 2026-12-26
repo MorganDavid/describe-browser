@@ -545,7 +545,7 @@ const STEPS = [
   {
     id: "an_agent_asks_for_a_site_and_you_allow_it_for_5_minutes",
     title: "Let an agent use a site for 5 minutes",
-    todo: "Open https://example.com/ in a tab. In the terminal at the right, run `claude mcp add describe -- describe-browser mcp` once, and start `claude`. Ask it: “Use request_connection to ask for https://example.com/*”. Press Allow for 5 Minutes in the dialog.",
+    todo: "Open https://example.com/ in a tab. In the terminal at the right, add `describe-browser mcp` as an MCP server of your agent once, such as `claude mcp add describe -- describe-browser mcp`, or for Codex the lines in “Skills and page tools for agents in its terminals” of README.md, and start the agent. Ask it: “Use request_connection to ask for https://example.com/*”. Press Allow for 5 Minutes in the dialog.",
     expected: "Before, the bar at the top of the terminal has a plug and says “No connections”. The dialog says “An agent wants access to a page” and the pattern, https://example.com/*. Return or Escape would have refused. The agent hears “allowed for 5 minutes, until …”, and the bar shows https://example.com/* with “5 min”, which counts down. After 5 minutes the site leaves the bar, and it says “No connections” again.",
   },
   {
@@ -555,9 +555,15 @@ const STEPS = [
     expected: "list_tabs shows the tab on screen first, and example.com with three tools: checklist_say_hello, checklist_count_words and checklist_change_heading. The hello names the page. The text you gave is the heading at the top of example.com. After ×, the site leaves the bar, and the call is refused: the terminal may not use that tab.",
   },
   {
+    id: "an_agent_reads_the_skill_of_the_tab_on_screen",
+    title: "An agent reads the skill of the page",
+    todo: "Open https://example.com/ and show it. In the terminal, with `describe-browser mcp` added to your agent, start the agent and ask: “What can you do on this page?” If your agent shows MCP prompts, as a command or in a menu, also start the prompt try-the-example-tools.",
+    expected: "The agent calls list_tabs, sees the skill try-the-example-tools beside example.com, reads it with read_skill_for_site, and tells you the secret word, marmalade, and the three tools. The prompt gives the same, and names example.com as the tab on screen. On another site, such as https://www.wikipedia.org/, list_tabs names no skill.",
+  },
+  {
     id: "always_allow_stays_after_a_restart_of_the_shell",
     title: "Always allow a site, and restart the shell",
-    todo: "Ask the agent to request https://example.com/* again, and press Always Allow. Quit the agent, type `exit` and Enter, and press Enter. Start `claude` again and ask it to list the tabs.",
+    todo: "Ask the agent to request https://example.com/* again, and press Always Allow. Quit the agent, type `exit` and Enter, and press Enter. Start the agent again and ask it to list the tabs.",
     expected: "The bar shows the site without minutes, also in the new shell. The agent sees example.com's tools at once, without a dialog. Asking for the site again answers “already allowed”.",
   },
   {

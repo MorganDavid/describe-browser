@@ -1,7 +1,8 @@
 //! A site mod runs from a copy of its folder. So what was checked is what runs, and the
-//! web engine never sees half of a save.
+//! web engine never sees half of a save. The copy leaves out the mod's skills for agents, so
+//! no page can read them.
 
-use crate::mod_finder::MANIFEST_OF_SITE_MODS;
+use crate::mod_finder::{FOLDER_OF_SKILLS_FOR_AGENTS, MANIFEST_OF_SITE_MODS};
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{
     fs::{self, DirBuilder},
@@ -105,6 +106,11 @@ impl CopyOfSiteMod {
             if entry.file_name().to_string_lossy().starts_with('.') {
                 continue; // Such as `.git`.
             }
+            let is_folder_of_skills = folder.as_os_str().is_empty()
+                && entry.file_name() == FOLDER_OF_SKILLS_FOR_AGENTS;
+            if is_folder_of_skills {
+                continue; // For agents, never for pages.
+            }
             let path = folder.join(entry.file_name());
             let copy = self.folder.join(&path);
             // Says what a link itself is, and not what it leads to.
@@ -165,11 +171,15 @@ mod tests {
         folder.write("original/manifest.json", "first");
         folder.write("original/a/b.js", "b");
         folder.write("original/.git/config", "");
+        folder.write("original/skills/x/SKILL.md", "for agents only");
+        folder.write("original/a/skills/kept.js", "");
         let original = folder.path().join("original");
         let copy = CopyOfSiteMod::make(&original, &folder.path().join("copies")).unwrap();
         folder.write("original/manifest.json", "second");
         assert_eq!(copy.read_manifest().unwrap(), "first");
         assert!(!copy.folder().join(".git").exists());
+        assert!(!copy.folder().join("skills").exists());
+        assert!(copy.folder().join("a/skills/kept.js").exists());
         for name in ["a/b.js", "/a/b.js", "./a/b.js"] {
             assert_eq!(
                 copy.find_file(name),
