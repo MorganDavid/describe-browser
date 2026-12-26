@@ -2035,12 +2035,19 @@ browser.runtime.onMessage.addListener((message, { tab }, reply) => {
 fn copy_from_checklist(browser: &Browser, name: &str, old: &str, new: &str) {
     let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("test-config/configs/checklist/mods");
     let mut was_changed = false;
-    for file in fs::read_dir(mods.join(name)).unwrap() {
-        let file = file.unwrap();
-        let contents = fs::read_to_string(file.path()).unwrap();
-        was_changed |= contents.contains(old);
-        let file = file.file_name().into_string().unwrap();
-        browser.write(&format!("mods/{name}/{file}"), &contents.replace(old, new));
+    let mut folders_to_copy = vec![mods.join(name)];
+    while let Some(folder) = folders_to_copy.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders_to_copy.push(path);
+                continue;
+            }
+            let contents = fs::read_to_string(&path).unwrap();
+            was_changed |= contents.contains(old);
+            let file = path.strip_prefix(&mods).unwrap().display();
+            browser.write(&format!("mods/{file}"), &contents.replace(old, new));
+        }
     }
     assert!(was_changed);
 }
