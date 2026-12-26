@@ -4715,6 +4715,17 @@ fn after_dont_ask_again_the_agent_is_told_to_have_you_restart_describe(cx: &mut 
 }
 
 #[gpui::test]
+fn a_terminal_starts_in_the_scratchpad(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let shell = setup.terminals.newest();
+    let started_in = cx.update(|_, cx| shell.read(cx).working_directory.clone());
+    assert_eq!(started_in, setup.folder.path().join("setup/scratchpad"));
+    let instructions = std::fs::read_to_string(started_in.join("AGENTS.md")).unwrap();
+    assert!(instructions.contains("inside Describe"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
 fn a_terminal_keeps_its_shell_while_hidden(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     stop_motion(cx);

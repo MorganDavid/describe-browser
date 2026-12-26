@@ -1620,14 +1620,11 @@ fn the_terminal_starts_your_shell(browser: &Browser) {
         "{given}"
     );
     assert_eq!(parts.next(), Some("login"), "{given}");
-    // Ghostty gives the shell the home folder of your account, whatever HOME the browser has.
-    let home = Path::new(&std::env::var("HOME").unwrap())
-        .canonicalize()
-        .unwrap();
+    let scratchpad = browser.folder.path().join("setup/scratchpad");
     let in_folder = Path::new(parts.next().unwrap_or_default())
         .canonicalize()
         .unwrap();
-    assert_eq!(in_folder, home, "{given}");
+    assert_eq!(in_folder, scratchpad.canonicalize().unwrap(), "{given}");
 
     let every_command_line = Command::new("/bin/ps")
         .args(["-axww", "-o", "command"])
