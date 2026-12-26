@@ -46,6 +46,7 @@ find "$folder/files" -name manifest.json -exec jq '{version: .manifest_version, 
 For a userscript, download the one file to a new `mktemp -d` folder, and each `@require` file in it too.
 
 - `version` must be 3, and "Site mods" in `SKILL.md` says with which permissions it is refused. Then look for another find. Don't offer it to the user.
+- One with `nativeMessaging` talks to a program of its own, which Describe can't start. Don't offer it either. To run a program on this Mac, write a mod instead: "Programs on this Mac" in `SKILL.md`. Only the user allows each program, and after Don't Allow it is refused until the browser quits.
 - Popups and settings pages never open here, so it must do the job with its default settings.
 - Find every server it sends to: search the code for `http`, `fetch`, `XMLHttpRequest`, `WebSocket` and `sendBeacon`.
 
@@ -92,3 +93,5 @@ Shall I add it?
 1. Copy the mod to `configs/<config>/mods/<name>/`. Its `mod.json` names the page it came from: `"source": "https://greasyfork.org/scripts/437721"`. For every website, or with `declarativeNetRequest`, it also needs `"permissions": ["site:access:all"]`.
 2. Run `check`. **If it refuses an extension that you added whole, remove its folder and tell the user why.** Never edit its manifest to get around that.
 3. Tell the user which address to open, to reload it, and what should look different. Say that you couldn't see it.
+
+A userscript that needs the page's own globals, such as with `@grant none` or `unsafeWindow`, gets `"world": "MAIN"` in its content script. There every script shares the page's globals: if it declares `const` or `let` at the top, wrap it in `(() => { … })();`, or one of the same name elsewhere stops it.

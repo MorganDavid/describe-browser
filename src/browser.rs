@@ -3,10 +3,15 @@
 //! the layout draws it. See plans/19-mods-in-tabs-plan.md.
 
 mod text_in_page;
+mod tools_of_pages;
 mod unloading_tabs;
 
 pub use text_in_page::{
     FoundText, HighlightColor, TextHighlight, TextMatch, TextRange, TextSearch,
+};
+pub use tools_of_pages::{
+    LONGEST_ANSWER_OF_A_PAGE_TOOL, LONGEST_WAIT_FOR_A_PAGE_TOOL, LaterResultOfTool,
+    LaterToolsOfPage, ToolOfPage, is_allowed_name_of_tool,
 };
 
 use crate::{
@@ -109,6 +114,19 @@ pub trait WebPage {
     /// Whether a `<video>` or `<audio>` of the page plays now. A paused one doesn't count.
     /// Sound that scripts make themselves isn't seen. Canceled if the page closes first.
     fn ask_whether_video_or_audio_plays(&self) -> oneshot::Receiver<bool>;
+    /// The tools that the page's top frame offers to agents now, with a description and an
+    /// input schema, only if the page is at `checked_address`. Gives up after
+    /// [`LONGEST_WAIT_FOR_A_PAGE_TOOL`].
+    fn ask_for_tools_of_page(&self, checked_address: &str) -> LaterToolsOfPage;
+    /// Calls a tool of the top frame, only if the page is at `checked_address` at that
+    /// moment. The arguments are JSON text. Gives up after [`LONGEST_WAIT_FOR_A_PAGE_TOOL`],
+    /// and tells the tool so.
+    fn call_tool_of_page(
+        &self,
+        checked_address: &str,
+        tool: &str,
+        arguments_as_json: &str,
+    ) -> LaterResultOfTool;
 }
 
 /// Where a page was, so that a new page can come back there. Only the engine understands
@@ -890,6 +908,60 @@ impl Browser {
         receiver
     }
 
+    /// Every open tab, the one shown most recently first. The tab on screen comes first. A
+    /// tab that was never shown counts from when it opened.
+    pub fn list_tabs_shown_most_recently_first(&self) -> Vec<&Tab> {
+        let shown = self.tabs.shown();
+        let mut tabs: Vec<&Tab> = self.tabs.tabs().iter().collect();
+        tabs.sort_by_key(|tab| {
+            let is_shown = Some(tab.id) == shown;
+            let last_seen = tab.last_viewed_at.unwrap_or(tab.opened_at);
+            std::cmp::Reverse((is_shown, last_seen, tab.opened_at))
+        });
+        tabs
+    }
+
+    /// Whether the tab has a live page now, which can be asked for its tools.
+    pub fn has_live_page(&self, tab: TabId) -> bool {
+        self.pages.contains_key(&tab)
+    }
+
+    /// A tab without a live page has none. Only if its page is at `checked_address`.
+    pub fn ask_for_tools_of_page(
+        &self,
+        tab: TabId,
+        checked_address: &str,
+        cx: &Context<Self>,
+    ) -> LaterToolsOfPage {
+        let Some(live) = self.pages.get(&tab) else {
+            let (sender, receiver) = oneshot::channel();
+            sender.send(Err("the tab isn't loaded".into())).ok();
+            return receiver;
+        };
+        let asked = live.page.ask_for_tools_of_page(checked_address);
+        give_up_on_a_busy_page(asked, cx)
+    }
+
+    /// Only if the tab's page is at `checked_address` when the tool is called.
+    pub fn call_tool_of_page(
+        &self,
+        tab: TabId,
+        checked_address: &str,
+        tool: &str,
+        arguments_as_json: &str,
+        cx: &Context<Self>,
+    ) -> LaterResultOfTool {
+        let Some(live) = self.pages.get(&tab) else {
+            let (sender, receiver) = oneshot::channel();
+            sender.send(Err("the tab isn't loaded".into())).ok();
+            return receiver;
+        };
+        let called = live
+            .page
+            .call_tool_of_page(checked_address, tool, arguments_as_json);
+        give_up_on_a_busy_page(called, cx)
+    }
+
     /// Does nothing if the tab has gone or hasn't loaded.
     pub fn highlight_text(&self, tab: TabId, highlight: &TextHighlight) {
         if let Some(live) = self.pages.get(&tab) {
@@ -1272,4 +1344,27 @@ impl Browser {
             tab.certificate = state.certificate;
         });
     }
+}
+
+/// The page gives up by itself after [`LONGEST_WAIT_FOR_A_PAGE_TOOL`]. One that is too busy
+/// to run any script never does, so this gives up a second later.
+fn give_up_on_a_busy_page<Answer: Send + 'static>(
+    asked: oneshot::Receiver<Result<Answer, String>>,
+    cx: &Context<Browser>,
+) -> oneshot::Receiver<Result<Answer, String>> {
+    let (sender, receiver) = oneshot::channel();
+    let mut asked = asked.fuse();
+    let longest = LONGEST_WAIT_FOR_A_PAGE_TOOL + Duration::from_secs(1);
+    let mut too_late = cx.background_executor().timer(longest).fuse();
+    cx.background_executor()
+        .spawn(async move {
+            let answer = select_biased! {
+                answer = asked => answer.unwrap_or_else(|_| Err("the tab closed".into())),
+                _ = too_late => Err("the page is too busy to answer".into()),
+            };
+            // Fails only if nobody waits any more.
+            sender.send(answer).ok();
+        })
+        .detach();
+    receiver
 }

@@ -10,7 +10,8 @@
         { "mod": "frame-around-page", "id": "frame-right", "size": 8, "min": 0, "resizable": false }
       ] },
       { "mod": "frame-around-page", "id": "frame-bottom", "size": 8, "min": 0, "resizable": false }
-    ] }
+    ] },
+    { "terminalId": "main", "size": 480, "min": 240, "hidden": true }
   ],
   "floating": [
     { "mod": "search-box", "position": "center", "frameless": true },

@@ -45,6 +45,8 @@ pub enum About {
     SiteMod(String),
     /// The mod in the panel with this ID.
     Panel(String),
+    /// Shells that couldn't start in terminals.
+    Terminals,
 }
 
 /// How it went the last time something was loaded.
@@ -330,7 +332,8 @@ impl ProblemList {
                 | About::Menu
                 | About::SystemTrafficLightButtons
                 | About::SiteModSettings
-                | About::TabSettings => return None,
+                | About::TabSettings
+                | About::Terminals => return None,
                 About::Layout => "layout".into(),
                 About::DataMod(data_mod) => format!("{data_mod} (data mod)"),
                 About::SiteMod(site_mod) => format!("{site_mod} (site mod)"),

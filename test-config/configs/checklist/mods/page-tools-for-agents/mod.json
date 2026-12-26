@@ -1,0 +1,6 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Page tools for agents",
+  "description": "Gives example.com three tools that an agent in a Describe terminal can call with describe-browser mcp, once you allow the site.",
+  "type": "site"
+}

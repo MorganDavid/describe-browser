@@ -28,5 +28,7 @@
   "cmd-0": "browser.resetZoom",
   "cmd-shift-t": "history.reopenLastClosedTab",
   "cmd-shift-l": "browser.openNativePasswordManager",
-  "cmd-shift-c": "tab-organizer.copyAddressOfTabInFront"
+  "cmd-shift-c": "tab-organizer.copyAddressOfTabInFront",
+  "cmd-j": { "action": "terminal.showOrHidePanel", "arguments": { "terminalId": "main" } },
+  "shortcutsThatAlsoWorkInsideTerminals": ["ctrl-tab", "ctrl-shift-tab"]
 }

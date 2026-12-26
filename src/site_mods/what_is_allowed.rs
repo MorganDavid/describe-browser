@@ -1,8 +1,10 @@
 //! Decides what a site mod may do, from what its two files ask for. A mod gets only what
 //! both allow, and only what is known here. See plans/13-site-mods-plan.md#the-rules.
 
-use super::{block_rules::FileWithRules, sites::SitePattern};
+use super::block_rules::FileWithRules;
+use crate::site_patterns::SitePattern;
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 
 /// In `mod.json`: lets a mod ask for every site in its manifest. It isn't your approval,
 /// because the mod writes it itself.
@@ -27,13 +29,10 @@ const NOT_YET: [&str; 9] = [
     "webNavigation",
     "webRequest",
 ];
-const REFUSED: [(&str, &str); 2] = [
-    ("cookies", "with it, a mod could use your logins elsewhere"),
-    (
-        "nativeMessaging",
-        "with it, a mod could talk to programs on this Mac",
-    ),
-];
+const REFUSED: [(&str, &str); 1] = [("cookies", "with it, a mod could use your logins elsewhere")];
+/// Lets the mod's background code send messages to the browser, which only runs the commands
+/// in `commandsOnThisMac`. A mod with those gets it, also if its manifest doesn't ask.
+const NATIVE_MESSAGING: &str = "nativeMessaging";
 
 /// What the web engine may be told about a mod.
 #[derive(Debug, PartialEq)]
@@ -51,12 +50,17 @@ pub(super) struct Allowed {
     pub can_block: bool,
     /// About what was ignored, and what is unusual.
     pub warnings: Vec<String>,
+    /// From `commandsOnThisMac`: each name the mod asks with, and the program, a name such as
+    /// `zed` or a whole path.
+    pub commands: BTreeMap<String, String>,
 }
 
-/// `permissions` is from `mod.json`. Each error is a reason why the mod can't run.
+/// `permissions` and `commands` are from `mod.json`. Each error is a reason why the mod can't
+/// run.
 pub(super) fn decide_what_is_allowed(
     manifest: &str,
     permissions: &[String],
+    commands: &BTreeMap<String, String>,
 ) -> Result<Allowed, Vec<String>> {
     let manifest = match serde_json::from_str(manifest) {
         Ok(Value::Object(manifest)) => manifest,
@@ -70,8 +74,10 @@ pub(super) fn decide_what_is_allowed(
         warnings: Vec::new(),
         sites: Vec::new(),
         has_every_site: false,
+        has_commands: !commands.is_empty(),
     };
     checking.check_mod_json(permissions);
+    checking.check_commands(commands);
     checking.check_version();
     let permissions = checking.check_permissions();
     checking.check_sites();
@@ -99,6 +105,7 @@ pub(super) fn decide_what_is_allowed(
         files_with_rules,
         can_block,
         warnings: checking.warnings,
+        commands: commands.clone(),
     })
 }
 
@@ -112,6 +119,8 @@ struct Checking {
     sites: Vec<String>,
     errors: Vec<String>,
     warnings: Vec<String>,
+    /// Whether `mod.json` declares programs it may run.
+    has_commands: bool,
 }
 
 impl Checking {
@@ -123,6 +132,23 @@ impl Checking {
                 self.errors.push(format!(
                     "mod.json asks for {permission:?}, and there is no such permission. The only \
                      one is \"{ACCESS_TO_EVERY_SITE}\""
+                ));
+            }
+        }
+    }
+
+    fn check_commands(&mut self, commands: &BTreeMap<String, String>) {
+        for (name, program) in commands {
+            if name.trim().is_empty() {
+                self.errors
+                    .push("each name in \"commandsOnThisMac\" needs letters".into());
+            }
+            let is_whole_path = program.starts_with('/');
+            let is_name = !program.is_empty() && !program.contains('/');
+            if !is_whole_path && !is_name {
+                self.errors.push(format!(
+                    "the program of {name:?} in \"commandsOnThisMac\" must be a name, such as \
+                     \"zed\", or a whole path, such as \"/usr/bin/touch\""
                 ));
             }
         }
@@ -143,6 +169,13 @@ impl Checking {
         for permission in self.read_list("permissions") {
             if ALLOWED.contains(&&*permission) {
                 allowed.push(permission);
+            } else if permission == NATIVE_MESSAGING {
+                if !self.has_commands {
+                    self.errors.push(format!(
+                        "the permission {permission:?} needs \"commandsOnThisMac\" in mod.json, \
+                         the programs that the mod may ask to run"
+                    ));
+                }
             } else if FOR_BLOCK_RULES.contains(&&*permission) {
                 if !self.may_have_every_site {
                     self.errors.push(format!(
@@ -167,6 +200,9 @@ impl Checking {
                 self.errors
                     .push(format!("the permission {permission:?} isn't known"));
             }
+        }
+        if self.has_commands {
+            allowed.push(NATIVE_MESSAGING.into());
         }
         self.manifest
             .insert("permissions".into(), allowed.clone().into());
@@ -365,7 +401,7 @@ mod tests {
             whole[name] = value.clone();
         }
         let permissions: Vec<_> = permissions.iter().map(|name| name.to_string()).collect();
-        decide_what_is_allowed(&whole.to_string(), &permissions)
+        decide_what_is_allowed(&whole.to_string(), &permissions, &BTreeMap::new())
     }
 
     fn only_error(permissions: &[&str], manifest: Value) -> String {
@@ -426,12 +462,37 @@ mod tests {
     }
 
     #[test]
+    fn a_mod_with_commands_can_send_messages_to_the_browser() {
+        let decide_with = |commands: &[(&str, &str)], manifest: Value| {
+            let mut whole = json!({ "manifest_version": 3, "name": "Test", "version": "1" });
+            for (name, value) in manifest.as_object().unwrap() {
+                whole[name] = value.clone();
+            }
+            let commands = commands.iter().map(|(name, program)| (name.to_string(), program.to_string()));
+            decide_what_is_allowed(&whole.to_string(), &[], &commands.collect())
+        };
+        let zed = [("openInZed", "zed"), ("touch", "/usr/bin/touch")];
+        for manifest in [json!({}), json!({ "permissions": ["nativeMessaging", "storage"] })] {
+            let allowed = decide_with(&zed, manifest).unwrap();
+            assert!(allowed.permissions.contains(&"nativeMessaging".to_string()));
+            assert_eq!(allowed.permissions.iter().filter(|it| *it == "nativeMessaging").count(), 1);
+            assert!(allowed.manifest.contains("nativeMessaging"), "{}", allowed.manifest);
+            assert_eq!(allowed.commands["openInZed"], "zed");
+        }
+        assert!(decide_with(&[], json!({})).unwrap().permissions.is_empty());
+        for program in ["bin/zed", "", "./zed"] {
+            let errors = decide_with(&[("open", program)], json!({})).unwrap_err();
+            assert!(errors[0].contains("a whole path"), "{errors:?}");
+        }
+    }
+
+    #[test]
     fn what_is_never_allowed_is_refused_by_name() {
         for (manifest, expected) in [
             (json!({ "permissions": ["cookies"] }), "cookies"),
             (
                 json!({ "permissions": ["nativeMessaging"] }),
-                "nativeMessaging",
+                "needs \"commandsOnThisMac\"",
             ),
             (json!({ "permissions": ["unheardOf"] }), "unheardOf"),
             (
@@ -458,8 +519,9 @@ mod tests {
             assert!(error.contains(expected), "{error}");
         }
         assert!(only_error(&["site:read:all"], json!({})).contains("site:read:all"));
-        assert!(decide_what_is_allowed("{", &[]).unwrap_err()[0].contains("line 1"));
-        assert!(decide_what_is_allowed("[]", &[]).is_err());
+        let none = BTreeMap::new();
+        assert!(decide_what_is_allowed("{", &[], &none).unwrap_err()[0].contains("line 1"));
+        assert!(decide_what_is_allowed("[]", &[], &none).is_err());
     }
 
     #[test]

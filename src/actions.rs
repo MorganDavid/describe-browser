@@ -6,10 +6,13 @@ use crate::{
     browser::{Browser, WebsiteData, ZoomChange},
     causes::{Asker, Cause},
     data_mods::DataMods,
-    layout::WindowLayout,
-    mod_finder::{ModFinder, ModKind, NAME_OF_THE_BROWSER, say_it_is_turned_off},
+    layout::{DockedEntryToFind, WindowLayout},
+    mod_finder::{
+        ModFinder, ModKind, NAME_OF_TERMINALS, NAME_OF_THE_BROWSER, say_it_is_turned_off,
+    },
     mod_runtime::ModRuntime,
     tabs::TabId,
+    terminals::Terminals,
 };
 use futures::{channel::oneshot, future::LocalBoxFuture};
 use gpui::{AnyWindowHandle, App, Context, Entity, Task, Window};
@@ -89,6 +92,11 @@ const ACTIONS_OF_DOCKED_PANELS: [(&str, ActOnDockedPanel); 3] = [
     ("hidePanel", WindowLayout::hide_docked_panel),
 ];
 
+/// What the browser does with a terminal in a row or column of `layout.json`, besides the
+/// actions of docked panels, which terminals have too. Each is told `{ "terminalId": "…" }`.
+const GIVE_KEYBOARD_TO_TERMINAL: &str = "giveKeyboard";
+const NAME_OF_THE_ID_OF_A_TERMINAL: &str = "terminalId";
+
 /// A mod that asks for more than this in [`TIME_FOR_MOST_ACTIONS`] is in a loop. View mods
 /// can run each other's actions, so nothing else would end one.
 const MOST_ACTIONS_OF_ONE_MOD: usize = 100;
@@ -99,8 +107,9 @@ const REPEATS_CALLS: &str = " is behaving badly and keeps repeating calls";
 
 type ActOnTab =
     fn(&mut Browser, TabId, Cause, &mut Window, &mut Context<Browser>) -> anyhow::Result<()>;
-/// Returns whether the mod has a docked panel.
-type ActOnDockedPanel = fn(&mut WindowLayout, &str, &mut Context<WindowLayout>) -> bool;
+/// Returns whether there is such a docked panel.
+type ActOnDockedPanel =
+    fn(&mut WindowLayout, DockedEntryToFind, &mut Context<WindowLayout>) -> bool;
 
 /// How a mod describes one of its actions.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,6 +179,7 @@ pub struct Actions {
     data_mods: Entity<DataMods>,
     mod_runtime: Rc<ModRuntime>,
     window_layout: Entity<WindowLayout>,
+    terminals: Entity<Terminals>,
     mod_finder: ModFinder,
     window: AnyWindowHandle,
     make_default_browser: MakeDefaultBrowser,
@@ -178,11 +188,13 @@ pub struct Actions {
 }
 
 impl Actions {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         browser: Entity<Browser>,
         data_mods: Entity<DataMods>,
         mod_runtime: Rc<ModRuntime>,
         window_layout: Entity<WindowLayout>,
+        terminals: Entity<Terminals>,
         mod_finder: ModFinder,
         window: AnyWindowHandle,
         make_default_browser: MakeDefaultBrowser,
@@ -192,6 +204,7 @@ impl Actions {
             data_mods,
             mod_runtime,
             window_layout,
+            terminals,
             mod_finder,
             window,
             make_default_browser,
@@ -232,10 +245,10 @@ impl Actions {
             .is_some_and(|mod_id| self.mod_finder.is_turned_off(mod_id))
     }
 
-    /// `None` if it is the browser's own, or if the name makes no sense.
+    /// `None` if it is the browser's own, of a terminal, or if the name makes no sense.
     fn mod_of<'a>(&self, runs: &'a ActionToRun) -> Option<&'a str> {
         let (mod_id, _) = split_name(&runs.action).ok()?;
-        (mod_id != NAME_OF_THE_BROWSER).then_some(mod_id)
+        (![NAME_OF_THE_BROWSER, NAME_OF_TERMINALS].contains(&mod_id)).then_some(mod_id)
     }
 
     fn find_action(&self, name: &str, cx: &App) -> Result<FoundAction, String> {
@@ -247,6 +260,15 @@ impl Actions {
                     needs_arguments: false,
                 }),
                 false => Err(say_what_there_is("the browser", action, &names)),
+            };
+        }
+        if mod_id == NAME_OF_TERMINALS {
+            let names = list_names_of_terminal_actions();
+            return match names.iter().any(|known| known == action) {
+                true => Ok(FoundAction::Exists {
+                    needs_arguments: true,
+                }),
+                false => Err(say_what_there_is("a terminal", action, &names)),
             };
         }
         let data_mods = self.data_mods.read(cx);
@@ -396,6 +418,10 @@ impl Actions {
         let tell_outcome = move |outcome| {
             sender.send(outcome).ok();
         };
+        if let Ok((NAME_OF_TERMINALS, action)) = split_name(name) {
+            let acted = self.run_action_of_terminal(action, &arguments, window, cx);
+            return tell_outcome(acted.map(|()| Value::Null).map_err(WhyItDidNotRun::Failed));
+        }
         let is_closed = split_name(name).is_ok_and(|(mod_id, action)| {
             let is_about_its_panel =
                 action == OPEN_FLOATING_PANEL || find_action_of_docked_panel(action).is_some();
@@ -458,9 +484,10 @@ impl Actions {
             )
         };
         if let Some(act) = find_action_of_docked_panel(action) {
+            let wanted = DockedEntryToFind::WithMod(mod_id);
             let is_there = self
                 .window_layout
-                .update(cx, |layout, cx| act(layout, mod_id, cx));
+                .update(cx, |layout, cx| act(layout, wanted, cx));
             return tell(match is_there {
                 true => Ok(()),
                 false => Err(say_it_is_nowhere()),
@@ -499,13 +526,62 @@ impl Actions {
         acted.map_err(|error| format!("{NAME_OF_THE_BROWSER}.{action} failed: {error:#}"))
     }
 
+    fn run_action_of_terminal(
+        &self,
+        action: &str,
+        arguments: &Value,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Result<(), String> {
+        let name = format!("{NAME_OF_TERMINALS}.{action}");
+        let id = arguments[NAME_OF_THE_ID_OF_A_TERMINAL]
+            .as_str()
+            .ok_or_else(|| {
+                format!(
+                    "{name} must be told which terminal. Write {{ \"action\": \"{name}\", \
+                 \"arguments\": {{ \"{NAME_OF_THE_ID_OF_A_TERMINAL}\": \"main\" }} }}"
+                )
+            })?;
+        let terminals = self.terminals.read(cx);
+        if !terminals.has_terminal(id) {
+            return Err(format!(
+                "{name} failed: {}",
+                terminals.say_there_is_no_terminal(id)
+            ));
+        }
+        let wanted = DockedEntryToFind::WithTerminal(id);
+        if action == GIVE_KEYBOARD_TO_TERMINAL {
+            // You can only type into what you see.
+            self.window_layout
+                .update(cx, |layout, cx| layout.show_docked_panel(wanted, cx));
+            return self.terminals.update(cx, |terminals, cx| {
+                terminals.give_keyboard_to_terminal(id, window, cx)
+            });
+        }
+        let Some(act) = find_action_of_docked_panel(action) else {
+            let names = list_names_of_terminal_actions();
+            return Err(say_what_there_is("a terminal", action, &names));
+        };
+        let is_shown = self.window_layout.update(cx, |layout, cx| {
+            act(layout, wanted, cx);
+            layout.is_docked_panel_shown(wanted)
+        });
+        // You show a terminal to type into it.
+        if is_shown && action != "hidePanel" {
+            self.terminals.update(cx, |terminals, cx| {
+                terminals.give_keyboard_to_terminal(id, window, cx)
+            })?;
+        }
+        Ok(())
+    }
+
     /// An action of a view is about what you see, so a hidden panel is shown first. Returns
     /// whether the mod is on screen now. A floating panel stays closed.
     fn bring_on_screen(&self, mod_id: &str, cx: &mut App) -> bool {
         self.find_panel_on_screen(mod_id, cx).is_some()
-            || self
-                .window_layout
-                .update(cx, |layout, cx| layout.show_docked_panel(mod_id, cx))
+            || self.window_layout.update(cx, |layout, cx| {
+                layout.show_docked_panel(DockedEntryToFind::WithMod(mod_id), cx)
+            })
     }
 
     /// If it is in several panels, the first in `layout.json`. One in a tab counts while that
@@ -533,6 +609,12 @@ fn list_names_of_browser_actions() -> Vec<String> {
         .map(|(name, _)| name);
     let others = about_tab.chain(clearing).chain([&MAKE_DEFAULT_BROWSER]);
     others.map(|name| name.to_string()).collect()
+}
+
+fn list_names_of_terminal_actions() -> Vec<String> {
+    let of_docked = ACTIONS_OF_DOCKED_PANELS.iter().map(|(name, _)| name);
+    let names = [&GIVE_KEYBOARD_TO_TERMINAL].into_iter().chain(of_docked);
+    names.map(|name| name.to_string()).collect()
 }
 
 fn find_website_data_to_clear(action: &str) -> Option<WebsiteData> {

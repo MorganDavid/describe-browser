@@ -10,7 +10,7 @@ declare module "core/panel" {
 
   /**
    * What is beside a docked panel at each edge, as on screen: `"pages"`, the ID of another panel
-   * (its `id`, or else its mod), `"several"` for a row or column with more than one entry along
+   * (its `id`, or else its mod), `"terminal"` for a terminal (`terminalId`), `"several"` for a row or column with more than one entry along
    * that edge, or `null` at the edge of the window. Hidden panels are skipped, unless
    * `includeHidden`: then it is as in `layout.json`. A hidden panel that slides in gets where it
    * would be. The browser draws no lines between panels, so a mod uses this to draw its own on
@@ -32,7 +32,7 @@ declare module "core/panel" {
 
   export type Edge = "left" | "right" | "top" | "bottom";
 
-  export type WhatIsBeside = "pages" | "several" | string | null;
+  export type WhatIsBeside = "pages" | "terminal" | "several" | string | null;
 
   export type PanelPosition =
     | {

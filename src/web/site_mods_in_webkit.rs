@@ -1,18 +1,20 @@
 //! Runs site mods with `WKWebExtension`, which needs macOS 15.4. It grants exactly what it
-//! is told, and refuses whatever a mod asks for later.
+//! is told, and refuses whatever a mod asks for later. What a mod's background code sends the
+//! browser with `runtime.sendNativeMessage` is passed on, with the version of the mod that sent it.
 
-use crate::site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun};
+use crate::site_mods::{ReplyToSiteMod, SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun};
 use block2::{DynBlock, RcBlock};
 use futures::channel::mpsc::UnboundedSender;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, available, define_class, msg_send,
     rc::{Retained, Weak as WeakObject},
-    runtime::ProtocolObject,
+    runtime::{AnyObject, ProtocolObject},
 };
 use objc2_app_kit::NSImage;
 use objc2_foundation::{
-    NSArray, NSDate, NSError, NSNotification, NSNotificationCenter, NSNumber, NSObject,
-    NSObjectProtocol, NSSet, NSString, NSURL, NSURLRequest, NSUUID, ns_string,
+    NSArray, NSData, NSDate, NSDictionary, NSError, NSJSONReadingOptions, NSJSONSerialization,
+    NSJSONWritingOptions, NSLocalizedDescriptionKey, NSNotification, NSNotificationCenter,
+    NSNumber, NSObject, NSObjectProtocol, NSSet, NSString, NSURL, NSURLRequest, NSUUID, ns_string,
 };
 use objc2_web_kit::{
     WKSnapshotConfiguration, WKWebExtension, WKWebExtensionContext,
@@ -38,6 +40,8 @@ const ABOUT_RUNNING: &str = "WKWebExtensionContextErrorDomain";
 /// from the mod's code.
 const HIGHEST_NUMBER_WITH_A_NAME: isize = 6;
 const BACKGROUND_CODE_FAILED: isize = 6;
+/// What a mod names in `runtime.sendNativeMessage`.
+const NAME_OF_THE_BROWSER_FOR_MESSAGES: &str = "describe";
 
 /// Every page that should have site mods must know about this before it is made.
 pub(super) struct SiteModsInWebKit {
@@ -88,6 +92,7 @@ impl SiteModsInWebKit {
         }
         let window = WindowForSiteMods::new(main_thread);
         let delegate = Refuser::new(window.clone(), main_thread);
+        let told_delegate = delegate.clone();
         // `NSUUID::from_bytes` panics in debug builds, because macOS describes it differently.
         let id = NSUUID::from_string(&NSString::from_str(&id_of_setup.to_string()))
             .expect("a UUID is always written correctly");
@@ -105,18 +110,38 @@ impl SiteModsInWebKit {
             controller.didOpenWindow(ProtocolObject::from_ref(&*window));
             controller
         };
-        Some(Rc::new_cyclic(|this| Self {
-            controller,
-            window,
-            _delegate: delegate,
-            wanted: RefCell::default(),
-            running: RefCell::default(),
-            waiting_pages: RefCell::new(Some(Vec::new())),
-            sites_left_alone: RefCell::default(),
-            events,
-            main_thread,
-            this: this.clone(),
+        Some(Rc::new_cyclic(|this| {
+            told_delegate.ivars().site_mods.set(this.clone()).ok();
+            Self {
+                controller,
+                window,
+                _delegate: delegate,
+                wanted: RefCell::default(),
+                running: RefCell::default(),
+                waiting_pages: RefCell::new(Some(Vec::new())),
+                sites_left_alone: RefCell::default(),
+                events,
+                main_thread,
+                this: this.clone(),
+            }
         }))
+    }
+
+    /// From the mod's background code, never from a website. Only the version that runs now
+    /// can send one.
+    fn pass_message_on(
+        &self,
+        context: &WKWebExtensionContext,
+        message: &AnyObject,
+        reply: ReplyToSiteMod,
+    ) {
+        let running = self.running.borrow();
+        let sender = running.values().find(|it| ptr::eq(&*it.context, context));
+        let Some(sender) = sender else {
+            return reply.give(Err("This version of the mod has stopped.".into()));
+        };
+        let message = write_json(message).unwrap_or_else(|| "null".into());
+        self.tell(sender.version, SiteModNews::SentMessage { message, reply });
     }
 
     /// Call this before a page is made. Pages that a page opens have it already.
@@ -705,7 +730,7 @@ define_class!(
     // SAFETY: As above.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[ivars = Retained<WindowForSiteMods>]
+    #[ivars = WhatTheRefuserKnows]
     struct Refuser;
 
     unsafe impl NSObjectProtocol for Refuser {}
@@ -718,7 +743,7 @@ define_class!(
             _controller: &WKWebExtensionController,
             _context: &WKWebExtensionContext,
         ) -> Retained<NSArray<ProtocolObject<dyn WKWebExtensionWindow>>> {
-            let window = ProtocolObject::from_retained(self.ivars().clone());
+            let window = ProtocolObject::from_retained(self.ivars().window.clone());
             NSArray::from_retained_slice(&[window])
         }
 
@@ -728,7 +753,31 @@ define_class!(
             _controller: &WKWebExtensionController,
             _context: &WKWebExtensionContext,
         ) -> Option<Retained<ProtocolObject<dyn WKWebExtensionWindow>>> {
-            Some(ProtocolObject::from_retained(self.ivars().clone()))
+            Some(ProtocolObject::from_retained(self.ivars().window.clone()))
+        }
+
+        /// The browser decides, and answers later.
+        #[unsafe(method(webExtensionController:sendMessage:toApplicationWithIdentifier:forExtensionContext:replyHandler:))]
+        fn webExtensionController_sendMessage_toApplicationWithIdentifier_forExtensionContext_replyHandler(
+            &self,
+            _controller: &WKWebExtensionController,
+            message: &AnyObject,
+            application: Option<&NSString>,
+            context: &WKWebExtensionContext,
+            reply: &DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>,
+        ) {
+            let reply = ReplyToSiteMod::new(answer_with(reply.copy()));
+            let is_for_us = application
+                .is_some_and(|name| name.to_string() == NAME_OF_THE_BROWSER_FOR_MESSAGES);
+            if !is_for_us {
+                return reply.give(Err(format!(
+                    "Send it to \"{NAME_OF_THE_BROWSER_FOR_MESSAGES}\"."
+                )));
+            }
+            match self.ivars().site_mods.get().and_then(Weak::upgrade) {
+                Some(site_mods) => site_mods.pass_message_on(context, message, reply),
+                None => reply.give(Err("Describe is closing.".into())),
+            }
         }
 
         #[unsafe(method(webExtensionController:promptForPermissions:inTab:forExtensionContext:completionHandler:))]
@@ -769,9 +818,68 @@ define_class!(
     }
 );
 
+struct WhatTheRefuserKnows {
+    window: Retained<WindowForSiteMods>,
+    /// Set once, right after it is made.
+    site_mods: std::cell::OnceCell<Weak<SiteModsInWebKit>>,
+}
+
+type ReplyOfWebKit = RcBlock<dyn Fn(*mut AnyObject, *mut NSError)>;
+
+/// Gives WebKit an object made from JSON, or an error with this text, which the mod's code sees.
+fn answer_with(reply: ReplyOfWebKit) -> impl FnOnce(Result<String, String>) {
+    move |answer| {
+        let object = answer.and_then(|json| {
+            let data = NSData::with_bytes(json.as_bytes());
+            let object = NSJSONSerialization::JSONObjectWithData_options_error(
+                &data,
+                NSJSONReadingOptions::FragmentsAllowed,
+            );
+            object.map_err(|_| "The browser's answer wasn't JSON.".to_string())
+        });
+        match object {
+            Ok(object) => reply.call((Retained::as_ptr(&object).cast_mut(), ptr::null_mut())),
+            Err(text) => {
+                let text = NSString::from_str(&text);
+                // SAFETY: The key is Foundation's own, and the value is a string, as it expects.
+                let error = unsafe {
+                    let about = NSDictionary::<NSString, AnyObject>::from_slices(
+                        &[NSLocalizedDescriptionKey],
+                        &[text.as_ref()],
+                    );
+                    NSError::errorWithDomain_code_userInfo(
+                        ns_string!("describe-browser"),
+                        1,
+                        Some(&about),
+                    )
+                };
+                reply.call((ptr::null_mut(), Retained::as_ptr(&error).cast_mut()));
+            }
+        }
+    }
+}
+
+/// `None` if it isn't an object or a list that JSON can have.
+fn write_json(object: &AnyObject) -> Option<String> {
+    // SAFETY: Both take any object, and the first says whether the second would throw.
+    unsafe {
+        if !NSJSONSerialization::isValidJSONObject(object) {
+            return None;
+        }
+        let data = NSJSONSerialization::dataWithJSONObject_options_error(
+            object,
+            NSJSONWritingOptions::empty(),
+        );
+        String::from_utf8(data.ok()?.to_vec()).ok()
+    }
+}
+
 impl Refuser {
     fn new(window: Retained<WindowForSiteMods>, main_thread: MainThreadMarker) -> Retained<Self> {
-        let refuser = Self::alloc(main_thread).set_ivars(window);
+        let refuser = Self::alloc(main_thread).set_ivars(WhatTheRefuserKnows {
+            window,
+            site_mods: std::cell::OnceCell::new(),
+        });
         // SAFETY: This is NSObject's initializer.
         unsafe { msg_send![super(refuser), init] }
     }

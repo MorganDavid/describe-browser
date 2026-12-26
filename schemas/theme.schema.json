@@ -81,6 +81,70 @@
         "dimmed": {
           "$ref": "#/$defs/color",
           "description": "Over what goes back behind something in front, such as the page behind a glance. Mods say how much it covers. Without one, it is black, in dark themes too."
+        },
+        "terminal_black": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 0 of programs in a terminal, black. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_red": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 1 of programs in a terminal, red. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_green": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 2 of programs in a terminal, green. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_yellow": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 3 of programs in a terminal, yellow. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_blue": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 4 of programs in a terminal, blue. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_magenta": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 5 of programs in a terminal, magenta. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_cyan": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 6 of programs in a terminal, cyan. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_white": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 7 of programs in a terminal, white. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_black": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 8 of programs in a terminal, bright black. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_red": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 9 of programs in a terminal, bright red. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_green": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 10 of programs in a terminal, bright green. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_yellow": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 11 of programs in a terminal, bright yellow. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_blue": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 12 of programs in a terminal, bright blue. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_magenta": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 13 of programs in a terminal, bright magenta. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_cyan": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 14 of programs in a terminal, bright cyan. Without one, it is worked out for dark or light themes."
+        },
+        "terminal_bright_white": {
+          "$ref": "#/$defs/color",
+          "description": "Colour 15 of programs in a terminal, bright white. Without one, it is worked out for dark or light themes."
         }
       },
       "required": ["background", "foreground", "primary"],

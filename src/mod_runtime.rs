@@ -1633,6 +1633,7 @@ export default class TestMod extends View {{
                     core_version: "1".into(),
                 }),
                 permissions: Vec::new(),
+                commands_on_this_mac: std::collections::BTreeMap::new(),
             }
         }
 

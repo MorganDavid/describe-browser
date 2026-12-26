@@ -59,6 +59,38 @@ declare module "core/theme" {
      * it is black, in dark themes too.
      */
     readonly dimmed: Color;
+    /** Colour 0 of programs in a terminal, black. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_black: Color;
+    /** Colour 1 of programs in a terminal, red. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_red: Color;
+    /** Colour 2 of programs in a terminal, green. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_green: Color;
+    /** Colour 3 of programs in a terminal, yellow. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_yellow: Color;
+    /** Colour 4 of programs in a terminal, blue. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_blue: Color;
+    /** Colour 5 of programs in a terminal, magenta. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_magenta: Color;
+    /** Colour 6 of programs in a terminal, cyan. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_cyan: Color;
+    /** Colour 7 of programs in a terminal, white. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_white: Color;
+    /** Colour 8 of programs in a terminal, bright black. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_black: Color;
+    /** Colour 9 of programs in a terminal, bright red. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_red: Color;
+    /** Colour 10 of programs in a terminal, bright green. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_green: Color;
+    /** Colour 11 of programs in a terminal, bright yellow. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_yellow: Color;
+    /** Colour 12 of programs in a terminal, bright blue. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_blue: Color;
+    /** Colour 13 of programs in a terminal, bright magenta. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_magenta: Color;
+    /** Colour 14 of programs in a terminal, bright cyan. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_cyan: Color;
+    /** Colour 15 of programs in a terminal, bright white. Without one in the theme, it fits dark or light themes. */
+    readonly terminal_bright_white: Color;
   }
 
   /** Call it in `render()`, so that the colours follow the theme. */

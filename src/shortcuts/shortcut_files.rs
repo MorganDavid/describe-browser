@@ -46,7 +46,14 @@ pub(super) struct UnderstoodFile {
     pub lines: BTreeMap<String, Line>,
     /// About the lines that aren't in `lines`.
     pub errors: Vec<String>,
+    /// The keys without Cmd that run their shortcut also while you type in a terminal, in
+    /// the one way that GPUI and we write them. `None` if the file doesn't say.
+    pub shortcuts_that_also_work_inside_terminals: Option<Vec<String>>,
 }
+
+/// Not a key, but which shortcuts a terminal doesn't get. See plans/39-terminals-plan.md.
+pub(super) const SHORTCUTS_THAT_ALSO_WORK_INSIDE_TERMINALS: &str =
+    "shortcutsThatAlsoWorkInsideTerminals";
 
 /// Those that macOS, text fields and pages need. They are in the menu bar.
 const KEYS_THAT_STAY: [&str; 5] = ["cmd-q", "cmd-x", "cmd-c", "cmd-v", "cmd-a"];
@@ -88,6 +95,12 @@ pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String>
         if written_key == "$schema" {
             continue;
         }
+        if written_key == SHORTCUTS_THAT_ALSO_WORK_INSIDE_TERMINALS {
+            let (keys, errors) = understand_shortcuts_inside_terminals(value);
+            understood.shortcuts_that_also_work_inside_terminals = keys;
+            understood.errors.extend(errors);
+            continue;
+        }
         let key = match understand_key(&written_key) {
             Ok(key) => key,
             Err(error) => {
@@ -115,6 +128,39 @@ pub(super) fn understand_shortcuts(text: &str) -> Result<UnderstoodFile, String>
         understood.errors.push(error);
     }
     Ok(understood)
+}
+
+/// The keys in the list, and what is wrong with the others.
+fn understand_shortcuts_inside_terminals(value: Value) -> (Option<Vec<String>>, Vec<String>) {
+    let name = SHORTCUTS_THAT_ALSO_WORK_INSIDE_TERMINALS;
+    let Value::Array(written_keys) = value else {
+        let error =
+            format!("{name:?}: write a list of keys, such as [\"ctrl-tab\", \"ctrl-shift-tab\"]");
+        return (None, vec![error]);
+    };
+    let (mut keys, mut errors) = (Vec::new(), Vec::new());
+    for written_key in written_keys {
+        let Value::String(written_key) = written_key else {
+            errors.push(format!(
+                "{name:?}: {written_key} isn't a key, such as \"ctrl-tab\""
+            ));
+            continue;
+        };
+        if [MOUSE_BACK, MOUSE_FORWARD].contains(&written_key.as_str()) {
+            errors.push(format!(
+                "{name:?}: {written_key:?} isn't needed: the buttons of a mouse always work"
+            ));
+            continue;
+        }
+        match understand_key(&written_key) {
+            Ok(key) if split_into_modifiers_and_key(&key).0.platform => errors.push(format!(
+                "{name:?}: {written_key:?} isn't needed: keys with Cmd always work"
+            )),
+            Ok(key) => keys.push(key),
+            Err(error) => errors.push(format!("{name:?}: {written_key:?}: {error}")),
+        }
+    }
+    (Some(keys), errors)
 }
 
 /// Returns the only way to write this key that GPUI and we use.
@@ -447,6 +493,40 @@ mod tests {
             let expected = format!("\"cmd-shift-t\" and \"{other}\" are the same key");
             assert!(understood.errors[0].contains(&expected));
         }
+    }
+
+    #[test]
+    fn a_file_can_list_the_shortcuts_that_also_work_inside_terminals() {
+        let understood = understand_shortcuts(
+            r#"{ "shortcutsThatAlsoWorkInsideTerminals": ["ctrl-tab", "shift-ctrl-tab", "f5",
+                 "cmd-w", "mouse-back", "ctrl-T", 5], "ctrl-tab": null }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            understood.shortcuts_that_also_work_inside_terminals,
+            Some(vec![
+                "ctrl-tab".into(),
+                "ctrl-shift-tab".into(),
+                "f5".into()
+            ])
+        );
+        assert_eq!(understood.lines.len(), 1, "it isn't a key");
+        assert_eq!(
+            understood.errors,
+            [
+                r#""shortcutsThatAlsoWorkInsideTerminals": "cmd-w" isn't needed: keys with Cmd always work"#,
+                r#""shortcutsThatAlsoWorkInsideTerminals": "mouse-back" isn't needed: the buttons of a mouse always work"#,
+                r#""shortcutsThatAlsoWorkInsideTerminals": "ctrl-T": write "t", and add "shift" if you mean that"#,
+                r#""shortcutsThatAlsoWorkInsideTerminals": 5 isn't a key, such as "ctrl-tab""#,
+            ]
+        );
+        let without = understand_shortcuts(r#"{ "ctrl-tab": null }"#).unwrap();
+        assert_eq!(without.shortcuts_that_also_work_inside_terminals, None);
+        let wrong =
+            understand_shortcuts(r#"{ "shortcutsThatAlsoWorkInsideTerminals": "ctrl-tab" }"#)
+                .unwrap();
+        assert_eq!(wrong.shortcuts_that_also_work_inside_terminals, None);
+        assert_eq!(wrong.errors.len(), 1);
     }
 
     #[test]

@@ -6,6 +6,8 @@ All UI is drawn by [GPUI](https://gpui.rs) in Rust, so you get the peformance an
 
 Ask Claude Code, Codex or another agent for a feature, such as horizontal tabs, a Windows 98 look or to hide YouTube Shorts. 
 
+To build it you need Rust and [Zig](https://ziglang.org) 0.17 (`brew install zig`), which builds [Ghostty](https://ghostty.org) for the terminals. The first build takes a few minutes longer for that.
+
 ```sh
 ./run.sh                    # setup folder: ~/.config/describe-browser/
 cd ~/.config/describe-browser && claude   # then ask for a change
@@ -21,8 +23,18 @@ cd ~/.config/describe-browser && claude   # then ask for a change
 - **Updates.** Describe → Check for Updates… opens [describebrowser.com](https://describebrowser.com) in a new tab. Like Quit, Load Config and Restart in Safe Mode, it is built in, so it works with any config.
 - **Agents check their work** with `describe-browser check`, `config-problems` and `shot`.
 
+## Page tools for agents in its terminals
+
+An agent in a Describe terminal can use tools that web pages offer with `document.modelContext.registerTool`, the name Chrome gives WebMCP. Add the MCP server to the agent once, in a Describe terminal:
+
+```sh
+claude mcp add describe -- describe-browser mcp
+```
+
+It has three tools: `list_tabs`, `request_connection` and `call_page_tool`. The agent asks for a site, and you answer in a dialog of the browser: Always Allow, Allow for 5 Minutes, Don't Allow or Don't Ask Again. The bar at the top of each terminal shows the sites it may use, with a cross to remove each. Outside a Describe terminal it works for nothing.
+
 The code is split into black boxes with clear inputs and outputs: see the [architecture map](docs/architecture.html).
 
 ## Licence
 
-[Apache License 2.0](LICENSE). Bundled fonts, icons and uBlock Origin Lite keep their own licences, in [`licenses/`](licenses).
+[Apache License 2.0](LICENSE). Bundled fonts, icons, Ghostty and uBlock Origin Lite keep their own licences, in [`licenses/`](licenses).

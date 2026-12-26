@@ -9,6 +9,7 @@ use crate::{
     commands_for_agents::{
         ALL_IS_WELL, Answer, COULD_NOT_TELL, Question, Request, SOMETHING_IS_WRONG,
     },
+    commands_of_site_mods::{CommandsOfSiteMods, ProgramsOnThisMac, WhatCommandsOfSiteModsNeed},
     config_images::ConfigImages,
     core_api_for_mods::{
         WhatModsActOn, core_api_for_mods, let_data_mods_decide, list_highlight_colors,
@@ -27,7 +28,14 @@ use crate::{
     },
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
-    page_questions::{AskForText, PageQuestion, ask_questions_of_pages},
+    page_questions::{
+        AskAboutCommand, AskAboutConnection, AskForText, IsWindowInFront, LineOfSheets, PageQuestion,
+        ask_questions_of_pages,
+    },
+    page_tools_for_terminals::{
+        PageToolRequest, PageToolsForTerminals, WantedConnection, WhatPageToolsNeed,
+    },
+    permissions::Permissions,
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     shortcuts::{Shortcuts, reserve_shortcuts},
@@ -36,6 +44,7 @@ use crate::{
     storage::Storage,
     styled_components_for_mods::make_components_for_mods,
     tab_saver::TabSaver,
+    terminals::{SetupOfTerminals, TerminalEngine, Terminals},
     theme::Theme,
     window_picture::take_picture_of_window,
 };
@@ -50,6 +59,7 @@ use gpui::{
 };
 use std::{
     cell::{Cell, OnceCell},
+    path::PathBuf,
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -79,8 +89,18 @@ pub struct OutsideWorld {
     /// The same web engine, for mods that run in pages.
     pub site_mod_engine: Box<dyn SiteModEngine>,
     pub site_mod_events: UnboundedReceiver<SiteModEvent>,
-    /// From agents.
+    /// From agents, one at a time.
     pub questions: UnboundedReceiver<Question>,
+    /// From agents in terminals, about pages. Each is answered by itself.
+    pub questions_about_pages: UnboundedReceiver<Question>,
+    /// Whether a terminal may use page tools on a site.
+    pub ask_about_connection: AskAboutConnection,
+    /// Whether a site mod may run a program it declared.
+    pub ask_about_command: AskAboutCommand,
+    /// Whether the window is in front, also while one of those dialogs is on it.
+    pub is_window_in_front: IsWindowInFront,
+    /// Finds and starts the programs of site mods.
+    pub programs_on_this_mac: Rc<dyn ProgramsOnThisMac>,
     pub mod_finder: ModFinder,
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
@@ -95,6 +115,14 @@ pub struct OutsideWorld {
     pub links_from_other_apps: UnboundedReceiver<String>,
     /// For the action `browser.makeDefaultBrowser`.
     pub make_default_browser: MakeDefaultBrowser,
+    /// Draws terminals and runs their shells.
+    pub terminal_engine: Box<dyn TerminalEngine>,
+    /// Where each shell's start script is, until the shell has started. Only you can open it.
+    pub folder_of_terminal_start_scripts: PathBuf,
+    /// Where shells start.
+    pub home_folder: PathBuf,
+    /// The browser's own data folder, where `permissions.json` is.
+    pub folder_of_permissions: PathBuf,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -129,6 +157,11 @@ pub fn fill_window(
     let has_chosen = Rc::new(Cell::new(false));
     outside_world.questions =
         answer_until_there_is_a_browser(outside_world.questions, has_chosen.clone(), cx);
+    outside_world.questions_about_pages = answer_until_there_is_a_browser(
+        outside_world.questions_about_pages,
+        has_chosen.clone(),
+        cx,
+    );
     let waiting = Cell::new(Some((outside_world, print_problem)));
     cx.new(|cx: &mut Context<WindowContents>| {
         let contents = cx.entity().downgrade();
@@ -216,6 +249,11 @@ fn connect_boxes(
         site_mod_engine,
         site_mod_events,
         questions,
+        questions_about_pages,
+        ask_about_connection,
+        ask_about_command,
+        is_window_in_front,
+        programs_on_this_mac,
         mod_finder,
         storage,
         storage_news,
@@ -224,6 +262,10 @@ fn connect_boxes(
         notice_about_last_run,
         links_from_other_apps,
         make_default_browser,
+        terminal_engine,
+        folder_of_terminal_start_scripts,
+        home_folder,
+        folder_of_permissions,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -343,6 +385,73 @@ fn connect_boxes(
         let (browser, problems) = (browser.clone(), problems.clone());
         let (theme, installed_mods) = (theme.clone(), installed_mods.clone());
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
+    });
+    let permissions = Permissions::open(&folder_of_permissions, cx);
+    let setup_of_terminals = SetupOfTerminals {
+        folder_of_start_scripts: folder_of_terminal_start_scripts,
+        home_folder,
+        setup_folder: mod_finder.setup_folder().to_path_buf(),
+        config: mod_finder.choose_config_from_settings().name.clone(),
+    };
+    let terminals = Terminals::new(
+        terminal_engine,
+        setup_of_terminals,
+        theme.clone(),
+        permissions.clone(),
+        problems.clone(),
+        cx,
+    );
+    // One sheet at a time, for both.
+    let line_of_sheets = LineOfSheets::default();
+    let page_tools = PageToolsForTerminals::new(
+        WhatPageToolsNeed {
+            permissions: permissions.clone(),
+            terminals: terminals.clone(),
+            browser: browser.clone(),
+            config: mod_finder.choose_config_from_settings().name.clone(),
+            ask_about_connection,
+            line_of_sheets: line_of_sheets.clone(),
+            window: window.window_handle(),
+        },
+        cx,
+    );
+    answer_questions_about_pages(questions_about_pages, page_tools, cx);
+    let commands_of_site_mods = CommandsOfSiteMods::new(
+        WhatCommandsOfSiteModsNeed {
+            permissions: permissions.clone(),
+            browser: browser.clone(),
+            config: mod_finder.choose_config_from_settings().name.clone(),
+            setup_folder: mod_finder.setup_folder().to_path_buf(),
+            ask_about_command,
+            line_of_sheets,
+            window: window.window_handle(),
+            is_window_in_front,
+            programs: programs_on_this_mac,
+        },
+        cx,
+    );
+    site_mods.update(cx, |site_mods, _| {
+        site_mods.when_a_site_mod_sends_a_message(move |message, cx| {
+            CommandsOfSiteMods::answer(&commands_of_site_mods, message, cx)
+        })
+    });
+    let (started, shown) = (terminals.downgrade(), terminals.downgrade());
+    window_layout.update(cx, |layout, _| {
+        layout.get_views_of_terminals_from(
+            move |ids, window, cx| {
+                let start = |terminals: &mut Terminals, cx: &mut Context<Terminals>| {
+                    terminals.use_terminals_with_ids(ids, window, cx)
+                };
+                started.update(cx, start).unwrap_or_default()
+            },
+            move |ids, cx| {
+                shown
+                    .update(cx, |terminals, cx| {
+                        terminals.note_terminals_on_screen(ids, cx)
+                    })
+                    .ok();
+            },
+        );
     });
     // The actions box needs the mods, so it comes later than what they can call.
     let actions_for_mods: Rc<OnceCell<Weak<Actions>>> = Rc::default();
@@ -518,6 +627,7 @@ fn connect_boxes(
         data_mods.clone(),
         mod_runtime.clone(),
         window_layout.clone(),
+        terminals,
         mod_finder.clone(),
         window.window_handle(),
         make_default_browser,
@@ -535,6 +645,7 @@ fn connect_boxes(
             open_again_after_quitting,
             show_modify_your_browser_page,
             open_page_to_check_for_updates,
+            permissions,
         },
         window.window_handle(),
         cx,
@@ -594,6 +705,70 @@ fn connect_boxes(
     window_layout
 }
 
+/// Until the window closes. Each by itself, because one may wait a minute for the user.
+fn answer_questions_about_pages(
+    mut questions: UnboundedReceiver<Question>,
+    page_tools: Entity<PageToolsForTerminals>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        while let Some(question) = questions.next().await {
+            let answered = match understand_request_about_pages(&question.request) {
+                Ok(request) => {
+                    cx.update(|cx| PageToolsForTerminals::answer(&page_tools, request, cx))
+                }
+                Err(why) => Task::ready(crate::page_tools_for_terminals::AnswerOfPageTools {
+                    text: why.into(),
+                    is_error: true,
+                }),
+            };
+            cx.spawn(async move |_| {
+                let answer = answered.await;
+                question.answer(Answer {
+                    text: answer.text,
+                    exit_code: match answer.is_error {
+                        true => SOMETHING_IS_WRONG,
+                        false => ALL_IS_WELL,
+                    },
+                    picture: Vec::new(),
+                });
+            })
+            .detach();
+        }
+    })
+    .detach();
+}
+
+fn understand_request_about_pages(request: &Request) -> Result<PageToolRequest, &'static str> {
+    Ok(match request.clone() {
+        Request::ListTabs { secret } => PageToolRequest::ListTabs { secret },
+        Request::RequestConnection {
+            secret,
+            tab,
+            pattern,
+        } => {
+            let wanted = match (tab, pattern) {
+                (Some(tab), None) => WantedConnection::Tab(tab),
+                (None, Some(pattern)) => WantedConnection::Pattern(pattern),
+                _ => return Err("Give either a tab or a pattern."),
+            };
+            PageToolRequest::RequestConnection { secret, wanted }
+        }
+        Request::CallPageTool {
+            secret,
+            tab,
+            tool,
+            arguments,
+        } => PageToolRequest::CallPageTool {
+            secret,
+            tab,
+            tool,
+            arguments,
+        },
+        Request::ConfigProblems | Request::Picture => return Err("That isn't about pages."),
+    })
+}
+
 /// Until the window closes.
 async fn answer_questions(
     mut questions: UnboundedReceiver<Question>,
@@ -620,6 +795,13 @@ async fn answer_questions(
                     picture: Vec::new(),
                 }
             }
+            Request::ListTabs { .. }
+            | Request::RequestConnection { .. }
+            | Request::CallPageTool { .. } => Answer {
+                text: "That question is about pages, and goes another way.".into(),
+                exit_code: COULD_NOT_TELL,
+                picture: Vec::new(),
+            },
             Request::Picture => {
                 let picture = window.update(cx, |_, window, cx| {
                     let buttons = window_layout.read_with(cx, |layout, _| {
@@ -864,6 +1046,10 @@ mod tests_of_how_to_modify_browser;
 #[cfg(test)]
 mod tests_of_mods_in_tabs;
 #[cfg(test)]
+mod tests_of_page_tools;
+#[cfg(test)]
+mod tests_of_commands_of_site_mods;
+#[cfg(test)]
 mod tests_of_redrawing;
 #[cfg(test)]
 mod tests_of_schemas;
@@ -875,6 +1061,8 @@ mod tests_of_site_mods;
 mod tests_of_system_traffic_light_buttons;
 #[cfg(test)]
 mod tests_of_tab_pages;
+#[cfg(test)]
+mod tests_of_terminals;
 #[cfg(test)]
 mod tests_of_test_config;
 #[cfg(test)]
@@ -895,6 +1083,7 @@ mod tests {
         styled_components_for_mods,
         tabs::{Certificate, CertificateProblem, TabId},
         temporary_folder::TemporaryFolder,
+        terminals::fake_terminal_engine::FakeTerminals,
         theme::Appearance,
     };
     use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -932,6 +1121,103 @@ mod tests {
         pub(super) links_from_other_apps: UnboundedSender<String>,
         /// How many times the browser asked macOS to become the default browser.
         pub(super) asked_to_become_default_browser: Rc<Cell<usize>>,
+        /// Stands in for Ghostty and shells.
+        pub(super) terminals: FakeTerminals,
+        /// What `describe-browser mcp` asks.
+        pub(super) questions_about_pages: UnboundedSender<Question>,
+        /// Each connection dialog that was shown, in order. A test answers them.
+        pub(super) connection_dialogs: Rc<RefCell<Vec<FakeConnectionDialog>>>,
+        /// Each dialog about a command of a site mod, in order. A test answers them.
+        pub(super) command_dialogs: Rc<RefCell<Vec<FakeCommandDialog>>>,
+        /// Stands in for the programs on this Mac.
+        pub(super) programs: Rc<FakePrograms>,
+    }
+
+    /// A dialog about a command of a site mod, until the test answers it.
+    pub(super) struct FakeCommandDialog {
+        pub(super) dialog: crate::page_questions::CommandDialog,
+        /// Closing it answers Don't Allow, as AppKit does.
+        pub(super) answer: Rc<RefCell<Option<futures::channel::oneshot::Sender<crate::page_questions::CommandChoice>>>>,
+        pub(super) is_closed: Rc<Cell<bool>>,
+    }
+
+    /// Programs of a test. A name is found in /usr/local/bin, except `missing`, and a whole
+    /// path that exists is followed to its file, unless a test made it a link. Each prints its
+    /// arguments, unless a test chose another answer.
+    #[derive(Default)]
+    pub(super) struct FakePrograms {
+        /// Each program that was started, with its arguments, in order.
+        pub(super) started: RefCell<Vec<(PathBuf, Vec<String>)>>,
+        /// What every program does from now on, instead.
+        pub(super) answer: RefCell<Option<Result<crate::commands_of_site_mods::FinishedProgram, String>>>,
+        /// What a name or path in `commandsOnThisMac` leads to, as a link would.
+        pub(super) links: RefCell<std::collections::HashMap<String, PathBuf>>,
+        /// Which file is at each path now. Others are the same file forever.
+        pub(super) files: RefCell<std::collections::HashMap<PathBuf, crate::permissions::IdentityOfProgramFile>>,
+        /// How many times the browser stopped every program, as it does when it quits.
+        pub(super) stopped_every_running_program: Cell<usize>,
+    }
+
+    impl FakePrograms {
+        fn read_identity(&self, path: &Path) -> crate::permissions::IdentityOfProgramFile {
+            self.files.borrow().get(path).copied().unwrap_or_default()
+        }
+    }
+
+    impl crate::commands_of_site_mods::ProgramsOnThisMac for FakePrograms {
+        fn find_program(
+            &self,
+            program: &str,
+        ) -> futures::future::LocalBoxFuture<'static, Result<crate::commands_of_site_mods::FoundProgram, String>> {
+            let path = match program {
+                "missing" => Err("there is no program called missing".to_string()),
+                program if self.links.borrow().contains_key(program) => Ok(self.links.borrow()[program].clone()),
+                program if program.starts_with('/') => {
+                    let path = PathBuf::from(program);
+                    Ok(path.canonicalize().unwrap_or(path))
+                }
+                program => Ok(PathBuf::from("/usr/local/bin").join(program)),
+            };
+            let found = path.map(|path| crate::commands_of_site_mods::FoundProgram {
+                identity: self.read_identity(&path),
+                path,
+            });
+            Box::pin(futures::future::ready(found))
+        }
+
+        fn stop_every_running_program(&self) {
+            self.stopped_every_running_program.set(self.stopped_every_running_program.get() + 1);
+        }
+
+        fn run_program(
+            &self,
+            program: &crate::commands_of_site_mods::FoundProgram,
+            arguments: Vec<String>,
+        ) -> futures::future::LocalBoxFuture<'static, Result<crate::commands_of_site_mods::FinishedProgram, String>> {
+            if self.read_identity(&program.path) != program.identity {
+                let changed = Err(crate::commands_of_site_mods::PROGRAM_CHANGED.to_string());
+                return Box::pin(futures::future::ready(changed));
+            }
+            let program = &program.path;
+            let printed = arguments.join(" ") + "\n";
+            self.started.borrow_mut().push((program.into(), arguments));
+            let answer = self.answer.borrow().clone().unwrap_or(Ok(
+                crate::commands_of_site_mods::FinishedProgram {
+                    exit_code: Some(0),
+                    stdout: printed,
+                    stderr: String::new(),
+                },
+            ));
+            Box::pin(futures::future::ready(answer))
+        }
+    }
+
+    /// A connection dialog of a test, until it answers it.
+    pub(super) struct FakeConnectionDialog {
+        pub(super) dialog: crate::page_questions::ConnectionDialog,
+        /// Closing it answers Don't Allow, as AppKit does.
+        pub(super) answer: Rc<RefCell<Option<futures::channel::oneshot::Sender<crate::page_questions::ConnectionChoice>>>>,
+        pub(super) is_closed: Rc<Cell<bool>>,
     }
 
     /// Opens a browser with the usual mods and layout of tests and, if there is one, your own
@@ -988,6 +1274,9 @@ mod tests {
     /// A browser that opens in a folder with this file gets no config from the tests, as for
     /// someone who opens it for the first time.
     pub(super) const NEW_USER: &str = "new-user";
+    /// A browser that opens in a folder with this file has no permission to run terminals,
+    /// as for someone who never gave it.
+    pub(super) const TERMINALS_NOT_ALLOWED: &str = "terminals-not-allowed";
     /// In a folder with this file, site mods never say that they are ready.
     pub(super) const NEVER_READY: &str = "never-ready";
     /// A browser that opens in a folder with this file is told what it says, as logging says
@@ -1036,12 +1325,18 @@ mod tests {
             layout::init(cx);
         });
         let (sender, questions) = unbounded();
+        let (sender_about_pages, questions_about_pages) = unbounded();
         let (memory_level_sender, memory_levels) = unbounded();
         let (link_sender, links_from_other_apps) = unbounded();
         let setup = Setup {
             memory_levels: memory_level_sender,
             links_from_other_apps: link_sender,
             asked_to_become_default_browser: Rc::default(),
+            terminals: FakeTerminals::default(),
+            questions_about_pages: sender_about_pages,
+            connection_dialogs: Rc::default(),
+            command_dialogs: Rc::default(),
+            programs: Rc::default(),
             web,
             questions: sender,
             folder,
@@ -1108,6 +1403,46 @@ mod tests {
             sender.send(typed.borrow_mut().pop_front().flatten()).ok();
             answer
         };
+        let shown_dialogs = setup.connection_dialogs.clone();
+        let ask_about_connection = move |dialog, _: &mut Window| {
+            let (sender, choice) = futures::channel::oneshot::channel();
+            let is_closed = Rc::new(Cell::new(false));
+            let answer = Rc::new(RefCell::new(Some(sender)));
+            shown_dialogs.borrow_mut().push(FakeConnectionDialog {
+                dialog,
+                answer: answer.clone(),
+                is_closed: is_closed.clone(),
+            });
+            let close = Box::new(move || {
+                is_closed.set(true);
+                if let Some(answer) = answer.borrow_mut().take() {
+                    answer
+                        .send(crate::page_questions::ConnectionChoice::DontAllow)
+                        .ok();
+                }
+            });
+            crate::page_questions::OpenConnectionDialog { choice, close }
+        };
+        let shown_dialogs = setup.command_dialogs.clone();
+        let ask_about_command = move |dialog, _: &mut Window| {
+            let (sender, choice) = futures::channel::oneshot::channel();
+            let is_closed = Rc::new(Cell::new(false));
+            let answer = Rc::new(RefCell::new(Some(sender)));
+            shown_dialogs.borrow_mut().push(FakeCommandDialog {
+                dialog,
+                answer: answer.clone(),
+                is_closed: is_closed.clone(),
+            });
+            let close = Box::new(move || {
+                is_closed.set(true);
+                if let Some(answer) = answer.borrow_mut().take() {
+                    answer.send(crate::page_questions::CommandChoice::DontAllow).ok();
+                }
+            });
+            crate::page_questions::OpenCommandDialog { choice, close }
+        };
+        let programs_on_this_mac: Rc<dyn crate::commands_of_site_mods::ProgramsOnThisMac> =
+            setup.programs.clone();
         let notice_about_last_run =
             std::fs::read_to_string(setup.folder.path().join(NOTICE_ABOUT_LAST_RUN)).ok();
         let asked = setup.asked_to_become_default_browser.clone();
@@ -1115,6 +1450,23 @@ mod tests {
             asked.set(asked.get() + 1);
             futures::FutureExt::boxed_local(futures::future::ready(Ok::<(), String>(())))
         };
+        let terminals = setup.terminals.clone();
+        let folder_of_start_scripts = setup.folder.path().join("data/terminal-start-scripts");
+        let home_folder = setup.folder.path().join("home");
+        // Tests have them, unless they are about the permission.
+        let folder_of_permissions = setup.folder.path().join("data");
+        let permissions = folder_of_permissions.join("permissions.json");
+        // Not where a test put a file instead of the folder.
+        let can_have_permissions =
+            folder_of_permissions.is_dir() || !folder_of_permissions.exists();
+        if !setup.folder.path().join(TERMINALS_NOT_ALLOWED).exists()
+            && !permissions.exists()
+            && can_have_permissions
+        {
+            setup
+                .folder
+                .write("data/permissions.json", r#"{ "allowTerminals": true }"#);
+        }
         let (_, cx) = cx.add_window_view(|window, cx| {
             let outside_world = OutsideWorld {
                 engine,
@@ -1129,6 +1481,12 @@ mod tests {
                 site_mod_engine: Box::new(site_mod_engine),
                 site_mod_events,
                 questions,
+                questions_about_pages,
+                ask_about_connection: Rc::new(ask_about_connection),
+                ask_about_command: Rc::new(ask_about_command),
+                // The window of a test is in front once it is told, and its dialogs don't change it.
+                is_window_in_front: Rc::new(|window: &Window| window.is_window_active()),
+                programs_on_this_mac,
                 mod_finder,
                 storage,
                 storage_news,
@@ -1137,6 +1495,10 @@ mod tests {
                 notice_about_last_run,
                 links_from_other_apps,
                 make_default_browser: Rc::new(make_default_browser),
+                terminal_engine: terminals.engine(),
+                folder_of_terminal_start_scripts: folder_of_start_scripts,
+                home_folder,
+                folder_of_permissions,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });

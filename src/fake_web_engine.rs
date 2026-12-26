@@ -2,14 +2,14 @@
 
 use crate::{
     browser::{
-        FoundText, HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState,
-        SavedPageState, TextHighlight, TextMatch, TextRange, TextSearch, WebEngine, WebPage,
-        WebsiteData,
+        FoundText, HeldLink, HighlightColor, LaterFoundText, LaterResultOfTool, LaterToolsOfPage,
+        LinkPress, PageEvent, PageState, SavedPageState, TextHighlight, TextMatch, TextRange,
+        TextSearch, ToolOfPage, WebEngine, WebPage, WebsiteData,
     },
     downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
     site_icons::{IconDownloader, IconLink, PageIconEvent},
-    site_mods::{SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
+    site_mods::{ReplyToSiteMod, SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
     tabs::{Certificate, Live, TabId},
 };
 use anyhow::{Result, ensure};
@@ -150,6 +150,8 @@ struct FakeState {
     searches: Vec<TextSearch>,
     highlights: Vec<TextHighlight>,
     calls: Vec<String>,
+    /// That the page offers to agents. Each answers with what it got.
+    tools: Vec<ToolOfPage>,
 }
 
 struct FakePage {
@@ -222,6 +224,7 @@ impl FakeWeb {
             searches: Vec::new(),
             highlights: Vec::new(),
             calls: Vec::new(),
+            tools: Vec::new(),
         });
         Box::new(FakePage {
             tab,
@@ -251,9 +254,26 @@ impl FakeWeb {
         self.send(PageEvent::Changed(tab), cx);
     }
 
+    /// Another page has no tools, until it is given some.
     pub fn set_url(&self, tab: TabId, url: &str, cx: &mut VisualTestContext) {
-        self.with_page(tab, |page| page.url = url.into());
+        self.with_page(tab, |page| {
+            page.url = url.into();
+            page.tools.clear();
+        });
         self.send(PageEvent::Changed(tab), cx);
+    }
+
+    /// Tools the page offers to agents, as if it registered them. Each answers with
+    /// "`name` got `arguments`", and is noted in the page's calls.
+    pub fn give_tools(&self, tab: TabId, names: &[&str]) {
+        let tools = names.iter().map(|name| ToolOfPage {
+            name: (*name).into(),
+            title: None,
+            description: format!("Does {name}."),
+            input_schema: serde_json::json!({ "type": "object" }),
+            annotations: None,
+        });
+        self.with_page(tab, |page| page.tools = tools.collect());
     }
 
     /// The page is at another address, and its website showed this certificate, or none.
@@ -550,6 +570,28 @@ impl FakeSiteMods {
         let event = SiteModEvent { version, what };
         events.as_ref().unwrap().unbounded_send(event).unwrap();
     }
+
+    /// As the background code of a mod that runs would, with `runtime.sendNativeMessage`. The
+    /// answer is there once the browser has given it.
+    pub fn send_message(&self, mod_id: &str, message: &str) -> AnswerToSiteMod {
+        let version = self.running.borrow()[mod_id].version;
+        let answer = AnswerToSiteMod::default();
+        let heard = answer.clone();
+        let reply = ReplyToSiteMod::new(move |answer| *heard.0.borrow_mut() = Some(answer));
+        let message = message.into();
+        self.tell(version, SiteModNews::SentMessage { message, reply });
+        answer
+    }
+}
+
+/// What a site mod heard back: JSON, or an error. `None` until then.
+#[derive(Clone, Default)]
+pub struct AnswerToSiteMod(Rc<RefCell<Option<Result<String, String>>>>);
+
+impl AnswerToSiteMod {
+    pub fn take(&self) -> Option<Result<String, String>> {
+        self.0.borrow_mut().take()
+    }
 }
 
 impl SiteModEngine for Rc<FakeSiteMods> {
@@ -700,6 +742,44 @@ impl WebPage for FakePage {
         self.web.with_page(self.tab, |page| match page.is_busy {
             true => std::mem::forget(sender),
             false => drop(sender.send(page.is_playing_video_or_audio)),
+        });
+        receiver
+    }
+    fn ask_for_tools_of_page(&self, checked_address: &str) -> LaterToolsOfPage {
+        let (sender, receiver) = oneshot::channel();
+        self.web.with_page(self.tab, |page| {
+            let answer = match page.url == checked_address {
+                true => Ok(page.tools.clone()),
+                false => Err("the tab is going to another address".into()),
+            };
+            match page.is_busy {
+                true => std::mem::forget(sender),
+                false => drop(sender.send(answer)),
+            }
+        });
+        receiver
+    }
+    fn call_tool_of_page(
+        &self,
+        checked_address: &str,
+        tool: &str,
+        arguments_as_json: &str,
+    ) -> LaterResultOfTool {
+        let (sender, receiver) = oneshot::channel();
+        self.web.with_page(self.tab, |page| {
+            page.calls
+                .push(format!("call {tool} at {checked_address} with {arguments_as_json}"));
+            let answer = if page.url != checked_address {
+                Err("the tab went to another address before the tool was called".into())
+            } else if !page.tools.iter().any(|known| known.name == tool) {
+                Err(format!("The page has no tool named {tool}."))
+            } else {
+                Ok(format!("{tool} got {arguments_as_json}"))
+            };
+            match page.is_busy {
+                true => std::mem::forget(sender),
+                false => drop(sender.send(answer)),
+            }
         });
         receiver
     }

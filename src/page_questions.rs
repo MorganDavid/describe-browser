@@ -1,12 +1,21 @@
 //! What a website asks of you: to read a message, to agree, to type something, to choose
 //! files, to say where a download goes, or to let it use your camera and microphone. It shows
 //! the dialogs of the system, one at a time. GPUI has those for every system, except one with
-//! a text field, which [`AskForText`] shows.
+//! a text field, which [`AskForText`] shows. And whether an agent in a terminal may use page
+//! tools on a site, which [`AskAboutConnection`] shows, and whether a site mod may run a
+//! program, which [`AskAboutCommand`] shows. Those two wait in one [`LineOfSheets`], so that
+//! only one is on the window at a time.
 
+mod line_of_sheets;
+mod native_choice_dialogs;
 mod native_text_dialog;
 
 use futures::{Stream, StreamExt, channel::oneshot};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
+pub use line_of_sheets::LineOfSheets;
+pub use native_choice_dialogs::{
+    ask_about_command_with_appkit, ask_about_connection_with_appkit, is_window_in_front_with_appkit,
+};
 pub use native_text_dialog::ask_for_text_with_appkit;
 use std::{path::PathBuf, rc::Rc};
 
@@ -83,6 +92,115 @@ pub struct TextDialog {
 /// Shows the dialog, and gives what you typed, or `None` if you canceled. GPUI's dialogs have
 /// no text field.
 pub type AskForText = Rc<dyn Fn(TextDialog, &mut Window) -> oneshot::Receiver<Option<String>>>;
+
+/// Whether an agent in a terminal may use page tools on a site. Nothing in it comes from the
+/// agent, except the pattern, which was checked: a dialog that shows an agent's words could be
+/// made to lie.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectionDialog {
+    /// As `layout.json` names it.
+    pub terminal_id: String,
+    /// Checked already: one website, and no spaces or control characters.
+    pub pattern: String,
+}
+
+/// What the user pressed. Return and Escape are Don't Allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionChoice {
+    AlwaysAllow,
+    AllowForAWhile,
+    DontAllow,
+    DontAskAgain,
+}
+
+pub const ALWAYS_ALLOW: &str = "Always Allow";
+pub const ALLOW_FOR_A_WHILE: &str = "Allow for 5 Minutes";
+pub const DONT_ALLOW: &str = "Don't Allow";
+pub const DONT_ASK_AGAIN: &str = "Don't Ask Again";
+
+/// A connection dialog that is open on the window.
+pub struct OpenConnectionDialog {
+    /// Canceled, or Don't Allow, if the dialog went away without a press.
+    pub choice: oneshot::Receiver<ConnectionChoice>,
+    /// Closes it without a choice, such as when nobody answered in time.
+    pub close: Box<dyn FnOnce()>,
+}
+
+/// Shows the dialog, in front of the window. Tests have a fake one.
+pub type AskAboutConnection = Rc<dyn Fn(ConnectionDialog, &mut Window) -> OpenConnectionDialog>;
+
+/// What the dialog says.
+pub fn describe_connection_dialog(dialog: &ConnectionDialog) -> (String, String) {
+    let title = "An agent wants access to a page".to_string();
+    let message = format!(
+        "The agent will be able to read and write to the page, as you.\n\nPattern: {}",
+        dialog.pattern
+    );
+    (title, message)
+}
+
+/// Whether a site mod may run a program that its `mod.json` declares. Nothing in it comes from
+/// the page or from the mod's message: a dialog that shows a website's words could be made to
+/// lie.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandDialog {
+    /// From its `mod.json`, or its ID. One short line.
+    pub title_of_mod: String,
+    /// The whole path.
+    pub program: String,
+}
+
+/// What the user pressed. Return and Escape are Don't Allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandChoice {
+    AllowUntilQuit,
+    AllowForAWhile,
+    DontAllow,
+}
+
+pub const ALLOW_UNTIL_QUIT: &str = "Allow Until Quit";
+
+/// A command dialog that is open on the window.
+pub struct OpenCommandDialog {
+    /// Canceled, or Don't Allow, if the dialog went away without a press.
+    pub choice: oneshot::Receiver<CommandChoice>,
+    /// Closes it without a choice, such as when nobody answered in time.
+    pub close: Box<dyn FnOnce()>,
+}
+
+/// Shows the dialog, in front of the window. Tests have a fake one.
+pub type AskAboutCommand = Rc<dyn Fn(CommandDialog, &mut Window) -> OpenCommandDialog>;
+
+/// Whether the window is the one in front, in the app in front. One of these sheets on it
+/// doesn't change that, although the sheet takes the keys. Tests have a fake one.
+pub type IsWindowInFront = Rc<dyn Fn(&Window) -> bool>;
+
+/// Programs that can run any other program, so allowing them allows everything.
+const PROGRAMS_THAT_RUN_ANYTHING: [&str; 16] = [
+    "bash", "sh", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "osascript", "env", "python",
+    "python3", "node", "perl", "ruby", "open",
+];
+
+/// What the dialog says.
+pub fn describe_command_dialog(dialog: &CommandDialog) -> (String, String) {
+    let title = format!("“{}” wants to run a program", dialog.title_of_mod);
+    let mut message = format!(
+        "The site mod will run {} with arguments it chooses, and read what it prints.",
+        dialog.program
+    );
+    if can_program_run_anything(&dialog.program) {
+        message.push_str("\n\nThis program can run any other program, so the mod could do anything you can.");
+    }
+    message.push_str("\n\nDon't Allow refuses it until you quit Describe.");
+    (title, message)
+}
+
+/// By the name of its file, without a version such as the 3.12 of `python3.12`.
+fn can_program_run_anything(program: &str) -> bool {
+    let name = program.rsplit('/').next().unwrap_or_default();
+    let without_version = name.trim_end_matches(|letter: char| letter.is_ascii_digit() || letter == '.');
+    PROGRAMS_THAT_RUN_ANYTHING.contains(&name) || PROGRAMS_THAT_RUN_ANYTHING.contains(&without_version)
+}
 
 /// Answers a page exactly once. If this is dropped, the answer is the one that gives the
 /// website nothing: no, or no files.
@@ -242,6 +360,41 @@ fn shorten(message: &str) -> String {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn the_connection_dialog_names_only_the_checked_pattern() {
+        let dialog = ConnectionDialog {
+            terminal_id: "main".into(),
+            pattern: "https://example.com/*".into(),
+        };
+        let (title, message) = describe_connection_dialog(&dialog);
+        assert_eq!(title, "An agent wants access to a page");
+        assert_eq!(
+            message,
+            "The agent will be able to read and write to the page, as you.\n\nPattern: https://example.com/*"
+        );
+    }
+
+    #[test]
+    fn the_command_dialog_names_the_mod_and_the_whole_program() {
+        let dialog = |program: &str| CommandDialog {
+            title_of_mod: "Open in Zed".into(),
+            program: program.into(),
+        };
+        let (title, message) = describe_command_dialog(&dialog("/usr/local/bin/zed"));
+        assert_eq!(title, "“Open in Zed” wants to run a program");
+        assert_eq!(
+            message,
+            "The site mod will run /usr/local/bin/zed with arguments it chooses, and read what it prints.\n\nDon't Allow refuses it until you quit Describe."
+        );
+        let warning = "so the mod could do anything you can.";
+        for anything in ["/bin/bash", "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12", "/usr/bin/perl5.34"] {
+            let (_, message) = describe_command_dialog(&dialog(anything));
+            assert!(message.contains(warning), "{message}");
+        }
+        let (_, message) = describe_command_dialog(&dialog("/usr/local/bin/bashful"));
+        assert!(!message.contains(warning), "{message}");
+    }
 
     #[test]
     fn an_answer_that_never_comes_is_no() {

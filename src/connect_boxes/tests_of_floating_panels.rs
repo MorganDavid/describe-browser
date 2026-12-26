@@ -140,7 +140,13 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
     let expected = [
         (
             "Describe",
-            items(&["Check for Updates…", "-", "Quit Describe"]),
+            items(&[
+                "Check for Updates…",
+                "-",
+                "Allow Terminals",
+                "-",
+                "Quit Describe",
+            ]),
         ),
         ("Edit", items(&["Cut", "Copy", "Paste", "Select All"])),
         (

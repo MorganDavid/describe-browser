@@ -1,11 +1,13 @@
-//! What an agent can run in a terminal, such as `describe-browser config-problems`. One half
-//! runs there and asks the browser that is open. The other half is in that
-//! browser, and hands it the questions. Neither knows the answers.
+//! What an agent can run in a terminal, such as `describe-browser config-problems`, or
+//! `describe-browser mcp` for page tools. One half runs there and asks the browser that is
+//! open. The other half is in that browser, and hands it the questions. Neither knows the
+//! answers.
 
 mod local_socket;
+mod mcp_server;
 mod type_checker;
 
-pub use local_socket::{Answer, Question, Request, listen_for_questions};
+pub use local_socket::{Answer, Question, QuestionsFromAgents, Request, listen_for_questions};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use std::{
@@ -14,7 +16,12 @@ use std::{
 };
 use type_checker::{TypeCheck, check_types};
 
-const USAGE: &str = "usage: describe-browser [config-problems | check | shot [file.png]] [--config <folder>]\n       \
+/// As the terminals box gives them to each shell.
+use crate::terminals::{
+    NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT, NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT,
+};
+
+const USAGE: &str = "usage: describe-browser [config-problems | check | shot [file.png] | mcp] [--config <folder>]\n       \
      describe-browser [--config <folder>] [--safe-mode]";
 
 /// Opens the browser with only the shipped mods and layout.
@@ -45,6 +52,8 @@ pub enum Command {
     Check,
     /// Saves a picture of the window in this file, or else a temporary one.
     Shot(Option<PathBuf>),
+    /// An MCP server on standard input and output, for an agent in a Describe terminal.
+    Mcp,
 }
 
 pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Arguments> {
@@ -68,12 +77,19 @@ pub fn understand_arguments(arguments: impl IntoIterator<Item = OsString>) -> Re
         [word] if word == "config-problems" => Some(Command::ConfigProblems),
         [word] if word == "check" => Some(Command::Check),
         [word] if word == "shot" => Some(Command::Shot(None)),
+        [word] if word == "mcp" => Some(Command::Mcp),
         [word, file] if word == "shot" && is_png(Path::new(file)) => {
             Some(Command::Shot(Some(file.into())))
         }
         _ => bail!(USAGE),
     };
     ensure!(command.is_none() || !in_safe_mode, USAGE);
+    // In a Describe terminal, the shell says which browser it belongs to.
+    if command == Some(Command::Mcp) && setup_folder.is_none() {
+        setup_folder = std::env::var_os(NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT)
+            .filter(|folder| !folder.is_empty())
+            .map(PathBuf::from);
+    }
     Ok(Arguments {
         command,
         setup_folder,
@@ -108,6 +124,20 @@ pub fn run_command(command: Command, setup_folder: &Path, typescript_folder: &Pa
             let (text, exit_code) = combine_checks(types, in_browser);
             println!("{text}");
             exit_code
+        }
+        Command::Mcp => {
+            let secret = std::env::var(NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT).ok();
+            let ask = |request: &Request, longest_wait| {
+                local_socket::ask_quietly(setup_folder, request, longest_wait)
+            };
+            let (input, output) = (std::io::stdin().lock(), std::io::stdout());
+            match mcp_server::serve_mcp(input, output, secret.as_deref(), &ask) {
+                Ok(()) => ALL_IS_WELL,
+                Err(error) => {
+                    eprintln!("{error:#}");
+                    COULD_NOT_TELL
+                }
+            }
         }
         Command::Shot(file) => {
             let answer = local_socket::ask(setup_folder, &Request::Picture);
@@ -177,6 +207,7 @@ mod tests {
             assert_eq!(arguments.setup_folder, Some("a/b".into()));
         }
         assert_eq!(understand("check").unwrap().command, Some(Command::Check));
+        assert_eq!(understand("mcp").unwrap().command, Some(Command::Mcp));
         for (line, file) in [("shot", None), ("shot a.png", Some("a.png".into()))] {
             let command = understand(line).unwrap().command;
             assert_eq!(command, Some(Command::Shot(file)));

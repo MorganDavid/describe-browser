@@ -66,12 +66,34 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/layout.json`. Add `"autoShowOnHoverIfHidden": true` to the panel
 - Read first: "Show a hidden panel when the mouse is at its edge" in `SKILL.md`
 
+### A terminal in the window
+
+- Edit: `configs/<config>/layout.json`. Add `{ "terminalId": "main", "size": 300 }` to a `row` or `column`, like a panel. It can be hidden, and slide in at its edge
+- Keys and menu items: `terminal.giveKeyboard`, `terminal.showOrHidePanel`, `terminal.showPanel` and `terminal.hidePanel`, each with `"arguments": { "terminalId": "main" }`
+- Terminals only run once the user has allowed them, which only they can do, in the browser: the button in the terminal, or Describe → Allow Terminals. Until then the terminal says so. Never try to allow them yourself, or look for where it is kept: tell the user to do it
+- `vertical-tabs` and `horizontal-tabs` have one, `"main"`, hidden at the right of the page. Cmd+J shows or hides it
+- Read first: "A terminal" in `SKILL.md`
+
+### Tools of web pages, for an agent in a terminal
+
+- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`. Add the MCP server once, in that terminal: `claude mcp add describe -- describe-browser mcp`. Its tools: `list_tabs`, `request_connection` and `call_page_tool`
+- Only the user can allow a site, in the dialog that `request_connection` opens. Never try to allow one yourself or look for where it is kept. The bar at the top of the terminal shows what it may use
+- A site mod can give a website tools: "Tools for agents" in `SKILL.md`
+
+### A button on a website that runs a program on this Mac, such as opening a file in Zed
+
+- Edit: a `site` mod. Its `mod.json` names each program with `"commandsOnThisMac": { "openInZed": "zed" }`. Its background code asks with `browser.runtime.sendNativeMessage("describe", { command: "openInZed", arguments: ["/path/to/file:42"] })`, and gets `{ exitCode, stdout, stderr }`
+- Only the user can allow a command, in the browser's dialog, until it quits or for 5 minutes. After Don't Allow it is refused until the browser quits. Never try to allow one yourself or look for where it is kept
+- A program in the setup folder never runs. A name is looked up in the PATH of the login shell, so the user sets it in `~/.zprofile` or `~/.zshenv`, not only `~/.zshrc`
+- Read first: "Programs on this Mac" in `SKILL.md`, and `reference/site-mod-commands.d.ts`
+
 ### Keyboard shortcuts
 
 - Edit: `configs/<config>/shortcuts.json`
 - Read first: `reference/schemas/shortcuts.schema.json`, and the file itself
 - To run an action when keys are let go, such as Ctrl+Tab that shows a tab when Ctrl comes up: `whenModifiersAreReleased` or `whenKeyIsReleased`. Read "Run an action when keys are let go" in `SKILL.md`
 - Cmd+Shift+C copies the address of the tab in front: `tab-organizer.copyAddressOfTabInFront`
+- In a terminal, only keys with Cmd and those in `shortcutsThatAlsoWorkInsideTerminals` run shortcuts. The shell gets the others
 
 ### Clear cookies or website data
 

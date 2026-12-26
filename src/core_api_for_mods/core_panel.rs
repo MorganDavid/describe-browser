@@ -113,6 +113,7 @@ fn describe_position_of_panel(position: PositionOfPanel) -> HostValue {
         None => HostValue::Null,
         Some(WhatIsBeside::Pages) => "pages".into(),
         Some(WhatIsBeside::Panel(id)) => id.into(),
+        Some(WhatIsBeside::Terminal) => "terminal".into(),
         Some(WhatIsBeside::Several) => "several".into(),
     };
     match position {

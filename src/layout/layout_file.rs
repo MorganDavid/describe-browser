@@ -197,6 +197,8 @@ pub enum WhatIsBeside {
     Pages,
     /// By its ID.
     Panel(String),
+    /// Mods aren't told which.
+    Terminal,
     /// A row or column with more than one entry along that edge.
     Several,
 }
@@ -207,7 +209,17 @@ pub(super) enum Shows {
         children: Vec<EntryIndex>,
     },
     Mod(Panel),
+    /// By its `terminalId`.
+    Terminal(String),
     Pages,
+}
+
+/// A docked entry that can be shown and hidden.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DockedEntryToFind<'a> {
+    /// Of several with this mod, the first in the file.
+    WithMod(&'a str),
+    WithTerminal(&'a str),
 }
 
 impl Shows {
@@ -261,7 +273,7 @@ impl LayoutTree {
                         children: Vec::new(),
                     };
                 }
-                Shows::Mod(_) | Shows::Pages => {}
+                Shows::Mod(_) | Shows::Terminal(_) | Shows::Pages => {}
             }
         }
         if self.entries[self.root].shows.is_nothing() {
@@ -282,7 +294,7 @@ impl LayoutTree {
         let entry = &self.entries[entry];
         match &entry.shows {
             _ if entry.hidden => {}
-            Shows::Pages => {}
+            Shows::Pages | Shows::Terminal(_) => {}
             Shows::Mod(panel) => panels.push(panel),
             Shows::Split { children, .. } => {
                 for &child in children {
@@ -290,6 +302,15 @@ impl LayoutTree {
                 }
             }
         }
+    }
+
+    /// Every terminal in a row or column, hidden or not, in the order of the file.
+    pub fn terminal_ids(&self) -> Vec<String> {
+        let terminals = self.entries.iter().filter_map(|entry| match &entry.shows {
+            Shows::Terminal(id) => Some(id.clone()),
+            _ => None,
+        });
+        terminals.collect()
     }
 
     pub fn with_only_pages() -> Self {
@@ -323,7 +344,7 @@ impl LayoutTree {
         let entry = &self.entries[entry];
         !entry.hidden
             && match &entry.shows {
-                Shows::Mod(_) | Shows::Pages => true,
+                Shows::Mod(_) | Shows::Terminal(_) | Shows::Pages => true,
                 Shows::Split { children, .. } => {
                     children.iter().any(|&child| self.takes_space(child))
                 }
@@ -512,6 +533,7 @@ impl LayoutTree {
         match &self.entries[entry].shows {
             Shows::Pages => WhatIsBeside::Pages,
             Shows::Mod(panel) => WhatIsBeside::Panel(panel.id.clone()),
+            Shows::Terminal(_) => WhatIsBeside::Terminal,
             Shows::Split { axis, children } => {
                 let children: Vec<_> = match include_hidden {
                     true => children.clone(),
@@ -537,9 +559,9 @@ impl LayoutTree {
             .then_some(path)
     }
 
-    /// The docked panel with this mod, hidden or not. Of several, the first in the file.
-    pub fn find_docked_panel(&self, mod_id: &str) -> Option<EntryIndex> {
-        self.find_path_to_docked_panel(mod_id)?.last().copied()
+    /// The docked panel with this mod or terminal, hidden or not.
+    pub fn find_docked_entry(&self, wanted: DockedEntryToFind) -> Option<EntryIndex> {
+        self.find_path_to_docked_entry(wanted)?.last().copied()
     }
 
     /// Shows a panel, and everything that it is in.
@@ -553,11 +575,15 @@ impl LayoutTree {
         self.entries[panel].hidden = true;
     }
 
-    /// The panel is last, after every row and column that it is in.
-    fn find_path_to_docked_panel(&self, mod_id: &str) -> Option<Vec<EntryIndex>> {
-        let has_this_mod = |entry: EntryIndex| matches!(&self.entries[entry].shows, Shows::Mod(panel) if panel.mod_id == mod_id);
+    /// The entry is last, after every row and column that it is in.
+    fn find_path_to_docked_entry(&self, wanted: DockedEntryToFind) -> Option<Vec<EntryIndex>> {
+        let is_wanted = |entry: EntryIndex| match (&self.entries[entry].shows, wanted) {
+            (Shows::Mod(panel), DockedEntryToFind::WithMod(mod_id)) => panel.mod_id == mod_id,
+            (Shows::Terminal(id), DockedEntryToFind::WithTerminal(wanted)) => id == wanted,
+            _ => false,
+        };
         let mut path = Vec::new();
-        self.add_path_to(&has_this_mod, self.root, &mut path)
+        self.add_path_to(&is_wanted, self.root, &mut path)
             .then_some(path)
     }
 
@@ -570,7 +596,7 @@ impl LayoutTree {
         path.push(entry);
         let is_found = is_wanted(entry)
             || match &self.entries[entry].shows {
-                Shows::Mod(_) | Shows::Pages => false,
+                Shows::Mod(_) | Shows::Terminal(_) | Shows::Pages => false,
                 Shows::Split { children, .. } => children
                     .iter()
                     .any(|&child| self.add_path_to(is_wanted, child, path)),
@@ -583,7 +609,8 @@ impl LayoutTree {
 
     /// Whether a panel with this mod is in a row or column, hidden or not.
     pub fn has_docked_panel(&self, mod_id: &str) -> bool {
-        self.find_path_to_docked_panel(mod_id).is_some()
+        let wanted = DockedEntryToFind::WithMod(mod_id);
+        self.find_path_to_docked_entry(wanted).is_some()
     }
 
     /// Whether web pages have an area on screen.
@@ -597,7 +624,7 @@ impl LayoutTree {
         !entry.hidden
             && match &entry.shows {
                 Shows::Pages => true,
-                Shows::Mod(_) => false,
+                Shows::Mod(_) | Shows::Terminal(_) => false,
                 Shows::Split { children, .. } => {
                     children.iter().any(|&child| self.shows_pages_in(child))
                 }
@@ -611,6 +638,8 @@ struct EntryInFile {
     column: Option<Vec<EntryInFile>>,
     r#mod: Option<String>,
     pages: Option<Value>,
+    #[serde(rename = "terminalId")]
+    terminal_id: Option<String>,
     id: Option<String>,
     size: Option<f32>,
     min: Option<f32>,
@@ -631,6 +660,9 @@ struct EntryInFile {
 #[derive(Deserialize)]
 struct FloatingPanelInFile {
     r#mod: Option<String>,
+    /// Only to say that terminals don't float.
+    #[serde(rename = "terminalId")]
+    terminal_id: Option<Value>,
     id: Option<String>,
     width: Option<f32>,
     height: Option<f32>,
@@ -709,6 +741,8 @@ struct LayoutReader {
     entries: Vec<Entry>,
     warnings: Vec<String>,
     ids: HashSet<String>,
+    /// Apart from those of panels, because they are of something else.
+    terminal_ids: HashSet<String>,
     has_pages: bool,
     corner_radius_of_pages: Pixels,
     /// The panels with that setting, and where each is in the file.
@@ -741,30 +775,51 @@ impl LayoutReader {
         {
             return Err(format!("{location}: \"min\" is larger than \"max\""));
         }
-        let id = entry.id.or_else(|| entry.r#mod.clone());
+        let is_terminal = entry.terminal_id.is_some();
+        if is_terminal && entry.id.is_some() {
+            self.warnings.push(format!(
+                "{location}: \"id\" is ignored, because \"terminalId\" names the terminal"
+            ));
+        }
+        let id = match is_terminal {
+            true => None,
+            false => entry.id.or_else(|| entry.r#mod.clone()),
+        };
         if let Some(id) = &id {
             self.add_id(id)?;
         }
-        let shows = match (entry.row, entry.column, entry.r#mod, entry.pages) {
-            (Some(row), None, None, None) => {
+        let what = (
+            entry.row,
+            entry.column,
+            entry.r#mod,
+            entry.pages,
+            entry.terminal_id,
+        );
+        let shows = match what {
+            (Some(row), None, None, None, None) => {
                 self.add_split(Axis::Horizontal, row, "row", location)?
             }
-            (None, Some(column), None, None) => {
+            (None, Some(column), None, None, None) => {
                 self.add_split(Axis::Vertical, column, "column", location)?
             }
-            (None, None, Some(mod_id), None) => Shows::Mod(Panel {
+            (None, None, Some(mod_id), None, None) => Shows::Mod(Panel {
                 id: id.unwrap_or_else(|| mod_id.clone()),
                 mod_id,
                 is_frameless: false,
             }),
-            (None, None, None, Some(pages)) => {
+            (None, None, None, Some(pages), None) => {
                 self.read_pages(&pages, location)?;
                 self.corner_radius_of_pages = corner_radius.unwrap_or_default();
                 Shows::Pages
             }
+            (None, None, None, None, Some(terminal_id)) => {
+                self.add_terminal_id(&terminal_id, location)?;
+                Shows::Terminal(terminal_id)
+            }
             _ => {
                 return Err(format!(
-                    "{location}: needs exactly one of \"row\", \"column\", \"mod\" or \"pages\""
+                    "{location}: needs exactly one of \"row\", \"column\", \"mod\", \"pages\" or \
+                     \"terminalId\""
                 ));
             }
         };
@@ -775,10 +830,11 @@ impl LayoutReader {
             ));
         }
         let mut shows_at_edge_if_hidden = entry.auto_show_on_hover_if_hidden.unwrap_or(false);
-        if shows_at_edge_if_hidden && !matches!(shows, Shows::Mod(_)) {
+        if shows_at_edge_if_hidden && !matches!(shows, Shows::Mod(_) | Shows::Terminal(_)) {
             shows_at_edge_if_hidden = false;
             self.warnings.push(format!(
-                "{location}: \"autoShowOnHoverIfHidden\" only works for a \"mod\", so it is ignored"
+                "{location}: \"autoShowOnHoverIfHidden\" only works for a \"mod\" or a \
+                 \"terminalId\", so it is ignored"
             ));
         }
         if shows_at_edge_if_hidden {
@@ -800,6 +856,21 @@ impl LayoutReader {
         Ok(self.entries.len() - 1)
     }
 
+    fn add_terminal_id(&mut self, id: &str, location: &str) -> Result<(), String> {
+        if id.trim().is_empty() {
+            return Err(format!(
+                "{location}: \"terminalId\" needs a name, such as \"main\""
+            ));
+        }
+        match self.terminal_ids.insert(id.into()) {
+            true => Ok(()),
+            false => Err(format!(
+                "two entries have the terminalId \"{id}\". The same ID is the same terminal, so \
+                 give one of them another"
+            )),
+        }
+    }
+
     fn add_id(&mut self, id: &str) -> Result<(), String> {
         match self.ids.insert(id.into()) {
             true => Ok(()),
@@ -816,6 +887,12 @@ impl LayoutReader {
     ) -> Result<FloatingPanel, String> {
         for name in panel.unknown.keys() {
             self.warn_about_unknown_setting(name, location);
+        }
+        if panel.terminal_id.is_some() {
+            return Err(format!(
+                "{location}: a terminal can't float. Put {{ \"terminalId\": … }} in a \"row\" or \
+                 \"column\""
+            ));
         }
         let mod_id = panel
             .r#mod
@@ -1343,7 +1420,10 @@ mod tests {
         let (_, layout) = choose(layout);
         assert_eq!(layout.error, None);
         let tree = layout.tree;
-        tree.find_edge_that_a_panel_touches(tree.find_docked_panel(mod_id).unwrap())
+        tree.find_edge_that_a_panel_touches(
+            tree.find_docked_entry(DockedEntryToFind::WithMod(mod_id))
+                .unwrap(),
+        )
     }
 
     #[test]
@@ -1456,7 +1536,13 @@ mod tests {
         let tree = layout.tree;
         let found = tree.find_hidden_panels_that_show_at_edges();
         let expected = [("b", EdgeOfWindow::Left), ("d", EdgeOfWindow::Right)];
-        let expected = expected.map(|(id, edge)| (tree.find_docked_panel(id).unwrap(), edge));
+        let expected = expected.map(|(id, edge)| {
+            (
+                tree.find_docked_entry(DockedEntryToFind::WithMod(id))
+                    .unwrap(),
+                edge,
+            )
+        });
         assert_eq!(found, expected);
     }
 

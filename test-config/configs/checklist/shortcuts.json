@@ -8,6 +8,7 @@
   "cmd-2": "hooks-checklist.openTestPage",
   "cmd-shift-b": "address-bar.showOrHidePanel",
   "cmd-]": null,
+  "cmd-j": { "action": "terminal.giveKeyboard", "arguments": { "terminalId": "main" } },
   "mouse-back": "browser.goBack",
   "mouse-forward": "browser.goForward"
 }

@@ -83,6 +83,8 @@ const TEMPLATE_THAT_RUNS_WITHOUT_A_CONFIG: &str = "horizontal-tabs";
 /// The browser's own actions start with this, such as in `shortcuts.json`. So no mod can
 /// have it as its name.
 pub const NAME_OF_THE_BROWSER: &str = "browser";
+/// What the actions of terminals in the layout start with, such as `terminal.giveKeyboard`.
+pub const NAME_OF_TERMINALS: &str = "terminal";
 
 /// A config has `mods/`, `themes/`, `shortcuts.json`, `layout.json` and `config.json`. The app's
 /// folder has the first three, for every config, and `templates/`, which are configs. Every clone
@@ -228,6 +230,9 @@ pub struct FoundMod {
     /// What a site mod asks for, as it is written. Nobody has looked at whether that
     /// makes sense. Other mods have none yet.
     pub permissions: Vec<String>,
+    /// Of a site mod, from `commandsOnThisMac`: each name it asks with, and the program, as
+    /// they are written. Nobody has looked at them yet. Other mods have none.
+    pub commands_on_this_mac: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -285,6 +290,9 @@ struct ModDescriptionFile {
     core: Option<String>,
     #[serde(default)]
     permissions: serde_json::Value,
+    /// Only in a site mod: the programs on this Mac it may ask to run, by the names it asks with.
+    #[serde(default, rename = "commandsOnThisMac")]
+    commands_on_this_mac: serde_json::Value,
 }
 
 impl ModFinder {
@@ -706,7 +714,7 @@ impl ModFinder {
         if !is_mod_name(mod_id) {
             bail!("not a mod's name. It should be the name of a folder in \"mods\"");
         }
-        if mod_id == NAME_OF_THE_BROWSER {
+        if mod_id == NAME_OF_THE_BROWSER || mod_id == NAME_OF_TERMINALS {
             bail!(
                 "no mod can be called \"{mod_id}\", because the browser's own actions start with \
                  that. Give its folder another name"
@@ -1215,10 +1223,11 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     let (code, permissions) = match kind {
         ModKind::Site => (None, read_permissions(&description)),
         ModKind::View | ModKind::Data => (
-            Some(read_mod_code(description.entry, description.core)),
+            Some(read_mod_code(description.entry.clone(), description.core.clone())),
             Ok(Vec::new()),
         ),
     };
+    let commands_on_this_mac = read_commands_on_this_mac(&description, kind);
     let keep_if_any = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
     Ok(FoundMod {
         id: mod_id.into(),
@@ -1230,7 +1239,26 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
             .transpose()
             .with_context(|| path.display().to_string())?,
         permissions: permissions.with_context(|| path.display().to_string())?,
+        commands_on_this_mac: commands_on_this_mac
+            .with_context(|| path.display().to_string())?,
     })
+}
+
+fn read_commands_on_this_mac(
+    description: &ModDescriptionFile,
+    kind: ModKind,
+) -> Result<BTreeMap<String, String>> {
+    let commands = &description.commands_on_this_mac;
+    if commands.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    if kind != ModKind::Site {
+        bail!("only a site mod has \"commandsOnThisMac\"");
+    }
+    BTreeMap::deserialize(commands).context(
+        "\"commandsOnThisMac\" must be an object of names and programs, such as \
+         { \"openInZed\": \"zed\" }",
+    )
 }
 
 fn read_mod_code(entry: Option<String>, core: Option<String>) -> Result<ModCode> {
@@ -1364,6 +1392,7 @@ mod tests {
                 core_version: core_version.into(),
             }),
             permissions: Vec::new(),
+            commands_on_this_mac: BTreeMap::new(),
         };
         let description = "setup/configs/test/mods/tabs/mod.json";
         folder.write(description, r#"{ "$schema": "x", "use": "core/tabs" }"#);
@@ -1722,7 +1751,9 @@ mod tests {
         );
         for guide in [MOD_WRITING_SKILL, INSTRUCTIONS_FOR_AGENTS] {
             assert!(guide.contains("`reference/adding-or-building-site-mods.md`"));
+            assert!(guide.contains("`reference/site-mod-commands.d.ts`"));
         }
+        assert!(reference("site-mod-commands.d.ts").contains("function sendNativeMessage("));
         let mods = folder.path().join("setup/reference/app-mods");
         assert!(!mods.join("gone").exists() && !mods.join("blocker").exists());
         for name in ["tabs", "blocker"] {

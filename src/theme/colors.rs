@@ -1,5 +1,6 @@
-//! The 22 colours that every theme has, and how the ones a theme leaves out follow
-//! from the others. See plans/14-themes-plan.md#how-the-rest-is-worked-out.
+//! The 38 colours that every theme has, and how the ones a theme leaves out follow
+//! from the others. See plans/14-themes-plan.md#how-the-rest-is-worked-out. The last 16 are
+//! for programs in terminals: see plans/39-terminals-plan.md.
 
 use gpui::{Fill, Hsla};
 use serde::{Deserialize, Deserializer, de};
@@ -67,6 +68,11 @@ impl Color {
             }
         };
         0.2126 * linear(self.red) + 0.7152 * linear(self.green) + 0.0722 * linear(self.blue)
+    }
+
+    /// Red, green and blue, from 0 to 255.
+    pub fn red_green_and_blue(self) -> [u8; 3] {
+        [self.red, self.green, self.blue]
     }
 
     /// Black or white, whichever is easier to read on this.
@@ -158,7 +164,65 @@ define_colors!(
     highlight_strong,
     behind_page_web_view,
     dimmed,
+    terminal_black,
+    terminal_red,
+    terminal_green,
+    terminal_yellow,
+    terminal_blue,
+    terminal_magenta,
+    terminal_cyan,
+    terminal_white,
+    terminal_bright_black,
+    terminal_bright_red,
+    terminal_bright_green,
+    terminal_bright_yellow,
+    terminal_bright_blue,
+    terminal_bright_magenta,
+    terminal_bright_cyan,
+    terminal_bright_white,
 );
+
+/// The sixteen colours that programs in a terminal ask for by number, from black to bright
+/// white, for a theme that gives none of its own. Each can be read on `#17191d`, except black,
+/// which is for behind text. Measured in plans/39-terminals-experiment-results.md.
+const TERMINAL_COLORS_FOR_DARK_THEMES: [Color; 16] = [
+    Color::from_hex_number(0x3b3f47),
+    RED_ON_DARK,
+    Color::from_hex_number(0x8cc98a),
+    Color::from_hex_number(0xe2c06e),
+    Color::from_hex_number(0x82aaf0),
+    Color::from_hex_number(0xd39ae8),
+    Color::from_hex_number(0x6cc9d4),
+    Color::from_hex_number(0xc5c9d1),
+    Color::from_hex_number(0x8b919c),
+    Color::from_hex_number(0xffa59e),
+    Color::from_hex_number(0xa6e3a1),
+    Color::from_hex_number(0xf5d88f),
+    Color::from_hex_number(0xa3c2ff),
+    Color::from_hex_number(0xe6b8ff),
+    Color::from_hex_number(0x93e0e8),
+    WHITE,
+];
+
+/// The same for light themes. Each can be read as text on white, "white" too.
+const TERMINAL_COLORS_FOR_LIGHT_THEMES: [Color; 16] = [
+    Color::from_hex_number(0x1f1d1a),
+    RED_ON_LIGHT,
+    Color::from_hex_number(0x1a7431),
+    Color::from_hex_number(0x7d5800),
+    Color::from_hex_number(0x2f5bea),
+    Color::from_hex_number(0x8a3fb0),
+    Color::from_hex_number(0x0b6b75),
+    Color::from_hex_number(0x6e6a64),
+    Color::from_hex_number(0x5e5a54),
+    Color::from_hex_number(0xc4302b),
+    Color::from_hex_number(0x22803b),
+    Color::from_hex_number(0x8f6600),
+    Color::from_hex_number(0x2052cc),
+    Color::from_hex_number(0x9b47c2),
+    Color::from_hex_number(0x0d7c87),
+    Color::from_hex_number(0x8a867f),
+];
 
 impl Colors {
     /// `None` if one of the three that can't be worked out is missing.
@@ -183,6 +247,10 @@ impl Colors {
             texts
                 .max_by(|one, other| contrast(one).total_cmp(&contrast(other)))
                 .expect("there are four")
+        };
+        let terminal = match is_dark {
+            true => TERMINAL_COLORS_FOR_DARK_THEMES,
+            false => TERMINAL_COLORS_FOR_LIGHT_THEMES,
         };
         Some(Self {
             background,
@@ -217,10 +285,48 @@ impl Colors {
             behind_page_web_view: given.behind_page_web_view.unwrap_or(surface),
             // In dark themes too, so that what is behind goes back instead of being tinted.
             dimmed: given.dimmed.unwrap_or(BLACK),
+            terminal_black: given.terminal_black.unwrap_or(terminal[0]),
+            terminal_red: given.terminal_red.unwrap_or(terminal[1]),
+            terminal_green: given.terminal_green.unwrap_or(terminal[2]),
+            terminal_yellow: given.terminal_yellow.unwrap_or(terminal[3]),
+            terminal_blue: given.terminal_blue.unwrap_or(terminal[4]),
+            terminal_magenta: given.terminal_magenta.unwrap_or(terminal[5]),
+            terminal_cyan: given.terminal_cyan.unwrap_or(terminal[6]),
+            terminal_white: given.terminal_white.unwrap_or(terminal[7]),
+            terminal_bright_black: given.terminal_bright_black.unwrap_or(terminal[8]),
+            terminal_bright_red: given.terminal_bright_red.unwrap_or(terminal[9]),
+            terminal_bright_green: given.terminal_bright_green.unwrap_or(terminal[10]),
+            terminal_bright_yellow: given.terminal_bright_yellow.unwrap_or(terminal[11]),
+            terminal_bright_blue: given.terminal_bright_blue.unwrap_or(terminal[12]),
+            terminal_bright_magenta: given.terminal_bright_magenta.unwrap_or(terminal[13]),
+            terminal_bright_cyan: given.terminal_bright_cyan.unwrap_or(terminal[14]),
+            terminal_bright_white: given.terminal_bright_white.unwrap_or(terminal[15]),
         })
     }
 
     pub fn is_dark(&self) -> bool {
         self.background.is_dark()
+    }
+
+    /// For programs in a terminal, from black to bright white.
+    pub fn list_terminal_colors(&self) -> [Color; 16] {
+        [
+            self.terminal_black,
+            self.terminal_red,
+            self.terminal_green,
+            self.terminal_yellow,
+            self.terminal_blue,
+            self.terminal_magenta,
+            self.terminal_cyan,
+            self.terminal_white,
+            self.terminal_bright_black,
+            self.terminal_bright_red,
+            self.terminal_bright_green,
+            self.terminal_bright_yellow,
+            self.terminal_bright_blue,
+            self.terminal_bright_magenta,
+            self.terminal_bright_cyan,
+            self.terminal_bright_white,
+        ]
     }
 }

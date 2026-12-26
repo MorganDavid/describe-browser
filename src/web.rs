@@ -8,11 +8,13 @@ mod native_password_manager;
 mod questions_of_page;
 mod site_mods_in_webkit;
 mod text_in_pages;
+mod tools_of_pages;
 
 use crate::{
     browser::{
-        HeldLink, HighlightColor, LaterFoundText, LinkPress, PageEvent, PageState, SavedPageState,
-        TextHighlight, TextRange, TextSearch, WebEngine, WebPage, WebsiteData,
+        HeldLink, HighlightColor, LaterFoundText, LaterResultOfTool, LaterToolsOfPage, LinkPress,
+        PageEvent, PageState, SavedPageState, TextHighlight, TextRange, TextSearch, WebEngine,
+        WebPage, WebsiteData,
     },
     downloads::FileEvent,
     page_questions::PageQuestion,
@@ -70,6 +72,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use text_in_pages::{TextInPage, ask_whether_page_is_empty, let_text_script_into_pages_of};
+use tools_of_pages::let_tools_script_into_pages_of;
 use uuid::Uuid;
 
 /// How long an address that we load may send nothing. The usual minute would also end the
@@ -174,6 +177,7 @@ impl WebEngine for WebKit {
         };
         let_script_into_pages_of(&configuration, self.main_thread);
         let_text_script_into_pages_of(&configuration, self.main_thread);
+        let_tools_script_into_pages_of(&configuration, self.main_thread);
         if let Some(password_manager) = &self.for_every_page.native_password_manager {
             password_manager.show_key_in_pages_of(&configuration, self.main_thread);
         }
@@ -517,6 +521,19 @@ impl WebPage for WebKitPage {
             self.web_view.requestMediaPlaybackState(&answer)
         };
         receiver
+    }
+
+    fn ask_for_tools_of_page(&self, checked_address: &str) -> LaterToolsOfPage {
+        tools_of_pages::ask_for_tools(&self.web_view, checked_address)
+    }
+
+    fn call_tool_of_page(
+        &self,
+        checked_address: &str,
+        tool: &str,
+        arguments_as_json: &str,
+    ) -> LaterResultOfTool {
+        tools_of_pages::call_tool(&self.web_view, checked_address, tool, arguments_as_json)
     }
 }
 

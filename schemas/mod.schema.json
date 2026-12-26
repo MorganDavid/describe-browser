@@ -46,20 +46,25 @@
       "description": "Only for `site`. `site:access:all` is needed for a mod that runs on every website, or blocks what pages load. It can then read the user's bank and email, so use it only if the user wants that, and tell them.",
       "type": "array",
       "items": { "const": "site:access:all" }
+    },
+    "commandsOnThisMac": {
+      "description": "Only for `site`. Programs on this Mac that the mod's background code may ask to run, by a name of its choosing: `{ \"openInZed\": \"zed\" }`. A program is a name, looked up in the PATH of the user's login shell (set in ~/.zprofile or ~/.zshenv, not only ~/.zshrc), or a whole path, outside the setup folder. The mod asks with `browser.runtime.sendNativeMessage(\"describe\", { command: \"openInZed\", arguments: [\"/path/to/file:42\"] })`, and gets back `{ exitCode, stdout, stderr }`: see `reference/site-mod-commands.d.ts`. Only the user can allow each command, in a dialog of the browser. Never try to allow one yourself.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1 }
     }
   },
   "if": { "required": ["use"] },
   "then": {
     "properties": {
       "title": false, "description": false, "type": false, "source": false, "entry": false, "core": false,
-      "permissions": false
+      "permissions": false, "commandsOnThisMac": false
     }
   },
   "else": {
     "required": ["title", "description", "type"],
     "if": { "properties": { "type": { "const": "site" } } },
     "then": { "properties": { "entry": false, "core": false } },
-    "else": { "required": ["entry", "core"], "properties": { "permissions": false } }
+    "else": { "required": ["entry", "core"], "properties": { "permissions": false, "commandsOnThisMac": false } }
   },
   "additionalProperties": false,
   "examples": [
@@ -76,6 +81,13 @@
       "title": "Hide Shorts",
       "description": "Hides Shorts on YouTube.",
       "type": "site"
+    },
+    {
+      "$schema": "../../../../reference/schemas/mod.schema.json",
+      "title": "Open in Zed",
+      "description": "Adds a button to code on GitHub that opens the file in Zed.",
+      "type": "site",
+      "commandsOnThisMac": { "openInZed": "zed" }
     },
     {
       "$schema": "../../../../reference/schemas/mod.schema.json",

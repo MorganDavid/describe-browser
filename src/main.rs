@@ -2,6 +2,7 @@ mod actions;
 mod browser;
 mod causes;
 mod commands_for_agents;
+mod commands_of_site_mods;
 mod config_images;
 mod connect_boxes;
 mod core_api_for_mods;
@@ -21,18 +22,22 @@ mod menu_bar;
 mod mod_finder;
 mod mod_runtime;
 mod page_questions;
+mod page_tools_for_terminals;
+mod permissions;
 mod problem_list;
 mod reactivity;
 mod restart;
 mod shortcuts;
 mod site_icons;
 mod site_mods;
+mod site_patterns;
 mod storage;
 mod styled_components_for_mods;
 mod tab_saver;
 mod tabs;
 #[cfg(test)]
 mod temporary_folder;
+mod terminals;
 mod theme;
 mod user_agent;
 mod web;
@@ -118,6 +123,8 @@ fn main() -> ExitCode {
             return ExitCode::from(COULD_NOT_TELL);
         }
     };
+    let folder_of_terminal_start_scripts = data_folder.join("terminal-start-scripts");
+    let folder_of_permissions = data_folder.clone();
     let folders_for_downloads = FoldersForDownloads {
         // `data_folder` has checked that there is one.
         home: std::env::home_dir().unwrap_or_default(),
@@ -130,8 +137,11 @@ fn main() -> ExitCode {
     };
     let questions = listen_for_questions(mod_finder.setup_folder()).unwrap_or_else(|error| {
         eprintln!("commands such as `config-problems` can't reach this browser: {error:#}");
-        // One that never has a question.
-        futures::channel::mpsc::unbounded().1
+        // Lines that never have a question.
+        commands_for_agents::QuestionsFromAgents {
+            about_the_browser: futures::channel::mpsc::unbounded().1,
+            about_pages: futures::channel::mpsc::unbounded().1,
+        }
     });
     let application = gpui_platform::application()
         .with_assets(Icons)
@@ -184,7 +194,16 @@ fn main() -> ExitCode {
                 folders_for_downloads,
                 show_file: Box::new(|file, cx| cx.reveal_path(file)),
                 icon_downloader: Rc::new(DownloadWithoutCookies),
-                questions,
+                questions: questions.about_the_browser,
+                questions_about_pages: questions.about_pages,
+                ask_about_connection: Rc::new(page_questions::ask_about_connection_with_appkit),
+                ask_about_command: Rc::new(page_questions::ask_about_command_with_appkit),
+                is_window_in_front: Rc::new(page_questions::is_window_in_front_with_appkit),
+                programs_on_this_mac: Rc::new(commands_of_site_mods::ProgramsStartedWithoutAShell::new(
+                    terminals::find_login_shell_of_the_user().into(),
+                    std::env::home_dir().unwrap_or_default(),
+                    commands_of_site_mods::LIMITS_OF_COMMANDS,
+                )),
                 mod_finder,
                 storage,
                 storage_news,
@@ -195,6 +214,10 @@ fn main() -> ExitCode {
                 make_default_browser: Rc::new(
                     default_browser::ask_macos_to_make_this_app_the_default_browser,
                 ),
+                terminal_engine: Box::new(terminals::GhosttyEngine),
+                folder_of_terminal_start_scripts,
+                home_folder: std::env::home_dir().unwrap_or_default(),
+                folder_of_permissions,
             };
             let report_problem = |problem: &str| eprintln!("{problem}");
             fill_window(outside_world, report_problem, window, cx)

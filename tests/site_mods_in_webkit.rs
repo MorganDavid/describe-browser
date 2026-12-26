@@ -15,6 +15,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
+    os::unix::fs::PermissionsExt,
     path::Path,
     process::{Child, Command, Stdio},
     sync::{Arc, Condvar, Mutex},
@@ -26,6 +27,8 @@ use temporary_folder::TemporaryFolder;
 /// Both lead to the same server, but they are different sites. Only the first is ever
 /// named in a manifest.
 const SITE: &str = "127.0.0.1";
+/// What the `.zshenv` of the terminal's shell writes.
+const WHAT_THE_SHELL_WAS_GIVEN: &str = "what-the-shell-was-given.txt";
 const OTHER_SITE: &str = "localhost";
 
 /// What `layout-of-tests.json` shows, with code of the checklist.
@@ -165,6 +168,7 @@ const look = () => ({
   isPlaying: ((sound) => sound ? !sound.paused && sound.currentTime > 0 : null)(document.querySelector("#sound")),
   historyLength: history.length,
   boxIsScrolledBy: document.querySelector("#box")?.scrollTop,
+  canSendNativeMessages: [globalThis.browser, globalThis.chrome].some((it) => typeof it?.runtime?.sendNativeMessage === "function"),
   html: document.querySelector("#text")?.outerHTML,
 });
 const tell = () => fetch("/told", { method: "POST", body: JSON.stringify(look()) });
@@ -439,11 +443,32 @@ impl Browser {
             .arg(contents.parent().unwrap());
         assert!(sign.output().unwrap().status.success());
 
-        // A config of its own, with the address bar that some tests replace.
+        // A config of its own, with the address bar that some tests replace, and a terminal.
         folder.write("setup/settings.json", r#"{ "config": "test" }"#);
+        let layout = include_str!("layout-of-tests.json").replace(
+            "      { \"pages\": true }\n    ] }\n  ],",
+            "      { \"pages\": true }\n    ] },\n    { \"terminalId\": \"main\", \"size\": 200 }\n  ],",
+        );
+        assert!(layout.contains("terminalId"));
+        folder.write("setup/configs/test/layout.json", &layout);
+        // As if you had pressed Turn On Terminals, and Always Allow when an agent in the
+        // terminal asked for the site.
         folder.write(
-            "setup/configs/test/layout.json",
-            include_str!("layout-of-tests.json"),
+            &format!("{}/permissions.json", find_data_folder(&folder)),
+            &json!({
+                "allowTerminals": true,
+                "sitesThatTerminalsMayUse": { "test": { "main": { "always": [format!("http://{SITE}/*")] } } },
+            })
+            .to_string(),
+        );
+        // zsh reads this first, as a login shell too. It says what the shell was given.
+        folder.write(
+            "home/zsh/.zshenv",
+            &format!(
+                "print -r -- \"$DESCRIBE_TERMINAL_SECRET $([[ -o login ]] && print login) $PWD\" \
+                 > '{}'\n",
+                folder.path().join(WHAT_THE_SHELL_WAS_GIVEN).display()
+            ),
         );
         let browser = Self {
             folder,
@@ -579,6 +604,8 @@ export default {{
         let program = "Describe.app/Contents/MacOS/describe-browser";
         let mut command = Command::new(self.folder.path().join(program));
         command.env("HOME", self.folder.path().join("home"));
+        // The browser's shells get what it has.
+        command.env("ZDOTDIR", self.folder.path().join("home/zsh"));
         command
             .arg("--config")
             .arg(self.folder.path().join("setup"));
@@ -741,6 +768,18 @@ export default {{
 
 /// WebKit saves everything under this. Another run of these tests, perhaps in another copy
 /// of the repository, must not delete it.
+/// Where the browser keeps the data of this setup folder, as `src/mod_finder.rs` chooses it,
+/// relative to the temporary folder.
+fn find_data_folder(folder: &TemporaryFolder) -> String {
+    fs::create_dir_all(folder.path().join("setup")).unwrap();
+    let setup = folder.path().join("setup").canonicalize().unwrap();
+    let id = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        setup.as_os_str().as_encoded_bytes(),
+    );
+    format!("home/Library/Application Support/com.describebrowser.browser/other-setups/setup-{id}")
+}
+
 fn choose_bundle_id() -> String {
     format!("com.describebrowser.tests-{}", std::process::id())
 }
@@ -804,7 +843,19 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 18] = [
+    let checks: [(&str, Check); 21] = [
+        (
+            "the terminal starts your shell",
+            the_terminal_starts_your_shell,
+        ),
+        (
+            "an agent in the terminal calls tools of a page",
+            an_agent_in_the_terminal_calls_tools_of_a_page,
+        ),
+        (
+            "a site mod asks the browser to run a command",
+            a_site_mod_asks_the_browser_to_run_a_command_and_a_website_can_not,
+        ),
         ("files are downloaded", files_are_downloaded),
         ("a page that fails shows why", a_page_that_fails_shows_why),
         (
@@ -1525,6 +1576,216 @@ fn a_tab_knows_whether_it_can_go_back(browser: &Browser) {
     let said: Vec<_> = said.map(|(_, ways)| ways).collect();
     let [only_back, both] = ["back true, forward false", "back true, forward true"];
     assert_eq!(said, [only_back, both, only_back]);
+}
+
+/// With Ghostty, as a login shell in your home folder, with its secret. The secret is only
+/// in the start script, which is gone, and never on a command line. See
+/// plans/39-terminals-plan.md.
+fn the_terminal_starts_your_shell(browser: &Browser) {
+    let login_shell = Command::new("/usr/bin/dscl")
+        .args([".", "-read"])
+        .arg(format!(
+            "/Users/{}",
+            std::env::var("USER").unwrap_or_default()
+        ))
+        .arg("UserShell")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    if !login_shell.trim_end().ends_with("/zsh") {
+        println!(
+            "the terminal starts your shell: only zsh reads .zshenv, and yours is {login_shell}"
+        );
+        return;
+    }
+    let given = browser.folder.path().join(WHAT_THE_SHELL_WAS_GIVEN);
+    let began = Instant::now();
+    while !given.exists() {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "no shell started: {}",
+            browser.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    let given = browser.folder.read(WHAT_THE_SHELL_WAS_GIVEN);
+    let mut parts = given.split_whitespace();
+    let secret = parts.next().unwrap_or_default();
+    assert_eq!(secret.len(), 64, "{given}");
+    assert!(
+        secret
+            .chars()
+            .all(|character| character.is_ascii_hexdigit()),
+        "{given}"
+    );
+    assert_eq!(parts.next(), Some("login"), "{given}");
+    // Ghostty gives the shell the home folder of your account, whatever HOME the browser has.
+    let home = Path::new(&std::env::var("HOME").unwrap())
+        .canonicalize()
+        .unwrap();
+    let in_folder = Path::new(parts.next().unwrap_or_default())
+        .canonicalize()
+        .unwrap();
+    assert_eq!(in_folder, home, "{given}");
+
+    let every_command_line = Command::new("/bin/ps")
+        .args(["-axww", "-o", "command"])
+        .output();
+    let every_command_line =
+        String::from_utf8_lossy(&every_command_line.unwrap().stdout).into_owned();
+    assert!(!every_command_line.contains(secret));
+    let library = browser
+        .folder
+        .path()
+        .join("home/Library/Application Support");
+    let folders = Command::new("/usr/bin/find")
+        .arg(&library)
+        .args(["-type", "d", "-name", "terminal-start-scripts"])
+        .output()
+        .unwrap();
+    let folders = String::from_utf8_lossy(&folders.stdout).into_owned();
+    let folder = folders
+        .lines()
+        .next()
+        .unwrap_or_else(|| panic!("no folder in {library:?}"));
+    let mode = fs::metadata(folder).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+    let left = fs::read_dir(folder).unwrap().count();
+    assert_eq!(left, 0, "the start script deletes itself");
+    browser.assert_no_problems();
+}
+
+/// With the checklist's site mod, in the page's own world, and `describe-browser mcp` as an
+/// agent in the terminal runs it: with the secret and the setup folder that its shell got.
+fn an_agent_in_the_terminal_calls_tools_of_a_page(browser: &Browser) {
+    let given = browser.folder.path().join(WHAT_THE_SHELL_WAS_GIVEN);
+    if !given.exists() {
+        println!("an agent calls tools of a page: needs the secret, which only zsh writes");
+        return;
+    }
+    let secret = browser.folder.read(WHAT_THE_SHELL_WAS_GIVEN);
+    let secret = secret.split_whitespace().next().unwrap().to_string();
+    copy_from_checklist(
+        browser,
+        "page-tools-for-agents",
+        "https://example.com/*",
+        &format!("http://{SITE}/*"),
+    );
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?tools");
+
+    let program = browser.folder.path().join("Describe.app/Contents/MacOS/describe-browser");
+    let mut server = Command::new(program)
+        .arg("mcp")
+        .env("DESCRIBE_TERMINAL_SECRET", &secret)
+        .env("DESCRIBE_SETUP_FOLDER", browser.folder.path().join("setup"))
+        .env("HOME", browser.folder.path().join("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut output = BufReader::new(server.stdout.take().unwrap());
+    let mut ask = |method: &str, params: Value| -> Value {
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        writeln!(input, "{line}").unwrap();
+        let mut answer = String::new();
+        output.read_line(&mut answer).unwrap();
+        serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer:?}"))
+    };
+    let mut call = |name: &str, arguments: Value| -> (String, bool) {
+        let answer = ask("tools/call", json!({ "name": name, "arguments": arguments }));
+        let result = &answer["result"];
+        let text = result["content"][0]["text"].as_str().unwrap_or_default();
+        (text.to_string(), result["isError"] == true)
+    };
+    let (text, is_error) = call("list_tabs", json!({}));
+    assert!(!is_error, "{text}");
+    let tabs: Value = serde_json::from_str(&text).unwrap();
+    let on_screen = &tabs["tabs"][0];
+    assert_eq!(on_screen["isOnScreen"], true, "{text}");
+    assert!(on_screen["url"].as_str().unwrap().ends_with("/page?tools"), "{text}");
+    assert_eq!(on_screen["mayUse"], true, "{text}");
+    let names: Vec<_> = on_screen["tools"].as_array().unwrap_or_else(|| panic!("{text}")).iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["checklist_say_hello", "checklist_count_words", "checklist_change_heading"],
+        "{text}"
+    );
+    assert_eq!(on_screen["tools"][2]["description"].as_str().unwrap().is_empty(), false);
+    let tab = on_screen["id"].as_str().unwrap().to_string();
+    let mut call_on_page = |tool: &str, arguments: Value| {
+        call("call_page_tool", json!({ "tab": tab, "tool": tool, "arguments": arguments }))
+    };
+    let (hello, is_error) = call_on_page("checklist_say_hello", json!({ "name": "Claude" }));
+    assert!(!is_error, "{hello}");
+    assert!(hello.starts_with("Hello, Claude! This answer came from the page http://"), "{hello}");
+    let (before, _) = call_on_page("checklist_count_words", json!({}));
+    let words = |answer: &str| serde_json::from_str::<Value>(answer).unwrap()["words"].as_u64().unwrap();
+    let (changed, is_error) =
+        call_on_page("checklist_change_heading", json!({ "text": "Changed by an agent" }));
+    assert_eq!((changed.as_str(), is_error), ("The heading is now: Changed by an agent", false));
+    let (after, _) = call_on_page("checklist_count_words", json!({}));
+    assert_eq!(words(&after), words(&before) + 3, "{before} {after}");
+    // A name that the page never registered.
+    let (missing, is_error) = call_on_page("no_such_tool", json!({}));
+    assert!(is_error && missing.contains("no_such_tool"), "{missing}");
+
+    // A shell that isn't the terminal's.
+    drop(input);
+    server.wait().unwrap();
+    let mut stranger = Command::new(browser.folder.path().join("Describe.app/Contents/MacOS/describe-browser"))
+        .arg("mcp")
+        .env("DESCRIBE_TERMINAL_SECRET", "0".repeat(64))
+        .env("DESCRIBE_SETUP_FOLDER", browser.folder.path().join("setup"))
+        .env("HOME", browser.folder.path().join("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_tabs", "arguments": {} } });
+    writeln!(stranger.stdin.take().unwrap(), "{line}").unwrap();
+    let mut answer = String::new();
+    stranger.stdout.take().unwrap().read_to_string(&mut answer).unwrap();
+    stranger.wait().unwrap();
+    let answer: Value = serde_json::from_str(answer.trim()).unwrap();
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
+    browser.assert_no_problems();
+}
+
+/// The checklist's mod, with a command that its `mod.json` doesn't declare, so that no dialog
+/// opens: a test can't press one. Its answer comes back all the way from the browser.
+fn a_site_mod_asks_the_browser_to_run_a_command_and_a_website_can_not(browser: &Browser) {
+    copy_from_checklist(
+        browser,
+        "run-a-test-command",
+        "https://example.com/*",
+        &format!("http://{SITE}/*"),
+    );
+    let file = "setup/configs/test/mods/run-a-test-command/background.js";
+    let background = browser.folder.read(file);
+    assert!(background.contains(r#"command: "echoTestCommand""#));
+    let background = background.replace(r#"command: "echoTestCommand""#, r#"command: "notDeclared""#);
+    browser.write("mods/run-a-test-command/background.js", &background);
+    browser.write(
+        "mods/run-a-test-command/button.js",
+        "browser.runtime.sendMessage({ runTestCommand: true }).then((answer) => {
+           document.documentElement.dataset.testCommand = JSON.stringify(answer);
+         });",
+    );
+    browser.assert_no_problems();
+    let page = browser.visit(SITE, "/page?command");
+    assert_eq!(page["canSendNativeMessages"], false, "{page}");
+    let page = browser.wait_until_page(|page| !page["marks"]["testCommand"].is_null());
+    let answer: Value = serde_json::from_str(page["marks"]["testCommand"].as_str().unwrap()).unwrap();
+    let error = answer["error"].as_str().unwrap_or_else(|| panic!("{answer}"));
+    assert!(
+        error.contains("\"notDeclared\" isn't in commandsOnThisMac of this mod's mod.json."),
+        "{error}"
+    );
 }
 
 /// Whatever macOS says, because both themes of the config are the same. The browser follows

@@ -8,6 +8,7 @@ use crate::{
     causes::Cause,
     layout::{MenuItem, MenuItems},
     mod_finder::{ListedConfig, ModFinder},
+    permissions::{HOW_TO_TURN_TERMINALS_OFF, Permissions, WHAT_ALLOWING_TERMINALS_MEANS},
     problem_list::{About, LoadResult, ProblemList},
 };
 use gpui::{
@@ -37,6 +38,8 @@ pub struct WhatFixedItemsCall {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
     pub show_modify_your_browser_page: ShowModifyYourBrowserPage,
     pub open_page_to_check_for_updates: OpenPageToCheckForUpdates,
+    /// For Allow Terminals, which only the user can choose.
+    pub permissions: Entity<Permissions>,
 }
 
 actions!(
@@ -109,8 +112,17 @@ struct CheckForUpdates {
     owner: EntityId,
 }
 
+/// Takes away the permission to run terminals at once, or asks before giving it.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = describe_browser, no_json)]
+struct AllowOrForbidTerminals {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+}
+
 pub struct MenuBar {
     actions: Rc<Actions>,
+    permissions: Entity<Permissions>,
     problems: Entity<ProblemList>,
     ignores_your_files: bool,
     items: MenuItems,
@@ -129,6 +141,7 @@ pub struct MenuBar {
     mod_finder: ModFinder,
     /// For dialogs.
     window: AnyWindowHandle,
+    _ticking: gpui::Subscription,
 }
 
 impl MenuBar {
@@ -146,9 +159,13 @@ impl MenuBar {
             open_again_after_quitting,
             show_modify_your_browser_page,
             open_page_to_check_for_updates,
+            permissions,
         } = what_fixed_items_call;
         listen_to_fixed_items(mod_finder, &open_again_after_quitting, cx);
-        let this = cx.new(|_| Self {
+        let this = cx.new(|cx| Self {
+            // For its tick.
+            _ticking: cx.observe(&permissions, |this: &mut Self, _, cx| this.show_menus(cx)),
+            permissions,
             actions,
             problems,
             ignores_your_files: mod_finder.ignores_your_files(),
@@ -202,6 +219,13 @@ impl MenuBar {
                 return cx.propagate();
             }
             show_modify_your_browser_page(cx);
+        });
+        let menu_bar = this.downgrade();
+        cx.on_action(move |chosen: &AllowOrForbidTerminals, cx| {
+            if chosen.owner != menu_bar.entity_id() {
+                return cx.propagate();
+            }
+            menu_bar.update(cx, Self::allow_or_forbid_terminals).ok();
         });
         let menu_bar = this.entity_id();
         cx.on_action(move |chosen: &CheckForUpdates, cx| {
@@ -312,6 +336,53 @@ impl MenuBar {
                 this.update(cx, |this, cx| this.create_config_and_restart(name, cx))
                     .ok();
             }
+        })
+        .detach();
+    }
+
+    fn allow_or_forbid_terminals(&mut self, cx: &mut Context<Self>) {
+        let permissions = self.permissions.clone();
+        if permissions.read(cx).allows_terminals() {
+            let forbidden = permissions.update(cx, |permissions, cx| {
+                permissions.set_allows_terminals(false, cx)
+            });
+            if let Err(why) = forbidden {
+                self.say_why_not(
+                    "Terminals are off until the browser quits",
+                    &anyhow::anyhow!(why),
+                    cx,
+                );
+            }
+            return;
+        }
+        let window = self.window;
+        cx.spawn(async move |this, cx| {
+            let buttons = [PromptButton::ok("Allow"), PromptButton::cancel("Cancel")];
+            let asked = window.update(cx, |_, window, cx| {
+                let title = "Allow terminals?";
+                let message =
+                    format!("{WHAT_ALLOWING_TERMINALS_MEANS} {HOW_TO_TURN_TERMINALS_OFF}");
+                window.prompt(PromptLevel::Info, title, Some(&message), &buttons, cx)
+            });
+            let Ok(answer) = asked else {
+                return; // The window has closed.
+            };
+            if answer.await != Ok(0) {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                let allowed = permissions.update(cx, |permissions, cx| {
+                    permissions.set_allows_terminals(true, cx)
+                });
+                if let Err(why) = allowed {
+                    this.say_why_not(
+                        "Terminals are on until the browser quits",
+                        &anyhow::anyhow!(why),
+                        cx,
+                    );
+                }
+            })
+            .ok();
         })
         .detach();
     }
@@ -428,7 +499,10 @@ impl MenuBar {
         mods.push(restart);
         let tabs = self.describe_items(&self.items.tabs, cx);
         let mut menus = vec![
-            describe_menu_of_the_app_with_check_for_updates(owner),
+            describe_menu_of_the_app_with_check_for_updates(
+                owner,
+                self.permissions.read(cx).allows_terminals(),
+            ),
             // macOS sends these to whatever has focus, including the page.
             Menu::new("Edit").items([
                 gpui::MenuItem::os_action("Cut", Cut, OsAction::Cut),
@@ -556,10 +630,18 @@ fn describe_menu_of_the_app() -> Menu {
     Menu::new("Describe").items([gpui::MenuItem::action("Quit Describe", Quit)])
 }
 
-/// Once there is a browser, it can open the page in a tab.
-fn describe_menu_of_the_app_with_check_for_updates(owner: EntityId) -> Menu {
+/// Once there is a browser, it can open the page in a tab. Allow Terminals is here, where no
+/// mod or layout can change it, with a tick while they are allowed.
+fn describe_menu_of_the_app_with_check_for_updates(
+    owner: EntityId,
+    allows_terminals: bool,
+) -> Menu {
+    let allow_terminals =
+        gpui::MenuItem::action("Allow Terminals", AllowOrForbidTerminals { owner });
     Menu::new("Describe").items([
         gpui::MenuItem::action("Check for Updates…", CheckForUpdates { owner }),
+        gpui::MenuItem::separator(),
+        allow_terminals.checked(allows_terminals),
         gpui::MenuItem::separator(),
         gpui::MenuItem::action("Quit Describe", Quit),
     ])

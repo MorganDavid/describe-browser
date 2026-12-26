@@ -302,7 +302,10 @@ fn tabs_can_open_and_load_in_the_background(cx: &mut TestAppContext) {
     assert_eq!(report[1]["isLeftOutOfTabLists"], true);
     assert_eq!(report[2], false);
     assert!(report[1].get("lastViewedAt").is_none());
-    assert_eq!(setup.click_and_get_report(window), serde_json::json!(["none", false]));
+    assert_eq!(
+        setup.click_and_get_report(window),
+        serde_json::json!(["none", false])
+    );
     assert_eq!(setup.ask_for_problems(window).1, 0);
     wait_until_saves_are_noticed(window);
 

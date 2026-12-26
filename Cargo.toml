@@ -25,6 +25,9 @@ gpui-base = { version = "=0.13.0", default-features = false, features = ["gpui-p
 # The finished parts behind `core/ui`. Only src/theme.rs and
 # src/styled_components_for_mods.rs know them.
 gpui-component = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
+# Ghostty, which draws terminals, used exactly as published. It builds Ghostty from source with
+# Zig 0.17, which must be installed: see README.md. Only src/terminals/ knows it.
+gpui-libghostty = "=0.4.2-rc.1"
 # Lucide's icons. Their licence, and that of the font, is in licenses/.
 gpui-kit-assets = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
 gpui-shell = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "quickjs"] }

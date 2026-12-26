@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Page tools for agents",
+  "version": "1",
+  "content_scripts": [
+    { "matches": ["https://example.com/*"], "js": ["tools.js"], "world": "MAIN", "run_at": "document_start" }
+  ]
+}

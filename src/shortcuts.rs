@@ -11,17 +11,21 @@ use crate::{
     causes::Cause,
     mod_finder::{ShortcutFiles, TextFile},
     problem_list::{About, LoadResult, ProblemList},
+    terminals::KEY_CONTEXT_OF_TERMINALS,
 };
 use gpui::{
-    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding, Modifiers, NativeView,
-    NavigationDirection,
+    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding,
+    KeyBindingContextPredicate, Modifiers, NativeView, NavigationDirection, NoAction,
 };
 use serde_json::Value;
 use shortcut_files::{
     MOUSE_BACK, MOUSE_FORWARD, UnderstoodFile, WhatAKeyRuns, split_into_modifiers_and_key,
     understand_shortcuts,
 };
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 /// What GPUI runs for every shortcut. There is only one kind, because a page leaves us
 /// whole kinds of actions, whatever their keys are.
@@ -46,6 +50,9 @@ pub struct Shortcuts {
     shipped: UsedFile,
     /// What each key runs now.
     working: BTreeMap<String, WhatAKeyRuns>,
+    /// Keys without Cmd that run their shortcut also while you type in a terminal. The shell
+    /// gets the others.
+    working_inside_terminals: BTreeSet<String>,
     /// The lines that were pressed and still wait for their keys to be let go. What they run
     /// then is kept from the press, so that a change of the files meanwhile changes nothing.
     held: Vec<HeldLine>,
@@ -107,6 +114,7 @@ impl Shortcuts {
             yours: UsedFile::default(),
             shipped: UsedFile::default(),
             working: BTreeMap::new(),
+            working_inside_terminals: BTreeSet::new(),
             held: Vec::new(),
             failed: BTreeMap::new(),
         });
@@ -262,6 +270,13 @@ impl Shortcuts {
         self.working = working
             .filter_map(|(key, runs)| Some((key, runs?)))
             .collect();
+        // Yours, if it says; a wrong list still says.
+        let inside_terminals = [&self.yours, &self.shipped].into_iter().find_map(|file| {
+            file.understood
+                .shortcuts_that_also_work_inside_terminals
+                .as_ref()
+        });
+        self.working_inside_terminals = inside_terminals.into_iter().flatten().cloned().collect();
         self.bind_keys(cx);
         // Nobody can press the others any more, to find out that they work.
         self.failed.retain(|key, _| self.working.contains_key(key));
@@ -286,10 +301,20 @@ impl Shortcuts {
     }
 
     /// GPUI can only forget all keys at once, so everyone else's are put back. Ours come
-    /// last, because then they win, also while you type in a text field.
+    /// last, because then they win, also while you type in a text field. In a terminal,
+    /// keys without Cmd are the shell's: there they do nothing, unless they are listed in
+    /// `shortcutsThatAlsoWorkInsideTerminals`. GPUI lets a binding in a deeper context win.
     fn bind_keys(&self, cx: &mut Context<Self>) {
         let owner = cx.entity_id();
-        let is_ours = |binding: &&KeyBinding| binding.action().as_any().is::<RunShortcut>();
+        let inside_terminals: Rc<_> = KeyBindingContextPredicate::parse(KEY_CONTEXT_OF_TERMINALS)
+            .expect("it is one name")
+            .into();
+        let is_ours = |binding: &&KeyBinding| {
+            let action = binding.action().as_any();
+            action.is::<RunShortcut>()
+                || action.is::<NoAction>()
+                    && binding.predicate().as_deref() == Some(&*inside_terminals)
+        };
         let keymap = cx.key_bindings();
         let others: Vec<_> = {
             let keymap = keymap.borrow();
@@ -305,7 +330,15 @@ impl Shortcuts {
             // It never fails, because GPUI understands more keys than we accept.
             KeyBinding::load(key, action, None, false, None, cx).ok()
         });
-        let ours: Vec<_> = ours.collect();
+        let for_the_shell = self.working.keys().filter(is_key).filter(|key| {
+            !split_into_modifiers_and_key(key).0.platform
+                && !self.working_inside_terminals.contains(*key)
+        });
+        let for_the_shell = for_the_shell.filter_map(|key| {
+            let context = Some(inside_terminals.clone());
+            KeyBinding::load(key, Box::new(NoAction), context, false, None, cx).ok()
+        });
+        let ours: Vec<_> = ours.chain(for_the_shell).collect();
         cx.clear_key_bindings();
         cx.bind_keys(others);
         cx.bind_keys(ours);
