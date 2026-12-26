@@ -74,6 +74,14 @@ They are web extensions that restyle, block or add things on the sites you choos
 
 Layout, colours and keyboard shortcuts are plain JSON files, so your agent can change those too.
 
+## Terminals and MCP
+
+Press <kbd>Cmd</kbd>+<kbd>J</kbd> for a terminal beside the page, powered by [Ghostty](https://ghostty.org). Over MCP, an agent running in it can use the [tools and skills](docs/page-tools-for-agents-in-terminals.md) that websites and site mods offer, on the sites you allow:
+
+```sh
+claude mcp add describe -- describe-browser mcp
+```
+
 ## My agent isn't doing what I expect
 
 [Open an issue](https://github.com/MorganDavid/describe-browser/issues/new) with what you asked for, what you got and, if possible, a transcript with anything private removed.
@@ -87,8 +95,7 @@ brew install zig
 ./run.sh
 ```
 
-- [Architecture map](docs/architecture.html): how the code is split up
-- [Skills and page tools](docs/page-tools-for-agents-in-terminals.md): let an agent in Describe's terminal work with the pages you have open
+The [architecture map](docs/architecture.html) shows how the code is split up.
 
 ## Licence
 
