@@ -3,14 +3,19 @@
 //! the dialogs of the system, one at a time. GPUI has those for every system, except one with
 //! a text field, which [`AskForText`] shows. And whether an agent in a terminal may use page
 //! tools on a site, which [`AskAboutConnection`] shows, and whether a site mod may run a
-//! program, which [`AskAboutCommand`] shows.
+//! program, which [`AskAboutCommand`] shows. Those two wait in one [`LineOfSheets`], so that
+//! only one is on the window at a time.
 
+mod line_of_sheets;
 mod native_choice_dialogs;
 mod native_text_dialog;
 
 use futures::{Stream, StreamExt, channel::oneshot};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
-pub use native_choice_dialogs::{ask_about_command_with_appkit, ask_about_connection_with_appkit};
+pub use line_of_sheets::LineOfSheets;
+pub use native_choice_dialogs::{
+    ask_about_command_with_appkit, ask_about_connection_with_appkit, is_window_in_front_with_appkit,
+};
 pub use native_text_dialog::ask_for_text_with_appkit;
 use std::{path::PathBuf, rc::Rc};
 
@@ -166,6 +171,10 @@ pub struct OpenCommandDialog {
 /// Shows the dialog, in front of the window. Tests have a fake one.
 pub type AskAboutCommand = Rc<dyn Fn(CommandDialog, &mut Window) -> OpenCommandDialog>;
 
+/// Whether the window is the one in front, in the app in front. One of these sheets on it
+/// doesn't change that, although the sheet takes the keys. Tests have a fake one.
+pub type IsWindowInFront = Rc<dyn Fn(&Window) -> bool>;
+
 /// Programs that can run any other program, so allowing them allows everything.
 const PROGRAMS_THAT_RUN_ANYTHING: [&str; 16] = [
     "bash", "sh", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "osascript", "env", "python",
@@ -179,11 +188,18 @@ pub fn describe_command_dialog(dialog: &CommandDialog) -> (String, String) {
         "The site mod will run {} with arguments it chooses, and read what it prints.",
         dialog.program
     );
-    let name = dialog.program.rsplit('/').next().unwrap_or_default();
-    if PROGRAMS_THAT_RUN_ANYTHING.contains(&name) {
+    if can_program_run_anything(&dialog.program) {
         message.push_str("\n\nThis program can run any other program, so the mod could do anything you can.");
     }
+    message.push_str("\n\nDon't Allow refuses it until you quit Describe.");
     (title, message)
+}
+
+/// By the name of its file, without a version such as the 3.12 of `python3.12`.
+fn can_program_run_anything(program: &str) -> bool {
+    let name = program.rsplit('/').next().unwrap_or_default();
+    let without_version = name.trim_end_matches(|letter: char| letter.is_ascii_digit() || letter == '.');
+    PROGRAMS_THAT_RUN_ANYTHING.contains(&name) || PROGRAMS_THAT_RUN_ANYTHING.contains(&without_version)
 }
 
 /// Answers a page exactly once. If this is dropped, the answer is the one that gives the
@@ -369,10 +385,15 @@ mod tests {
         assert_eq!(title, "“Open in Zed” wants to run a program");
         assert_eq!(
             message,
-            "The site mod will run /usr/local/bin/zed with arguments it chooses, and read what it prints."
+            "The site mod will run /usr/local/bin/zed with arguments it chooses, and read what it prints.\n\nDon't Allow refuses it until you quit Describe."
         );
-        let (_, message) = describe_command_dialog(&dialog("/bin/bash"));
-        assert!(message.ends_with("so the mod could do anything you can."), "{message}");
+        let warning = "so the mod could do anything you can.";
+        for anything in ["/bin/bash", "/opt/homebrew/Cellar/python@3.12/3.12.1/bin/python3.12", "/usr/bin/perl5.34"] {
+            let (_, message) = describe_command_dialog(&dialog(anything));
+            assert!(message.contains(warning), "{message}");
+        }
+        let (_, message) = describe_command_dialog(&dialog("/usr/local/bin/bashful"));
+        assert!(!message.contains(warning), "{message}");
     }
 
     #[test]

@@ -29,7 +29,8 @@ use crate::{
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{
-        AskAboutCommand, AskAboutConnection, AskForText, PageQuestion, ask_questions_of_pages,
+        AskAboutCommand, AskAboutConnection, AskForText, IsWindowInFront, LineOfSheets, PageQuestion,
+        ask_questions_of_pages,
     },
     page_tools_for_terminals::{
         PageToolRequest, PageToolsForTerminals, WantedConnection, WhatPageToolsNeed,
@@ -96,6 +97,8 @@ pub struct OutsideWorld {
     pub ask_about_connection: AskAboutConnection,
     /// Whether a site mod may run a program it declared.
     pub ask_about_command: AskAboutCommand,
+    /// Whether the window is in front, also while one of those dialogs is on it.
+    pub is_window_in_front: IsWindowInFront,
     /// Finds and starts the programs of site mods.
     pub programs_on_this_mac: Rc<dyn ProgramsOnThisMac>,
     pub mod_finder: ModFinder,
@@ -249,6 +252,7 @@ fn connect_boxes(
         questions_about_pages,
         ask_about_connection,
         ask_about_command,
+        is_window_in_front,
         programs_on_this_mac,
         mod_finder,
         storage,
@@ -397,6 +401,8 @@ fn connect_boxes(
         problems.clone(),
         cx,
     );
+    // One sheet at a time, for both.
+    let line_of_sheets = LineOfSheets::default();
     let page_tools = PageToolsForTerminals::new(
         WhatPageToolsNeed {
             permissions: permissions.clone(),
@@ -404,6 +410,7 @@ fn connect_boxes(
             browser: browser.clone(),
             config: mod_finder.choose_config_from_settings().name.clone(),
             ask_about_connection,
+            line_of_sheets: line_of_sheets.clone(),
             window: window.window_handle(),
         },
         cx,
@@ -414,8 +421,11 @@ fn connect_boxes(
             permissions: permissions.clone(),
             browser: browser.clone(),
             config: mod_finder.choose_config_from_settings().name.clone(),
+            setup_folder: mod_finder.setup_folder().to_path_buf(),
             ask_about_command,
+            line_of_sheets,
             window: window.window_handle(),
+            is_window_in_front,
             programs: programs_on_this_mac,
         },
         cx,
@@ -1131,7 +1141,8 @@ mod tests {
         pub(super) is_closed: Rc<Cell<bool>>,
     }
 
-    /// Programs of a test. A name is found in /usr/local/bin, except `missing`. Each prints its
+    /// Programs of a test. A name is found in /usr/local/bin, except `missing`, and a whole
+    /// path that exists is followed to its file, unless a test made it a link. Each prints its
     /// arguments, unless a test chose another answer.
     #[derive(Default)]
     pub(super) struct FakePrograms {
@@ -1139,26 +1150,55 @@ mod tests {
         pub(super) started: RefCell<Vec<(PathBuf, Vec<String>)>>,
         /// What every program does from now on, instead.
         pub(super) answer: RefCell<Option<Result<crate::commands_of_site_mods::FinishedProgram, String>>>,
+        /// What a name or path in `commandsOnThisMac` leads to, as a link would.
+        pub(super) links: RefCell<std::collections::HashMap<String, PathBuf>>,
+        /// Which file is at each path now. Others are the same file forever.
+        pub(super) files: RefCell<std::collections::HashMap<PathBuf, crate::permissions::IdentityOfProgramFile>>,
+        /// How many times the browser stopped every program, as it does when it quits.
+        pub(super) stopped_every_running_program: Cell<usize>,
+    }
+
+    impl FakePrograms {
+        fn read_identity(&self, path: &Path) -> crate::permissions::IdentityOfProgramFile {
+            self.files.borrow().get(path).copied().unwrap_or_default()
+        }
     }
 
     impl crate::commands_of_site_mods::ProgramsOnThisMac for FakePrograms {
         fn find_program(
             &self,
             program: &str,
-        ) -> futures::future::LocalBoxFuture<'static, Result<PathBuf, String>> {
-            let found = match program {
+        ) -> futures::future::LocalBoxFuture<'static, Result<crate::commands_of_site_mods::FoundProgram, String>> {
+            let path = match program {
                 "missing" => Err("there is no program called missing".to_string()),
-                program if program.starts_with('/') => Ok(PathBuf::from(program)),
+                program if self.links.borrow().contains_key(program) => Ok(self.links.borrow()[program].clone()),
+                program if program.starts_with('/') => {
+                    let path = PathBuf::from(program);
+                    Ok(path.canonicalize().unwrap_or(path))
+                }
                 program => Ok(PathBuf::from("/usr/local/bin").join(program)),
             };
+            let found = path.map(|path| crate::commands_of_site_mods::FoundProgram {
+                identity: self.read_identity(&path),
+                path,
+            });
             Box::pin(futures::future::ready(found))
+        }
+
+        fn stop_every_running_program(&self) {
+            self.stopped_every_running_program.set(self.stopped_every_running_program.get() + 1);
         }
 
         fn run_program(
             &self,
-            program: &Path,
+            program: &crate::commands_of_site_mods::FoundProgram,
             arguments: Vec<String>,
         ) -> futures::future::LocalBoxFuture<'static, Result<crate::commands_of_site_mods::FinishedProgram, String>> {
+            if self.read_identity(&program.path) != program.identity {
+                let changed = Err(crate::commands_of_site_mods::PROGRAM_CHANGED.to_string());
+                return Box::pin(futures::future::ready(changed));
+            }
+            let program = &program.path;
             let printed = arguments.join(" ") + "\n";
             self.started.borrow_mut().push((program.into(), arguments));
             let answer = self.answer.borrow().clone().unwrap_or(Ok(
@@ -1444,6 +1484,8 @@ mod tests {
                 questions_about_pages,
                 ask_about_connection: Rc::new(ask_about_connection),
                 ask_about_command: Rc::new(ask_about_command),
+                // The window of a test is in front once it is told, and its dialogs don't change it.
+                is_window_in_front: Rc::new(|window: &Window| window.is_window_active()),
                 programs_on_this_mac,
                 mod_finder,
                 storage,

@@ -2,12 +2,18 @@
 //! plans/41-pages-run-commands-in-terminals-plan.md. What WebKit does is tested in
 //! tests/site_mods_in_webkit.rs.
 
-use super::{tests::*, tests_of_page_tools::open_tabs_at};
+use super::{
+    tests::*,
+    tests_of_page_tools::{open_tabs_at, request_pattern, secret_of_newest_shell, send as send_to_page_tools},
+    tests_of_terminals::{SHORTCUTS_OF_TERMINALS, TERMINAL_AT_THE_RIGHT},
+};
 use crate::{
     commands_of_site_mods::{
-        FinishedProgram, NO_ANSWER_IN_TIME, NOT_A_COMMAND, NOT_ALLOWED, NOT_ON_SCREEN,
+        FinishedProgram, NO_ANSWER_IN_TIME, NOT_A_COMMAND, NOT_ON_SCREEN, PROGRAM_CHANGED,
+        PROGRAM_IN_THE_SETUP_FOLDER, REFUSED_UNTIL_THE_BROWSER_QUITS,
     },
-    page_questions::CommandChoice,
+    page_questions::{CommandChoice, ConnectionChoice, describe_command_dialog},
+    permissions::IdentityOfProgramFile,
     temporary_folder::TemporaryFolder,
 };
 use gpui::{TestAppContext, VisualTestContext};
@@ -108,15 +114,38 @@ fn what_a_program_prints_and_how_it_failed_reach_the_mod(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn don_t_allow_refuses_and_the_next_time_asks_again(cx: &mut TestAppContext) {
-    let (setup, cx) = open_with_zed(cx);
+fn don_t_allow_refuses_without_asking_until_the_browser_quits(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, window) = open_with_zed(&mut first);
     let waiting = setup.web.site_mods.send_message("zed", &message("openInZed", &[]));
-    cx.run_until_parked();
-    answer_dialog(&setup, CommandChoice::DontAllow, cx);
-    assert_eq!(waiting.take(), Some(Err(NOT_ALLOWED.into())));
+    window.run_until_parked();
+    answer_dialog(&setup, CommandChoice::DontAllow, window);
+    assert_eq!(waiting.take(), Some(Err(REFUSED_UNTIL_THE_BROWSER_QUITS.into())));
+    // A mod that asks again and again can't keep a dialog on the window.
+    for _ in 0..3 {
+        let answer = send(&setup, "zed", &message("openInZed", &[]), window);
+        assert_eq!(answer, Some(Err(REFUSED_UNTIL_THE_BROWSER_QUITS.into())));
+    }
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
     assert!(setup.programs.started.borrow().is_empty());
-    assert!(send(&setup, "zed", &message("openInZed", &[]), cx).is_none());
+    // Only that command: another one is asked about.
+    assert!(send(&setup, "zed", &message("touch", &[]), window).is_none());
+    answer_dialog(&setup, CommandChoice::AllowUntilQuit, window);
     assert_eq!(setup.command_dialogs.borrow().len(), 2);
+    // Another file for the program is another program, which is asked about.
+    setup.programs.files.borrow_mut().insert(
+        "/usr/local/bin/zed".into(),
+        IdentityOfProgramFile { inode: 7, ..Default::default() },
+    );
+    assert!(send(&setup, "zed", &message("openInZed", &[]), window).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 3);
+    answer_dialog(&setup, CommandChoice::DontAllow, window);
+    // A restart forgets it.
+    let (setup, cx) = open_again(setup, cx);
+    open_tabs_at(&setup, &["https://example.com/"], cx);
+    bring_window_to_front(cx);
+    assert!(send(&setup, "zed", &message("openInZed", &[]), cx).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
 }
 
 #[gpui::test]
@@ -207,7 +236,7 @@ fn a_second_question_waits_until_the_first_is_answered(cx: &mut TestAppContext) 
     assert_eq!(setup.command_dialogs.borrow().len(), 2);
     assert!(again.take().is_none());
     answer_dialog(&setup, CommandChoice::DontAllow, cx);
-    assert_eq!(second.take(), Some(Err(NOT_ALLOWED.into())));
+    assert_eq!(second.take(), Some(Err(REFUSED_UNTIL_THE_BROWSER_QUITS.into())));
     // Its turn came after the first answer allowed it, so it needs no dialog.
     read_answer(again.take());
     assert_eq!(setup.command_dialogs.borrow().len(), 2);
@@ -237,4 +266,125 @@ fn a_restart_forgets_every_command(cx: &mut TestAppContext) {
     bring_window_to_front(cx);
     assert!(send(&setup, "zed", &message("openInZed", &[]), cx).is_none());
     assert_eq!(setup.command_dialogs.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn a_link_that_leads_to_another_program_is_asked_about_and_one_to_bash_warns(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_zed(cx);
+    setup.programs.links.borrow_mut().insert("zed".into(), "/opt/zed/bin/zed".into());
+    send(&setup, "zed", &message("openInZed", &[]), cx);
+    // The dialog shows the file the link leads to.
+    assert_eq!(setup.command_dialogs.borrow()[0].dialog.program, "/opt/zed/bin/zed");
+    answer_dialog(&setup, CommandChoice::AllowUntilQuit, cx);
+    // The link now leads to bash: a new program, and the dialog warns about it.
+    setup.programs.links.borrow_mut().insert("zed".into(), "/bin/bash".into());
+    assert!(send(&setup, "zed", &message("openInZed", &["-c", "id"]), cx).is_none());
+    let dialog = setup.command_dialogs.borrow()[1].dialog.clone();
+    assert_eq!(dialog.program, "/bin/bash");
+    let (_, says) = describe_command_dialog(&dialog);
+    assert!(says.contains("This program can run any other program"), "{says}");
+    answer_dialog(&setup, CommandChoice::DontAllow, cx);
+    let started: Vec<PathBuf> = setup.programs.started.borrow().iter().map(|(program, _)| program.clone()).collect();
+    assert_eq!(started, [PathBuf::from("/opt/zed/bin/zed")]);
+}
+
+#[gpui::test]
+fn a_program_file_replaced_after_it_was_allowed_is_asked_about_again(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_zed(cx);
+    send(&setup, "zed", &message("openInZed", &[]), cx);
+    answer_dialog(&setup, CommandChoice::AllowUntilQuit, cx);
+    read_answer(send(&setup, "zed", &message("openInZed", &[]), cx));
+    let replaced = IdentityOfProgramFile { size: 99, ..Default::default() };
+    setup.programs.files.borrow_mut().insert("/usr/local/bin/zed".into(), replaced);
+    assert!(send(&setup, "zed", &message("openInZed", &[]), cx).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 2);
+    assert_eq!(setup.command_dialogs.borrow()[1].dialog.program, "/usr/local/bin/zed");
+}
+
+#[gpui::test]
+fn a_program_file_replaced_while_the_dialog_is_open_does_not_run(cx: &mut TestAppContext) {
+    let (setup, cx) = open_with_zed(cx);
+    let waiting = setup.web.site_mods.send_message("zed", &message("openInZed", &[]));
+    cx.run_until_parked();
+    let replaced = IdentityOfProgramFile { size: 99, ..Default::default() };
+    setup.programs.files.borrow_mut().insert("/usr/local/bin/zed".into(), replaced);
+    answer_dialog(&setup, CommandChoice::AllowUntilQuit, cx);
+    assert_eq!(waiting.take(), Some(Err(PROGRAM_CHANGED.into())));
+    assert!(setup.programs.started.borrow().is_empty());
+    // Asked again, about the file that is there now.
+    assert!(send(&setup, "zed", &message("openInZed", &[]), cx).is_none());
+    assert_eq!(setup.command_dialogs.borrow().len(), 2);
+}
+
+#[gpui::test]
+fn a_program_in_the_setup_folder_is_refused_without_a_dialog(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/mods/zed/run.sh", "#!/bin/sh\n");
+    let inside = folder.path().join("setup/configs/test/mods/zed/run.sh");
+    let mod_json = json!({ "type": "site", "commandsOnThisMac": { "run": inside, "linked": "linked" } });
+    write_mod(&folder, "zed", &mod_json.to_string());
+    let (setup, cx) = open_in(folder, cx);
+    open_tabs_at(&setup, &["https://example.com/"], cx);
+    bring_window_to_front(cx);
+    assert_eq!(send(&setup, "zed", &message("run", &[]), cx), Some(Err(PROGRAM_IN_THE_SETUP_FOLDER.into())));
+    // Also by a link outside that leads into it.
+    let canonical = inside.canonicalize().unwrap();
+    setup.programs.links.borrow_mut().insert("linked".into(), canonical);
+    assert_eq!(send(&setup, "zed", &message("linked", &[]), cx), Some(Err(PROGRAM_IN_THE_SETUP_FOLDER.into())));
+    assert!(setup.command_dialogs.borrow().is_empty());
+    assert!(setup.programs.started.borrow().is_empty());
+}
+
+#[gpui::test]
+fn quitting_stops_every_program_that_still_runs(cx: &mut TestAppContext) {
+    let mut first = cx.new_app();
+    let (setup, _) = open_with_zed(&mut first);
+    assert_eq!(setup.programs.stopped_every_running_program.get(), 0);
+    first.quit();
+    assert_eq!(setup.programs.stopped_every_running_program.get(), 1);
+}
+
+/// One sheet on the window at a time: a question about a site waits behind one about a
+/// command, gets its own 60 seconds once it is shown, and the window counts as in front while
+/// a sheet is on it.
+#[gpui::test]
+fn a_connection_question_waits_behind_a_command_question_and_then_has_its_own_60_seconds(
+    cx: &mut TestAppContext,
+) {
+    let folder = TemporaryFolder::new();
+    write_mod(&folder, "zed", MOD_JSON);
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    folder.write("setup/configs/test/shortcuts.json", SHORTCUTS_OF_TERMINALS);
+    let (setup, cx) = open_in(folder, cx);
+    open_tabs_at(&setup, &["https://example.com/"], cx);
+    bring_window_to_front(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let command = setup.web.site_mods.send_message("zed", &message("openInZed", &[]));
+    cx.run_until_parked();
+    let connection = send_to_page_tools(&setup, request_pattern(&secret, "https://github.com/*"), cx);
+    // And another command, while the sheet is up: it waits too, rather than being refused.
+    let another_command = setup.web.site_mods.send_message("zed", &message("touch", &[]));
+    cx.run_until_parked();
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+    assert!(setup.connection_dialogs.borrow().is_empty());
+    cx.executor().advance_clock(Duration::from_secs(50));
+    cx.run_until_parked();
+    answer_dialog(&setup, CommandChoice::AllowUntilQuit, cx);
+    read_answer(command.take());
+    // Now the connection question has the sheet, and the command behind it still waits.
+    assert_eq!(setup.connection_dialogs.borrow().len(), 1);
+    assert_eq!(setup.command_dialogs.borrow().len(), 1);
+    assert!(another_command.take().is_none());
+    cx.executor().advance_clock(Duration::from_secs(59));
+    cx.run_until_parked();
+    assert!(connection.try_recv().is_err(), "its 60 seconds began when it was shown");
+    let sender = setup.connection_dialogs.borrow()[0].answer.borrow_mut().take().unwrap();
+    sender.send(ConnectionChoice::DontAllow).unwrap();
+    cx.run_until_parked();
+    assert!(connection.try_recv().unwrap().text.starts_with("refused"));
+    // Last, the second command.
+    assert_eq!(setup.command_dialogs.borrow().len(), 2);
+    assert_eq!(setup.command_dialogs.borrow()[1].dialog.program, "/usr/bin/touch");
+    answer_dialog(&setup, CommandChoice::AllowForAWhile, cx);
+    read_answer(another_command.take());
 }

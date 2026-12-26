@@ -7,13 +7,13 @@
 //! use an address and whether a pattern may be allowed, from the permissions box. Which
 //! terminal has a secret, from the terminals box. Tabs, their tools and calls, from the
 //! browser. A way to ask you. Comes out: answers for the agent, what you chose (to the
-//! permissions box), and log lines. Hidden: the order of the checks, the limits, one question
-//! at a time for each terminal, Don't Ask Again, and what the answers say. It knows no WebKit,
-//! no socket, no file and no pattern syntax.
+//! permissions box), and log lines. Its dialogs wait in the line of sheets of the page
+//! questions box. Hidden: the order of the checks, the limits, Don't Ask Again, and what the
+//! answers say. It knows no WebKit, no socket, no file and no pattern syntax.
 
 use crate::{
     browser::{Browser, ToolOfPage, is_allowed_name_of_tool},
-    page_questions::{AskAboutConnection, ConnectionChoice, ConnectionDialog},
+    page_questions::{AskAboutConnection, ConnectionChoice, ConnectionDialog, LineOfSheets},
     permissions::{HowLong, MayTerminalUseAddress, Permissions, TerminalOfConfig},
     site_patterns::SitePattern,
     tabs::{ShownInTab, TabId},
@@ -23,10 +23,7 @@ use futures::{FutureExt as _, future::join_all, select_biased};
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use serde_json::{Value, json};
 use futures::channel::oneshot;
-use std::{
-    collections::VecDeque,
-    time::{Duration, SystemTime},
-};
+use std::time::{Duration, SystemTime};
 
 /// How long a question waits for you. Then the dialog closes, and nothing is allowed.
 pub const LONGEST_WAIT_FOR_THE_USER: Duration = Duration::from_secs(60);
@@ -106,6 +103,8 @@ pub struct WhatPageToolsNeed {
     /// The name of the config in use, which stays the same until a restart.
     pub config: String,
     pub ask_about_connection: AskAboutConnection,
+    /// Shared with the other questions that show a sheet.
+    pub line_of_sheets: LineOfSheets,
     /// Where dialogs are shown.
     pub window: AnyWindowHandle,
 }
@@ -114,13 +113,9 @@ pub struct PageToolsForTerminals {
     needs: WhatPageToolsNeed,
     /// For the whole browser, until it starts again. Nothing else turns it off.
     is_dont_ask_again_on: bool,
-    /// How to close the question that is on screen. Only one at a time: macOS would queue a
-    /// second sheet out of sight, where it can't be closed and its 60 seconds would run.
-    open_question: Option<Box<dyn FnOnce()>>,
-    /// Whether a question has the dialog now, or is about to show it.
-    is_dialog_taken: bool,
-    /// The questions that wait for the dialog, oldest first. Each is told when it is its turn.
-    waiting_for_the_dialog: VecDeque<oneshot::Sender<()>>,
+    /// One for each question that waits in the line of sheets. Dropping them tells those
+    /// questions at once that the user chose Don't Ask Again.
+    questions_waiting_in_line: Vec<oneshot::Sender<()>>,
 }
 
 impl PageToolsForTerminals {
@@ -128,32 +123,16 @@ impl PageToolsForTerminals {
         cx.new(|_| Self {
             needs,
             is_dont_ask_again_on: false,
-            open_question: None,
-            is_dialog_taken: false,
-            waiting_for_the_dialog: VecDeque::new(),
+            questions_waiting_in_line: Vec::new(),
         })
     }
 
-    /// `None` if the dialog is free: then it is this question's now. Otherwise a receiver that
-    /// hears when it is, or is canceled if the user chose Don't Ask Again meanwhile.
-    fn take_the_dialog_or_wait(&mut self) -> Option<oneshot::Receiver<()>> {
-        if !self.is_dialog_taken {
-            self.is_dialog_taken = true;
-            return None;
-        }
-        let (turn, receiver) = oneshot::channel();
-        self.waiting_for_the_dialog.push_back(turn);
-        Some(receiver)
-    }
-
-    /// To the oldest question that still waits. One that gave up has dropped its receiver.
-    fn pass_the_dialog_on(&mut self) {
-        while let Some(next) = self.waiting_for_the_dialog.pop_front() {
-            if next.send(()).is_ok() {
-                return;
-            }
-        }
-        self.is_dialog_taken = false;
+    /// Canceled if the user chooses Don't Ask Again.
+    fn hear_dont_ask_again(&mut self) -> oneshot::Receiver<()> {
+        self.questions_waiting_in_line.retain(|waiting| !waiting.is_canceled());
+        let (sender, receiver) = oneshot::channel();
+        self.questions_waiting_in_line.push(sender);
+        receiver
     }
 
     /// Each request is answered by itself, so an open dialog or a slow tool holds up nothing.
@@ -347,30 +326,22 @@ async fn request_connection(
     if let Err(answer) = asked {
         return Some(answer);
     }
-    let turn = this.update(cx, |this, _| this.take_the_dialog_or_wait()).ok()?;
-    if let Some(turn) = turn {
-        let mut turn = turn.fuse();
-        let mut too_late = cx
-            .background_executor()
-            .timer(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS)
-            .fuse();
-        let has_the_dialog = select_biased! {
-            turn = turn => turn.is_ok(),
-            _ = too_late => return Some(AnswerOfPageTools::failed(WAITED_TOO_LONG_FOR_THE_USER)),
-        };
-        if !has_the_dialog {
-            return Some(AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN));
-        }
-    }
+    let (line, dont_ask_again) = this
+        .update(cx, |this, _| (this.needs.line_of_sheets.clone(), this.hear_dont_ask_again()))
+        .ok()?;
+    let executor = cx.background_executor().clone();
+    let mut turn = line.wait_for_a_turn(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS, &executor).boxed_local().fuse();
+    let mut dont_ask_again = dont_ask_again.fuse();
+    let turn = select_biased! {
+        turn = turn => match turn {
+            Some(turn) => turn,
+            None => return Some(AnswerOfPageTools::failed(WAITED_TOO_LONG_FOR_THE_USER)),
+        },
+        _ = dont_ask_again => return Some(AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN)),
+    };
     // Much may have changed while it waited, such as the user allowing the site.
     let asked = this
-        .update(cx, |this, cx| {
-            let asked = prepare_question(this, terminal, wanted, cx);
-            if asked.is_err() {
-                this.pass_the_dialog_on();
-            }
-            asked
-        })
+        .update(cx, |this, cx| prepare_question(this, terminal, wanted, cx))
         .ok()?;
     let (pattern, shown_pattern, dialog) = match asked {
         Ok(asked) => asked,
@@ -380,16 +351,9 @@ async fn request_connection(
         .read_with(cx, |this, _| (this.needs.ask_about_connection.clone(), this.needs.window))
         .ok()?;
     let (ask_about_connection, window) = ask;
-    let Ok(open) = window.update(cx, |_, window, _| ask_about_connection(dialog, window)) else {
-        this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
-        return None;
-    };
+    let open = window.update(cx, |_, window, _| ask_about_connection(dialog, window)).ok()?;
     let mut choice = open.choice.fuse();
     let close = open.close;
-    this.update(cx, |this, _| {
-        this.open_question = Some(close);
-    })
-    .ok()?;
     let mut too_late = cx
         .background_executor()
         .timer(LONGEST_WAIT_FOR_THE_USER)
@@ -401,7 +365,6 @@ async fn request_connection(
     let host = describe_host(&shown_pattern);
     let answer = this
         .update(cx, |this, cx| {
-            let close = this.open_question.take();
             let log = |what: &str| {
                 tracing::info!(
                     "page tools: terminal \"{}\" asked for {host}, {what}",
@@ -409,9 +372,7 @@ async fn request_connection(
                 );
             };
             let Some(choice) = choice else {
-                if let Some(close) = close {
-                    close();
-                }
+                close();
                 log("no answer in time");
                 return AnswerOfPageTools::failed(NO_ANSWER_IN_TIME);
             };
@@ -427,7 +388,7 @@ async fn request_connection(
                 ConnectionChoice::DontAskAgain => {
                     this.is_dont_ask_again_on = true;
                     // Every question that waits hears it at once.
-                    this.waiting_for_the_dialog.clear();
+                    this.questions_waiting_in_line.clear();
                     tracing::info!(
                         "page tools: the user chose Don't Ask Again, so no terminal can ask until the browser restarts"
                     );
@@ -455,7 +416,7 @@ async fn request_connection(
             }
         })
         .ok()?;
-    this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
+    drop(turn);
     Some(answer)
 }
 

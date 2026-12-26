@@ -150,6 +150,16 @@ impl Drop for EscapeMeansDontAllow {
     }
 }
 
+/// An [`super::IsWindowInFront`]: the main window of the app in front. Not the key window,
+/// which a sheet on it is while it is open.
+pub fn is_window_in_front_with_appkit(window: &Window) -> bool {
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return false;
+    };
+    let is_app_in_front = objc2_app_kit::NSApplication::sharedApplication(main_thread).isActive();
+    is_app_in_front && find_appkit_window(window).is_some_and(|window| window.isMainWindow())
+}
+
 fn find_appkit_window(window: &Window) -> Option<Retained<NSWindow>> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
