@@ -1,41 +1,101 @@
+<div align="center">
+
+<img src="logo.svg" width="128" alt="Describe logo">
+
 # Describe
 
-[Describe](https://describebrowser.com) is an open-source macOS WebKit browser which is heavily customizable using [GPUI-shell](https://github.com/longbridge/gpui-kit/tree/main/crates/shell). Most functionality is built through JavaScript Mods which can change UI, modify pages via web extensions or store and maniplulate data in SQLite.
+**A browser where you and your agent can change every detail.**
 
-All UI is drawn by [GPUI](https://gpui.rs) in Rust, so you get the peformance and memory benefits of Rust, with the simplicity of JavaScript.
+Free and open source, for macOS.
 
-Ask Claude Code, Codex or another agent for a feature, such as horizontal tabs, a Windows 98 look or to hide YouTube Shorts. 
+<a href="https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg"><img src="docs/images/readme/download-for-mac.svg" width="220" alt="Download for Mac"></a>
 
-To build it you need Rust and [Zig](https://ziglang.org) 0.17 (`brew install zig`), which builds [Ghostty](https://ghostty.org) for the terminals. The first build takes a few minutes longer for that.
+<sub>Apple silicon, macOS 14 or later</sub>
 
-```sh
-./run.sh                    # setup folder: ~/.config/describe-browser/
-cd ~/.config/describe-browser && claude   # then ask for a change
-```
+[Website](https://describebrowser.com) · [About](#about) · [Change your browser](#change-your-browser) · [Get help](#my-agent-isnt-doing-what-i-expect) · [Build from source](#build-from-source)
 
-## How it fits together
+</div>
 
-- **Rust core.** Owns tabs, pages, storage, shortcuts and safety. Mods can't lose your tabs, and Safe Mode always works.
-- **GPUI draws the window.** Web pages are `WKWebView`s placed behind the GPUI interface, so menus can float over them.
-- **gpui-shell runs view and data mods.** Each one is plain JavaScript, with no compile step. gpui-shell runs it in QuickJS and turns what it describes into GPUI elements, styled with gpui-component.
-- **Mods do the rest.** View mods draw panels, such as the tab list. Data mods own data, such as tab order or history, and never draw. Site mods change websites.
-- **`layout.json`** says where each mod and the page go. Saving a view mod or `layout.json` updates the window without reloading pages.
-- **Updates.** Describe → Check for Updates… opens [describebrowser.com](https://describebrowser.com) in a new tab. Like Quit, Load Config and Restart in Safe Mode, it is built in, so it works with any config.
-- **Agents check their work** with `describe-browser check`, `config-problems` and `shot`.
+## Some browsers made with Describe
 
-## Skills and page tools for agents in its terminals
+<table>
+<tr>
+<td width="50%" valign="top">
+<pre><b>&gt; Make me Windows 98 Internet Explorer</b></pre>
+<img src="docs/images/readme/windows-98.webp" alt="Describe as Internet Explorer on Windows 98, with a blue title bar, grey toolbar buttons and a status bar">
+<br><br>
+<pre><b>&gt; Give me vertical tabs</b></pre>
+<img src="docs/images/readme/vertical-tabs.webp" alt="Describe with its tabs in a sidebar on the left">
+</td>
+<td width="50%" valign="top">
+<pre><b>&gt; Make me Arc</b></pre>
+<img src="docs/images/readme/arc.webp" alt="Describe looking like Arc, with a lilac sidebar, pinned sites as tiles and the page in a rounded frame">
+<br><br>
+<pre><b>&gt; Put my tabs along the top</b></pre>
+<img src="docs/images/readme/horizontal-tabs.webp" alt="Describe with its tabs and address in one row along the top">
+</td>
+</tr>
+</table>
 
-An agent in a Describe terminal can use tools that web pages offer with `document.modelContext.registerTool`, the name Chrome gives WebMCP, and the skills that site mods give their sites. It works with any agent that speaks MCP. Add `describe-browser mcp` as an MCP server of your agent once, in a Describe terminal, and start the agent. In Claude Code:
+## Change your browser
+
+1. [Download Describe](https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg) and open it. You start with vertical or horizontal tabs.
+2. Start Claude Code, Codex or another coding agent in your setup folder:
+
+   ```sh
+   cd ~/.config/describe-browser && claude
+   ```
+
+3. Ask for something. The window updates when your agent saves, and your pages stay open.
+
+If a change goes wrong, choose **Mods → Restart in Safe Mode**. Your tabs and your files stay.
+
+## About
+
+Describe is a WebKit browser for macOS. A Rust core looks after pages, tabs and storage. Nearly everything around the page is a mod: a small folder of JavaScript or CSS that you or your agent can edit. There are three types.
+
+### View mods
+
+They draw the window: the tab list, the address bar, the history page, a panel of your own. The interface is drawn on the GPU with [GPUI](https://gpui.rs), not in a web page.
+
+> *"Add a home button next to reload."*
+
+### Data mods
+
+They keep data, such as your history and the order of your tabs, and react when something happens. They can also decide where a link opens, which tab comes next or where a download goes.
+
+> *"Save PDFs to my Papers folder."*
+
+### Site mods
+
+They are web extensions that restyle, block or add things on the sites you choose. uBlock Origin Lite is already included. Site mods need macOS 15.4 or later.
+
+> *"Hide Shorts on YouTube."*
+
+Layout, colours and keyboard shortcuts are plain JSON files, so your agent can change those too.
+
+## Terminals and MCP
+
+Press <kbd>Cmd</kbd>+<kbd>J</kbd> for a terminal beside the page, powered by [Ghostty](https://ghostty.org). Over MCP, an agent running in it can use the [tools and skills](docs/page-tools-for-agents-in-terminals.md) that websites and site mods offer, on the sites you allow:
 
 ```sh
 claude mcp add describe -- describe-browser mcp
 ```
 
-The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal's environment. If your agent doesn't pass them through, list them in its MCP settings.
+## My agent isn't doing what I expect
 
-It has four tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`. The agent asks for a site, and you answer in a dialog of the browser: Always Allow, Allow for 5 Minutes, Don't Allow or Don't Ask Again. The bar at the top of each terminal shows the sites it may use, with a cross to remove each. A site mod's `skills/<name>/SKILL.md` tells the agent how to work on its sites: `list_tabs` names it beside each tab, and it is also an MCP prompt, which some agents show as a command. Outside a Describe terminal it works for nothing.
+[Open an issue](https://github.com/MorganDavid/describe-browser/issues/new) with what you asked for, what you got and, if possible, a transcript with anything private removed.
 
-The code is split into black boxes with clear inputs and outputs: see the [architecture map](docs/architecture.html).
+## Build from source
+
+You need Rust and [Zig](https://ziglang.org) 0.17, which builds [Ghostty](https://ghostty.org) for the terminals.
+
+```sh
+brew install zig
+./run.sh
+```
+
+The [architecture map](docs/architecture.html) shows how the code is split up.
 
 ## Licence
 
