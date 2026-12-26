@@ -549,7 +549,7 @@ For scripts, add `"js": ["content.js"]`. They use `document` and `browser`, and 
 
 ### Skills and tools for agents
 
-An agent in a Describe terminal can read the skills of site mods and call tools that a page registers, with `describe-browser mcp`. It works with any agent that speaks MCP. The user adds it as an MCP server of their agent once, in that terminal, and starts the agent: such as `claude mcp add describe -- describe-browser mcp` or `codex mcp add describe -- describe-browser mcp`, or `{ "command": "describe-browser", "args": ["mcp"] }` in the agent's MCP settings. Its tools:
+An agent in a Describe terminal can read the skills of site mods and call tools that a page registers, with `describe-browser mcp`. It works with any agent that speaks MCP. The user adds it as an MCP server of their agent once, in that terminal, and starts the agent: such as `claude mcp add describe -- describe-browser mcp`, or `{ "command": "describe-browser", "args": ["mcp"] }` in the agent's MCP settings. The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal: an agent that passes only some environment variables to MCP servers must list them, such as Codex with `env_vars = ["DESCRIBE_TERMINAL_SECRET", "DESCRIBE_SETUP_FOLDER"]` under `[mcp_servers.describe]` in `~/.codex/config.toml`. Its tools:
 
 - `list_tabs`: the tab on screen first, with the skills of its site and, once allowed, its tools.
 - `request_connection`: the user answers in a dialog: always, for 5 minutes, or no.
@@ -574,8 +574,9 @@ Never submit anything: the user does.
 
 - `name` is the folder's name: lowercase letters, digits and hyphens. `description` says when to use it, in one or two sentences. At most 30,000 characters in all. Only `SKILL.md` is served, no other file of its folder.
 - It is listed for every page of the mod's own sites, the `matches` of its manifest, matched against the address when the agent asks, without `?…` and `#…`. Also before the site is allowed, so the skill can say which pattern to ask for with `request_connection`. If its scripts must be on the whole site, say in the skill which pages it is for.
-- It is also an MCP prompt, with the tab on screen added. Some agents show it as a command, such as `/describe:review-pull-request`; others don't, and need nothing more than `list_tabs`. An agent reads the list of prompts when it starts, so after adding a skill, start it again.
+- It is also an MCP prompt, with the tab on screen added. Some agents show prompts as a command or in a menu; others don't, and need nothing more than `list_tabs`. An agent reads the list of prompts when it starts, so after adding a skill, start it again.
 - Two mods can't have a skill with the same name. A mod that is off has none.
+- `skills/` at the top of a site mod is only for skills: anything else in it is a mistake, and no page gets it. View and data mods have no skills.
 - Name the mod's tools in the skill, and keep their own descriptions to a sentence. Write for any agent: "the agent", never one by name.
 - No page sees `skills/`: the copy that runs in WebKit leaves it out. But a skill steers an agent with a shell, so `check` warns about every mod that has one. Read a mod from someone else before you use it.
 - Saving a `SKILL.md` reloads the mod. Run `check`.

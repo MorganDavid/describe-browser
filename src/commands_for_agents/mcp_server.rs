@@ -25,7 +25,7 @@ const LONGEST_WAIT_FOR_THE_REST: Duration = Duration::from_secs(15);
 const NEWEST_PROTOCOL_VERSION: &str = "2025-06-18";
 const KNOWN_PROTOCOL_VERSIONS: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
-const NOT_IN_A_TERMINAL: &str = "This isn't a terminal in Describe. Page tools only work there.";
+const NOT_IN_A_TERMINAL: &str = "This isn't a terminal in Describe, or the agent didn't pass the terminal's environment to this MCP server. Page tools only work in a Describe terminal, and the server needs DESCRIBE_TERMINAL_SECRET and DESCRIBE_SETUP_FOLDER from it: some agents pass only a few variables unless their MCP settings list these.";
 const NOT_RUNNING: &str = "Describe isn't running with this setup.";
 
 const INSTRUCTIONS: &str = "Tools of the web pages open in Describe, the browser this terminal is in. \
@@ -124,7 +124,14 @@ fn answer_line(line: &str, secret: Option<&str>, ask: AskTheBrowser) -> Option<V
             let name = params["name"].as_str().unwrap_or_default();
             match get_prompt(name, secret, ask) {
                 Ok(prompt) => prompt,
-                Err(why) => return Some(describe_error(id, -32602, &why)),
+                Err(why) => {
+                    // Only an unknown name is the client's mistake.
+                    let code = match why == crate::page_tools_for_terminals::NO_SUCH_SKILL {
+                        true => -32602,
+                        false => -32603,
+                    };
+                    return Some(describe_error(id, code, &why));
+                }
             }
         }
         _ => return Some(describe_error(id, -32601, "This server has no such method.")),
@@ -433,7 +440,7 @@ mod tests {
                 Request::ReadSkill { name, with_the_tab_on_screen, .. } if name == "try-it" => {
                     (format!("text of try-it, with tab: {with_the_tab_on_screen}"), 0)
                 }
-                _ => ("No such skill.".to_string(), 1),
+                _ => (crate::page_tools_for_terminals::NO_SUCH_SKILL.to_string(), 1),
             };
             Ok(Answer {
                 text,
@@ -464,7 +471,7 @@ mod tests {
         assert_eq!(message["role"], "user");
         assert_eq!(message["content"]["text"], "text of try-it, with tab: true");
         assert_eq!(answers[3]["error"]["code"], -32602);
-        assert_eq!(answers[3]["error"]["message"], "No such skill.");
+        assert_eq!(answers[3]["error"]["message"], crate::page_tools_for_terminals::NO_SUCH_SKILL);
         assert_eq!(answers[4]["result"]["content"][0]["text"], "text of try-it, with tab: false");
         assert_eq!(answers[5]["result"]["isError"], true);
         let asked = asked.into_inner().unwrap();
@@ -485,5 +492,6 @@ mod tests {
         );
         assert_eq!(answers[0]["result"]["prompts"], json!([]));
         assert_eq!(answers[1]["error"]["message"], NOT_IN_A_TERMINAL);
+        assert_eq!(answers[1]["error"]["code"], -32603);
     }
 }

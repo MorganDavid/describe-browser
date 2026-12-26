@@ -631,3 +631,29 @@ fn two_mods_can_not_have_a_skill_with_the_same_name(cx: &mut TestAppContext) {
     assert_eq!(skills["skills"].as_array().unwrap().len(), 1);
 }
 
+
+#[gpui::test]
+fn a_mod_refused_for_a_skill_name_runs_once_the_other_mod_is_off(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    folder.write("setup/configs/test/layout.json", TERMINAL_AT_THE_RIGHT);
+    write_mod_with_a_skill(&folder, "reviews", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    write_mod_with_a_skill(&folder, "second", "review-pull-request", SKILL_OF_PULL_REQUESTS);
+    let (setup, cx) = open_in(folder, cx);
+    let running: Vec<String> = setup.web.site_mods.running.borrow().keys().cloned().collect();
+    assert_eq!(running.len(), 1, "{running:?}");
+    let (winner, loser) = match running[0].as_str() {
+        "reviews" => ("reviews", "second"),
+        _ => ("second", "reviews"),
+    };
+    setup.folder.write(
+        &format!("setup/configs/test/mods/{winner}/mod.json"),
+        r#"{ "type": "site", "title": "Reviews", "enabled": false }"#,
+    );
+    wait_until_saves_are_noticed(cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(setup.web.site_mods.running.borrow().contains_key(loser));
+    let secret = secret_of_newest_shell(&setup, cx);
+    let answer = ask(&setup, read_skill(&secret, "review-pull-request", false), cx);
+    assert!(answer.text.contains(&format!("mod `{loser}`")), "{}", answer.text);
+}

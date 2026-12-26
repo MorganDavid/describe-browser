@@ -225,6 +225,9 @@ struct SiteMod {
     was_too_late: bool,
     /// What was found last, for when `settings.json` changes.
     found: Option<FoundMod>,
+    /// Refused because another mod has a skill with the same name. It is loaded again when
+    /// another mod runs, is refused or is removed, which may free the name.
+    waits_for_a_skill_name: bool,
 }
 
 struct Starting {
@@ -449,6 +452,7 @@ impl SiteMods {
         let site_mod = self.mods.entry(mod_id.into()).or_default();
         site_mod.starting = Some(starting);
         site_mod.was_too_late = false;
+        site_mod.waits_for_a_skill_name = false;
         site_mod.found = found.as_ref().ok().cloned();
         let found_mod = match found {
             Ok(found_mod) => found_mod,
@@ -495,6 +499,20 @@ impl SiteMods {
         self.problems
             .update(cx, |problems, cx| problems.forget(&about, cx));
         self.look_whether_all_have_started();
+        self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
+    }
+
+    /// After a change of another mod, which may have freed a skill's name.
+    fn load_again_mods_that_wait_for_a_skill_name(&mut self, changed: &str, cx: &mut Context<Self>) {
+        let waiting: Vec<(String, FoundMod)> = self
+            .mods
+            .iter()
+            .filter(|(id, it)| it.waits_for_a_skill_name && id.as_str() != changed)
+            .filter_map(|(id, it)| Some((id.clone(), it.found.clone()?)))
+            .collect();
+        for (mod_id, found) in waiting {
+            self.load(&mod_id, Ok(found), cx);
+        }
     }
 
     /// Waits until nothing is starting any more, but not forever. Then the problem list
@@ -539,6 +557,9 @@ impl SiteMods {
                 "{}: the mod \"{other}\" has a skill called \"{name}\" too. An agent asks for a skill by its name, so rename one of the two folders",
                 checked.source.join("skills").join(&name).display()
             );
+            if let Some(site_mod) = self.mods.get_mut(mod_id) {
+                site_mod.waits_for_a_skill_name = true;
+            }
             return self.refuse(mod_id, vec![problem], cx);
         }
         let data_id = match data_id {
@@ -570,6 +591,9 @@ impl SiteMods {
             return;
         };
         site_mod.starting = None;
+        // Its new version may have taken a name that another mod waits for. Not when it waits
+        // itself, or two that wait would load each other without end.
+        let may_free_a_name = !site_mod.waits_for_a_skill_name;
         let has_old_list = |running: &mut Running| {
             let sites = &running.checked.sites_to_leave_alone;
             running.checked.can_block && Some(sites) != self.sites_to_leave_alone.as_ref()
@@ -592,6 +616,9 @@ impl SiteMods {
         };
         self.list_load_result(mod_id, result, cx);
         self.look_whether_all_have_started();
+        if may_free_a_name {
+            self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
+        }
     }
 
     fn hear(&mut self, event: SiteModEvent, cx: &mut Context<Self>) {
@@ -679,6 +706,8 @@ impl SiteMods {
             checked,
         });
         self.list_what_runs(mod_id, true, cx);
+        // Its version before may have had a skill that another mod waits for.
+        self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
     }
 
     fn list_what_runs(&self, mod_id: &str, is_new_version: bool, cx: &mut Context<Self>) {

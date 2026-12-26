@@ -51,9 +51,16 @@ pub fn read_skills_for_agents(mod_folder: &Path) -> Result<Vec<SkillForAgents>, 
             continue;
         }
         let file = path.join(FILE_OF_A_SKILL);
-        let Ok(text) = fs::read_to_string(&file) else {
-            problems.push(format!("{}: there is no {FILE_OF_A_SKILL} in this skill's folder", path.display()));
-            continue;
+        let text = match fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(_) if !file.is_file() => {
+                problems.push(format!("{}: there is no {FILE_OF_A_SKILL} in this skill's folder", path.display()));
+                continue;
+            }
+            Err(error) => {
+                problems.push(format!("{}: could not read it as UTF-8 text: {error}", file.display()));
+                continue;
+            }
         };
         match understand_skill(&name, &text) {
             Ok(skill) => skills.push(skill),
@@ -136,8 +143,8 @@ fn split_front_matter(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// A field of YAML front matter, as the Agent Skills format uses it: a value on one line,
-/// quoted or not, or a block after `>` or `|` on the lines below that are indented.
+/// A field of YAML front matter, as the Agent Skills format uses it: a value, quoted or not,
+/// which may go on over the indented lines below, or a block after `>` or `|` on them.
 fn read_field(front_matter: &str, key: &str) -> Option<String> {
     let mut lines = front_matter.lines().peekable();
     while let Some(line) = lines.next() {
@@ -158,7 +165,13 @@ fn read_field(front_matter: &str, key: &str) -> Option<String> {
             let joined = block.join(separator);
             return Some(joined.trim().to_string());
         }
-        return Some(unquote(value));
+        let mut words = vec![value];
+        while let Some(next) = lines.peek().filter(|next| next.starts_with([' ', '\t']) && !next.trim().is_empty()) {
+            words.push(next.trim());
+            lines.next();
+        }
+        let joined = words.into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+        return Some(unquote(&joined));
     }
     None
 }
@@ -192,6 +205,10 @@ mod tests {
             "---\nname: a-block\ndescription: >\n  Two lines\n  of description.\nmetadata:\n  x: y\n---\nText",
         );
         folder.write("skills/.hidden/whatever", "");
+        folder.write(
+            "skills/plain/SKILL.md",
+            "---\nname: plain\ndescription:\n  On the next line,\n  and the one after.\n---\nText",
+        );
         let skills = read_skills_for_agents(folder.path()).unwrap();
         assert_eq!(
             skills,
@@ -199,6 +216,11 @@ mod tests {
                 SkillForAgents {
                     name: "a-block".into(),
                     description: "Two lines of description.".into(),
+                    text: "Text".into(),
+                },
+                SkillForAgents {
+                    name: "plain".into(),
+                    description: "On the next line, and the one after.".into(),
                     text: "Text".into(),
                 },
                 SkillForAgents {

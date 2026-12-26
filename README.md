@@ -29,10 +29,17 @@ An agent in a Describe terminal can use tools that web pages offer with `documen
 
 ```sh
 claude mcp add describe -- describe-browser mcp   # Claude Code
-codex mcp add describe -- describe-browser mcp    # Codex
 ```
 
-Other agents take the same command in their MCP settings: `{ "command": "describe-browser", "args": ["mcp"] }`.
+```toml
+# ~/.codex/config.toml. Codex passes only a few variables to an MCP server, unless they are listed.
+[mcp_servers.describe]
+command = "describe-browser"
+args = ["mcp"]
+env_vars = ["DESCRIBE_TERMINAL_SECRET", "DESCRIBE_SETUP_FOLDER"]
+```
+
+Other agents take the same command in their MCP settings: `{ "command": "describe-browser", "args": ["mcp"] }`. The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal's environment: if your agent passes only some variables to MCP servers, list these two.
 
 It has four tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`. The agent asks for a site, and you answer in a dialog of the browser: Always Allow, Allow for 5 Minutes, Don't Allow or Don't Ask Again. The bar at the top of each terminal shows the sites it may use, with a cross to remove each. A site mod's `skills/<name>/SKILL.md` tells the agent how to work on its sites: `list_tabs` names it beside each tab, and it is also an MCP prompt, which some agents show as a command. Outside a Describe terminal it works for nothing.
 
