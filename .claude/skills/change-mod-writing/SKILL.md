@@ -549,7 +549,7 @@ For scripts, add `"js": ["content.js"]`. They use `document` and `browser`, and 
 
 ### Skills and tools for agents
 
-An agent in a Describe terminal can read the skills of site mods and call tools that a page registers, with `describe-browser mcp`. It works with any agent that speaks MCP. The user adds it as an MCP server of their agent once, in that terminal, and starts the agent: such as `claude mcp add describe -- describe-browser mcp`, or `{ "command": "describe-browser", "args": ["mcp"] }` in the agent's MCP settings. The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal: an agent that passes only some environment variables to MCP servers must list them, such as Codex with `env_vars = ["DESCRIBE_TERMINAL_SECRET", "DESCRIBE_SETUP_FOLDER"]` under `[mcp_servers.describe]` in `~/.codex/config.toml`. Its tools:
+An agent in a Describe terminal can read the skills of site mods and call tools that a page registers, with `describe-browser mcp`. It works with any agent that speaks MCP. The user adds it as an MCP server of their agent once, in that terminal, and starts the agent: such as `claude mcp add describe -- describe-browser mcp`, or `{ "command": "describe-browser", "args": ["mcp"] }` in the agent's MCP settings. The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal: an agent that passes only some environment variables to MCP servers must list them in its MCP settings. Its tools:
 
 - `list_tabs`: the tab on screen first, with the skills of its site and, once allowed, its tools.
 - `request_connection`: the user answers in a dialog: always, for 5 minutes, or no.

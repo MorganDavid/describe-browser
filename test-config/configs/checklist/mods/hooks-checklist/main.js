@@ -545,7 +545,7 @@ const STEPS = [
   {
     id: "an_agent_asks_for_a_site_and_you_allow_it_for_5_minutes",
     title: "Let an agent use a site for 5 minutes",
-    todo: "Open https://example.com/ in a tab. In the terminal at the right, add `describe-browser mcp` as an MCP server of your agent once, such as `claude mcp add describe -- describe-browser mcp`, or for Codex the lines in “Skills and page tools for agents in its terminals” of README.md, and start the agent. Ask it: “Use request_connection to ask for https://example.com/*”. Press Allow for 5 Minutes in the dialog.",
+    todo: "Open https://example.com/ in a tab. In the terminal at the right, add `describe-browser mcp` as an MCP server of your agent once, such as `claude mcp add describe -- describe-browser mcp`, and start the agent. Ask it: “Use request_connection to ask for https://example.com/*”. Press Allow for 5 Minutes in the dialog.",
     expected: "Before, the bar at the top of the terminal has a plug and says “No connections”. The dialog says “An agent wants access to a page” and the pattern, https://example.com/*. Return or Escape would have refused. The agent hears “allowed for 5 minutes, until …”, and the bar shows https://example.com/* with “5 min”, which counts down. After 5 minutes the site leaves the bar, and it says “No connections” again.",
   },
   {

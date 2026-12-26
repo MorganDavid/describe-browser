@@ -77,7 +77,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Skills and tools of web pages, for an agent in a terminal
 
-- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`, and skills of site mods. The user adds `describe-browser mcp` as an MCP server of their agent once, in that terminal, and starts it, such as `claude mcp add describe -- describe-browser mcp`. An agent that passes only some environment variables to MCP servers, such as Codex, must list `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` (for Codex: `env_vars` in `~/.codex/config.toml`). Its tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`
+- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`, and skills of site mods. The user adds `describe-browser mcp` as an MCP server of their agent once, in that terminal, and starts it, such as `claude mcp add describe -- describe-browser mcp`. An agent that passes only some environment variables to MCP servers must list `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` in its MCP settings. Its tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`
 - Only the user can allow a site, in the dialog that `request_connection` opens. Never try to allow one yourself or look for where it is kept. The bar at the top of the terminal shows what it may use
 - Edit: a `site` mod. `skills/<name>/SKILL.md` in its folder tells an agent how to work on the mod's sites, and which of its tools to use. `list_tabs` names it beside each tab of those sites
 - Read first: "Skills and tools for agents" in `SKILL.md`

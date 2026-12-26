@@ -25,21 +25,13 @@ cd ~/.config/describe-browser && claude   # then ask for a change
 
 ## Skills and page tools for agents in its terminals
 
-An agent in a Describe terminal can use tools that web pages offer with `document.modelContext.registerTool`, the name Chrome gives WebMCP, and the skills that site mods give their sites. It works with any agent that speaks MCP. Add `describe-browser mcp` as an MCP server of your agent once, in a Describe terminal, and start the agent. For example:
+An agent in a Describe terminal can use tools that web pages offer with `document.modelContext.registerTool`, the name Chrome gives WebMCP, and the skills that site mods give their sites. It works with any agent that speaks MCP. Add `describe-browser mcp` as an MCP server of your agent once, in a Describe terminal, and start the agent. In Claude Code:
 
 ```sh
-claude mcp add describe -- describe-browser mcp   # Claude Code
+claude mcp add describe -- describe-browser mcp
 ```
 
-```toml
-# ~/.codex/config.toml. Codex passes only a few variables to an MCP server, unless they are listed.
-[mcp_servers.describe]
-command = "describe-browser"
-args = ["mcp"]
-env_vars = ["DESCRIBE_TERMINAL_SECRET", "DESCRIBE_SETUP_FOLDER"]
-```
-
-Other agents take the same command in their MCP settings: `{ "command": "describe-browser", "args": ["mcp"] }`. The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal's environment: if your agent passes only some variables to MCP servers, list these two.
+The server needs `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` from the terminal's environment. If your agent doesn't pass them through, list them in its MCP settings.
 
 It has four tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`. The agent asks for a site, and you answer in a dialog of the browser: Always Allow, Allow for 5 Minutes, Don't Allow or Don't Ask Again. The bar at the top of each terminal shows the sites it may use, with a cross to remove each. A site mod's `skills/<name>/SKILL.md` tells the agent how to work on its sites: `list_tabs` names it beside each tab, and it is also an MCP prompt, which some agents show as a command. Outside a Describe terminal it works for nothing.
 
