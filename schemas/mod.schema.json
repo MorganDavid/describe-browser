@@ -48,7 +48,7 @@
       "items": { "const": "site:access:all" }
     },
     "commandsOnThisMac": {
-      "description": "Only for `site`. Programs on this Mac that the mod's background code may ask to run, by a name of its choosing: `{ \"openInZed\": \"zed\" }`. A program is a name, looked up in the PATH of the user's login shell, or a whole path. The mod asks with `browser.runtime.sendNativeMessage(\"describe\", { command: \"openInZed\", arguments: [\"/path/to/file:42\"] })`, and gets back `{ exitCode, stdout, stderr }`: see `reference/site-mod-commands.d.ts`. Only the user can allow each command, in a dialog of the browser. Never try to allow one yourself.",
+      "description": "Only for `site`. Programs on this Mac that the mod's background code may ask to run, by a name of its choosing: `{ \"openInZed\": \"zed\" }`. A program is a name, looked up in the PATH of the user's login shell (set in ~/.zprofile or ~/.zshenv, not only ~/.zshrc), or a whole path, outside the setup folder. The mod asks with `browser.runtime.sendNativeMessage(\"describe\", { command: \"openInZed\", arguments: [\"/path/to/file:42\"] })`, and gets back `{ exitCode, stdout, stderr }`: see `reference/site-mod-commands.d.ts`. Only the user can allow each command, in a dialog of the browser. Never try to allow one yourself.",
       "type": "object",
       "additionalProperties": { "type": "string", "minLength": 1 }
     }

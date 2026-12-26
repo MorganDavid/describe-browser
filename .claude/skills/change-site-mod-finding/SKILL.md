@@ -46,7 +46,7 @@ find "$folder/files" -name manifest.json -exec jq '{version: .manifest_version, 
 For a userscript, download the one file to a new `mktemp -d` folder, and each `@require` file in it too.
 
 - `version` must be 3, and "Site mods" in `SKILL.md` says with which permissions it is refused. Then look for another find. Don't offer it to the user.
-- One with `nativeMessaging` talks to a program of its own, which Describe can't start. Don't offer it either. To run a program on this Mac, write a mod instead: "Programs on this Mac" in `SKILL.md`.
+- One with `nativeMessaging` talks to a program of its own, which Describe can't start. Don't offer it either. To run a program on this Mac, write a mod instead: "Programs on this Mac" in `SKILL.md`. Only the user allows each program, and after Don't Allow it is refused until the browser quits.
 - Popups and settings pages never open here, so it must do the job with its default settings.
 - Find every server it sends to: search the code for `http`, `fetch`, `XMLHttpRequest`, `WebSocket` and `sendBeacon`.
 

@@ -591,11 +591,13 @@ browser.runtime.onMessage.addListener((message, sender, reply) => {
 });
 ```
 
-- A program is a name, found in the PATH of the user's login shell, or a whole path. The mod gets `nativeMessaging` by itself.
+- A program is a name, found in the PATH of the user's login shell, or a whole path. That PATH comes from `~/.zprofile` or `~/.zshenv`: a folder added only in `~/.zshrc` isn't in it, so then name the whole path. The mod gets `nativeMessaging` by itself.
+- **A program in the setup folder never runs**, also through a link: whatever edits the setup could change it. Put it elsewhere, such as `/usr/local/bin`.
 - **Only the background code can ask**, not content scripts or websites. A content script sends the click to it with `browser.runtime.sendMessage`.
 - **Each argument is one string, passed as it is, with no shell.** Build each from what you checked: a website chooses what is in its page.
 - The answer is `{ exitCode, stdout, stderr }`, each output up to 1 MB. The program is stopped after 10 seconds. It fails with a reason if the command isn't declared or allowed, or if the tab on screen in the window in front isn't on the mod's sites. So ask only after a click.
-- **Only the user can allow a command**, in the browser's dialog: Allow Until Quit, Allow for 5 Minutes, or Don't Allow. A restart forgets it. A new program for the same name asks again. Never try to allow one yourself. A shell such as `bash` can run anything, so name the program itself.
+- **Only the user can allow a command**, in the browser's dialog: Allow Until Quit, Allow for 5 Minutes, or Don't Allow. After Don't Allow, the command is refused without asking until the browser quits. A restart forgets every choice. The dialog shows the program's own file, after every link. A new program for the same name, or a changed or replaced file, asks again. Never try to allow one yourself. A shell such as `bash` can run anything, so name the program itself.
+- Programs that still run when the browser quits are stopped.
 - Types: `reference/site-mod-commands.d.ts`. `test-config/configs/checklist/mods/run-a-test-command/` in the browser's repository runs `/bin/echo`.
 
 An ad blocker ships with the browser, `ublock-origin-lite`. Don't copy it or write another one. To block something else that pages load, use `declarativeNetRequest` with rules in a file. It also needs `site:access:all` in `mod.json`. The user must reload open pages afterwards. `modifyHeaders` is refused.

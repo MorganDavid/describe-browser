@@ -83,7 +83,8 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### A button on a website that runs a program on this Mac, such as opening a file in Zed
 
 - Edit: a `site` mod. Its `mod.json` names each program with `"commandsOnThisMac": { "openInZed": "zed" }`. Its background code asks with `browser.runtime.sendNativeMessage("describe", { command: "openInZed", arguments: ["/path/to/file:42"] })`, and gets `{ exitCode, stdout, stderr }`
-- Only the user can allow a command, in the browser's dialog, until it quits or for 5 minutes. Never try to allow one yourself or look for where it is kept
+- Only the user can allow a command, in the browser's dialog, until it quits or for 5 minutes. After Don't Allow it is refused until the browser quits. Never try to allow one yourself or look for where it is kept
+- A program in the setup folder never runs. A name is looked up in the PATH of the login shell, so the user sets it in `~/.zprofile` or `~/.zshenv`, not only `~/.zshrc`
 - Read first: "Programs on this Mac" in `SKILL.md`, and `reference/site-mod-commands.d.ts`
 
 ### Keyboard shortcuts
