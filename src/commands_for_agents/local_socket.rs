@@ -48,6 +48,15 @@ pub enum Request {
         tool: String,
         arguments: String,
     },
+    /// The text of a skill of a site mod that is on, by its name. With the tab on screen at
+    /// the end, if asked, for an MCP prompt.
+    ReadSkill {
+        secret: String,
+        name: String,
+        with_the_tab_on_screen: bool,
+    },
+    /// The name and description of every skill of the site mods that are on, for MCP prompts.
+    ListSkills { secret: String },
 }
 
 impl Request {
@@ -56,9 +65,11 @@ impl Request {
     pub fn is_about_pages(&self) -> bool {
         match self {
             Self::ConfigProblems | Self::Picture => false,
-            Self::ListTabs { .. } | Self::RequestConnection { .. } | Self::CallPageTool { .. } => {
-                true
-            }
+            Self::ListTabs { .. }
+            | Self::RequestConnection { .. }
+            | Self::CallPageTool { .. }
+            | Self::ReadSkill { .. }
+            | Self::ListSkills { .. } => true,
         }
     }
 }

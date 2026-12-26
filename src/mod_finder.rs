@@ -6,10 +6,14 @@
 
 mod configs_from_templates;
 mod reference_folder;
+mod skills_for_agents;
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use configs_from_templates::copy_template_into_configs;
 use reference_folder::{ReferenceFolder, remove_old_types};
+pub use skills_for_agents::{
+    FOLDER_OF_SKILLS_FOR_AGENTS, SkillForAgents, read_skills_for_agents,
+};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
