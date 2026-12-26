@@ -24,12 +24,14 @@ Free and open source.
 <td width="50%" valign="top">
 <pre><b>&gt; Make me Windows 98 Internet Explorer</b></pre>
 <img src="docs/images/readme/windows-98.webp" alt="Describe as Internet Explorer on Windows 98, with a blue title bar, grey toolbar buttons and a status bar">
+<br><br>
 <pre><b>&gt; Give me vertical tabs</b></pre>
 <img src="docs/images/readme/vertical-tabs.webp" alt="Describe with its tabs in a sidebar on the left">
 </td>
 <td width="50%" valign="top">
 <pre><b>&gt; Make me Arc</b></pre>
 <img src="docs/images/readme/arc.webp" alt="Describe looking like Arc, with a lilac sidebar, pinned sites as tiles and the page in a rounded frame">
+<br><br>
 <pre><b>&gt; Put my tabs along the top</b></pre>
 <img src="docs/images/readme/horizontal-tabs.webp" alt="Describe with its tabs and address in one row along the top">
 </td>
