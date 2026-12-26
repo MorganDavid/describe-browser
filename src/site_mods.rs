@@ -498,8 +498,9 @@ impl SiteMods {
         let about = About::SiteMod(mod_id.into());
         self.problems
             .update(cx, |problems, cx| problems.forget(&about, cx));
-        self.look_whether_all_have_started();
+        // First, so that nobody hears that all have started just before they start again.
         self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
+        self.look_whether_all_have_started();
     }
 
     /// After a change of another mod, which may have freed a skill's name.
@@ -615,10 +616,10 @@ impl SiteMods {
             running_from: running.map(|running| running.checked.source.display().to_string()),
         };
         self.list_load_result(mod_id, result, cx);
-        self.look_whether_all_have_started();
         if may_free_a_name {
             self.load_again_mods_that_wait_for_a_skill_name(mod_id, cx);
         }
+        self.look_whether_all_have_started();
     }
 
     fn hear(&mut self, event: SiteModEvent, cx: &mut Context<Self>) {
