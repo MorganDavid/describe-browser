@@ -74,11 +74,12 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - `vertical-tabs` and `horizontal-tabs` have one, `"main"`, hidden at the right of the page. Cmd+J shows or hides it
 - Read first: "A terminal" in `SKILL.md`
 
-### Tools of web pages, for an agent in a terminal
+### Skills and tools of web pages, for an agent in a terminal
 
-- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`. Add the MCP server once, in that terminal: `claude mcp add describe -- describe-browser mcp`. Its tools: `list_tabs`, `request_connection` and `call_page_tool`
+- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`, and skills of site mods. The user adds `describe-browser mcp` as an MCP server of their agent once, in that terminal, and starts it, such as `claude mcp add describe -- describe-browser mcp` or `codex mcp add describe -- describe-browser mcp`. Its tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`
 - Only the user can allow a site, in the dialog that `request_connection` opens. Never try to allow one yourself or look for where it is kept. The bar at the top of the terminal shows what it may use
-- A site mod can give a website tools: "Tools for agents" in `SKILL.md`
+- Edit: a `site` mod. `skills/<name>/SKILL.md` in its folder tells an agent how to work on the mod's sites, and which of its tools to use. `list_tabs` names it beside each tab of those sites
+- Read first: "Skills and tools for agents" in `SKILL.md`
 
 ### A button on a website that runs a program on this Mac, such as opening a file in Zed
 

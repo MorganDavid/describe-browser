@@ -188,7 +188,7 @@ An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
 - It can't float. Nothing is drawn over it, not even a box or a menu: Ghostty draws on top of the window. So keep boxes over the page away from it. And a hidden panel with `autoShowOnHoverIfHidden` slides in over what is next to it in its row or column: if that is a terminal, the panel is under it and can't be seen. Put the page between them, as the templates do.
 - Actions, each with `"arguments": { "terminalId": "main" }`: `terminal.giveKeyboard`, which shows it first if it is hidden, `terminal.showPanel`, `terminal.hidePanel` and `terminal.showOrHidePanel`. Showing a terminal gives it the keyboard.
 - No mod can read it, type into it or start one. `getPanelPosition` says `"terminal"` for one beside a panel.
-- An agent in it can use tools of web pages, if the user adds `describe-browser mcp`, as "Tools for agents" says.
+- An agent in it can use tools and skills of web pages, if the user adds `describe-browser mcp`, as "Skills and tools for agents" says.
 - While it has the keyboard, a key with Cmd runs its shortcut, and the shell gets every other key, such as Ctrl+R. To let one through, list it in `shortcutsThatAlsoWorkInsideTerminals` in `shortcuts.json`, such as `["ctrl-tab", "ctrl-shift-tab"]`, the shipped list. Showing another tab, or closing one, gives the keyboard to the page.
 - When the shell ends, it says so, and Enter starts a new one.
 - Dead keys, such as Option+E then E for é, don't work yet.
@@ -547,9 +547,38 @@ For scripts, add `"js": ["content.js"]`. They use `document` and `browser`, and 
 - Permissions that work in the manifest: `storage`, `unlimitedStorage`, `alarms`, `scripting`, and `declarativeNetRequest` for blocking. A mod runs without `activeTab`, `clipboardWrite`, `contextMenus`, `fontSettings`, `menus`, `notifications`, `tabs`, `webNavigation` and `webRequest`, if it asks for them. With any other, such as `cookies`, it is refused. `nativeMessaging` is only for a mod with `commandsOnThisMac`, below. It can't control tabs, have a popup, or talk to other mods.
 - **You can't see pages**, also not with `shot`. Tell the user what to look at, and at which address.
 
-### Tools for agents
+### Skills and tools for agents
 
-An agent in a Describe terminal can call tools that a page registers, with `describe-browser mcp`. The user adds it once, in that terminal: `claude mcp add describe -- describe-browser mcp`. Its tools are `list_tabs`, `request_connection` (the user answers in a dialog: always, for 5 minutes, or no) and `call_page_tool`. Only the user can allow a site, and the bar at the top of the terminal shows each site, with × to take it away. If the user chose Don't Ask Again, they must restart the browser before an agent can ask.
+An agent in a Describe terminal can read the skills of site mods and call tools that a page registers, with `describe-browser mcp`. It works with any agent that speaks MCP. The user adds it as an MCP server of their agent once, in that terminal, and starts the agent: such as `claude mcp add describe -- describe-browser mcp` or `codex mcp add describe -- describe-browser mcp`, or `{ "command": "describe-browser", "args": ["mcp"] }` in the agent's MCP settings. Its tools:
+
+- `list_tabs`: the tab on screen first, with the skills of its site and, once allowed, its tools.
+- `request_connection`: the user answers in a dialog: always, for 5 minutes, or no.
+- `read_skill_for_site`: the text of a skill, by name. Needs no connection.
+- `call_page_tool`.
+
+Only the user can allow a site, and the bar at the top of the terminal shows each site, with × to take it away. If the user chose Don't Ask Again, they must restart the browser before an agent can ask.
+
+#### A skill
+
+A site mod is one folder that gives an agent everything for a kind of page: a skill (how to work there) and tools (what it can do in the page). Every `skills/<name>/SKILL.md` in a site mod's folder is a skill, in the open Agent Skills format. Nothing declares it.
+
+```markdown
+---
+name: review-pull-request
+description: For pull requests on code.example. Use it to read the change and draft notes.
+---
+
+Read the change with the tool review_read_diff. Draft each note with review_draft_note.
+Never submit anything: the user does.
+```
+
+- `name` is the folder's name: lowercase letters, digits and hyphens. `description` says when to use it, in one or two sentences. At most 30,000 characters in all. Only `SKILL.md` is served, no other file of its folder.
+- It is listed for every page of the mod's own sites, the `matches` of its manifest, matched against the address when the agent asks, without `?…` and `#…`. Also before the site is allowed, so the skill can say which pattern to ask for with `request_connection`. If its scripts must be on the whole site, say in the skill which pages it is for.
+- It is also an MCP prompt, with the tab on screen added. Some agents show it as a command, such as `/describe:review-pull-request`; others don't, and need nothing more than `list_tabs`. An agent reads the list of prompts when it starts, so after adding a skill, start it again.
+- Two mods can't have a skill with the same name. A mod that is off has none.
+- Name the mod's tools in the skill, and keep their own descriptions to a sentence. Write for any agent: "the agent", never one by name.
+- No page sees `skills/`: the copy that runs in WebKit leaves it out. But a skill steers an agent with a shell, so `check` warns about every mod that has one. Read a mod from someone else before you use it.
+- Saving a `SKILL.md` reloads the mod. Run `check`.
 
 A site mod gives a website tools with `"world": "MAIN"` in its content script, which runs it in the page's own world:
 
