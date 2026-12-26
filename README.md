@@ -4,10 +4,9 @@
 
 # Describe
 
-**The browser you change by asking.**
+**A browser where you and your agent can change every detail.**
 
-Tell your AI agent what you want your browser to look like or do, and it builds it.<br>
-Free and open source.
+Free and open source, for macOS.
 
 <a href="https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg"><img src="docs/images/readme/download-for-mac.svg" width="220" alt="Download for Mac"></a>
 
@@ -17,7 +16,7 @@ Free and open source.
 
 </div>
 
-## You ask. Your browser changes.
+## Some browsers made with Describe
 
 <table>
 <tr>
@@ -38,8 +37,6 @@ Free and open source.
 </tr>
 </table>
 
-These are all the same browser, running different mods.
-
 ## Change your browser
 
 1. [Download Describe](https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg) and open it. You start with vertical or horizontal tabs.
@@ -57,19 +54,19 @@ If a change goes wrong, choose **Mods → Restart in Safe Mode**. Your tabs and 
 
 Describe is a WebKit browser for macOS. A Rust core looks after pages, tabs and storage. Nearly everything around the page is a mod: a small folder of JavaScript or CSS that you or your agent can edit. There are three types.
 
-### View mods: what you see
+### View mods
 
 They draw the window: the tab list, the address bar, the history page, a panel of your own. The interface is drawn on the GPU with [GPUI](https://gpui.rs), not in a web page.
 
 > *"Add a home button next to reload."*
 
-### Data mods: what the browser remembers and decides
+### Data mods
 
 They keep data, such as your history and the order of your tabs, and react when something happens. They can also decide where a link opens, which tab comes next or where a download goes.
 
 > *"Save PDFs to my Papers folder."*
 
-### Site mods: how websites look and work
+### Site mods
 
 They are web extensions that restyle, block or add things on the sites you choose. uBlock Origin Lite is already included. Site mods need macOS 15.4 or later.
 
@@ -85,7 +82,7 @@ Layout, colours and keyboard shortcuts are plain JSON files, so your agent can c
 - what you got instead, with a screenshot if you can see the problem
 - which agent and model you used
 
-**A transcript of the conversation helps the most.** It shows us what your agent read and where it went wrong, which is often something our guide should have explained. In Claude Code, `/export` saves one.
+If you can, attach a transcript, so we can see where the agent went wrong. In Claude Code, `/export` saves one.
 
 Issues are public. Before you post a transcript, remove passwords, API keys, private web addresses and anything else you wouldn't want strangers to read.
 
