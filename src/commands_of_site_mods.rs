@@ -4,26 +4,29 @@
 //! can never choose the program. See plans/41-pages-run-commands-in-terminals-plan.md.
 //!
 //! Goes in: messages of site mods, with what each declares and where it runs, from the site mods
-//! box. Whether a command is allowed, from the permissions box. The tab on screen, from the
-//! browser, and whether the window is in front. A way to ask you, and a way to find and start
-//! programs. Comes out: the answer for the mod, `{ exitCode, stdout, stderr }` or an error, what
-//! you chose (to the permissions box), and log lines without arguments or output. Hidden: the
-//! order of the checks, one question at a time, and how long it waits.
+//! box. Whether a command is allowed or was refused, from the permissions box. The tab on
+//! screen, from the browser, and whether the window is in front. A way to ask you, the line
+//! that its sheet waits in, and a way to find, start and stop programs. The setup folder,
+//! where no program may be. Comes out: the answer for the mod, `{ exitCode, stdout, stderr }`
+//! or an error, what you chose (to the permissions box), and log lines without arguments or
+//! output. Hidden: the order of the checks, and how long it waits.
 
 mod programs_on_this_mac;
 
 use crate::{
     browser::Browser,
-    page_questions::{AskAboutCommand, CommandChoice, CommandDialog},
-    permissions::{CommandOfSiteMod, HowLongACommandMayRun, Permissions},
+    page_questions::{AskAboutCommand, CommandChoice, CommandDialog, IsWindowInFront, LineOfSheets},
+    permissions::{
+        CommandOfSiteMod, HowLongACommandMayRun, IdentityOfProgramFile, MayCommandOfSiteModRun,
+        Permissions,
+    },
     site_mods::MessageOfSiteMod,
 };
-use futures::{FutureExt as _, channel::oneshot, future::LocalBoxFuture, select_biased};
+use futures::{FutureExt as _, future::LocalBoxFuture, select_biased};
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, WeakEntity};
 pub use programs_on_this_mac::{LIMITS_OF_COMMANDS, ProgramsStartedWithoutAShell};
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
     path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
@@ -36,10 +39,12 @@ pub const LONGEST_WAIT_BEHIND_OTHER_QUESTIONS: Duration = Duration::from_secs(4 
 
 pub const NOT_A_COMMAND: &str = "Send { command: \"a name from commandsOnThisMac\", arguments: [\"text\", …] }.";
 pub const NOT_ON_SCREEN: &str = "Commands only run for the tab on screen, in the window in front, on a site of this mod.";
-pub const NOT_ALLOWED: &str = "The user didn't allow this command.";
+pub const REFUSED_UNTIL_THE_BROWSER_QUITS: &str = "The user chose Don't Allow for this command, so it is refused without asking until they quit Describe.";
 pub const NO_ANSWER_IN_TIME: &str = "The user didn't answer within 60 seconds.";
 pub const WAITED_TOO_LONG_FOR_THE_USER: &str =
     "The user was answering other questions, and didn't get to this one in time. Ask again later.";
+pub const PROGRAM_IN_THE_SETUP_FOLDER: &str = "A program in the setup folder can't be run, because whatever edits the setup could change it. Install it somewhere else, such as /usr/local/bin, and name that.";
+pub const PROGRAM_CHANGED: &str = "The program's file changed after the user was asked, so it didn't run. Send the message again: the user is asked about the file that is there now.";
 
 /// What a program did.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,18 +56,28 @@ pub struct FinishedProgram {
     pub stderr: String,
 }
 
-/// Finds and starts programs. Tests have a fake one.
+/// A program as it was found: its own file, after every link, and which file that was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundProgram {
+    pub path: PathBuf,
+    pub identity: IdentityOfProgramFile,
+}
+
+/// Finds, starts and stops programs. Tests have a fake one.
 pub trait ProgramsOnThisMac {
-    /// The whole path of a program as `commandsOnThisMac` names it: a whole path as it is, or
-    /// a name in the `PATH` of your login shell.
-    fn find_program(&self, program: &str) -> LocalBoxFuture<'static, Result<PathBuf, String>>;
+    /// The program's own file, as `commandsOnThisMac` names it: a whole path, or a name in the
+    /// `PATH` of your login shell, followed through every link.
+    fn find_program(&self, program: &str) -> LocalBoxFuture<'static, Result<FoundProgram, String>>;
     /// Without a shell: each argument arrives as it is. In your home folder, with the
-    /// environment of your login shell, and no input. Stopped if it takes too long.
+    /// environment of your login shell, and no input. Stopped if it takes too long. Fails with
+    /// [`PROGRAM_CHANGED`] if its file isn't the one that was found any more.
     fn run_program(
         &self,
-        program: &Path,
+        program: &FoundProgram,
         arguments: Vec<String>,
     ) -> LocalBoxFuture<'static, Result<FinishedProgram, String>>;
+    /// When the browser quits: each program that still runs, with what it started.
+    fn stop_every_running_program(&self);
 }
 
 /// What the box needs, given once.
@@ -71,20 +86,19 @@ pub struct WhatCommandsOfSiteModsNeed {
     pub browser: Entity<Browser>,
     /// The name of the config in use, which stays the same until a restart.
     pub config: String,
+    /// No program in it runs.
+    pub setup_folder: PathBuf,
     pub ask_about_command: AskAboutCommand,
+    /// Shared with the other questions that show a sheet.
+    pub line_of_sheets: LineOfSheets,
     /// Where dialogs are shown, and which must be in front.
     pub window: AnyWindowHandle,
+    pub is_window_in_front: IsWindowInFront,
     pub programs: Rc<dyn ProgramsOnThisMac>,
 }
 
 pub struct CommandsOfSiteMods {
     needs: WhatCommandsOfSiteModsNeed,
-    /// How to close the question that is on screen.
-    open_question: Option<Box<dyn FnOnce()>>,
-    /// Whether a question has the dialog now, or is about to show it.
-    is_dialog_taken: bool,
-    /// The questions that wait for the dialog, oldest first.
-    waiting_for_the_dialog: VecDeque<oneshot::Sender<()>>,
 }
 
 /// A command, as the mod asked for it.
@@ -95,12 +109,13 @@ struct AskedCommand {
 
 impl CommandsOfSiteMods {
     pub fn new(needs: WhatCommandsOfSiteModsNeed, cx: &mut App) -> Entity<Self> {
-        cx.new(|_| Self {
-            needs,
-            open_question: None,
-            is_dialog_taken: false,
-            waiting_for_the_dialog: VecDeque::new(),
+        let programs = needs.programs.clone();
+        cx.on_app_quit(move |_| {
+            programs.stop_every_running_program();
+            async {}
         })
+        .detach();
+        cx.new(|_| Self { needs })
     }
 
     /// Each message by itself, so an open dialog or a slow program holds up nothing.
@@ -112,27 +127,6 @@ impl CommandsOfSiteMods {
             reply.give(answer.unwrap_or_else(|| Err("Describe is closing.".into())));
         })
         .detach();
-    }
-
-    /// `None` if the dialog is free: then it is this question's now.
-    fn take_the_dialog_or_wait(&mut self) -> Option<oneshot::Receiver<()>> {
-        if !self.is_dialog_taken {
-            self.is_dialog_taken = true;
-            return None;
-        }
-        let (turn, receiver) = oneshot::channel();
-        self.waiting_for_the_dialog.push_back(turn);
-        Some(receiver)
-    }
-
-    /// To the oldest question that still waits.
-    fn pass_the_dialog_on(&mut self) {
-        while let Some(next) = self.waiting_for_the_dialog.pop_front() {
-            if next.send(()).is_ok() {
-                return;
-            }
-        }
-        self.is_dialog_taken = false;
     }
 }
 
@@ -153,11 +147,13 @@ async fn answer_message(
         )));
     };
     let log = |what: &str| tracing::info!("site mod {mod_id} asked to run {}: {what}", asked.name);
-    let (programs, config) = this
-        .read_with(cx, |this, _| (this.needs.programs.clone(), this.needs.config.clone()))
+    let (programs, config, setup_folder) = this
+        .read_with(cx, |this, _| {
+            let needs = &this.needs;
+            (needs.programs.clone(), needs.config.clone(), needs.setup_folder.clone())
+        })
         .ok()?;
-    let is_on_screen = is_a_site_of_the_mod_on_screen_in_front(this, &message, cx)?;
-    if !is_on_screen {
+    if !is_a_site_of_the_mod_on_screen_in_front(this, &message, cx)? {
         log("refused: its tab isn't on screen in front");
         return Some(Err(NOT_ON_SCREEN.into()));
     }
@@ -168,24 +164,32 @@ async fn answer_message(
             return Some(Err(format!("The program of {:?} wasn't found: {why}.", asked.name)));
         }
     };
+    if is_inside_folder(&program.path, &setup_folder) {
+        log("refused: its program is in the setup folder");
+        return Some(Err(PROGRAM_IN_THE_SETUP_FOLDER.into()));
+    }
     let command = CommandOfSiteMod {
         config,
         mod_id: message.mod_id.clone(),
         command: asked.name.clone(),
-        program: program.clone(),
+        program: program.path.clone(),
+        identity_of_program_file: program.identity,
     };
-    if !is_allowed(this, &command, cx)? {
-        let dialog = CommandDialog {
-            title_of_mod: message.title_of_mod.clone(),
-            program: program.display().to_string(),
-        };
-        if let Err(why) = ask_the_user(this, &command, dialog, cx).await? {
-            log(&why);
-            return Some(Err(match &*why {
-                "no answer in time" => NO_ANSWER_IN_TIME.into(),
-                "waited too long" => WAITED_TOO_LONG_FOR_THE_USER.into(),
-                _ => NOT_ALLOWED.into(),
-            }));
+    match may_run(this, &command, cx)? {
+        MayCommandOfSiteModRun::Yes => {}
+        MayCommandOfSiteModRun::NoBecauseTheUserRefusedIt => {
+            log("refused: the user chose Don't Allow before");
+            return Some(Err(REFUSED_UNTIL_THE_BROWSER_QUITS.into()));
+        }
+        MayCommandOfSiteModRun::AskTheUser => {
+            let dialog = CommandDialog {
+                title_of_mod: message.title_of_mod.clone(),
+                program: program.path.display().to_string(),
+            };
+            if let Err(why) = ask_the_user(this, &message, &command, dialog, cx).await? {
+                log(why.for_the_log());
+                return Some(Err(why.for_the_mod().into()));
+            }
         }
     }
     let started = cx.background_executor().now();
@@ -202,11 +206,21 @@ async fn answer_message(
             });
             Ok(answer.to_string())
         }
+        Err(why) if why == PROGRAM_CHANGED => {
+            log("refused: its program's file changed after the user was asked");
+            Err(why)
+        }
         Err(why) => {
             log(&format!("{took} ms, failed"));
-            Err(format!("{}: {why}.", program.display()))
+            Err(format!("{}: {why}.", program.path.display()))
         }
     })
+}
+
+/// Both as they are on disk, after every link.
+fn is_inside_folder(file: &Path, folder: &Path) -> bool {
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    file.starts_with(&folder)
 }
 
 /// Stands in for "only on a click", which is lost on the way to the background code.
@@ -215,11 +229,14 @@ fn is_a_site_of_the_mod_on_screen_in_front(
     message: &MessageOfSiteMod,
     cx: &mut AsyncApp,
 ) -> Option<bool> {
-    let (window, browser) = this
-        .read_with(cx, |this, _| (this.needs.window, this.needs.browser.clone()))
+    let (window, is_window_in_front, browser) = this
+        .read_with(cx, |this, _| {
+            let needs = &this.needs;
+            (needs.window, needs.is_window_in_front.clone(), needs.browser.clone())
+        })
         .ok()?;
     let is_in_front = window
-        .update(cx, |_, window, _| window.is_window_active())
+        .update(cx, |_, window, _| is_window_in_front(window))
         .unwrap_or(false);
     let address = browser
         .read_with(cx, |browser, _| {
@@ -229,11 +246,11 @@ fn is_a_site_of_the_mod_on_screen_in_front(
     Some(is_in_front && address.is_some_and(|address| message.sites.includes_address(&address)))
 }
 
-fn is_allowed(
+fn may_run(
     this: &WeakEntity<CommandsOfSiteMods>,
     command: &CommandOfSiteMod,
     cx: &mut AsyncApp,
-) -> Option<bool> {
+) -> Option<MayCommandOfSiteModRun> {
     this.read_with(cx, |this, cx| {
         this.needs
             .permissions
@@ -243,65 +260,97 @@ fn is_allowed(
     .ok()
 }
 
-/// `Ok` if the user allowed it, now or while this waited. Otherwise what happened, for the log.
+/// Why a command that was asked about doesn't run.
+enum WhyTheUserDidNotAllow {
+    Refused,
+    NoAnswerInTime,
+    WaitedTooLongInLine,
+    NoLongerOnScreen,
+    /// Such as with its window. Not remembered.
+    ClosedWithoutAnAnswer,
+}
+
+impl WhyTheUserDidNotAllow {
+    fn for_the_mod(&self) -> &'static str {
+        match self {
+            Self::Refused => REFUSED_UNTIL_THE_BROWSER_QUITS,
+            Self::NoAnswerInTime => NO_ANSWER_IN_TIME,
+            Self::WaitedTooLongInLine => WAITED_TOO_LONG_FOR_THE_USER,
+            Self::NoLongerOnScreen => NOT_ON_SCREEN,
+            Self::ClosedWithoutAnAnswer => "The dialog closed before the user answered.",
+        }
+    }
+
+    fn for_the_log(&self) -> &'static str {
+        match self {
+            Self::Refused => "refused",
+            Self::NoAnswerInTime => "no answer in time",
+            Self::WaitedTooLongInLine => "waited too long behind other questions",
+            Self::NoLongerOnScreen => "refused: its tab left the screen while it waited",
+            Self::ClosedWithoutAnAnswer => "the dialog closed without an answer",
+        }
+    }
+}
+
+/// `Ok` if the user allowed it, now or while this waited in line.
 async fn ask_the_user(
     this: &WeakEntity<CommandsOfSiteMods>,
+    message: &MessageOfSiteMod,
     command: &CommandOfSiteMod,
     dialog: CommandDialog,
     cx: &mut AsyncApp,
-) -> Option<Result<(), String>> {
-    let turn = this.update(cx, |this, _| this.take_the_dialog_or_wait()).ok()?;
-    if let Some(turn) = turn {
-        let mut turn = turn.fuse();
-        let mut too_late = cx
-            .background_executor()
-            .timer(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS)
-            .fuse();
-        select_biased! {
-            _ = turn => {},
-            _ = too_late => return Some(Err("waited too long".into())),
-        }
+) -> Option<Result<(), WhyTheUserDidNotAllow>> {
+    let line = this.read_with(cx, |this, _| this.needs.line_of_sheets.clone()).ok()?;
+    let executor = cx.background_executor().clone();
+    let Some(turn) = line.wait_for_a_turn(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS, &executor).await else {
+        return Some(Err(WhyTheUserDidNotAllow::WaitedTooLongInLine));
+    };
+    // Much may have changed while it waited, such as the user answering about it.
+    if !is_a_site_of_the_mod_on_screen_in_front(this, message, cx)? {
+        return Some(Err(WhyTheUserDidNotAllow::NoLongerOnScreen));
     }
-    // The user may have allowed it in the question before.
-    if is_allowed(this, command, cx)? {
-        this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
-        return Some(Ok(()));
+    match may_run(this, command, cx)? {
+        MayCommandOfSiteModRun::Yes => return Some(Ok(())),
+        MayCommandOfSiteModRun::NoBecauseTheUserRefusedIt => {
+            return Some(Err(WhyTheUserDidNotAllow::Refused));
+        }
+        MayCommandOfSiteModRun::AskTheUser => {}
     }
     let (ask, window) = this
         .read_with(cx, |this, _| (this.needs.ask_about_command.clone(), this.needs.window))
         .ok()?;
-    let Ok(open) = window.update(cx, |_, window, _| ask(dialog, window)) else {
-        this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
-        return None;
-    };
+    let open = window.update(cx, |_, window, _| ask(dialog, window)).ok()?;
     let mut choice = open.choice.fuse();
-    this.update(cx, |this, _| this.open_question = Some(open.close)).ok()?;
     let mut too_late = cx.background_executor().timer(LONGEST_WAIT_FOR_THE_USER).fuse();
     let choice = select_biased! {
-        choice = choice => Some(choice.unwrap_or(CommandChoice::DontAllow)),
-        _ = too_late => None,
+        choice = choice => choice.ok(),
+        _ = too_late => {
+            (open.close)();
+            return Some(Err(WhyTheUserDidNotAllow::NoAnswerInTime));
+        }
     };
     let answer = this
         .update(cx, |this, cx| {
-            let close = this.open_question.take();
+            let permissions = this.needs.permissions.clone();
             let how_long = match choice {
-                None => {
-                    if let Some(close) = close {
-                        close();
-                    }
-                    return Err("no answer in time".to_string());
+                // The dialog went away without a press, such as with its window.
+                None => return Err(WhyTheUserDidNotAllow::ClosedWithoutAnAnswer),
+                Some(CommandChoice::DontAllow) => {
+                    permissions.update(cx, |permissions, cx| {
+                        permissions.refuse_command_of_site_mod_until_the_browser_quits(command, cx)
+                    });
+                    return Err(WhyTheUserDidNotAllow::Refused);
                 }
-                Some(CommandChoice::DontAllow) => return Err("refused".into()),
                 Some(CommandChoice::AllowUntilQuit) => HowLongACommandMayRun::UntilTheBrowserQuits,
                 Some(CommandChoice::AllowForAWhile) => HowLongACommandMayRun::ForAWhile,
             };
-            this.needs.permissions.update(cx, |permissions, cx| {
+            permissions.update(cx, |permissions, cx| {
                 permissions.allow_command_of_site_mod(command, how_long, cx)
             });
             Ok(())
         })
         .ok()?;
-    this.update(cx, |this, _| this.pass_the_dialog_on()).ok();
+    drop(turn);
     Some(answer)
 }
 

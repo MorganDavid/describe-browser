@@ -69,13 +69,14 @@ pub struct Permissions {
     written: Map<String, Value>,
     /// Only those that pass the rules.
     sites: BTreeMap<TerminalOfConfig, SitesOfTerminal>,
-    /// Only in memory. `None` until the browser quits, or when the while ends.
-    commands_of_site_mods: BTreeMap<CommandOfSiteMod, Option<SystemTime>>,
+    /// Only in memory: allowed, or refused, until the browser quits, or allowed for a while.
+    commands_of_site_mods: BTreeMap<CommandOfSiteMod, ChoiceAboutCommandOfSiteMod>,
     clock: Clock,
 }
 
 /// A command that a site mod declared, with the program it starts. Allowing one never allows
-/// another program: if `mod.json` names a new one, the user is asked again.
+/// another program: if `mod.json` names a new one, or the file of the program is replaced or
+/// a link now leads elsewhere, the user is asked again.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CommandOfSiteMod {
     /// The name of the config's folder.
@@ -83,8 +84,33 @@ pub struct CommandOfSiteMod {
     pub mod_id: String,
     /// Its name in `commandsOnThisMac`.
     pub command: String,
-    /// The whole path, as the dialog showed it.
+    /// The whole path of the program's own file, after every link, as the dialog showed it.
     pub program: PathBuf,
+    /// Which file that was when the user was asked.
+    pub identity_of_program_file: IdentityOfProgramFile,
+}
+
+/// Which file a program is: another file at the same path, or the same file changed, is
+/// another program.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IdentityOfProgramFile {
+    pub device: u64,
+    pub inode: u64,
+    pub size: u64,
+    /// In nanoseconds since 1970.
+    pub modified: i128,
+}
+
+impl IdentityOfProgramFile {
+    pub fn read_from_metadata(metadata: &fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt as _;
+        Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            size: metadata.size(),
+            modified: i128::from(metadata.mtime()) * 1_000_000_000 + i128::from(metadata.mtime_nsec()),
+        }
+    }
 }
 
 /// How long the user allowed a command of a site mod.
@@ -93,6 +119,25 @@ pub enum HowLongACommandMayRun {
     UntilTheBrowserQuits,
     /// For [`A_WHILE`] from now.
     ForAWhile,
+}
+
+/// What the user chose about a command, kept until the browser quits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChoiceAboutCommandOfSiteMod {
+    /// `None` until the browser quits, or when the while ends.
+    AllowedUntil(Option<SystemTime>),
+    /// Don't Allow, until the browser quits.
+    Refused,
+}
+
+/// Whether a command of a site mod may run now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MayCommandOfSiteModRun {
+    Yes,
+    /// Never asked, or the while ran out.
+    AskTheUser,
+    /// The user chose Don't Allow, so it isn't asked again until the browser quits.
+    NoBecauseTheUserRefusedIt,
 }
 
 /// Which terminal, as `layout.json` names it, in which config. Two configs may each have a
@@ -361,16 +406,32 @@ impl Permissions {
             HowLongACommandMayRun::UntilTheBrowserQuits => None,
             HowLongACommandMayRun::ForAWhile => Some(self.clock.now(cx) + A_WHILE),
         };
-        self.commands_of_site_mods.insert(command.clone(), until);
+        let choice = ChoiceAboutCommandOfSiteMod::AllowedUntil(until);
+        self.commands_of_site_mods.insert(command.clone(), choice);
         cx.notify();
         until
     }
 
-    pub fn may_command_of_site_mod_run(&self, command: &CommandOfSiteMod, cx: &App) -> bool {
+    /// Call this only when the user pressed Don't Allow, in the dialog the browser draws. Then
+    /// the command isn't asked about again until the browser quits. Kept only in memory.
+    pub fn refuse_command_of_site_mod_until_the_browser_quits(
+        &mut self,
+        command: &CommandOfSiteMod,
+        cx: &mut Context<Self>,
+    ) {
+        let choice = ChoiceAboutCommandOfSiteMod::Refused;
+        self.commands_of_site_mods.insert(command.clone(), choice);
+        cx.notify();
+    }
+
+    pub fn may_command_of_site_mod_run(&self, command: &CommandOfSiteMod, cx: &App) -> MayCommandOfSiteModRun {
+        use ChoiceAboutCommandOfSiteMod::{AllowedUntil, Refused};
         match self.commands_of_site_mods.get(command) {
-            None => false,
-            Some(None) => true,
-            Some(Some(until)) => *until > self.clock.now(cx),
+            None => MayCommandOfSiteModRun::AskTheUser,
+            Some(Refused) => MayCommandOfSiteModRun::NoBecauseTheUserRefusedIt,
+            Some(AllowedUntil(None)) => MayCommandOfSiteModRun::Yes,
+            Some(AllowedUntil(Some(until))) if *until > self.clock.now(cx) => MayCommandOfSiteModRun::Yes,
+            Some(AllowedUntil(Some(_))) => MayCommandOfSiteModRun::AskTheUser,
         }
     }
 
@@ -690,31 +751,41 @@ mod tests {
             mod_id: "open-in-zed".into(),
             command: "openInZed".into(),
             program: "/usr/local/bin/zed".into(),
+            identity_of_program_file: IdentityOfProgramFile { device: 1, inode: 2, size: 3, modified: 4 },
         };
         let other_program = CommandOfSiteMod { program: "/bin/bash".into(), ..zed.clone() };
+        let replaced_file = CommandOfSiteMod {
+            identity_of_program_file: IdentityOfProgramFile { inode: 9, ..zed.identity_of_program_file },
+            ..zed.clone()
+        };
         let other_config = CommandOfSiteMod { config: "play".into(), ..zed.clone() };
         let touch = CommandOfSiteMod { command: "touch".into(), ..zed.clone() };
         let may = |permissions: &Entity<Permissions>, command: &CommandOfSiteMod, cx: &mut TestAppContext| {
             cx.read(|cx| permissions.read(cx).may_command_of_site_mod_run(command, cx))
         };
-        assert!(!may(&permissions, &zed, cx));
+        use MayCommandOfSiteModRun::{AskTheUser, NoBecauseTheUserRefusedIt, Yes};
+        assert_eq!(may(&permissions, &zed, cx), AskTheUser);
         permissions.update(cx, |permissions, cx| {
             let until = HowLongACommandMayRun::UntilTheBrowserQuits;
             assert_eq!(permissions.allow_command_of_site_mod(&zed, until, cx), None);
             let until = permissions.allow_command_of_site_mod(&touch, HowLongACommandMayRun::ForAWhile, cx);
             assert!(until.is_some());
+            permissions.refuse_command_of_site_mod_until_the_browser_quits(&other_config, cx);
         });
-        assert!(may(&permissions, &zed, cx));
-        assert!(!may(&permissions, &other_program, cx));
-        assert!(!may(&permissions, &other_config, cx));
-        assert!(may(&permissions, &touch, cx));
+        assert_eq!(may(&permissions, &zed, cx), Yes);
+        assert_eq!(may(&permissions, &other_program, cx), AskTheUser);
+        assert_eq!(may(&permissions, &replaced_file, cx), AskTheUser);
+        assert_eq!(may(&permissions, &other_config, cx), NoBecauseTheUserRefusedIt);
+        assert_eq!(may(&permissions, &touch, cx), Yes);
         cx.executor().advance_clock(A_WHILE + Duration::from_secs(1));
-        assert!(!may(&permissions, &touch, cx));
-        assert!(may(&permissions, &zed, cx));
+        assert_eq!(may(&permissions, &touch, cx), AskTheUser);
+        assert_eq!(may(&permissions, &zed, cx), Yes);
+        assert_eq!(may(&permissions, &other_config, cx), NoBecauseTheUserRefusedIt);
         // Nothing of it in the file, so a restart forgets it.
         assert_eq!(folder.read(NAME_OF_THE_FILE_OF_PERMISSIONS), r#"{ "allowTerminals": true }"#);
         let again = cx.update(|cx| Permissions::open(folder.path(), cx));
-        assert!(!may(&again, &zed, cx));
+        assert_eq!(may(&again, &zed, cx), AskTheUser);
+        assert_eq!(may(&again, &other_config, cx), AskTheUser);
         assert!(cx.read(|cx| again.read(cx).allows_terminals()));
     }
 

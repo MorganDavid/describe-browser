@@ -1,10 +1,13 @@
 //! Starts programs as the commands of site mods: without a shell, so each argument arrives as
 //! it is, in your home folder, with the environment of your login shell, and no input. It keeps
-//! the start of what they print, and stops them when they take too long.
+//! the start of what they print, and stops them when they take too long, or when the browser
+//! quits.
 
-use super::{FinishedProgram, ProgramsOnThisMac};
+use super::{FinishedProgram, FoundProgram, PROGRAM_CHANGED, ProgramsOnThisMac};
+use crate::permissions::IdentityOfProgramFile;
 use futures::{FutureExt as _, channel::oneshot, future::LocalBoxFuture};
 use std::{
+    collections::BTreeSet,
     ffi::OsString,
     io::Read,
     os::unix::{fs::PermissionsExt as _, process::CommandExt as _},
@@ -40,6 +43,28 @@ pub struct ProgramsStartedWithoutAShell {
     home_folder: PathBuf,
     limits: LimitsOfPrograms,
     environment: Arc<OnceLock<Vec<(OsString, OsString)>>>,
+    running: GroupsOfRunningPrograms,
+}
+
+/// The process group of each program that runs now, which it leads. Changed only while it is
+/// locked, and a group leaves it before its program is reaped, so a signal never reaches
+/// another program that got the same number.
+#[derive(Clone, Default)]
+struct GroupsOfRunningPrograms(Arc<Mutex<BTreeSet<libc::pid_t>>>);
+
+impl GroupsOfRunningPrograms {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeSet<libc::pid_t>> {
+        self.0.lock().unwrap_or_else(|it| it.into_inner())
+    }
+
+    fn stop_every_one(&self) {
+        let running = self.lock();
+        for group in running.iter() {
+            // SAFETY: Only sends a signal, to a group that a program of ours leads and that
+            // wasn't reaped, since it is still in the set that we hold.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+    }
 }
 
 impl ProgramsStartedWithoutAShell {
@@ -49,6 +74,7 @@ impl ProgramsStartedWithoutAShell {
             home_folder,
             limits,
             environment: Arc::default(),
+            running: GroupsOfRunningPrograms::default(),
         }
     }
 
@@ -70,28 +96,53 @@ impl ProgramsStartedWithoutAShell {
 }
 
 impl ProgramsOnThisMac for ProgramsStartedWithoutAShell {
-    fn find_program(&self, program: &str) -> LocalBoxFuture<'static, Result<PathBuf, String>> {
+    fn find_program(&self, program: &str) -> LocalBoxFuture<'static, Result<FoundProgram, String>> {
         let program = program.to_string();
         let found = self.on_a_thread(move |environment, _, _| {
             let path = environment.iter().find(|(name, _)| name == "PATH");
             let path = path.map(|(_, path)| path.clone()).unwrap_or_default();
-            find_program_in(&program, &path)
+            find_program_in(&program, &path).and_then(|found| follow_to_the_program_file(&found))
         });
         found.map(|found| found.unwrap_or_else(|| Err("Describe is closing".into()))).boxed_local()
     }
 
     fn run_program(
         &self,
-        program: &Path,
+        program: &FoundProgram,
         arguments: Vec<String>,
     ) -> LocalBoxFuture<'static, Result<FinishedProgram, String>> {
-        let program = program.to_path_buf();
+        let program = program.clone();
+        let running = self.running.clone();
         let finished = self.on_a_thread(move |environment, home, limits| {
-            run_without_a_shell(&program, &arguments, environment, home, limits)
+            if read_identity_of_program_file(&program.path).as_ref() != Ok(&program.identity) {
+                return Err(PROGRAM_CHANGED.to_string());
+            }
+            run_without_a_shell(&program.path, &arguments, environment, home, limits, &running)
         });
         let closing = || Err("Describe is closing".to_string());
         finished.map(move |finished| finished.unwrap_or_else(closing)).boxed_local()
     }
+
+    fn stop_every_running_program(&self) {
+        self.running.stop_every_one();
+    }
+}
+
+/// The program's own file, after every link, and which file it is now. The dialog shows this
+/// path, so a link named `zed` that leads to `/bin/bash` shows `/bin/bash`.
+fn follow_to_the_program_file(found: &Path) -> Result<FoundProgram, String> {
+    let path = found
+        .canonicalize()
+        .map_err(|error| format!("{} can't be followed to its file: {error}", found.display()))?;
+    let identity = read_identity_of_program_file(&path)?;
+    Ok(FoundProgram { path, identity })
+}
+
+/// Of the file itself: a link that was put at its path since is another file.
+fn read_identity_of_program_file(path: &Path) -> Result<IdentityOfProgramFile, String> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("{} can't be read: {error}", path.display()))?;
+    Ok(IdentityOfProgramFile::read_from_metadata(&metadata))
 }
 
 /// A whole path as it is, if a program is there. A name in the folders of `path`, the first
@@ -114,7 +165,11 @@ fn find_program_in(program: &str, path: &std::ffi::OsStr) -> Result<PathBuf, Str
     std::env::split_paths(path)
         .map(|folder| folder.join(program))
         .find(|file| file.is_absolute() && is_program(file))
-        .ok_or_else(|| format!("there is no program called {program} in the PATH of your login shell"))
+        .ok_or_else(|| {
+            format!(
+                "there is no program called {program} in the PATH of your login shell. A PATH set only in ~/.zshrc isn't read: set it in ~/.zprofile or ~/.zshenv, or name the program by its whole path"
+            )
+        })
 }
 
 /// As your shell has it after it read its files. Without that, what the browser has.
@@ -129,7 +184,7 @@ fn read_environment_of_login_shell(
     own.push(("HOME".into(), home.into()));
     let print = format!("printf '{MARK_BEFORE_THE_ENVIRONMENT}\\0'; /usr/bin/env -0");
     let arguments = ["-l".to_string(), "-c".to_string(), print];
-    let read = run_and_keep_bytes(shell, &arguments, &own, home, limits);
+    let read = run_and_keep_bytes(shell, &arguments, &own, home, limits, None);
     let stdout = match read {
         Ok((Some(0), stdout, _)) => stdout,
         _ => {
@@ -160,8 +215,15 @@ fn run_without_a_shell(
     environment: &[(OsString, OsString)],
     home: &Path,
     limits: LimitsOfPrograms,
+    running: &GroupsOfRunningPrograms,
 ) -> Result<FinishedProgram, String> {
-    let (exit_code, stdout, stderr) = run_and_keep_bytes(program, arguments, environment, home, limits)?;
+    let (exit_code, mut stdout, mut stderr) =
+        run_and_keep_bytes(program, arguments, environment, home, limits, Some(running))?;
+    for output in [&mut stdout, &mut stderr] {
+        if output.len() >= limits.most_bytes {
+            cut_at_the_last_whole_character(output);
+        }
+    }
     Ok(FinishedProgram {
         exit_code,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
@@ -169,18 +231,39 @@ fn run_without_a_shell(
     })
 }
 
+/// Drops a character of UTF-8 that the limit cut in two, so the text doesn't end in `�`.
+fn cut_at_the_last_whole_character(bytes: &mut Vec<u8>) {
+    let is_continuation = |byte: u8| byte & 0b1100_0000 == 0b1000_0000;
+    let last_four = bytes.len().saturating_sub(4);
+    let Some(start) = (last_four..bytes.len()).rev().find(|place| !is_continuation(bytes[*place])) else {
+        return;
+    };
+    let length_of_character = match bytes[start] {
+        0xc0..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf7 => 4,
+        _ => 1,
+    };
+    if bytes.len() - start < length_of_character {
+        bytes.truncate(start);
+    }
+}
+
 type KeptBytes = Arc<Mutex<Vec<u8>>>;
 
-/// The exit code, `None` if a signal ended it, and the start of stdout and stderr.
+/// The exit code, `None` if a signal ended it, and the start of stdout and stderr. While it
+/// runs, its group is in `running`, if there is one.
 fn run_and_keep_bytes(
     program: &Path,
     arguments: &[String],
     environment: &[(OsString, OsString)],
     home: &Path,
     limits: LimitsOfPrograms,
+    running: Option<&GroupsOfRunningPrograms>,
 ) -> Result<(Option<i32>, Vec<u8>, Vec<u8>), String> {
     let started = Instant::now();
-    let mut child = Command::new(program)
+    let held = running.map(GroupsOfRunningPrograms::lock);
+    let spawned = Command::new(program)
         .args(arguments)
         .env_clear()
         .envs(environment.iter().map(|(name, value)| (name, value)))
@@ -190,16 +273,35 @@ fn run_and_keep_bytes(
         .stderr(Stdio::piped())
         // Its own group, so that what it starts is stopped with it.
         .process_group(0)
-        .spawn()
-        .map_err(|error| format!("{} couldn't start: {error}", program.display()))?;
+        .spawn();
+    let group = spawned.as_ref().ok().and_then(|child| libc::pid_t::try_from(child.id()).ok());
+    if let (Some(mut held), Some(group)) = (held, group) {
+        held.insert(group);
+    }
+    let mut child = spawned.map_err(|error| format!("{} couldn't start: {error}", program.display()))?;
     let (stdout, stdout_read) = keep_reading(child.stdout.take(), limits.most_bytes);
     let (stderr, stderr_read) = keep_reading(child.stderr.take(), limits.most_bytes);
+    // Reaped only while the set is locked, after its group left it.
+    let try_wait = |child: &mut Child| {
+        let mut held = running.map(GroupsOfRunningPrograms::lock);
+        let status = child.try_wait();
+        if matches!(status, Ok(Some(_)))
+            && let (Some(held), Some(group)) = (held.as_mut(), group)
+        {
+            held.remove(&group);
+        }
+        status
+    };
     let status = loop {
-        match child.try_wait() {
+        match try_wait(&mut child) {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < limits.longest_run => thread::sleep(Duration::from_millis(5)),
             Ok(None) | Err(_) => {
+                let held = running.map(GroupsOfRunningPrograms::lock);
                 stop_with_what_it_started(&mut child);
+                if let (Some(mut held), Some(group)) = (held, group) {
+                    held.remove(&group);
+                }
                 return Err(format!("it was stopped after {} seconds", limits.longest_run.as_secs()));
             }
         }
@@ -267,7 +369,8 @@ mod tests {
     ) -> Result<FinishedProgram, String> {
         let environment = [("PATH".into(), "/usr/bin:/bin".into())];
         let arguments: Vec<_> = arguments.iter().map(|it| it.to_string()).collect();
-        run_without_a_shell(Path::new(program), &arguments, &environment, folder.path(), limits)
+        let running = GroupsOfRunningPrograms::default();
+        run_without_a_shell(Path::new(program), &arguments, &environment, folder.path(), limits, &running)
     }
 
     #[test]
@@ -327,10 +430,81 @@ mod tests {
         assert_eq!(find_program_in("touch", path).unwrap(), Path::new("/usr/bin/touch"));
         assert_eq!(find_program_in("/bin/echo", path).unwrap(), Path::new("/bin/echo"));
         assert!(find_program_in("/bin/not-a-program", path).unwrap_err().contains("no program at"));
-        assert!(find_program_in("not-a-program", path).unwrap_err().contains("PATH of your login shell"));
+        let error = find_program_in("not-a-program", path).unwrap_err();
+        assert!(error.contains("PATH of your login shell") && error.contains("~/.zprofile"), "{error}");
         assert!(find_program_in("bin/echo", path).is_err());
         // A folder isn't a program.
         assert!(find_program_in("/bin", path).is_err());
+    }
+
+    #[test]
+    fn a_link_is_followed_to_the_program_file_so_a_link_to_bash_is_bash() {
+        let folder = TemporaryFolder::new();
+        let bin = folder.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::os::unix::fs::symlink("/bin/bash", bin.join("zed")).unwrap();
+        let found = follow_to_the_program_file(&find_program_in("zed", bin.as_os_str()).unwrap()).unwrap();
+        assert_eq!(found.path, Path::new("/bin/bash"));
+        assert_eq!(found.identity, read_identity_of_program_file(Path::new("/bin/bash")).unwrap());
+        // Swapped to lead elsewhere: another file, which the user wasn't asked about.
+        std::fs::remove_file(bin.join("zed")).unwrap();
+        std::os::unix::fs::symlink("/bin/echo", bin.join("zed")).unwrap();
+        let swapped = follow_to_the_program_file(&bin.join("zed")).unwrap();
+        assert_eq!(swapped.path, Path::new("/bin/echo"));
+        assert_ne!(swapped.identity, found.identity);
+    }
+
+    #[test]
+    fn a_program_file_that_was_replaced_since_it_was_found_does_not_run() {
+        let folder = TemporaryFolder::new();
+        folder.write("tool", "#!/bin/sh\necho first\n");
+        let tool = folder.path().join("tool");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let programs = ProgramsStartedWithoutAShell::new("/bin/sh".into(), folder.path().into(), SMALL);
+        let found = futures::executor::block_on(programs.find_program(tool.to_str().unwrap())).unwrap();
+        assert_eq!(found.path, tool.canonicalize().unwrap());
+        let finished = futures::executor::block_on(programs.run_program(&found, vec![])).unwrap();
+        assert_eq!(finished.stdout, "first\n");
+        // Another file at the same path.
+        std::fs::remove_file(&tool).unwrap();
+        folder.write("tool", "#!/bin/sh\necho second, much longer\n");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let error = futures::executor::block_on(programs.run_program(&found, vec![])).unwrap_err();
+        assert_eq!(error, PROGRAM_CHANGED);
+        let found_again = futures::executor::block_on(programs.find_program(tool.to_str().unwrap())).unwrap();
+        assert_ne!(found_again.identity, found.identity);
+    }
+
+    #[test]
+    fn quitting_stops_every_program_that_still_runs() {
+        let limits = LimitsOfPrograms { longest_run: Duration::from_secs(30), most_bytes: 1000 };
+        let programs = ProgramsStartedWithoutAShell::new("/bin/sh".into(), std::env::temp_dir(), limits);
+        let found = futures::executor::block_on(programs.find_program("/bin/sleep")).unwrap();
+        let began = Instant::now();
+        let running = programs.run_program(&found, vec!["30".into()]);
+        while programs.running.lock().is_empty() {
+            assert!(began.elapsed() < Duration::from_secs(5), "it never started");
+            thread::sleep(Duration::from_millis(5));
+        }
+        programs.stop_every_running_program();
+        let finished = futures::executor::block_on(running).unwrap();
+        assert_eq!(finished.exit_code, None, "a signal ended it");
+        assert!(began.elapsed() < Duration::from_secs(5));
+        assert!(programs.running.lock().is_empty());
+    }
+
+    #[test]
+    fn output_is_cut_after_its_last_whole_character() {
+        // 999 bytes, then the first byte of é, which takes 2.
+        let script = "head -c 999 /dev/zero | tr '\\0' a; printf '\\303\\251'";
+        let finished = run("/bin/sh", &["-c", script], SMALL).unwrap();
+        assert_eq!(finished.stdout, "a".repeat(999));
+        let mut whole = "aé".as_bytes().to_vec();
+        cut_at_the_last_whole_character(&mut whole);
+        assert_eq!(whole, "aé".as_bytes());
+        let mut four = "a😀".as_bytes()[..4].to_vec();
+        cut_at_the_last_whole_character(&mut four);
+        assert_eq!(four, b"a");
     }
 
     #[test]
