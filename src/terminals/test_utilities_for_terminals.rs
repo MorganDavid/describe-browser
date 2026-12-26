@@ -31,6 +31,7 @@ pub struct FakeShell {
 
 pub struct StateOfFakeShell {
     pub command: String,
+    pub working_directory: std::path::PathBuf,
     pub secret: String,
     pub colors: ColorsOfTerminal,
     pub is_shown: bool,
@@ -93,6 +94,7 @@ impl TerminalEngine for FakeTerminals {
         let secret = run_start_script_as_far_as_its_secret(&shell.command);
         let state = cx.new(|cx| StateOfFakeShell {
             command: shell.command,
+            working_directory: shell.working_directory,
             secret,
             colors: shell.colors,
             is_shown: false,

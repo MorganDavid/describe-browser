@@ -1,4 +1,4 @@
-use super::{fake_terminal_engine::FakeTerminals, *};
+use super::{test_utilities_for_terminals::FakeTerminals, *};
 use crate::{temporary_folder::TemporaryFolder, theme::Appearance};
 use gpui::{
     Focusable as _, IntoElement, Render, TestAppContext, VisualTestContext, div, prelude::*,
@@ -104,7 +104,7 @@ fn open_in(folder: TemporaryFolder, cx: &mut TestAppContext) -> (Setup, &mut Vis
         let home = home.clone();
         let setup = SetupOfTerminals {
             folder_of_start_scripts: scripts,
-            home_folder: home,
+            folder_where_shells_start: home,
             setup_folder: "/setup".into(),
             config: "work".into(),
         };
@@ -146,7 +146,7 @@ fn the_same_id_keeps_its_shell_a_new_one_starts_one_and_a_gone_one_ends_it(
 }
 
 #[gpui::test]
-fn each_shell_has_a_secret_of_its_own_and_starts_your_shell_at_home(cx: &mut TestAppContext) {
+fn each_shell_has_a_secret_of_its_own_and_starts_your_shell_where_it_is_told(cx: &mut TestAppContext) {
     let (setup, cx) = open(cx);
     setup.use_layout_with(&["main", "second"], cx);
     let [main, second] = [0, 1].map(|index| setup.fake.shells.borrow()[index].clone());
@@ -157,6 +157,8 @@ fn each_shell_has_a_secret_of_its_own_and_starts_your_shell_at_home(cx: &mut Tes
     let command = cx.update(|_, cx| main.read(cx).command.clone());
     assert!(command.starts_with("/bin/bash '"), "{command}");
     assert!(!command.contains(&main_secret));
+    let started_in = cx.update(|_, cx| main.read(cx).working_directory.clone());
+    assert_eq!(started_in, setup.folder.path());
     assert_eq!(
         setup.find_terminal_with_secret(&main_secret, cx).as_deref(),
         Some("main")

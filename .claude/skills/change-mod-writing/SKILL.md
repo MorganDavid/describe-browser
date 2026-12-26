@@ -179,7 +179,7 @@ An open floating panel reacts with `"whenAnotherPanelSlidesOver"`:
 
 ### A terminal
 
-`{ "terminalId": "main", "size": 300 }` in a `row` or `column` of `layout.json` is a terminal with the user's login shell, which starts in their home folder. Ghostty draws it, in the theme's colours: `terminal_black` to `terminal_bright_white`, `background` and `foreground`.
+`{ "terminalId": "main", "size": 300 }` in a `row` or `column` of `layout.json` is a terminal with the user's login shell, which starts in `scratchpad/`, beside `configs/`. That folder is for the user's and their agents' own files. Its `AGENTS.md` tells agents to use the user's tabs, and the browser writes it again at every start. Ghostty draws it, in the theme's colours: `terminal_black` to `terminal_bright_white`, `background` and `foreground`.
 
 - It runs only once the user has allowed terminals, and only they can, in the browser: with the button that the terminal shows until then, or Describe → Allow Terminals, which has a tick while they are allowed. Taking it away ends every shell at once. No file in the setup folder says it, and you must never try to allow them, or to find where the browser keeps it. If the user wants a terminal, add it, and tell them to press Turn On Terminals.
 - `vertical-tabs` and `horizontal-tabs` have `{ "terminalId": "main", "size": 480, "min": 240, "hidden": true }` at the right of the page, and `"cmd-j"` for `terminal.showOrHidePanel`. To remove it, take out both lines.

@@ -123,11 +123,13 @@ impl FolderOfStartScripts {
     }
 
     /// The script that gives the shell `secret` and the setup folder, deletes itself and becomes
-    /// your login shell, in your home folder. Only you can read it.
+    /// your login shell, in `folder_where_it_starts`, or in your home folder if that is gone.
+    /// Only you can read it.
     pub fn write_start_script(
         &self,
         secret: &Secret,
         setup_folder: &Path,
+        folder_where_it_starts: &Path,
     ) -> Result<WrittenStartScript, String> {
         self.make_sure_only_you_can_open_the_folder()?;
         let name = Secret::make_fresh_secret_from_the_randomness_of_the_system()?;
@@ -142,10 +144,11 @@ impl FolderOfStartScripts {
              export {NAME_OF_THE_SECRET_IN_THE_ENVIRONMENT}={secret}\n\
              export {NAME_OF_THE_SETUP_FOLDER_IN_THE_ENVIRONMENT}={setup_folder}\n\
              /bin/rm -f -- {quoted_path}\n\
-             cd ~ || cd /\n\
+             cd -- {folder_where_it_starts} 2>/dev/null || cd ~ || cd /\n\
              exec -a {dash_name} {shell}\n",
             secret = secret.as_text(),
             setup_folder = quote_for_bash(&setup_folder.to_string_lossy()),
+            folder_where_it_starts = quote_for_bash(&folder_where_it_starts.to_string_lossy()),
             dash_name = quote_for_bash(&format!("-{name_of_shell}")),
             shell = quote_for_bash(&shell),
         );
@@ -219,7 +222,7 @@ mod tests {
         let temporary = TemporaryFolder::new();
         let folder = FolderOfStartScripts::new(temporary.path().join("start-scripts"));
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let script = folder.write_start_script(&secret, Path::new("/the setup's folder")).unwrap();
+        let script = folder.write_start_script(&secret, Path::new("/the setup's folder"), temporary.path()).unwrap();
         let text = fs::read_to_string(&script.path).unwrap();
         assert!(text.contains(&format!(
             "export DESCRIBE_TERMINAL_SECRET={}\n",
@@ -248,7 +251,7 @@ mod tests {
         let temporary = TemporaryFolder::new();
         let folder = FolderOfStartScripts::new(temporary.path().join("start-scripts"));
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let script = folder.write_start_script(&secret, Path::new("/the setup's folder")).unwrap();
+        let script = folder.write_start_script(&secret, Path::new("/the setup's folder"), temporary.path()).unwrap();
         // The end execs the login shell, which a test can't wait for. Up to there it is run.
         let text = fs::read_to_string(&script.path).unwrap();
         let without_shell = text.lines().filter(|line| !line.starts_with("exec "));
@@ -267,6 +270,32 @@ mod tests {
     }
 
     #[test]
+    fn the_shell_starts_in_the_folder_it_is_told_or_at_home_if_that_is_gone() {
+        let temporary = TemporaryFolder::new();
+        let folder = FolderOfStartScripts::new(temporary.path().join("start-scripts"));
+        let start_in = temporary.path().join("the user's scratchpad");
+        fs::create_dir(&start_in).unwrap();
+        let find_where_it_starts = || {
+            let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
+            let script = folder
+                .write_start_script(&secret, Path::new("/setup"), &start_in)
+                .unwrap();
+            let text = fs::read_to_string(&script.path).unwrap();
+            let (before_shell, _) = text.split_once("exec ").unwrap();
+            let output = std::process::Command::new("/bin/bash")
+                .args(["-c", &format!("{before_shell}pwd -P")])
+                .env("HOME", temporary.path())
+                .output()
+                .unwrap();
+            PathBuf::from(String::from_utf8(output.stdout).unwrap().trim_end())
+        };
+        let resolved = fs::canonicalize(&start_in).unwrap();
+        assert_eq!(find_where_it_starts(), resolved);
+        fs::remove_dir(&start_in).unwrap();
+        assert_eq!(find_where_it_starts(), resolved.parent().unwrap());
+    }
+
+    #[test]
     fn scripts_left_behind_are_deleted_and_a_folder_open_to_others_is_closed() {
         let temporary = TemporaryFolder::new();
         let path = temporary.path().join("start-scripts");
@@ -277,7 +306,7 @@ mod tests {
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700);
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let script = folder.write_start_script(&secret, Path::new("/the setup's folder")).unwrap();
+        let script = folder.write_start_script(&secret, Path::new("/the setup's folder"), temporary.path()).unwrap();
         FolderOfStartScripts::delete_start_script(&script);
         assert!(!script.path.exists());
     }
@@ -291,7 +320,7 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
         let folder = FolderOfStartScripts::new(link);
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system().unwrap();
-        let error = folder.write_start_script(&secret, Path::new("/the setup's folder")).err().unwrap();
+        let error = folder.write_start_script(&secret, Path::new("/the setup's folder"), temporary.path()).err().unwrap();
         assert!(error.contains("isn't a folder of yours"), "{error}");
         assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
     }

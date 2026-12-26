@@ -528,13 +528,19 @@ const STEPS = [
     id: "type_into_the_terminal",
     title: "Type into the terminal",
     todo: "Click the terminal at the right, above the hook log. Type `ls` and Enter. Then press Ctrl+R, type `ls`, and press Escape. Press Shift+Enter. Then press Cmd+L, and Cmd+J.",
-    expected: "Your files are listed, in the colours of the theme. Ctrl+R searches what you typed before, and nothing in the browser happens. Shift+Enter starts a new line in zsh without running it. Cmd+L selects the address, and Cmd+J gives the keyboard back to the terminal.",
+    expected: "The files in the scratchpad are listed, in the colours of the theme. Ctrl+R searches what you typed before, and nothing in the browser happens. Shift+Enter starts a new line in zsh without running it. Cmd+L selects the address, and Cmd+J gives the keyboard back to the terminal.",
+  },
+  {
+    id: "a_terminal_starts_in_the_scratchpad",
+    title: "Start a terminal in the scratchpad",
+    todo: "In a new shell of the terminal at the right, run `pwd`, then `cat AGENTS.md`.",
+    expected: "The folder is scratchpad, in the folder of this test config. AGENTS.md tells an agent that it is inside Describe, that you likely mean your open tabs, and how to install the MCP server.",
   },
   {
     id: "a_terminal_keeps_its_shell_while_hidden",
     title: "Hide the terminal and show it again",
     todo: "In the terminal, run `cd /tmp`. Choose Mods → Show or Hide the Terminal twice. Then type `exit` and Enter in it, and press Enter.",
-    expected: "It goes and comes back, still in /tmp. After `exit` it says that the shell ended, and Enter starts a new one in your home folder.",
+    expected: "It goes and comes back, still in /tmp. After `exit` it says that the shell ended, and Enter starts a new one in the scratchpad.",
   },
   {
     id: "an_agent_asks_for_a_site_and_you_allow_it_for_5_minutes",

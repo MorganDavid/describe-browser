@@ -119,7 +119,7 @@ pub struct OutsideWorld {
     pub terminal_engine: Box<dyn TerminalEngine>,
     /// Where each shell's start script is, until the shell has started. Only you can open it.
     pub folder_of_terminal_start_scripts: PathBuf,
-    /// Where shells start.
+    /// Where shells start if the scratchpad can't be made.
     pub home_folder: PathBuf,
     /// The browser's own data folder, where `permissions.json` is.
     pub folder_of_permissions: PathBuf,
@@ -387,9 +387,13 @@ fn connect_boxes(
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
     });
     let permissions = Permissions::open(&folder_of_permissions, cx);
+    let folder_where_shells_start = mod_finder.write_scratchpad_folder().unwrap_or_else(|error| {
+        tracing::warn!("terminals start in your home folder: {error:#}");
+        home_folder
+    });
     let setup_of_terminals = SetupOfTerminals {
         folder_of_start_scripts: folder_of_terminal_start_scripts,
-        home_folder,
+        folder_where_shells_start,
         setup_folder: mod_finder.setup_folder().to_path_buf(),
         config: mod_finder.choose_config_from_settings().name.clone(),
     };
@@ -1083,7 +1087,7 @@ mod tests {
         styled_components_for_mods,
         tabs::{Certificate, CertificateProblem, TabId},
         temporary_folder::TemporaryFolder,
-        terminals::fake_terminal_engine::FakeTerminals,
+        terminals::test_utilities_for_terminals::FakeTerminals,
         theme::Appearance,
     };
     use futures::channel::mpsc::{UnboundedSender, unbounded};

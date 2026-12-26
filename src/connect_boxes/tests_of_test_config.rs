@@ -22,7 +22,7 @@ use crate::{
     styled_components_for_mods::is_text_field_focused,
     tabs::TabId,
     temporary_folder::TemporaryFolder,
-    terminals::fake_terminal_engine::FakeShell,
+    terminals::test_utilities_for_terminals::FakeShell,
     theme::Appearance,
 };
 use gpui::{
@@ -4712,6 +4712,17 @@ fn after_dont_ask_again_the_agent_is_told_to_have_you_restart_describe(cx: &mut 
     assert_eq!(setup.connection_dialogs.borrow().len(), shown);
     let answer = ask_about_pages(&setup, call(&secret, tab, "checklist_count_words", "{}"), cx);
     assert_eq!(answer.exit_code, 0, "{}", answer.text);
+}
+
+#[gpui::test]
+fn a_terminal_starts_in_the_scratchpad(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let shell = setup.terminals.newest();
+    let started_in = cx.update(|_, cx| shell.read(cx).working_directory.clone());
+    assert_eq!(started_in, setup.folder.path().join("setup/scratchpad"));
+    let instructions = std::fs::read_to_string(started_in.join("AGENTS.md")).unwrap();
+    assert!(instructions.contains("inside Describe"));
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
 #[gpui::test]

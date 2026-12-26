@@ -8,7 +8,7 @@
 //! start. Hidden: the library, the secrets, which shell, and when shells start and end.
 
 #[cfg(test)]
-pub mod fake_terminal_engine;
+pub mod test_utilities_for_terminals;
 mod ghostty_engine;
 mod place_of_terminal;
 mod start_scripts;
@@ -93,8 +93,8 @@ pub trait RunningShell {
 pub struct SetupOfTerminals {
     /// Only you can open it. Each shell's start script is there until the shell has started.
     pub folder_of_start_scripts: PathBuf,
-    /// Where shells start.
-    pub home_folder: PathBuf,
+    /// If it is gone by then, they start in your home folder.
+    pub folder_where_shells_start: PathBuf,
     /// Given to each shell, so that programs in it can find this browser.
     pub setup_folder: PathBuf,
     /// The name of the config in use, which stays the same until the browser starts again. The
@@ -106,7 +106,7 @@ pub struct SetupOfTerminals {
 struct WhatStartsShells {
     engine: Box<dyn TerminalEngine>,
     folder_of_start_scripts: FolderOfStartScripts,
-    home_folder: PathBuf,
+    folder_where_shells_start: PathBuf,
     setup_folder: PathBuf,
     config: String,
 }
@@ -137,7 +137,7 @@ impl Terminals {
             starts_shells: Rc::new(WhatStartsShells {
                 engine,
                 folder_of_start_scripts: FolderOfStartScripts::new(setup.folder_of_start_scripts),
-                home_folder: setup.home_folder,
+                folder_where_shells_start: setup.folder_where_shells_start,
                 setup_folder: setup.setup_folder,
                 config: setup.config,
             }),

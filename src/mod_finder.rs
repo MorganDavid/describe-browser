@@ -57,6 +57,12 @@ const PLACE_FOR_INSTRUCTIONS_OF_THE_USER: &str = "\
 <!-- Optional. Write your own instructions for agents here. Describe never changes this file. -->
 ";
 
+/// Where terminals start, in the setup folder.
+const SCRATCHPAD_FOLDER: &str = "scratchpad";
+const INSTRUCTIONS_IN_SCRATCHPAD: &str = include_str!("mod_finder/instructions_in_scratchpad.md");
+/// Inside the folder itself, so that Git ignores it whatever your own `.gitignore` says.
+const GIT_IGNORE_IN_SCRATCHPAD: &str = "*\n";
+
 /// In your home folder.
 const USUAL_SETUP_FOLDER: &str = ".config/describe-browser";
 /// The same as in macos/Info.plist. Your data is kept under this name, so changing it
@@ -889,6 +895,21 @@ impl ModFinder {
             )?;
         }
         Ok(())
+    }
+
+    /// Makes `scratchpad/` in your setup folder, where terminals start, and tells agents there
+    /// that they are inside the browser. Replaces only those instructions. Returns the folder.
+    pub fn write_scratchpad_folder(&self) -> Result<PathBuf> {
+        let folder = self.setup_folder.join(SCRATCHPAD_FOLDER);
+        fs::create_dir_all(&folder)
+            .with_context(|| format!("could not create {}", folder.display()))?;
+        write_file_if_different(&folder.join("CLAUDE.md"), "@AGENTS.md\n")?;
+        write_file_if_different(&folder.join("AGENTS.md"), INSTRUCTIONS_IN_SCRATCHPAD)?;
+        let git_ignore = folder.join(".gitignore");
+        if fs::symlink_metadata(&git_ignore).is_err() {
+            write_file(&git_ignore, GIT_IGNORE_IN_SCRATCHPAD)?;
+        }
+        Ok(folder)
     }
 
     /// Tells editors and `check` which mods there are: what each data mod and view mod
@@ -2003,6 +2024,26 @@ mod tests {
         finder.write_guide_for_agents().unwrap();
         assert_eq!(written(), first);
         assert_eq!(folder.read("setup/AGENTS.user.md"), "mine");
+    }
+
+    #[test]
+    fn the_scratchpad_keeps_your_files_and_gets_new_instructions_at_every_start() {
+        let folder = TemporaryFolder::new();
+        let finder = finder_in(&folder);
+        let scratchpad = finder.write_scratchpad_folder().unwrap();
+        assert_eq!(scratchpad, folder.path().join("setup/scratchpad"));
+        let instructions = folder.read("setup/scratchpad/AGENTS.md");
+        assert!(instructions.contains("claude mcp add describe -- describe-browser mcp"));
+        assert_eq!(folder.read("setup/scratchpad/CLAUDE.md"), "@AGENTS.md\n");
+        assert_eq!(folder.read("setup/scratchpad/.gitignore"), "*\n");
+
+        folder.write("setup/scratchpad/AGENTS.md", "out of date");
+        folder.write("setup/scratchpad/.gitignore", "mine");
+        folder.write("setup/scratchpad/notes.md", "mine");
+        finder.write_scratchpad_folder().unwrap();
+        assert_eq!(folder.read("setup/scratchpad/AGENTS.md"), instructions);
+        assert_eq!(folder.read("setup/scratchpad/.gitignore"), "mine");
+        assert_eq!(folder.read("setup/scratchpad/notes.md"), "mine");
     }
 
     #[test]

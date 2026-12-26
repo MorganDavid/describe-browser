@@ -147,10 +147,14 @@ impl PlaceOfTerminal {
         let secret = Secret::make_fresh_secret_from_the_randomness_of_the_system()?;
         let script = starts_shells
             .folder_of_start_scripts
-            .write_start_script(&secret, &starts_shells.setup_folder)?;
+            .write_start_script(
+                &secret,
+                &starts_shells.setup_folder,
+                &starts_shells.folder_where_shells_start,
+            )?;
         let shell = ShellToStart {
             command: script.command.clone(),
-            working_directory: starts_shells.home_folder.clone(),
+            working_directory: starts_shells.folder_where_shells_start.clone(),
             colors: self.colors,
         };
         match starts_shells.engine.start_shell(shell, window, cx) {
