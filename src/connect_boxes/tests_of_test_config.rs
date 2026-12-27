@@ -4747,9 +4747,12 @@ fn a_terminal_starts_in_the_scratchpad(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let shell = setup.terminals.newest();
     let started_in = cx.update(|_, cx| shell.read(cx).working_directory.clone());
-    assert_eq!(started_in, setup.folder.path().join("setup/scratchpad"));
+    assert_eq!(started_in, setup.folder.path().join("data/scratchpad"));
     let instructions = std::fs::read_to_string(started_in.join("AGENTS.md")).unwrap();
     assert!(instructions.contains("inside Describe"));
+    let setup_folder = setup.folder.path().join("setup");
+    assert!(instructions.contains(&setup_folder.display().to_string()));
+    assert!(!setup_folder.join("scratchpad").exists());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
