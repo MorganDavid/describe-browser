@@ -1578,7 +1578,7 @@ fn a_tab_knows_whether_it_can_go_back(browser: &Browser) {
     assert_eq!(said, [only_back, both, only_back]);
 }
 
-/// With Ghostty, as a login shell in your home folder, with its secret. The secret is only
+/// With Ghostty, as a login shell in the scratchpad, with its secret. The secret is only
 /// in the start script, which is gone, and never on a command line. See
 /// plans/39-terminals-plan.md.
 fn the_terminal_starts_your_shell(browser: &Browser) {
@@ -1610,7 +1610,8 @@ fn the_terminal_starts_your_shell(browser: &Browser) {
     }
     std::thread::sleep(Duration::from_millis(50));
     let given = browser.folder.read(WHAT_THE_SHELL_WAS_GIVEN);
-    let mut parts = given.split_whitespace();
+    // The folder is last, because its path has a space.
+    let mut parts = given.trim_end().splitn(3, ' ');
     let secret = parts.next().unwrap_or_default();
     assert_eq!(secret.len(), 64, "{given}");
     assert!(
@@ -1620,7 +1621,8 @@ fn the_terminal_starts_your_shell(browser: &Browser) {
         "{given}"
     );
     assert_eq!(parts.next(), Some("login"), "{given}");
-    let scratchpad = browser.folder.path().join("setup/scratchpad");
+    let data_folder = browser.folder.path().join(find_data_folder(&browser.folder));
+    let scratchpad = data_folder.join("scratchpad");
     let in_folder = Path::new(parts.next().unwrap_or_default())
         .canonicalize()
         .unwrap();

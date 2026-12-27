@@ -61,11 +61,11 @@ const PLACE_FOR_INSTRUCTIONS_OF_THE_USER: &str = "\
 <!-- Optional. Write your own instructions for agents here. Describe never changes this file. -->
 ";
 
-/// Where terminals start, in the setup folder.
+/// Where terminals start, in the browser's data folder.
 const SCRATCHPAD_FOLDER: &str = "scratchpad";
 const INSTRUCTIONS_IN_SCRATCHPAD: &str = include_str!("mod_finder/instructions_in_scratchpad.md");
-/// Inside the folder itself, so that Git ignores it whatever your own `.gitignore` says.
-const GIT_IGNORE_IN_SCRATCHPAD: &str = "*\n";
+/// In those instructions, where the path of the setup folder goes.
+const PLACE_FOR_THE_SETUP_FOLDER: &str = "{setup_folder}";
 
 /// In your home folder.
 const USUAL_SETUP_FOLDER: &str = ".config/describe-browser";
@@ -901,18 +901,19 @@ impl ModFinder {
         Ok(())
     }
 
-    /// Makes `scratchpad/` in your setup folder, where terminals start, and tells agents there
-    /// that they are inside the browser. Replaces only those instructions. Returns the folder.
-    pub fn write_scratchpad_folder(&self) -> Result<PathBuf> {
-        let folder = self.setup_folder.join(SCRATCHPAD_FOLDER);
+    /// Makes `scratchpad/` in the browser's data folder, where terminals start, and tells agents
+    /// there that they are inside the browser, and where your setup folder is. Not in the setup
+    /// folder, because agents also read the instructions of the folders above them. Replaces only
+    /// its own instructions. Returns the folder.
+    pub fn write_scratchpad_folder(&self, data_folder: &Path) -> Result<PathBuf> {
+        let folder = data_folder.join(SCRATCHPAD_FOLDER);
         fs::create_dir_all(&folder)
             .with_context(|| format!("could not create {}", folder.display()))?;
         write_file_if_different(&folder.join("CLAUDE.md"), "@AGENTS.md\n")?;
-        write_file_if_different(&folder.join("AGENTS.md"), INSTRUCTIONS_IN_SCRATCHPAD)?;
-        let git_ignore = folder.join(".gitignore");
-        if fs::symlink_metadata(&git_ignore).is_err() {
-            write_file(&git_ignore, GIT_IGNORE_IN_SCRATCHPAD)?;
-        }
+        let setup_folder = self.setup_folder.display().to_string();
+        let instructions =
+            INSTRUCTIONS_IN_SCRATCHPAD.replace(PLACE_FOR_THE_SETUP_FOLDER, &setup_folder);
+        write_file_if_different(&folder.join("AGENTS.md"), &instructions)?;
         Ok(folder)
     }
 
@@ -2034,20 +2035,23 @@ mod tests {
     fn the_scratchpad_keeps_your_files_and_gets_new_instructions_at_every_start() {
         let folder = TemporaryFolder::new();
         let finder = finder_in(&folder);
-        let scratchpad = finder.write_scratchpad_folder().unwrap();
-        assert_eq!(scratchpad, folder.path().join("setup/scratchpad"));
-        let instructions = folder.read("setup/scratchpad/AGENTS.md");
+        let data_folder = folder.path().join("data");
+        let scratchpad = finder.write_scratchpad_folder(&data_folder).unwrap();
+        assert_eq!(scratchpad, data_folder.join("scratchpad"));
+        let instructions = folder.read("data/scratchpad/AGENTS.md");
         assert!(instructions.contains("claude mcp add describe -- describe-browser mcp"));
-        assert_eq!(folder.read("setup/scratchpad/CLAUDE.md"), "@AGENTS.md\n");
-        assert_eq!(folder.read("setup/scratchpad/.gitignore"), "*\n");
+        assert_eq!(folder.read("data/scratchpad/CLAUDE.md"), "@AGENTS.md\n");
+        let setup_folder = folder.path().join("setup");
+        assert!(instructions.contains(&format!("`{}`", setup_folder.display())));
+        assert!(instructions.contains("`DESCRIBE_SETUP_FOLDER`"));
+        assert!(!instructions.contains(PLACE_FOR_THE_SETUP_FOLDER));
+        assert!(!setup_folder.join("scratchpad").exists());
 
-        folder.write("setup/scratchpad/AGENTS.md", "out of date");
-        folder.write("setup/scratchpad/.gitignore", "mine");
-        folder.write("setup/scratchpad/notes.md", "mine");
-        finder.write_scratchpad_folder().unwrap();
-        assert_eq!(folder.read("setup/scratchpad/AGENTS.md"), instructions);
-        assert_eq!(folder.read("setup/scratchpad/.gitignore"), "mine");
-        assert_eq!(folder.read("setup/scratchpad/notes.md"), "mine");
+        folder.write("data/scratchpad/AGENTS.md", "out of date");
+        folder.write("data/scratchpad/notes.md", "mine");
+        finder.write_scratchpad_folder(&data_folder).unwrap();
+        assert_eq!(folder.read("data/scratchpad/AGENTS.md"), instructions);
+        assert_eq!(folder.read("data/scratchpad/notes.md"), "mine");
     }
 
     #[test]

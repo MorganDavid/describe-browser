@@ -534,7 +534,7 @@ const STEPS = [
     id: "a_terminal_starts_in_the_scratchpad",
     title: "Start a terminal in the scratchpad",
     todo: "In a new shell of the terminal at the right, run `pwd`, then `cat AGENTS.md`.",
-    expected: "The folder is scratchpad, in the folder of this test config. AGENTS.md tells an agent that it is inside Describe, that you likely mean your open tabs, and how to install the MCP server.",
+    expected: "The folder is scratchpad, in the browser's data folder in ~/Library/Application Support, and not in the folder of this test config. AGENTS.md tells an agent that it is inside Describe, that you likely mean your open tabs, how to install the MCP server, and that the folder of this test config is where to change the browser.",
   },
   {
     id: "a_terminal_keeps_its_shell_while_hidden",

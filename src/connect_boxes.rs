@@ -122,8 +122,8 @@ pub struct OutsideWorld {
     pub folder_of_terminal_start_scripts: PathBuf,
     /// Where shells start if the scratchpad can't be made.
     pub home_folder: PathBuf,
-    /// The browser's own data folder, where `permissions.json` is.
-    pub folder_of_permissions: PathBuf,
+    /// The browser's own, where `permissions.json` and the scratchpad of terminals are.
+    pub data_folder: PathBuf,
 }
 
 const IN_SAFE_MODE: &str = "Safe Mode: the browser runs a template from the app. Your own files are unchanged. \
@@ -266,7 +266,7 @@ fn connect_boxes(
         terminal_engine,
         folder_of_terminal_start_scripts,
         home_folder,
-        folder_of_permissions,
+        data_folder,
     } = outside_world;
     let print_problem = Rc::new(print_problem);
     let print = print_problem.clone();
@@ -387,8 +387,9 @@ fn connect_boxes(
         let (theme, installed_mods) = (theme.clone(), installed_mods.clone());
         WindowLayout::new(browser, problems, theme, installed_mods, window, cx)
     });
-    let permissions = Permissions::open(&folder_of_permissions, cx);
-    let folder_where_shells_start = mod_finder.write_scratchpad_folder().unwrap_or_else(|error| {
+    let permissions = Permissions::open(&data_folder, cx);
+    let scratchpad_folder = mod_finder.write_scratchpad_folder(&data_folder);
+    let folder_where_shells_start = scratchpad_folder.unwrap_or_else(|error| {
         tracing::warn!("terminals start in your home folder: {error:#}");
         home_folder
     });
@@ -1477,11 +1478,10 @@ mod tests {
         let folder_of_start_scripts = setup.folder.path().join("data/terminal-start-scripts");
         let home_folder = setup.folder.path().join("home");
         // Tests have them, unless they are about the permission.
-        let folder_of_permissions = setup.folder.path().join("data");
-        let permissions = folder_of_permissions.join("permissions.json");
+        let data_folder = setup.folder.path().join("data");
+        let permissions = data_folder.join("permissions.json");
         // Not where a test put a file instead of the folder.
-        let can_have_permissions =
-            folder_of_permissions.is_dir() || !folder_of_permissions.exists();
+        let can_have_permissions = data_folder.is_dir() || !data_folder.exists();
         if !setup.folder.path().join(TERMINALS_NOT_ALLOWED).exists()
             && !permissions.exists()
             && can_have_permissions
@@ -1521,7 +1521,7 @@ mod tests {
                 terminal_engine: terminals.engine(),
                 folder_of_terminal_start_scripts: folder_of_start_scripts,
                 home_folder,
-                folder_of_permissions,
+                data_folder,
             };
             OnlyChild(fill_window(outside_world, report, window, cx))
         });

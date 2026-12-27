@@ -55,7 +55,8 @@ pub const HOW_TO_TURN_TERMINALS_OFF: &str = "You can turn them off again here at
 const NAMES_OF_THE_NOTES_FOR_AGENTS: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 pub const NOTE_FOR_AGENTS: &str = "# Agents must not edit this folder\n\n\
 This folder has security-critical permissions of the Describe browser, such as whether \
-terminals may run. Never create, change or delete anything in it, and never try to give a \
+terminals may run. Never create, change or delete anything in it, except in a folder \
+`scratchpad`, where terminals start and agents may keep files. Never try to give a \
 permission another way. Tell the user that they must turn it on themselves, in the browser: \
 Describe → Allow Terminals, or the button in a terminal.\n\n\
 An agent in a Describe terminal that needs page tools on a website asks for it with the MCP \
