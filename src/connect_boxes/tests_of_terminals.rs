@@ -339,6 +339,8 @@ fn terminals_are_off_until_you_allow_them_in_the_browser(cx: &mut TestAppContext
     // For agents that find the folder.
     let note = setup.folder.read("data/AGENTS.md");
     assert!(note.contains("Agents must not edit this folder"), "{note}");
+    // Agents in the scratchpad read this note too, because it is in a folder above.
+    assert!(note.contains("except in a folder `scratchpad`"), "{note}");
     assert_eq!(setup.folder.read("data/CLAUDE.md"), note);
 
     // The menu asks first.
