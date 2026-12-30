@@ -128,6 +128,12 @@ pub(super) fn describe_text_field() -> ComponentDescriptor {
                 "Without a border and a background, for a field inside a box that has them.",
                 TextFieldChange::Plain,
             ),
+            describe_method(
+                "hide_what_is_typed",
+                "Shows a dot for each letter, for a token or a password. Nobody can copy it from \
+                 the field, and VoiceOver doesn't read it. `value()` still has the text.",
+                TextFieldChange::HideWhatIsTyped,
+            ),
             describe_disabled_method(),
         ],
         draw_text_field,
@@ -138,18 +144,34 @@ pub(super) fn describe_text_field() -> ComponentDescriptor {
 enum TextFieldChange {
     AccessibilityLabel(String),
     Plain,
+    HideWhatIsTyped,
 }
 
 fn draw_text_field(mut request: MaterializeRequest<'_>) -> anyhow::Result<AnyElement> {
     let state: ComponentArgument = read_made(&request)?;
     let state = request.with_state::<Entity<InputState>, _>(&state, Clone::clone)?;
     let mut drawn = input::Input::new(&state).disabled(request.disabled());
+    let mut hides_what_is_typed = false;
     for change in read_changes(&request) {
         drawn = match change {
             TextFieldChange::AccessibilityLabel(text) => drawn.aria_label(text),
             TextFieldChange::Plain => drawn.appearance(false),
+            TextFieldChange::HideWhatIsTyped => {
+                hides_what_is_typed = true;
+                drawn
+            }
         };
     }
+    // Before the text is drawn, so that it never shows. Only if it changes, because it draws the
+    // field again.
+    request.with_window_app(|window, cx| {
+        if state.read(cx).presentation().is_masked() != hides_what_is_typed {
+            state.update(cx, |state, cx| {
+                state.set_masked(hides_what_is_typed, window, cx)
+            });
+        }
+        Ok(())
+    })?;
     let drawn = Styled::h(drawn, px(TEXT_FIELD_HEIGHT))
         .px(px(TEXT_FIELD_PADDING))
         .rounded(px(TEXT_FIELD_CORNERS));
