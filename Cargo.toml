@@ -42,6 +42,8 @@ objc2-foundation = "0.3"
 objc2-core-foundation = "0.3"
 objc2-security = "0.3"
 objc2-web-kit = "0.3"
+# The Keychain, for the secrets of mods. Only src/secrets_of_mods/ knows it.
+security-framework = "3"
 # To find the window of a dialog. The version that GPUI uses.
 raw-window-handle = "0.6"
 # With its own SQLite, so that every Mac has the same one.

@@ -40,6 +40,7 @@ use crate::{
     permissions::Permissions,
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
+    secrets_of_mods::SecretsOfMods,
     shortcuts::{Shortcuts, reserve_shortcuts},
     site_icons::{IconDownloader, PageIconEvent, SiteIcons},
     site_mods::{SiteModEngine, SiteModEvent, SiteMods},
@@ -108,6 +109,8 @@ pub struct OutsideWorld {
     pub mod_finder: ModFinder,
     pub storage: Storage,
     pub storage_news: UnboundedReceiver<String>,
+    /// Such as tokens, which other programs must not read.
+    pub secrets_of_mods: SecretsOfMods,
     /// For the menus.
     pub open_again_after_quitting: OpenAgainAfterQuitting,
     /// How short memory is, from macOS, each time it changes.
@@ -262,6 +265,7 @@ fn connect_boxes(
         mod_finder,
         storage,
         storage_news,
+        secrets_of_mods,
         open_again_after_quitting,
         memory_levels,
         notice_about_last_run,
@@ -490,11 +494,13 @@ fn connect_boxes(
             }
         })
     };
+    let where_secrets_are_kept = secrets_of_mods.where_they_are_kept();
     let core_api = core_api_for_mods(WhatModsActOn {
         browser: &browser,
         data_mods: &data_mods,
         downloads: &downloads,
         storage,
+        secrets: secrets_of_mods,
         theme: &theme,
         window_layout: &window_layout,
         run_action,
@@ -659,7 +665,13 @@ fn connect_boxes(
     let running_downloads = downloads.clone();
     let count_running_downloads =
         Box::new(move |cx: &App| running_downloads.read(cx).running().count());
-    let show_mod_list = make_mod_list_window(&installed_mods, &theme, window.window_handle(), cx);
+    let show_mod_list = make_mod_list_window(
+        &installed_mods,
+        &theme,
+        where_secrets_are_kept,
+        window.window_handle(),
+        cx,
+    );
     let menu_bar = MenuBar::new(
         actions.clone(),
         problems.clone(),
@@ -1112,6 +1124,8 @@ mod tests_of_redrawing;
 #[cfg(test)]
 mod tests_of_schemas;
 #[cfg(test)]
+mod tests_of_secrets_of_mods;
+#[cfg(test)]
 mod tests_of_shortcuts;
 #[cfg(test)]
 mod tests_of_site_mods;
@@ -1173,6 +1187,8 @@ mod tests {
         pub(super) text_dialogs: Rc<RefCell<Vec<TextDialog>>>,
         pub(super) typed_texts: Rc<RefCell<VecDeque<Option<String>>>>,
         storage: Storage,
+        /// Stands in for the Keychain.
+        pub(super) secrets_of_mods: SecretsOfMods,
         /// Stands in for macOS.
         pub(super) memory_levels: UnboundedSender<HowShortMemoryIs>,
         /// Stands in for another app, such as Mail, that opens a link in the default browser.
@@ -1415,6 +1431,7 @@ mod tests {
             text_dialogs: Rc::default(),
             typed_texts: Rc::default(),
             storage: storage.clone(),
+            secrets_of_mods: SecretsOfMods::fake(),
         };
         // Every test has a config of its own, unless it chose another.
         let is_new_user = setup.folder.path().join(NEW_USER).exists();
@@ -1540,6 +1557,7 @@ mod tests {
             futures::FutureExt::boxed_local(futures::future::ready(Ok::<(), String>(())))
         };
         let terminals = setup.terminals.clone();
+        let secrets_of_mods = setup.secrets_of_mods.clone();
         let folder_of_start_scripts = setup.folder.path().join("data/terminal-start-scripts");
         let home_folder = setup.folder.path().join("home");
         // Tests have them, unless they are about the permission.
@@ -1579,6 +1597,7 @@ mod tests {
                 mod_finder,
                 storage,
                 storage_news,
+                secrets_of_mods,
                 open_again_after_quitting: Rc::new(open_again),
                 memory_levels,
                 notice_about_last_run,

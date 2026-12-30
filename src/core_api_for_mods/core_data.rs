@@ -141,7 +141,7 @@ fn add_functions_for_data_mods(module: HostModule, caller: &Caller) -> HostModul
 }
 
 impl Caller {
-    fn refuse_outside_actions(&self, function: &str) -> Result<(), HostError> {
+    pub(super) fn refuse_outside_actions(&self, function: &str) -> Result<(), HostError> {
         self.refuse_while_only_reading(function)?;
         let (id, version) = (&self.calling_mod.id, self.calling_mod.version());
         let may_change_things = with_data_mods(&self.data_mods, |data_mods, _| {

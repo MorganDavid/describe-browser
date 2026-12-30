@@ -4117,6 +4117,7 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     for (title, what_it_can_do) in [
         ("Hide the text", "Can read and change example.com"),
         ("Fetch", "Can send and receive data from example.com"),
+        ("Secret", "Can keep secrets in your Keychain"),
         ("Find in page", "Can read the text of open pages"),
         ("Tab opener", "Can open any web page"),
         ("Pretend ad blocker", "Can block what every website loads"),
@@ -4202,6 +4203,52 @@ fn fetch_only_from_websites_the_mod_names(cx: &mut TestAppContext) {
     let expected = r#"fetch() of https://example.org/ needs "https://example.org/" in "websitesThisModMayFetchFrom" of this mod's mod.json"#;
     assert!(problems.contains(expected), "{problems}");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn a_mod_keeps_a_secret(cx: &mut TestAppContext) {
+    const TYPED: &str = "hunter2";
+    let (setup, cx) = open_test_config(cx);
+    let take_said = |cx: &mut VisualTestContext| {
+        wait_until_saves_are_noticed(cx);
+        setup.take_problems().join("\n")
+    };
+    let mut everything_said = take_said(cx);
+    assert!(everything_said.contains("secret: None saved"), "{everything_said}");
+    let copy = |cx: &mut VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("nothing".into()));
+        press_keys("cmd-a", cx);
+        press_keys("cmd-c", cx);
+        cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap())
+    };
+    // A field that hides nothing is copied.
+    click_in("panel address-bar", 300., 22., cx);
+    cx.simulate_input("shown");
+    assert_eq!(copy(cx), "shown");
+    click_in("panel secret-panel", 60., 24., cx);
+    cx.simulate_input(TYPED);
+    assert_eq!(copy(cx), "nothing");
+    click_in("panel secret-panel", 210., 24., cx);
+    let said = take_said(cx);
+    assert!(said.contains("secret: Saved"), "{said}");
+    everything_said += &said;
+    let kept = setup.secrets_of_mods.list_secrets_of_fake();
+    let [(name, secret)] = &kept[..] else {
+        panic!("{} secrets", kept.len());
+    };
+    assert_eq!(name.mod_id, "secret-panel");
+    assert_eq!(secret, TYPED);
+    // The field is empty now, so this saves nothing.
+    click_in("panel secret-panel", 210., 24., cx);
+    let (report, problems) = setup.ask_for_problems(cx);
+    assert_eq!(problems, 0);
+    click_in("panel secret-panel", 280., 24., cx);
+    let said = take_said(cx);
+    assert!(said.contains("secret: None saved"), "{said}");
+    assert!(setup.secrets_of_mods.list_secrets_of_fake().is_empty());
+    everything_said += &said;
+    everything_said += &report;
+    assert!(!everything_said.contains(TYPED), "{everything_said}");
 }
 
 /// Whether an agent follows it can't be tried here.

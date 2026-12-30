@@ -407,7 +407,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "source": "https://example.com/a-mod" })),
             describe(json!({ "enabled": false })),
             describe(json!({ "permissions": [] })),
-            describe(json!({ "permissions": ["tabs:open-any-page", "pages:read-text"] })),
+            describe(json!({ "permissions": ["tabs:open-any-page", "pages:read-text", "secrets"] })),
             describe(json!({ "websitesThisModMayFetchFrom": [
                 "https://api.github.com/repos/", "https://example.com", "https://localhost:8443/a",
             ] })),
@@ -421,6 +421,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "enabled": "no" })),
             describe(json!({ "permissions": ["site:access:all"] })),
             describe(json!({ "permissions": "pages:read-text" })),
+            describe(json!({ "permissions": ["secrets:keep"] })),
             describe(json!({ "websitesThisModMayFetchFrom": "https://example.com/" })),
             describe(json!({ "websitesThisModMayFetchFrom": ["http://example.com/"] })),
             describe(json!({ "websitesThisModMayFetchFrom": ["example.com"] })),

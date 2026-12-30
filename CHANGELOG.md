@@ -4,8 +4,10 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 
 ## 0.5.0
 
-- Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, which websites it sends data to or changes, and which programs it can run.
+- Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, keep secrets, which websites it sends data to or changes, and which programs it can run.
 - View and data mods can get and send data with `fetch`, only from the websites in `websitesThisModMayFetchFrom` of their `mod.json`.
+- View and data mods can keep secrets, such as a token, in your Keychain, with `core/secrets` and `"permissions": ["secrets"]` in their `mod.json`.
+- A `TextField` can hide what is typed, with `hide_what_is_typed()`.
 
 ### Breaking changes
 
