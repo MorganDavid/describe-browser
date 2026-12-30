@@ -1,13 +1,14 @@
-//! What one terminal's place in the layout shows: the bar of sites that agents in it may use,
-//! and its shell, or why there is none, and how to start one again.
+//! What one terminal's place in the layout shows: the bar of the full page access and the sites
+//! that agents in it have, and its shell, or why there is none, and how to start one again.
 
 use super::{
     ColorsOfTerminal, RunningShell, ShellToStart, WhatStartsShells,
     start_scripts::{FolderOfStartScripts, Secret},
 };
 use crate::permissions::{
-    Permissions, SiteOfTerminal, TerminalOfConfig, WHAT_ALLOWING_TERMINALS_MEANS,
+    FullPageAccessOfTerminal, Permissions, TerminalOfConfig, WHAT_ALLOWING_TERMINALS_MEANS,
 };
+use crate::tabs::TabId;
 use gpui::{
     Context, Entity, FocusHandle, Hsla, IntoElement, KeyDownEvent, Keystroke, PlatformInput,
     Render, Subscription, Task, Window, div, prelude::*,
@@ -304,19 +305,26 @@ impl PlaceOfTerminal {
         }
     }
 
-    /// Until the first site allowed for a while shows one minute fewer, or goes.
+    /// The cross of full page access in the bar. At once.
+    fn end_full_page_access(&mut self, tab: TabId, site: &str, cx: &mut Context<Self>) {
+        let terminal = self.find_terminal_of_config();
+        self.permissions.update(cx, |permissions, cx| {
+            permissions.end_full_page_access_of_terminal(&terminal, tab, site, cx)
+        });
+    }
+
+    /// Until the first one that is allowed for a while shows one minute fewer, or goes.
     fn redraw_the_bar_when_a_minute_has_passed(
         &mut self,
-        sites: &[SiteOfTerminal],
+        times_left: impl Iterator<Item = Duration>,
         cx: &mut Context<Self>,
     ) {
-        let until_a_number_changes = sites.iter().filter_map(|site| {
-            let left = site.time_left?;
+        let until_a_number_changes = times_left.map(|left| {
             let into_this_minute = Duration::from_nanos((left.as_nanos() % A_MINUTE.as_nanos()) as u64);
-            Some(match into_this_minute.is_zero() {
+            match into_this_minute.is_zero() {
                 true => A_MINUTE,
                 false => into_this_minute,
-            })
+            }
         });
         self._redrawing_the_bar = until_a_number_changes.min().map(|wait| {
             cx.spawn(async move |this, cx| {
@@ -331,7 +339,15 @@ impl PlaceOfTerminal {
     fn render_bar_of_sites(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let terminal = self.find_terminal_of_config();
         let sites = self.permissions.read(cx).list_sites_of_terminal(&terminal, cx);
-        self.redraw_the_bar_when_a_minute_has_passed(&sites, cx);
+        let full_page_access = self
+            .permissions
+            .read(cx)
+            .list_full_page_access_of_terminal(&terminal, cx);
+        let times_left = sites
+            .iter()
+            .filter_map(|site| site.time_left)
+            .chain(full_page_access.iter().map(|access| access.time_left));
+        self.redraw_the_bar_when_a_minute_has_passed(times_left, cx);
         let foreground = Hsla::from(self.colors.foreground);
         let bar = div()
             .flex_none()
@@ -353,42 +369,26 @@ impl PlaceOfTerminal {
                     .text_color(foreground.opacity(0.6))
                     .debug_selector(|| format!("icon of the connections of terminal {}", self.id)),
             );
-        if sites.is_empty() {
+        if sites.is_empty() && full_page_access.is_empty() {
             let id = self.id.clone();
             let words = div().opacity(0.6).child(NO_CONNECTIONS);
             return bar.child(words.debug_selector(|| format!("no connections of terminal {id}")));
         }
         let id = self.id.clone();
+        // The strongest first. Several tabs can be on one site, so the ID tells them apart.
+        let bar = bar.children(full_page_access.into_iter().map(|access| {
+            let FullPageAccessOfTerminal { tab, site, time_left } = access;
+            let label = format!("Full access: {site}");
+            let name = format!("full access {site}");
+            let end = cx.listener(move |this, _, _, cx| this.end_full_page_access(tab, &site, cx));
+            let of_tab = format!(" to tab {}", tab);
+            render_entry_of_bar(&id, &name, &of_tab, label, Some(time_left), foreground, end)
+        }));
         bar.children(sites.into_iter().map(|site| {
-            let minutes_left = site.time_left.map(|left| {
-                let minutes = left.as_secs().div_ceil(60).max(1);
-                format!("{minutes} min")
-            });
+            let name = format!("site {}", site.pattern);
             let pattern = site.pattern.clone();
-            let minutes_left = minutes_left.map(|minutes| {
-                let selector = format!("minutes left of site {pattern} of terminal {id}");
-                div().opacity(0.6).debug_selector(|| selector).child(minutes)
-            });
-            let cross = div()
-                .id(gpui::SharedString::from(format!("remove site {pattern}")))
-                .debug_selector(|| format!("remove site {pattern} of terminal {id}"))
-                .px_1()
-                .rounded_sm()
-                .cursor_pointer()
-                .hover(|cross| cross.bg(foreground.opacity(0.15)))
-                .child("×")
-                .on_click(cx.listener(move |this, _, _, cx| this.forbid_site(&pattern, cx)));
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .pl_2()
-                .rounded_md()
-                .bg(foreground.opacity(0.08))
-                .debug_selector(|| format!("site {} of terminal {id}", site.pattern))
-                .child(site.pattern)
-                .children(minutes_left)
-                .child(cross)
+            let forbid = cx.listener(move |this, _, _, cx| this.forbid_site(&pattern, cx));
+            render_entry_of_bar(&id, &name, "", site.pattern, site.time_left, foreground, forbid)
         }))
     }
 
@@ -425,6 +425,45 @@ impl PlaceOfTerminal {
             .child(button)
             .child(div().opacity(0.8).child(WHAT_ALLOWING_TERMINALS_MEANS))
     }
+}
+
+/// What it is, the minutes left, and a cross that ends it. `name` and `of_tab` are for its IDs.
+fn render_entry_of_bar<WhenPressed: Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>(
+    terminal_id: &str,
+    name: &str,
+    of_tab: &str,
+    label: String,
+    time_left: Option<Duration>,
+    foreground: Hsla,
+    when_the_cross_is_pressed: WhenPressed,
+) -> impl IntoElement + use<WhenPressed> {
+    let minutes_left = time_left.map(|left| {
+        let minutes = left.as_secs().div_ceil(60).max(1);
+        div()
+            .opacity(0.6)
+            .debug_selector(|| format!("minutes left of {name} of terminal {terminal_id}"))
+            .child(format!("{minutes} min"))
+    });
+    let cross = div()
+        .id(gpui::SharedString::from(format!("remove {name}{of_tab}")))
+        .debug_selector(|| format!("remove {name} of terminal {terminal_id}"))
+        .px_1()
+        .rounded_sm()
+        .cursor_pointer()
+        .hover(move |cross| cross.bg(foreground.opacity(0.15)))
+        .child("×")
+        .on_click(when_the_cross_is_pressed);
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .pl_2()
+        .rounded_md()
+        .bg(foreground.opacity(0.08))
+        .debug_selector(|| format!("{name} of terminal {terminal_id}"))
+        .child(label)
+        .children(minutes_left)
+        .child(cross)
 }
 
 impl Render for PlaceOfTerminal {

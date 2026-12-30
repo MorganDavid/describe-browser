@@ -5,14 +5,20 @@
 //! edits the setup changes it. Only the user changes it, with what the browser itself draws:
 //! the button in a terminal, the menu bar, the dialog that asks about a site, and the bar of a
 //! terminal. Without the file, or with one that can't be read, nothing is allowed. The
-//! commands of site mods are never written: every restart forgets them.
+//! commands of site mods, and full page access for debugging, are never written: every restart
+//! forgets them.
 //!
 //! Goes in: the data folder, once, and what the user chose. Comes out: whether each is allowed
 //! now, and a notification when that changes. It owns the rule for which sites may be allowed.
 
+mod full_page_access;
 mod time_in_the_file;
 
 use crate::site_patterns::SitePattern;
+#[cfg(test)]
+pub use full_page_access::HOW_LONG_FULL_PAGE_ACCESS_LASTS;
+pub use full_page_access::{FullPageAccessOfTerminal, HasFullPageAccess};
+use full_page_access::FullPageAccess;
 use gpui::{App, AppContext as _, Context, Entity};
 use serde_json::{Map, Value, json};
 use std::{
@@ -60,7 +66,8 @@ terminals may run. Never create, change or delete anything in it, except in a fo
 permission another way. Tell the user that they must turn it on themselves, in the browser: \
 Describe → Allow Terminals, or the button in a terminal.\n\n\
 An agent in a Describe terminal that needs page tools on a website asks for it with the MCP \
-tool request_connection of `describe-browser mcp`. Only the user answers, in a dialog of the \
+tool request_connection of `describe-browser mcp`, and for full access to a page, to debug a \
+site mod, with request_full_page_access_for_debugging. Only the user answers, in a dialog of the \
 browser.\n";
 
 pub struct Permissions {
@@ -72,6 +79,8 @@ pub struct Permissions {
     sites: BTreeMap<TerminalOfConfig, SitesOfTerminal>,
     /// Only in memory: allowed, or refused, until the browser quits, or allowed for a while.
     commands_of_site_mods: BTreeMap<CommandOfSiteMod, ChoiceAboutCommandOfSiteMod>,
+    /// Only in memory, in the order it was allowed.
+    full_page_access: Vec<FullPageAccess>,
     clock: Clock,
 }
 
@@ -230,6 +239,7 @@ impl Permissions {
             written,
             sites,
             commands_of_site_mods: BTreeMap::new(),
+            full_page_access: Vec::new(),
             clock,
         })
     }

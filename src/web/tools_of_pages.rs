@@ -81,7 +81,7 @@ pub(super) fn call_tool(
 
 /// What the page answered: its text, nothing, or an error, such as when the page went away.
 #[derive(Debug, PartialEq)]
-enum AnswerOfPage {
+pub(super) enum AnswerOfPage {
     Text(String),
     Nothing,
     Failed,
@@ -165,7 +165,7 @@ fn describe_result_for_agents(result_as_json: &str) -> String {
 }
 
 /// In the top frame. The arguments are text.
-fn call_in_page_world(
+pub(super) fn call_in_page_world(
     page: &WKWebView,
     body: &str,
     arguments: &[(&str, &str)],

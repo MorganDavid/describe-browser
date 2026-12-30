@@ -1,27 +1,37 @@
 //! What an agent in a Describe terminal may do with pages: see the tabs you looked at last, ask
 //! you for a site, list and call the tools of pages that you allowed for that terminal, and read
-//! the skills that site mods give their sites. Every request comes with the secret of the
-//! terminal's shell, so only programs in that terminal can ask. See
-//! plans/40-page-tools-over-mcp-plan.md and plans/43-skills-and-tools-for-any-site-plan.md.
+//! the skills that site mods give their sites. With full page access for debugging, which you
+//! allow for one tab and 15 minutes, also run any script in a page and take pictures of it: see
+//! `full_page_access.rs`. Every request comes with the secret of the terminal's shell, so only
+//! programs in that terminal can ask. See plans/40-page-tools-over-mcp-plan.md,
+//! plans/43-skills-and-tools-for-any-site-plan.md and
+//! plans/44-elements-and-screenshots-of-pages-for-agents-plan.md.
 //!
 //! Goes in: requests, each with a secret. Whether terminals are allowed, whether a terminal may
 //! use an address and whether a pattern may be allowed, from the permissions box. Which
 //! terminal has a secret, from the terminals box. Tabs, their tools and calls, from the
-//! browser. The skills of the site mods that run, with their sites, from the site mods box.
-//! A way to ask you. Comes out: answers for the agent, what you chose (to the
+//! browser. The skills and errors of the site mods that run, from the site mods box.
+//! Ways to ask you. Comes out: answers for the agent, what you chose (to the
 //! permissions box), and log lines. Its dialogs wait in the line of sheets of the page
 //! questions box. Hidden: the order of the checks, the limits, Don't Ask Again, and what the
 //! answers say. It knows no WebKit, no socket, no file and no pattern syntax.
 
+mod full_page_access;
+
 use crate::{
     browser::{Browser, ToolOfPage, is_allowed_name_of_tool},
-    page_questions::{AskAboutConnection, ConnectionChoice, ConnectionDialog, LineOfSheets},
-    permissions::{HowLong, MayTerminalUseAddress, Permissions, TerminalOfConfig},
-    site_mods::SkillOfSiteMod,
+    page_questions::{
+        AskAboutConnection, AskAboutFullPageAccess, ConnectionChoice, ConnectionDialog,
+        LineOfSheets, TurnAtTheSheet,
+    },
+    permissions::{HasFullPageAccess, HowLong, MayTerminalUseAddress, Permissions, TerminalOfConfig},
+    site_mods::{ErrorOfSiteMod, SkillOfSiteMod},
     site_patterns::SitePattern,
     tabs::{ShownInTab, TabId},
     terminals::Terminals,
 };
+#[cfg(test)]
+pub use full_page_access::{FULL_PAGE_ACCESS_HAS_RUN_OUT, HAS_NO_FULL_PAGE_ACCESS};
 use futures::{FutureExt as _, future::join_all, select_biased};
 use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Task, WeakEntity};
 use serde_json::{Value, json};
@@ -81,7 +91,25 @@ pub enum PageToolRequest {
     ListSkills {
         secret: String,
     },
+    /// Asks you for full access to the tab with this ID.
+    RequestFullPageAccessForDebugging {
+        secret: String,
+        tab: String,
+    },
+    RunScriptInPage {
+        secret: String,
+        tab: String,
+        /// The body of an async function.
+        script: String,
+    },
+    TakeScreenshotOfPage {
+        secret: String,
+        tab: String,
+    },
 }
+
+/// The errors of the site mods that run on the page at an address, from the site mods box.
+pub type ListErrorsOfSiteMods = Rc<dyn Fn(&str, &App) -> Vec<ErrorOfSiteMod>>;
 
 /// The skills of the site mods that run now, from the site mods box.
 pub type ListSkillsOfSiteMods = Rc<dyn Fn(&App) -> Vec<SkillOfSiteMod>>;
@@ -98,6 +126,8 @@ pub enum WantedConnection {
 pub struct AnswerOfPageTools {
     pub text: String,
     pub is_error: bool,
+    /// A PNG file that the text is about, or nothing.
+    pub picture: Vec<u8>,
 }
 
 impl AnswerOfPageTools {
@@ -105,13 +135,15 @@ impl AnswerOfPageTools {
         Self {
             text: text.into(),
             is_error: false,
+            picture: Vec::new(),
         }
     }
 
-    fn failed(text: impl Into<String>) -> Self {
+    pub fn failed(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             is_error: true,
+            picture: Vec::new(),
         }
     }
 }
@@ -119,12 +151,14 @@ impl AnswerOfPageTools {
 /// What the box needs, given once.
 pub struct WhatPageToolsNeed {
     pub list_skills_of_site_mods: ListSkillsOfSiteMods,
+    pub list_errors_of_site_mods: ListErrorsOfSiteMods,
     pub permissions: Entity<Permissions>,
     pub terminals: Entity<Terminals>,
     pub browser: Entity<Browser>,
     /// The name of the config in use, which stays the same until a restart.
     pub config: String,
     pub ask_about_connection: AskAboutConnection,
+    pub ask_about_full_page_access: AskAboutFullPageAccess,
     /// Shared with the other questions that show a sheet.
     pub line_of_sheets: LineOfSheets,
     /// Where dialogs are shown.
@@ -138,11 +172,13 @@ pub struct PageToolsForTerminals {
     /// One for each question that waits in the line of sheets. Dropping them tells those
     /// questions at once that the user chose Don't Ask Again.
     questions_waiting_in_line: Vec<oneshot::Sender<()>>,
+    keeping_of_console_lines: full_page_access::KeepingOfConsoleLines,
 }
 
 impl PageToolsForTerminals {
     pub fn new(needs: WhatPageToolsNeed, cx: &mut App) -> Entity<Self> {
-        cx.new(|_| Self {
+        cx.new(|cx| Self {
+            keeping_of_console_lines: full_page_access::KeepingOfConsoleLines::start(&needs, cx),
             needs,
             is_dont_ask_again_on: false,
             questions_waiting_in_line: Vec::new(),
@@ -197,7 +233,10 @@ async fn answer_request(
         | PageToolRequest::RequestConnection { secret, .. }
         | PageToolRequest::CallPageTool { secret, .. }
         | PageToolRequest::ReadSkill { secret, .. }
-        | PageToolRequest::ListSkills { secret } => secret.clone(),
+        | PageToolRequest::ListSkills { secret }
+        | PageToolRequest::RequestFullPageAccessForDebugging { secret, .. }
+        | PageToolRequest::RunScriptInPage { secret, .. }
+        | PageToolRequest::TakeScreenshotOfPage { secret, .. } => secret.clone(),
     };
     let terminal = this
         .read_with(cx, |this, cx| this.find_terminal(&secret, cx))
@@ -225,6 +264,15 @@ async fn answer_request(
             .read_with(cx, |this, cx| read_skill(this, &terminal, &name, with_the_tab_on_screen, cx))
             .ok(),
         PageToolRequest::ListSkills { .. } => this.read_with(cx, |this, cx| list_skills(this, cx)).ok(),
+        PageToolRequest::RequestFullPageAccessForDebugging { tab, .. } => {
+            full_page_access::request_full_page_access(this, &terminal, &tab, cx).await
+        }
+        PageToolRequest::RunScriptInPage { tab, script, .. } => {
+            full_page_access::run_script_in_page(this, &terminal, &tab, &script, cx).await
+        }
+        PageToolRequest::TakeScreenshotOfPage { tab, .. } => {
+            full_page_access::take_screenshot_of_page(this, &terminal, &tab, cx).await
+        }
     }
 }
 
@@ -317,11 +365,14 @@ struct ListedTab {
     is_on_screen: bool,
     is_loaded: bool,
     may_use: bool,
+    /// Such as 14:32, while the terminal has full access to this tab where it is now.
+    full_page_access_until: Option<String>,
     /// Of site mods for its address: each name and description.
     skills: Vec<(String, String)>,
 }
 
-/// The tabs shown most recently, and every tab this terminal may use, newest first, each once.
+/// The tabs shown most recently, and every tab this terminal may use or has full access to,
+/// newest first, each once.
 async fn list_tabs(
     this: &WeakEntity<PageToolsForTerminals>,
     terminal: &TerminalOfConfig,
@@ -338,7 +389,13 @@ async fn list_tabs(
             for (place, tab) in tabs.into_iter().enumerate() {
                 let may = permissions.terminal_may_use_address(terminal, &tab.url, cx);
                 let may_use = may == MayTerminalUseAddress::Yes && !has_untrusted_certificate(tab);
-                if place >= RECENT_TABS && !may_use {
+                let full_page_access_until = match permissions.find_full_page_access(terminal, tab.id, &tab.url, cx) {
+                    HasFullPageAccess::Until(until) if !has_untrusted_certificate(tab) => {
+                        Some(write_local_time_of_day(until))
+                    }
+                    _ => None,
+                };
+                if place >= RECENT_TABS && !may_use && full_page_access_until.is_none() {
                     continue;
                 }
                 let is_page = tab.shows() == ShownInTab::WebPage;
@@ -352,6 +409,7 @@ async fn list_tabs(
                     is_on_screen: Some(tab.id) == shown,
                     is_loaded: is_page && browser.has_live_page(tab.id),
                     may_use,
+                    full_page_access_until,
                     // Also for a tab it may not use, so the skill can say which site to ask for.
                     skills: skills
                         .iter()
@@ -412,6 +470,9 @@ async fn list_tabs(
                 "isLoaded": tab.is_loaded,
                 "mayUse": tab.may_use,
             });
+            if let Some(until) = &tab.full_page_access_until {
+                described["fullPageAccessForDebuggingUntil"] = until.clone().into();
+            }
             if !tab.skills.is_empty() {
                 let skills = tab.skills.iter().map(|(name, description)| {
                     json!({ "name": name, "description": description })
@@ -455,18 +516,9 @@ async fn request_connection(
     if let Err(answer) = asked {
         return Some(answer);
     }
-    let (line, dont_ask_again) = this
-        .update(cx, |this, _| (this.needs.line_of_sheets.clone(), this.hear_dont_ask_again()))
-        .ok()?;
-    let executor = cx.background_executor().clone();
-    let mut turn = line.wait_for_a_turn(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS, &executor).boxed_local().fuse();
-    let mut dont_ask_again = dont_ask_again.fuse();
-    let turn = select_biased! {
-        turn = turn => match turn {
-            Some(turn) => turn,
-            None => return Some(AnswerOfPageTools::failed(WAITED_TOO_LONG_FOR_THE_USER)),
-        },
-        _ = dont_ask_again => return Some(AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN)),
+    let turn = match wait_for_a_turn_to_ask(this, cx).await? {
+        Ok(turn) => turn,
+        Err(answer) => return Some(answer),
     };
     // Much may have changed while it waited, such as the user allowing the site.
     let asked = this
@@ -547,6 +599,24 @@ async fn request_connection(
         .ok()?;
     drop(turn);
     Some(answer)
+}
+
+/// Behind the other questions that show a sheet. Or why it can't ask, such as when the user
+/// chooses Don't Ask Again meanwhile.
+async fn wait_for_a_turn_to_ask(
+    this: &WeakEntity<PageToolsForTerminals>,
+    cx: &mut AsyncApp,
+) -> Option<Result<TurnAtTheSheet, AnswerOfPageTools>> {
+    let (line, dont_ask_again) = this
+        .update(cx, |this, _| (this.needs.line_of_sheets.clone(), this.hear_dont_ask_again()))
+        .ok()?;
+    let executor = cx.background_executor().clone();
+    let mut turn = line.wait_for_a_turn(LONGEST_WAIT_BEHIND_OTHER_QUESTIONS, &executor).boxed_local().fuse();
+    let mut dont_ask_again = dont_ask_again.fuse();
+    Some(select_biased! {
+        turn = turn => turn.ok_or_else(|| AnswerOfPageTools::failed(WAITED_TOO_LONG_FOR_THE_USER)),
+        _ = dont_ask_again => Err(AnswerOfPageTools::failed(RESTART_TO_ASK_AGAIN)),
+    })
 }
 
 /// The pattern, how the agent may see it, and the dialog. Or the answer at once, without one.

@@ -2,9 +2,10 @@
 //! files, to say where a download goes, or to let it use your camera and microphone. It shows
 //! the dialogs of the system, one at a time. GPUI has those for every system, except one with
 //! a text field, which [`AskForText`] shows. And whether an agent in a terminal may use page
-//! tools on a site, which [`AskAboutConnection`] shows, and whether a site mod may run a
-//! program, which [`AskAboutCommand`] shows. Those two wait in one [`LineOfSheets`], so that
-//! only one is on the window at a time.
+//! tools on a site, which [`AskAboutConnection`] shows, whether it may do anything in a page,
+//! which [`AskAboutFullPageAccess`] shows, and whether a site mod may run a program, which
+//! [`AskAboutCommand`] shows. Those three wait in one [`LineOfSheets`], so that only one is on
+//! the window at a time.
 
 mod line_of_sheets;
 mod native_choice_dialogs;
@@ -12,9 +13,10 @@ mod native_text_dialog;
 
 use futures::{Stream, StreamExt, channel::oneshot};
 use gpui::{App, AsyncWindowContext, PathPromptOptions, PromptButton, PromptLevel, Window};
-pub use line_of_sheets::LineOfSheets;
+pub use line_of_sheets::{LineOfSheets, TurnAtTheSheet};
 pub use native_choice_dialogs::{
-    ask_about_command_with_appkit, ask_about_connection_with_appkit, is_window_in_front_with_appkit,
+    ask_about_command_with_appkit, ask_about_connection_with_appkit,
+    ask_about_full_page_access_with_appkit, is_window_in_front_with_appkit,
 };
 pub use native_text_dialog::ask_for_text_with_appkit;
 use std::{path::PathBuf, rc::Rc};
@@ -135,6 +137,50 @@ pub fn describe_connection_dialog(dialog: &ConnectionDialog) -> (String, String)
     let message = format!(
         "The agent will be able to read and write to the page, as you.\n\nPattern: {}",
         dialog.pattern
+    );
+    (title, message)
+}
+
+/// Whether an agent in a terminal may do anything in one tab, on one site, for 15 minutes.
+/// Nothing in it comes from the agent, and from the page only its address: never its title.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FullPageAccessDialog {
+    /// As `layout.json` names it.
+    pub terminal_id: String,
+    /// The host, with its port if it names one, such as `github.com`.
+    pub host: String,
+    /// Of the tab, without `?…` and `#…`, and cut already so that it fits.
+    pub address: String,
+}
+
+/// What the user pressed. Return and Escape are Don't Allow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FullPageAccessChoice {
+    AllowFor15Minutes,
+    DontAllow,
+}
+
+pub const ALLOW_FOR_15_MINUTES: &str = "Allow for 15 Minutes";
+
+/// A dialog about full page access that is open on the window.
+pub struct OpenFullPageAccessDialog {
+    /// Canceled, or Don't Allow, if the dialog went away without a press.
+    pub choice: oneshot::Receiver<FullPageAccessChoice>,
+    /// Closes it without a choice, such as when nobody answered in time.
+    pub close: Box<dyn FnOnce()>,
+}
+
+/// Shows the dialog, in front of the window. Tests have a fake one.
+pub type AskAboutFullPageAccess =
+    Rc<dyn Fn(FullPageAccessDialog, &mut Window) -> OpenFullPageAccessDialog>;
+
+/// What the dialog says.
+pub fn describe_full_page_access_dialog(dialog: &FullPageAccessDialog) -> (String, String) {
+    let title = "Full page access for debugging".to_string();
+    let message = format!(
+        "The agent in the terminal “{}” will be able to read everything on {} and do anything \
+         there that you can, as you, for 15 minutes. Only in the tab that is at:\n\n{}",
+        dialog.terminal_id, dialog.host, dialog.address
     );
     (title, message)
 }
@@ -372,6 +418,21 @@ mod tests {
         assert_eq!(
             message,
             "The agent will be able to read and write to the page, as you.\n\nPattern: https://example.com/*"
+        );
+    }
+
+    #[test]
+    fn the_dialog_about_full_page_access_says_what_the_agent_can_do() {
+        let dialog = FullPageAccessDialog {
+            terminal_id: "main".into(),
+            host: "github.com".into(),
+            address: "https://github.com/a/b/pull/1".into(),
+        };
+        let (title, message) = describe_full_page_access_dialog(&dialog);
+        assert_eq!(title, "Full page access for debugging");
+        assert_eq!(
+            message,
+            "The agent in the terminal “main” will be able to read everything on github.com and do anything there that you can, as you, for 15 minutes. Only in the tab that is at:\n\nhttps://github.com/a/b/pull/1"
         );
     }
 
