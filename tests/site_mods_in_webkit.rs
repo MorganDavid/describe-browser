@@ -2040,6 +2040,15 @@ fn an_agent_with_full_page_access_runs_scripts_and_takes_pictures(browser: &Brow
     }
     assert_eq!(agent.run(tab, "return 1")["consoleLinesAndErrorsOfPage"], json!([]));
 
+    // As the guide says to reload.
+    browser.website.0.lock().unwrap().told.clear();
+    agent.run(tab, "location.reload()");
+    agent.run_until(tab, "/strict", "return 1", |answer| {
+        answer["consoleLinesAndErrorsOfPage"].to_string().contains("from the page")
+    });
+    // Only then does the new page take orders.
+    browser.wait_for_page("/strict");
+
     // A mod with a mistake: its error each time, what it drew, and what it says in an attribute.
     let site = format!("http://{SITE}/*");
     let manifest = json!({ "content_scripts": [{ "matches": [site], "js": ["broken.js"] }] });
