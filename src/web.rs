@@ -3,6 +3,7 @@
 mod certificates;
 mod downloads;
 mod failure_page;
+mod full_page_access;
 mod icon_links;
 mod native_password_manager;
 mod questions_of_page;
@@ -12,9 +13,9 @@ mod tools_of_pages;
 
 use crate::{
     browser::{
-        HeldLink, HighlightColor, LaterFoundText, LaterResultOfTool, LaterToolsOfPage, LinkPress,
-        PageEvent, PageState, SavedPageState, TextHighlight, TextRange, TextSearch, WebEngine,
-        WebPage, WebsiteData,
+        HeldLink, HighlightColor, LaterAnswerOfScript, LaterFoundText, LaterPictureOfPage,
+        LaterResultOfTool, LaterToolsOfPage, LinkPress, PageEvent, PageState, SavedPageState,
+        TextHighlight, TextRange, TextSearch, WebEngine, WebPage, WebsiteData,
     },
     downloads::FileEvent,
     page_questions::PageQuestion,
@@ -31,6 +32,7 @@ use failure_page::{
     Failure, HTTP_ERROR, PressedButton, UnsafeWebsite, WarningButton, read_pressed_button,
     write_failure_page, write_warning,
 };
+use full_page_access::KeeperOfConsoleLines;
 use futures::channel::{mpsc::UnboundedSender, oneshot};
 use gpui::{Modifiers, MouseButton};
 use icon_links::{IconLinksOfPage, let_script_into_pages_of};
@@ -278,6 +280,7 @@ struct WebKitPage {
     observer: Retained<PageObserver>,
     /// How round its corners are now, in points, so that asking again each frame costs nothing.
     corner_radius: Cell<f64>,
+    keeper_of_console_lines: KeeperOfConsoleLines,
 }
 
 impl WebKitPage {
@@ -323,6 +326,7 @@ impl WebKitPage {
             web_view,
             observer,
             corner_radius: Cell::new(0.),
+            keeper_of_console_lines: KeeperOfConsoleLines::default(),
         }
     }
 }
@@ -534,6 +538,19 @@ impl WebPage for WebKitPage {
         arguments_as_json: &str,
     ) -> LaterResultOfTool {
         tools_of_pages::call_tool(&self.web_view, checked_address, tool, arguments_as_json)
+    }
+
+    fn run_script_at_site(&self, site: &str, script: &str) -> LaterAnswerOfScript {
+        full_page_access::run_script_at_site(&self.web_view, site, script)
+    }
+
+    fn take_picture_at_site(&self, site: &str) -> LaterPictureOfPage {
+        full_page_access::take_picture_at_site(&self.web_view, site)
+    }
+
+    fn keep_console_lines_at_sites(&self, sites: &[String]) {
+        self.keeper_of_console_lines
+            .keep_at_sites(&self.web_view, sites);
     }
 }
 

@@ -77,10 +77,16 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 
 ### Skills and tools of web pages, for an agent in a terminal
 
-- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`, and skills of site mods. The user adds `describe-browser mcp` as an MCP server of their agent once, in that terminal, and starts it, such as `claude mcp add describe -- describe-browser mcp`. An agent that passes only some environment variables to MCP servers must list `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` in its MCP settings. Its tools: `list_tabs`, `request_connection`, `read_skill_for_site` and `call_page_tool`
+- An agent in a Describe terminal can use tools that pages register with `document.modelContext.registerTool`, and skills of site mods. The user adds `describe-browser mcp` as an MCP server of their agent once, in that terminal, and starts it, such as `claude mcp add describe -- describe-browser mcp`. An agent that passes only some environment variables to MCP servers must list `DESCRIBE_TERMINAL_SECRET` and `DESCRIBE_SETUP_FOLDER` in its MCP settings. Its tools: `list_tabs`, `request_connection`, `read_skill_for_site`, `call_page_tool`, and three to debug a site mod, below
 - Only the user can allow a site, in the dialog that `request_connection` opens. Never try to allow one yourself or look for where it is kept. The bar at the top of the terminal shows what it may use
 - Edit: a `site` mod. `skills/<name>/SKILL.md` in its folder tells an agent how to work on the mod's sites, and which of its tools to use. `list_tabs` names it beside each tab of those sites
 - Read first: "Skills and tools for agents" in `SKILL.md`
+
+### Work in a website's page while you build a site mod
+
+- In a Describe terminal, with `describe-browser mcp`: ask with `request_full_page_access_for_debugging`, for one tab and 15 minutes. Then `run_script_in_page` finds elements and reads errors, also those of your mod, and `take_screenshot_of_page` shows what it looks like
+- Only the user can allow it, in the browser's dialog
+- Read first: "Check your mod in the real page" in the guide for changing websites, `change-site-mod-finding`
 
 ### A button on a website that runs a program on this Mac, such as opening a file in Zed
 

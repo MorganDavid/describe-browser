@@ -36,7 +36,7 @@ use gpui::{App, AppContext as _, AsyncApp, Context, Entity};
 use sites_to_leave_alone::read_sites_to_leave_alone;
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     fmt,
     path::{Path, PathBuf},
     rc::Rc,
@@ -53,6 +53,10 @@ const LONGEST_WAIT_FOR_AN_ANSWER: Duration = Duration::from_secs(5);
 const LONGEST_WAIT_FOR_PAGES: Duration = Duration::from_secs(2);
 /// For each time a mod is loaded. A website could cause errors without end.
 const MOST_ERRORS_IN_TERMINAL: usize = 50;
+/// Of each mod that runs, the newest, for agents with full page access.
+const MOST_ERRORS_KEPT: usize = 50;
+/// In characters.
+const LONGEST_MESSAGE_KEPT: usize = 2_000;
 
 /// What runs site mods. Every answer comes later, as a [`SiteModEvent`].
 pub trait SiteModEngine {
@@ -190,6 +194,15 @@ impl SitesOfSiteMod {
     }
 }
 
+/// What went wrong in a site mod that runs, with its whole message. A website can write parts of
+/// it, so only an agent that may read the page anyway gets it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErrorOfSiteMod {
+    pub mod_id: String,
+    /// The engine puts the file, line and column at its end, such as ` (content.js:4:45)`.
+    pub message: String,
+}
+
 /// A skill for agents of a site mod that runs, for the page tools box.
 #[derive(Clone, Debug)]
 pub struct SkillOfSiteMod {
@@ -241,6 +254,8 @@ struct Running {
     version: Uuid,
     is_ready: bool,
     errors_in_terminal: usize,
+    /// Since this version started, oldest first. The engine tells the same one only once.
+    messages_of_errors: VecDeque<String>,
     checked: CheckedMod,
 }
 
@@ -414,6 +429,40 @@ impl SiteMods {
         }
         skills.sort_by(|a, b| a.skill.name.cmp(&b.skill.name));
         skills
+    }
+
+    /// Everything that went wrong in the mods that run on the page at this address, since each
+    /// started, oldest first. Give it only to an agent that has full access to that page: a
+    /// message can have text of a website. The problem list never has it.
+    pub fn list_errors_of_site_mods_on_page_at(&self, address: &str) -> Vec<ErrorOfSiteMod> {
+        let left_alone = self.sites_to_leave_alone.clone().unwrap_or_default();
+        let mut errors = Vec::new();
+        for (mod_id, site_mod) in &self.mods {
+            let Some(running) = &site_mod.running else { continue };
+            let sites = SitesOfSiteMod {
+                patterns: understand_patterns(&running.checked.sites),
+                left_alone: left_alone.clone(),
+            };
+            if !sites.includes_address(address) {
+                continue;
+            }
+            errors.extend(running.messages_of_errors.iter().map(|message| ErrorOfSiteMod {
+                mod_id: mod_id.clone(),
+                message: message.clone(),
+            }));
+        }
+        errors
+    }
+
+    fn keep_message_of_error(&mut self, mod_id: &str, message: &str) {
+        let Some(running) = self.find_running(mod_id) else {
+            return;
+        };
+        let messages = &mut running.messages_of_errors;
+        messages.push_back(message.chars().take(LONGEST_MESSAGE_KEPT).collect());
+        if messages.len() > MOST_ERRORS_KEPT {
+            messages.pop_front();
+        }
     }
 
     /// Another mod that has a skill with one of these names, and the name.
@@ -645,13 +694,17 @@ impl SiteMods {
             }
             SiteModNews::Refused { problem } => self.refuse(&mod_id, vec![problem], cx),
             SiteModNews::HasMistake { problem } => {
+                self.keep_message_of_error(&mod_id, &problem);
                 let source = self
                     .find_running(&mod_id)
                     .map(|it| it.checked.source.clone());
                 let place = source.unwrap_or_default().join(MANIFEST_OF_SITE_MODS);
                 self.add_problem(&mod_id, format!("{}: {problem}", place.display()), cx);
             }
-            SiteModNews::Failed { message } => self.list_failure(&mod_id, &message, cx),
+            SiteModNews::Failed { message } => {
+                self.keep_message_of_error(&mod_id, &message);
+                self.list_failure(&mod_id, &message, cx)
+            }
             SiteModNews::SentMessage { message, reply } => {
                 self.pass_message_on(&mod_id, version, message, reply, cx)
             }
@@ -705,6 +758,7 @@ impl SiteMods {
             version,
             is_ready: false,
             errors_in_terminal: 0,
+            messages_of_errors: VecDeque::new(),
             checked,
         });
         self.list_what_runs(mod_id, true, cx);

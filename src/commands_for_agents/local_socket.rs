@@ -57,6 +57,16 @@ pub enum Request {
     },
     /// The name and description of every skill of the site mods that are on, for MCP prompts.
     ListSkills { secret: String },
+    /// Asks the user for full access to a tab for 15 minutes, to debug a site mod.
+    RequestFullPageAccessForDebugging { secret: String, tab: String },
+    /// Runs the body of an async function in a page. Only with full page access.
+    RunScriptInPage {
+        secret: String,
+        tab: String,
+        script: String,
+    },
+    /// What a page shows now, in the answer's picture. Only with full page access.
+    TakeScreenshotOfPage { secret: String, tab: String },
 }
 
 impl Request {
@@ -69,7 +79,10 @@ impl Request {
             | Self::RequestConnection { .. }
             | Self::CallPageTool { .. }
             | Self::ReadSkill { .. }
-            | Self::ListSkills { .. } => true,
+            | Self::ListSkills { .. }
+            | Self::RequestFullPageAccessForDebugging { .. }
+            | Self::RunScriptInPage { .. }
+            | Self::TakeScreenshotOfPage { .. } => true,
         }
     }
 }

@@ -2,9 +2,11 @@
 
 use crate::{
     browser::{
-        FoundText, HeldLink, HighlightColor, LaterFoundText, LaterResultOfTool, LaterToolsOfPage,
-        LinkPress, PageEvent, PageState, SavedPageState, TextHighlight, TextMatch, TextRange,
-        TextSearch, ToolOfPage, WebEngine, WebPage, WebsiteData,
+        AnswerOfScript, ConsoleLine, FoundText, HeldLink, HighlightColor, LaterAnswerOfScript,
+        LaterFoundText, LaterPictureOfPage, LaterResultOfTool, LaterToolsOfPage, LinkPress,
+        OutcomeOfScript, PageEvent, PageState, PictureOfPage, SavedPageState, ShownPartOfPage,
+        THE_TAB_IS_LOADING, THE_TAB_WAS_NEVER_SHOWN, THE_TAB_WENT_TO_ANOTHER_SITE, TextHighlight,
+        TextMatch, TextRange, TextSearch, ToolOfPage, WebEngine, WebPage, WebsiteData,
     },
     downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
@@ -152,6 +154,13 @@ struct FakeState {
     calls: Vec<String>,
     /// That the page offers to agents. Each answers with what it got.
     tools: Vec<ToolOfPage>,
+    /// How every script of an agent ends.
+    outcome_of_scripts: OutcomeOfScript,
+    was_never_shown: bool,
+    /// Where pages keep their console lines, from the next time one loads.
+    keeps_console_lines_at: Vec<String>,
+    /// `None` if this page loaded before it was told to keep them.
+    console_lines: Option<Vec<ConsoleLine>>,
 }
 
 struct FakePage {
@@ -225,6 +234,10 @@ impl FakeWeb {
             highlights: Vec::new(),
             calls: Vec::new(),
             tools: Vec::new(),
+            outcome_of_scripts: OutcomeOfScript::Returned(serde_json::Value::Null),
+            was_never_shown: false,
+            keeps_console_lines_at: Vec::new(),
+            console_lines: None,
         });
         Box::new(FakePage {
             tab,
@@ -274,6 +287,41 @@ impl FakeWeb {
             annotations: None,
         });
         self.with_page(tab, |page| page.tools = tools.collect());
+    }
+
+    /// The fake runs no JavaScript: every script of an agent ends like this.
+    pub fn end_scripts_of_agents_with(&self, tab: TabId, outcome: OutcomeOfScript) {
+        self.with_page(tab, |page| page.outcome_of_scripts = outcome);
+    }
+
+    /// As a tab that was opened at the start and never shown, which has no size.
+    pub fn pretend_it_was_never_shown(&self, tab: TabId) {
+        self.with_page(tab, |page| page.was_never_shown = true);
+    }
+
+    /// Loads the page again, so that it keeps its console lines if it was told to.
+    pub fn load_again(&self, tab: TabId) {
+        self.with_page(tab, |page| {
+            let keeps_them = page.keeps_console_lines_at.contains(&find_site(&page.url));
+            page.console_lines = keeps_them.then(Vec::new);
+        });
+    }
+
+    /// `console.log` in the page. Heard only if it keeps its lines.
+    pub fn log_in_console(&self, tab: TabId, text: &str) {
+        self.with_page(tab, |page| {
+            if let Some(lines) = &mut page.console_lines {
+                lines.push(ConsoleLine {
+                    time: "2026-12-30T10:00:00.000Z".into(),
+                    kind: "log".into(),
+                    text: text.into(),
+                });
+            }
+        });
+    }
+
+    pub fn sites_that_keep_console_lines(&self, tab: TabId) -> Vec<String> {
+        self.with_page(tab, |page| page.keeps_console_lines_at.clone())
     }
 
     /// The page is at another address, and its website showed this certificate, or none.
@@ -783,6 +831,62 @@ impl WebPage for FakePage {
         });
         receiver
     }
+    fn run_script_at_site(&self, site: &str, script: &str) -> LaterAnswerOfScript {
+        let (sender, receiver) = oneshot::channel();
+        self.web.with_page(self.tab, |page| {
+            if find_site(&page.url) != site {
+                sender.send(Err(THE_TAB_WENT_TO_ANOTHER_SITE.into())).ok();
+                return;
+            }
+            page.calls.push(format!("run at {site}: {script}"));
+            match page.is_busy {
+                true => std::mem::forget(sender),
+                false => drop(sender.send(Ok(AnswerOfScript {
+                    outcome: page.outcome_of_scripts.clone(),
+                    address: page.url.clone(),
+                    console_lines_and_errors: page.console_lines.as_mut().map(std::mem::take),
+                }))),
+            }
+        });
+        receiver
+    }
+    fn take_picture_at_site(&self, site: &str) -> LaterPictureOfPage {
+        let (sender, receiver) = oneshot::channel();
+        self.web.with_page(self.tab, |page| {
+            let picture = if page.is_loading {
+                Err(THE_TAB_IS_LOADING.into())
+            } else if page.was_never_shown {
+                Err(THE_TAB_WAS_NEVER_SHOWN.into())
+            } else if find_site(&page.url) != site {
+                Err(THE_TAB_WENT_TO_ANOTHER_SITE.into())
+            } else {
+                page.calls.push(format!("picture at {site}"));
+                Ok(PictureOfPage {
+                    png: make_icon_file([0, 200, 0]),
+                    width: 32,
+                    height: 32,
+                    shown_part: ShownPartOfPage {
+                        scrolled_to_x: 0.,
+                        scrolled_to_y: 640.,
+                        width: 1000.,
+                        height: 800.,
+                        width_of_page: 1000.,
+                        height_of_page: 3000.,
+                    },
+                })
+            };
+            sender.send(picture).ok();
+        });
+        receiver
+    }
+    fn keep_console_lines_at_sites(&self, sites: &[String]) {
+        self.web.with_page(self.tab, |page| page.keeps_console_lines_at = sites.to_vec());
+    }
+}
+
+/// Such as `https://example.com`.
+fn find_site(address: &str) -> String {
+    url::Url::parse(address).map(|url| url.origin().ascii_serialization()).unwrap_or_default()
 }
 
 fn find_in(text: &str, search: &TextSearch) -> FoundText {
