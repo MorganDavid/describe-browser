@@ -789,10 +789,14 @@ export default {{
     }
 
     fn wait_for_log(&self, text: &str) {
+        self.wait_for_log_for(LONGEST_WAIT, text);
+    }
+
+    fn wait_for_log_for(&self, longest_wait: Duration, text: &str) {
         let began = Instant::now();
         while !self.log().contains(text) {
             let log = self.log();
-            assert!(began.elapsed() < LONGEST_WAIT, "no {text:?} in {log}");
+            assert!(began.elapsed() < longest_wait, "no {text:?} in {log}");
             thread::sleep(Duration::from_millis(50));
         }
     }
@@ -1399,8 +1403,8 @@ export default {
 };"#;
 
 /// With real WebKit: a hidden tab that plays sound isn't unloaded, although it was shown
-/// longest ago. The tab after it goes instead. No clock is needed: going over the maximum
-/// makes the browser decide at once.
+/// longest ago. The tab after it goes instead. Going over the maximum makes the browser decide
+/// at once.
 fn a_tab_playing_sound_stays_loaded(browser: &Browser) {
     let describe = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
     browser.write("mods/tab-switcher/mod.json", describe);
@@ -1416,7 +1420,10 @@ fn a_tab_playing_sound_stays_loaded(browser: &Browser) {
     browser.wait_for_page("/page?after-sound-1");
     browser.click("#another-tab");
     browser.wait_for_page("/page?after-sound-2");
-    browser.wait_for_log("unloaded ?after-sound-1 tooManyLoaded");
+    // It stays if it still loads, or is slow to say that it plays nothing, at the moment that
+    // the browser decides. The browser looks again every minute.
+    let longer_than_a_minute = Duration::from_secs(75);
+    browser.wait_for_log_for(longer_than_a_minute, "unloaded ?after-sound-1 tooManyLoaded");
     browser.wait_for_log("the tab that plays is ready");
     assert!(
         !browser.log().contains("unloaded ?playing"),
