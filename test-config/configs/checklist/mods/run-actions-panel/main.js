@@ -14,7 +14,7 @@ export default class RunActionsPanel extends View {
   render() {
     return h_flex().size_full().px(12).gap(8)
       .child(this.renderButton("Hide this", () => runAction("run-actions-panel.hidePanel")))
-      .child(this.renderButton("All mods", () => runAction("installed-mods-list.openFloatingPanel")))
+      .child(this.renderButton("Downloads", () => runAction("downloads-list.openFloatingPanel")))
       .child(this.renderButton("Zoom in", () => runAction("browser.zoomIn")))
       .child(this.renderButton("Loop", () => runAction("run-actions-panel.runAgain")));
   }

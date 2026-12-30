@@ -1,0 +1,9 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Fetch",
+  "description": "Fetches a page from the website in its mod.json, and tries another one.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1",
+  "websitesThisModMayFetchFrom": ["https://example.com/"]
+}

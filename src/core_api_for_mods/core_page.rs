@@ -4,7 +4,7 @@
 use super::{BUSY, Caller, read_options, read_switch, read_types_inside_module, understand_tab_id};
 use crate::{
     browser::{Browser, FoundText, HighlightColor, TextHighlight, TextRange, TextSearch},
-    mod_finder::ModKind,
+    mod_finder::{ModKind, PermissionOfMod},
     tabs::TabId,
     theme::{Color, Theme},
 };
@@ -24,6 +24,7 @@ pub(super) fn make_core_page(caller: Caller) -> HostModule {
             let caller = caller.clone();
             move |arguments| {
                 caller.refuse_while_only_reading("findInPage")?;
+                caller.refuse_without(PermissionOfMod::ReadTextOfPages, "findInPage")?;
                 let (tab, search) = read_search(arguments)?;
                 let found = caller.find_text(tab, search)?;
                 Ok(async move {

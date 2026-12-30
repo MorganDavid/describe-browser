@@ -395,8 +395,8 @@ const STEPS = [
   {
     id: "a_mod_runs_any_action",
     title: "Let a mod run any action",
-    todo: "Press “All mods” at the right, and then Escape. Press “Zoom in”, and then Cmd+0. Press “Hide this”, and then choose “Show the Action Buttons” in the menu Mods, twice.",
-    expected: "The list of mods opens. The page grows. The buttons go away, come back, and stay.",
+    todo: "Press “Downloads” at the right, and then Escape. Press “Zoom in”, and then Cmd+0. Press “Hide this”, and then choose “Show the Action Buttons” in the menu Mods, twice.",
+    expected: "The list of downloads opens. The page grows. The buttons go away, come back, and stay.",
   },
   {
     id: "a_mod_in_a_loop_is_stopped",
@@ -863,8 +863,14 @@ const STEPS = [
   {
     id: "the_list_of_mods_follows_your_files",
     title: "See the list of your mods",
-    todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/configs/checklist/mods/hide-text/mod.json. Then move that folder somewhere else, and back.",
-    expected: "The open list has every mod, in groups by type, and changes within a second each time.",
+    todo: "Choose “Show All Mods…” in the menu Mods. Change the title in test-config/configs/checklist/mods/hide-text/mod.json. Then move that folder somewhere else, and back. Press Cmd+W in the list.",
+    expected: "A window of its own has every mod, in groups by type, and says what each can do, such as “Can open any web page” or the websites it changes. It changes within a second each time. Cmd+W closes it, and no tab.",
+  },
+  {
+    id: "fetch_only_from_websites_the_mod_names",
+    title: "Fetch from a website",
+    todo: "Press “Fetch” at the right, and then “Not listed”.",
+    expected: "First it says “200: Example Domain”. Then it says that fetch() needs \"https://example.org/\" in \"websitesThisModMayFetchFrom\" of this mod's mod.json.",
   },
   {
     id: "turn_a_mod_off_and_on",

@@ -11,7 +11,9 @@ mod open_popovers;
 
 use crate::{
     actions::{OfferedAction, list_actions_given_to_panels},
-    mod_finder::{FoundMod, ModFailure, ModKind},
+    mod_finder::{
+        FoundMod, ModFailure, ModKind, PermissionOfMod, PermissionsOfMod, WebsiteToFetchFrom,
+    },
     reactivity::{Key, WhatWasRead, note_what_is_read},
 };
 use actions_of_views::{ActionsOfView, WhenDone};
@@ -28,7 +30,7 @@ use gpui_base::{
     input::{InputBaseState, InputEditorStyle, InputMode, InputModeKind, TextareaMode},
 };
 use gpui_shell::{
-    Capabilities, FrozenComponentRegistry, HostModule, ScriptView, ShellRuntime,
+    Capabilities, FrozenComponentRegistry, HostModule, HttpRequestGrant, ScriptView, ShellRuntime,
     plugin::MANIFEST_FILE,
     policy::{self, Policy},
 };
@@ -77,6 +79,7 @@ pub struct CallingMod {
     /// `None` for a data mod.
     pub panel_id: Option<Rc<str>>,
     pub kind: ModKind,
+    permissions: PermissionsOfMod,
     is_drawing: Rc<Cell<bool>>,
     /// Replaced when all of the mod is drawn again.
     drawing: Rc<RefCell<Rc<()>>>,
@@ -172,6 +175,7 @@ impl CallingMod {
             id: id.into(),
             panel_id: version.panel_id.as_deref().map(Into::into),
             kind,
+            permissions: version.permissions.clone(),
             is_drawing: Rc::default(),
             drawing: Rc::default(),
             draws_everything_next: Rc::default(),
@@ -182,6 +186,11 @@ impl CallingMod {
             file_names: version.file_names.clone(),
             capabilities: version.capabilities(),
         }
+    }
+
+    /// Whether its `mod.json` has this in `permissions`.
+    pub fn has_permission(&self, permission: PermissionOfMod) -> bool {
+        self.permissions.granted.contains(&permission)
     }
 
     /// Different each time the mod is loaded.
@@ -331,6 +340,13 @@ type TellNews = Rc<dyn Fn(ModNews, &mut App)>;
 
 /// Hands a view mod's actions their requests. See [`actions_of_views`].
 const CODE_THAT_STARTS_VIEW_MODS: &str = include_str!("mod_runtime/start_view_mod.js");
+/// Before the start code of each mod.
+const CODE_THAT_EXPLAINS_REFUSED_FETCHES: &str =
+    include_str!("mod_runtime/explain_refused_fetch.js");
+/// For editors and agents, instead of what gpui-shell says about it.
+const TYPES_FOR_FETCH: &str = include_str!("../types/fetch.d.ts");
+/// All that a mod may fetch with, on the websites that it names.
+const METHODS_OF_FETCH: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
 /// What gpui-shell says when it stops code that ran for too long, whatever the code
 /// was doing.
@@ -741,8 +757,8 @@ impl ModRuntime {
     }
 
     /// TypeScript declarations for everything a mod can import, except the component library.
-    /// Files with a name and their text: a small one for each of our own modules, and a huge
-    /// one for the rest.
+    /// Files with a name and their text: a small one for each of our own modules and for `fetch`,
+    /// and a huge one for the rest.
     pub fn type_declarations(&self) -> Result<Vec<(String, String)>> {
         let version = Version::default();
         let calling_mod = CallingMod::new("types", ModKind::View, &version, &Rc::default());
@@ -779,6 +795,11 @@ impl ModRuntime {
             name: format!("{}.invalid", Uuid::now_v7()),
             panel_id: panel_id.map(Into::into),
             mod_id: found_mod.id.clone(),
+            permissions: found_mod
+                .code
+                .as_ref()
+                .map(|code| code.permissions.clone())
+                .unwrap_or_default(),
             file_names: FileNames::default(),
         };
         let loaded = self.load_version(&found_mod, &mut version, window, cx);
@@ -822,11 +843,11 @@ impl ModRuntime {
         if found_mod.folder.join(MANIFEST_FILE).exists() {
             bail!("{MANIFEST_FILE} is not supported; a mod can only use its own files");
         }
-        let make_copy = |start_code, may_draw| {
+        let make_copy = |start_code: &str, may_draw| {
             CopyOfMod::make(
                 &found_mod.folder,
                 &code.entry_file,
-                start_code,
+                &format!("{CODE_THAT_EXPLAINS_REFUSED_FETCHES}{start_code}"),
                 may_draw,
                 self.core_api.component_library,
                 &self.folder_for_copies,
@@ -907,7 +928,14 @@ fn split_by_core_module(declarations: &str) -> Vec<(String, String)> {
     let mut files = Vec::new();
     let mut rest = String::new();
     let mut core_module: Option<(String, String)> = None;
+    let mut is_about_fetch = false;
     for line in declarations.split_inclusive('\n') {
+        // Ours are in a file of their own.
+        is_about_fetch |= line.starts_with("interface ShellFetch");
+        if is_about_fetch || line.starts_with("declare function fetch(") {
+            is_about_fetch &= line.trim_end() != "}";
+            continue;
+        }
         let name = line.strip_prefix("declare module \"core/");
         if let Some((name, _)) = name.and_then(|name| name.split_once('"')) {
             core_module = Some((format!("core-{name}.d.ts"), String::new()));
@@ -920,6 +948,7 @@ fn split_by_core_module(declarations: &str) -> Vec<(String, String)> {
             files.extend(core_module.take());
         }
     }
+    files.push(("fetch.d.ts".into(), TYPES_FOR_FETCH.into()));
     files.push(("gpui.d.ts".into(), rest));
     files
 }
@@ -967,6 +996,7 @@ struct Version {
     name: String,
     panel_id: Option<String>,
     mod_id: String,
+    permissions: PermissionsOfMod,
     file_names: FileNames,
 }
 
@@ -975,17 +1005,41 @@ impl Version {
     /// version may reach a network address of its own. It leads nowhere: names
     /// that end in `.invalid` are reserved for that.
     ///
+    /// `fetch` has grants of its own, for exactly the websites in the mod's `mod.json`. They never
+    /// go into the network hosts, which would allow every other kind of connection too.
+    ///
     /// A view mod may also put text on the clipboard, the same one that Cmd+C uses. None may
     /// read it, or it could see every password that you copy.
     fn capabilities(&self) -> Capabilities {
         let address = Some(self.name.clone()).filter(|name| !name.is_empty());
         Capabilities::new()
             .network_hosts(address)
+            .http_requests(
+                self.permissions
+                    .websites_to_fetch_from
+                    .iter()
+                    .map(allow_fetch),
+            )
             .clipboard_write(self.panel_id.is_some())
     }
 
     fn owns(&self, capabilities: &Capabilities) -> bool {
         capabilities.may_reach(&self.name)
+    }
+}
+
+fn allow_fetch(website: &WebsiteToFetchFrom) -> HttpRequestGrant {
+    const NO_SINGLE_PATHS: [&str; 0] = [];
+    let start_of_path = [website.path.as_str()];
+    let grant = HttpRequestGrant::new(
+        &website.host,
+        METHODS_OF_FETCH,
+        NO_SINGLE_PATHS,
+        start_of_path,
+    );
+    match website.port {
+        Some(port) => grant.port(port),
+        None => grant,
     }
 }
 
@@ -1631,6 +1685,7 @@ export default class TestMod extends View {{
                 code: Some(ModCode {
                     entry_file: "main.js".into(),
                     core_version: "1".into(),
+                    permissions: PermissionsOfMod::default(),
                 }),
                 permissions: Vec::new(),
                 commands_on_this_mac: std::collections::BTreeMap::new(),
@@ -1818,6 +1873,7 @@ export default class TestMod extends View {{
             code: Some(ModCode {
                 entry_file: "main.js".into(),
                 core_version: "99".into(),
+                permissions: PermissionsOfMod::default(),
             }),
             ..setup.write_mod("version", "", "")
         };
@@ -1827,6 +1883,7 @@ export default class TestMod extends View {{
             code: Some(ModCode {
                 entry_file: "missing.js".into(),
                 core_version: "1".into(),
+                permissions: PermissionsOfMod::default(),
             }),
             ..setup.write_mod("entry", "", "")
         };
@@ -2487,6 +2544,10 @@ export default class TestMod extends View {
         let types = setup.runtime.type_declarations().unwrap();
         let find = |name: &str| &types.iter().find(|(file, _)| file == name).unwrap().1;
         let gpui = find("gpui.d.ts");
+        // Only ours says what `mod.json` needs.
+        assert!(!gpui.to_lowercase().contains("fetch("));
+        assert!(!gpui.contains("ShellFetch"));
+        assert!(find("fetch.d.ts").contains("declare function fetch("));
         assert!(gpui.contains(r#"declare module "gpui-kit""#));
         assert!(!gpui.contains(r#"declare module "core/"#));
         // After the last module there is more, which isn't about that one.

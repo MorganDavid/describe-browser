@@ -8,6 +8,7 @@ use crate::{
     causes::Cause,
     layout::{MenuItem, MenuItems},
     mod_finder::{ListedConfig, ModFinder},
+    mod_list_window::ShowModList,
     permissions::{HOW_TO_TURN_TERMINALS_OFF, Permissions, WHAT_ALLOWING_TERMINALS_MEANS},
     problem_list::{About, LoadResult, ProblemList},
 };
@@ -38,6 +39,7 @@ pub struct WhatFixedItemsCall {
     pub open_again_after_quitting: OpenAgainAfterQuitting,
     pub show_modify_your_browser_page: ShowModifyYourBrowserPage,
     pub open_page_to_check_for_updates: OpenPageToCheckForUpdates,
+    pub show_mod_list: ShowModList,
     /// For Allow Terminals, which only the user can choose.
     pub permissions: Entity<Permissions>,
 }
@@ -103,6 +105,15 @@ struct OpenModifyYourBrowserPage {
     owner: EntityId,
 }
 
+/// Opens the window with the list of mods. It is a fixed item, so that no layout can put
+/// something else in its place.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = describe_browser, no_json)]
+struct ShowAllMods {
+    /// The [`MenuBar`] it belongs to.
+    owner: EntityId,
+}
+
 /// Opens the page where a newer version can be downloaded. It is a fixed item, so that it
 /// works with any config.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -159,6 +170,7 @@ impl MenuBar {
             open_again_after_quitting,
             show_modify_your_browser_page,
             open_page_to_check_for_updates,
+            show_mod_list,
             permissions,
         } = what_fixed_items_call;
         listen_to_fixed_items(mod_finder, &open_again_after_quitting, cx);
@@ -219,6 +231,13 @@ impl MenuBar {
                 return cx.propagate();
             }
             show_modify_your_browser_page(cx);
+        });
+        let menu_bar = this.entity_id();
+        cx.on_action(move |chosen: &ShowAllMods, cx| {
+            if chosen.owner != menu_bar {
+                return cx.propagate();
+            }
+            show_mod_list(cx);
         });
         let menu_bar = this.downgrade();
         cx.on_action(move |chosen: &AllowOrForbidTerminals, cx| {
@@ -479,6 +498,7 @@ impl MenuBar {
         let owner = cx.entity_id();
         let mut mods = vec![
             gpui::MenuItem::action("Modify Your Browser…", OpenModifyYourBrowserPage { owner }),
+            gpui::MenuItem::action("Show All Mods…", ShowAllMods { owner }),
             gpui::MenuItem::separator(),
         ];
         if !self.items.mods.is_empty() {

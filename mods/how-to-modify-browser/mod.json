@@ -4,5 +4,6 @@
   "description": "Shows how to change this browser with an AI agent: where its files are, how to open an agent there, and what to ask for.",
   "type": "view",
   "entry": "main.js",
-  "core": "1"
+  "core": "1",
+  "permissions": ["tabs:open-any-page"]
 }

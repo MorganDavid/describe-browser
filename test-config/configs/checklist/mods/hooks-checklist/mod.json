@@ -4,5 +4,6 @@
   "description": "Keeps the steps of the checklist, and notices which ones worked.",
   "type": "data",
   "entry": "main.js",
-  "core": "1"
+  "core": "1",
+  "permissions": ["tabs:open-any-page"]
 }

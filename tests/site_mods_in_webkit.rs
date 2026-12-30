@@ -41,11 +41,10 @@ const MODS_OF_TESTS: [&str; 5] = [
     "vertical-tabs",
 ];
 /// Links to mods of the app.
-const LINKS_TO_APP_MODS: [&str; 5] = [
+const LINKS_TO_APP_MODS: [&str; 4] = [
     "downloads",
     "find-in-page",
     "history",
-    "installed-mods-list",
     "tab-organizer",
 ];
 
@@ -495,6 +494,9 @@ impl Browser {
             process: None,
         };
         browser.write_mods_of_tests();
+        // Before the browser starts, because it trusts this one instead of those of macOS.
+        let (start, end) = ("240101000000Z", "20980101000000Z");
+        make_certificate(&browser.folder, TRUSTED_WEBSITE, start, end);
         browser
     }
 
@@ -542,7 +544,7 @@ impl Browser {
     /// What every start opens, each in a tab. The last one is on screen. Nobody can press
     /// Save in a test, so this mod also says where downloads go.
     fn open_first(&self, addresses: &[&str]) {
-        let opener = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+        let opener = DATA_MOD_THAT_READS_PAGES;
         self.write("mods/opener/mod.json", opener);
         self.write(
             "mods/opener/main.js",
@@ -625,6 +627,9 @@ export default {{
         command.env("HOME", self.folder.path().join("home"));
         // The browser's shells get what it has.
         command.env("ZDOTDIR", self.folder.path().join("home/zsh"));
+        // Whom `fetch` of mods trusts. WebKit doesn't look at it.
+        let trusted = self.folder.path().join(TRUSTED_WEBSITE);
+        command.env("SSL_CERT_FILE", trusted.join("certificate"));
         command
             .arg("--config")
             .arg(self.folder.path().join("setup"));
@@ -809,6 +814,10 @@ export default {{
     }
 }
 
+/// The `mod.json` of a data mod that opens pages and finds text in them.
+const DATA_MOD_THAT_READS_PAGES: &str = r#"{ "type": "data", "entry": "main.js", "core": "1",
+    "permissions": ["tabs:open-any-page", "pages:read-text"] }"#;
+
 /// WebKit saves everything under this. Another run of these tests, perhaps in another copy
 /// of the repository, must not delete it.
 /// Where the browser keeps the data of this setup folder, as `src/mod_finder.rs` chooses it,
@@ -923,7 +932,11 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 22] = [
+    let checks: [(&str, Check); 23] = [
+        (
+            "a mod fetches from the websites it names",
+            a_mod_fetches_from_the_websites_it_names,
+        ),
         (
             "the terminal starts your shell",
             the_terminal_starts_your_shell,
@@ -1097,58 +1110,63 @@ export default {
 };
 "#;
 
-/// A server of macOS, with a certificate that was only good in January 2024.
-struct UnsafeWebsite {
+/// The folder of the website with a certificate that the browser trusts, but no page: only
+/// `fetch` of mods looks at this one.
+const TRUSTED_WEBSITE: &str = "trusted-website";
+
+/// Makes a folder with a key and a certificate for [`SITE`].
+fn make_certificate(folder: &TemporaryFolder, name: &str, start: &str, end: &str) {
+    const SETTINGS: &str = "[ca]\ndefault_ca=here\n[here]\nnew_certs_dir=.\n\
+        database=index.txt\nserial=serial\ndefault_md=sha256\npolicy=policy\n\
+        x509_extensions=extensions\n[policy]\ncommonName=supplied\n\
+        organizationName=supplied\n[req]\ndistinguished_name=name\nprompt=no\n\
+        [name]\nO=Describe tests\nCN=127.0.0.1\n\
+        [extensions]\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n";
+    for (file, text) in [
+        ("settings", SETTINGS),
+        ("index.txt", ""),
+        ("serial", "01\n"),
+    ] {
+        folder.write(&format!("{name}/{file}"), text);
+    }
+    for arguments in [
+        "req -new -newkey rsa:2048 -nodes -keyout key -out request -config settings",
+        &format!(
+            "ca -batch -selfsign -keyfile key -in request -out certificate -config settings \
+             -startdate {start} -enddate {end} -notext"
+        ),
+    ] {
+        let mut openssl = Command::new("/usr/bin/openssl");
+        openssl
+            .args(arguments.split(' '))
+            .current_dir(folder.path().join(name));
+        let output = openssl.output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+    }
+}
+
+/// A server of macOS with `https`. Each file in its folder is a whole answer.
+struct SecureWebsite {
     process: Child,
     port: u16,
 }
 
-impl UnsafeWebsite {
-    fn open(browser: &Browser) -> Self {
-        const SETTINGS: &str = "[ca]\ndefault_ca=here\n[here]\nnew_certs_dir=.\n\
-            database=index.txt\nserial=serial\ndefault_md=sha256\npolicy=policy\n\
-            x509_extensions=extensions\n[policy]\ncommonName=supplied\n\
-            organizationName=supplied\n[req]\ndistinguished_name=name\nprompt=no\n\
-            [name]\nO=Describe tests\nCN=127.0.0.1\n\
-            [extensions]\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n";
-        let folder = browser.folder.path().join("unsafe-website");
-        for (file, text) in [
-            ("settings", SETTINGS),
-            ("index.txt", ""),
-            ("serial", "01\n"),
-        ] {
-            browser
-                .folder
-                .write(&format!("unsafe-website/{file}"), text);
-        }
-        browser
-            .folder
-            .write("unsafe-website/page", "HTTP/1.0 200 OK\r\n\r\nYou went on.");
-        let openssl = |arguments: &str| {
-            let mut command = Command::new("/usr/bin/openssl");
-            command.args(arguments.split(' ')).current_dir(&folder);
-            command
-        };
-        for arguments in [
-            "req -new -newkey rsa:2048 -nodes -keyout key -out request -config settings",
-            "ca -batch -selfsign -keyfile key -in request -out certificate -config settings \
-             -startdate 240101000000Z -enddate 240201000000Z -notext",
-        ] {
-            let output = openssl(arguments).output().unwrap();
-            let errors = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success(), "{errors}");
-        }
+impl SecureWebsite {
+    /// The folder has its certificate, from [`make_certificate`].
+    fn open(browser: &Browser, name: &str) -> Self {
         let free = TcpListener::bind((SITE, 0)).unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);
-        let process = openssl(&format!(
-            "s_server -accept {port} -key key -cert certificate -HTTP"
-        ))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+        let process = Command::new("/usr/bin/openssl")
+            .args(["s_server", "-accept", &port.to_string()])
+            .args(["-key", "key", "-cert", "certificate", "-HTTP"])
+            .current_dir(browser.folder.path().join(name))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
         let website = Self { process, port };
         let began = Instant::now();
         while TcpStream::connect((SITE, port)).is_err() {
@@ -1159,7 +1177,7 @@ impl UnsafeWebsite {
     }
 }
 
-impl Drop for UnsafeWebsite {
+impl Drop for SecureWebsite {
     fn drop(&mut self) {
         self.process.kill().ok();
         self.process.wait().ok();
@@ -1168,10 +1186,15 @@ impl Drop for UnsafeWebsite {
 
 /// Not a site mod either, but one tries to press the button of the warning. Only a person can.
 fn an_unsafe_or_empty_answer_is_explained(browser: &Browser) {
-    let website = UnsafeWebsite::open(browser);
+    let name = "unsafe-website";
+    // Only good in January 2024.
+    make_certificate(&browser.folder, name, "240101000000Z", "240201000000Z");
+    let answer = "HTTP/1.0 200 OK\r\n\r\nYou went on.";
+    browser.folder.write(&format!("{name}/page"), answer);
+    let website = SecureWebsite::open(browser, name);
     let port = browser.website.0.lock().unwrap().port;
     let after = format!("http://{SITE}:{port}/page?after-warning");
-    let data = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    let data = DATA_MOD_THAT_READS_PAGES;
     browser.write("mods/warning-watcher/mod.json", data);
     browser.write(
         "mods/warning-watcher/main.js",
@@ -1199,6 +1222,80 @@ fn an_unsafe_or_empty_answer_is_explained(browser: &Browser) {
     browser.wait_for_log("explains true: HTTP ERROR 500");
 }
 
+/// Fetches when the browser opens a page, and says how each went. The addresses are of a
+/// website with `https`, on `SECURE`.
+const FETCHER: &str = r#"
+const ADDRESSES = [
+  "https://127.0.0.1:SECURE/allowed/page",
+  "https://127.0.0.1:SECURE/allowed/missing",
+  "https://127.0.0.1:SECURE/allowed/moved",
+  "https://127.0.0.1:SECURE/allowed/moved-away",
+  "https://127.0.0.1:SECURE/other",
+  "https://localhost:SECURE/allowed/page",
+];
+export default {
+  events: {
+    async "page.onLoad"({ url }) {
+      if (!url.endsWith("?fetch")) return;
+      for (const address of ADDRESSES) {
+        const name = address.replace(/.*:SECURE/, "");
+        try {
+          const answer = await fetch(address, { headers: { "X-Test": "yes" } });
+          console.log(`fetched ${name}: ${answer.status} ${(await answer.json()).says}`);
+        } catch (error) {
+          console.log(`fetched ${name}: ${error.message}`);
+        }
+      }
+    },
+  },
+};
+"#;
+
+/// Not a site mod either. The checklist's test tries what is refused before anything is sent.
+fn a_mod_fetches_from_the_websites_it_names(browser: &Browser) {
+    let website = SecureWebsite::open(browser, TRUSTED_WEBSITE);
+    let port = website.port;
+    let answer = |file: &str, status: &str, more: &str| {
+        let body = json!({ "says": file }).to_string();
+        let length = body.len();
+        let head = format!("HTTP/1.0 {status}\r\nContent-Length: {length}\r\n{more}\r\n");
+        let file = format!("{TRUSTED_WEBSITE}/{file}");
+        browser.folder.write(&file, &format!("{head}{body}"));
+    };
+    answer("allowed/page", "200 OK", "");
+    answer("allowed/missing", "404 Not Found", "");
+    answer("other", "200 OK", "");
+    let to = |address: &str| format!("Location: https://{address}\r\n");
+    let inside = to(&format!("{SITE}:{port}/allowed/page"));
+    answer("allowed/moved", "302 Found", &inside);
+    let outside = to(&format!("localhost:{port}/allowed/page"));
+    answer("allowed/moved-away", "302 Found", &outside);
+    let description = json!({
+        "type": "data", "entry": "main.js", "core": "1",
+        "websitesThisModMayFetchFrom": [format!("https://{SITE}:{port}/allowed/")],
+    });
+    browser.write("mods/fetcher/mod.json", &description.to_string());
+    let code = FETCHER.replace("SECURE", &port.to_string());
+    browser.write("mods/fetcher/main.js", &code);
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?fetch");
+    browser.wait_for_log("fetched /allowed/page: 200 allowed/page");
+    browser.wait_for_log("fetched /allowed/missing: 404 allowed/missing");
+    browser.wait_for_log("fetched /allowed/moved: 200 allowed/page");
+    let refused = |start: &str, address: &str, more: &str, host: &str| {
+        browser.wait_for_log(&format!(
+            "{start}fetch() of https://{address}{more} needs \"https://{host}:{port}/\" in \
+             \"websitesThisModMayFetchFrom\" of this mod's mod.json"
+        ));
+    };
+    let away = format!("localhost:{port}/allowed/page");
+    let redirected = ", where a redirect led,";
+    refused("fetched /allowed/moved-away: ", &away, redirected, "localhost");
+    refused("fetched /other: ", &format!("{SITE}:{port}/other"), "", SITE);
+    refused("fetched /allowed/page: ", &away, "", "localhost");
+    browser.assert_no_problems();
+}
+
 /// Not a site mod either. WebKit shows the failure page at the address that failed.
 fn a_page_that_fails_shows_why(browser: &Browser) {
     // Nobody listens there anymore.
@@ -1210,7 +1307,7 @@ fn a_page_that_fails_shows_why(browser: &Browser) {
     let unreachable = format!("http://{SITE}:{closed_port}/unreachable");
     let port = browser.website.0.lock().unwrap().port;
     let after = format!("http://{SITE}:{port}/page?after-failure");
-    let data = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    let data = DATA_MOD_THAT_READS_PAGES;
     browser.write("mods/failure-watcher/mod.json", data);
     browser.write(
         "mods/failure-watcher/main.js",
@@ -1493,7 +1590,7 @@ export default dataMod;
 
 /// Nor is this one. The unit tests have a fake page, so only this tries the script in it.
 fn text_is_found_and_coloured(browser: &Browser) {
-    let data = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    let data = DATA_MOD_THAT_READS_PAGES;
     browser.write("mods/finder/mod.json", data);
     browser.write("mods/finder/main.js", FINDER);
     browser.assert_no_problems();
@@ -1651,7 +1748,7 @@ export default class GoesBack extends View {
 "#;
 
 fn a_tab_knows_whether_it_can_go_back(browser: &Browser) {
-    let description = r#"{ "type": "view", "entry": "main.js", "core": "1" }"#;
+    let description = r#"{ "type": "view", "entry": "main.js", "core": "1", "permissions": ["tabs:open-any-page"] }"#;
     browser.write("mods/address-bar/mod.json", description);
     browser.write("mods/address-bar/main.js", GOES_BACK);
     browser.assert_no_problems();
@@ -1977,7 +2074,7 @@ fn an_agent_with_full_page_access_runs_scripts_and_takes_pictures(browser: &Brow
         println!("full page access: needs the secret, which only zsh writes");
         return;
     };
-    let describe = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    let describe = r#"{ "type": "data", "entry": "main.js", "core": "1", "permissions": ["tabs:open-any-page"] }"#;
     browser.write("mods/tabs-for-pictures/mod.json", describe);
     browser.write("mods/tabs-for-pictures/main.js", &TABS_FOR_PICTURES.replace("SITE", SITE));
     browser.assert_no_problems();

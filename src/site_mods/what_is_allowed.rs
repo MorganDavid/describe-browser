@@ -2,9 +2,12 @@
 //! both allow, and only what is known here. See plans/13-site-mods-plan.md#the-rules.
 
 use super::block_rules::FileWithRules;
-use crate::site_patterns::SitePattern;
+use crate::{
+    mod_finder::{FoundMod, MANIFEST_OF_SITE_MODS, WhereSiteModRuns},
+    site_patterns::SitePattern,
+};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs};
 
 /// In `mod.json`: lets a mod ask for every site in its manifest. It isn't your approval,
 /// because the mod writes it itself.
@@ -109,6 +112,28 @@ pub(super) fn decide_what_is_allowed(
     })
 }
 
+/// For a list of mods. From its files, whether it runs now or not. `None` if they have a mistake,
+/// so that it can't run.
+pub fn find_where_site_mod_runs(found_mod: &FoundMod) -> Option<WhereSiteModRuns> {
+    let manifest = fs::read_to_string(found_mod.folder.join(MANIFEST_OF_SITE_MODS)).ok()?;
+    let (permissions, commands) = (&found_mod.permissions, &found_mod.commands_on_this_mac);
+    let allowed = decide_what_is_allowed(&manifest, permissions, commands).ok()?;
+    let mut runs_on = WhereSiteModRuns {
+        can_block_on_every_website: allowed.can_block,
+        ..Default::default()
+    };
+    for site in &allowed.sites {
+        let pattern = SitePattern::understand(site).ok()?;
+        match pattern.names_host() {
+            Some(host) if !pattern.is_wide() => {
+                runs_on.websites.insert(host.into());
+            }
+            _ => runs_on.is_every_website = true,
+        }
+    }
+    Some(runs_on)
+}
+
 struct Checking {
     /// Becomes the one that WebKit gets.
     manifest: Map<String, Value>,
@@ -131,7 +156,7 @@ impl Checking {
             } else {
                 self.errors.push(format!(
                     "mod.json asks for {permission:?}, and there is no such permission. The only \
-                     one is \"{ACCESS_TO_EVERY_SITE}\""
+                     one of a site mod is \"{ACCESS_TO_EVERY_SITE}\""
                 ));
             }
         }

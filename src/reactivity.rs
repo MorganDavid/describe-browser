@@ -21,7 +21,8 @@ pub enum Key {
     TabInFront,
     /// Changes when any colour or the font does, or the window goes from light to dark.
     Theme,
-    /// Changes when a mod was added or removed, or is called or described differently.
+    /// Changes when a mod was added or removed, is called or described
+    /// differently, or may do other things.
     InstalledMods,
     /// Changes when the icon of any page does, or is on its way.
     SiteIcons,

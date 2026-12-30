@@ -201,6 +201,21 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Edit: `configs/<config>/mods/<name>/mod.json`. Add `"enabled": false`, also in a link. Take the line out to turn it on
 - This is the only way: there is no switch in the window. Mods → Show All Mods… lists only mods that are on
 
+### See or change what a mod may do
+
+- The user sees it in Mods → Show All Mods…, a window of the browser's own that no mod can change: it lists each mod that is on, with what it can do
+- Edit: `configs/<config>/mods/<name>/mod.json`. `"permissions"` for opening web pages and reading their text, and `"websitesThisModMayFetchFrom"` for `fetch`. Add only what the mod needs, and tell the user
+- Read first: "What a mod may do" in `SKILL.md`, and `reference/schemas/mod.schema.json`
+
+### Get data from a website's API, or send some
+
+- Edit: a mod that uses `fetch`, usually a `data` mod, with the website in `"websitesThisModMayFetchFrom"` of its `mod.json`
+- Read first: `reference/api/fetch.d.ts`, and "What a mod may do" in `SKILL.md`
+
+### Something that worked before has stopped
+
+- Some versions of the browser have breaking changes, and the browser never changes the user's config. Read each "Breaking changes" in `reference/CHANGELOG.md`, and fix what is about the error or the config
+
 ### Something on websites
 
 - Edit: a `site` mod in `configs/<config>/mods/<name>/`
@@ -213,6 +228,7 @@ Describe writes `reference/` again at every start. Never edit it.
 ### What a mod can import
 
 - `reference/api/core-<module>.d.ts`: read it before you import `core/<module>`. Each is short, so read all of it.
+- `reference/api/fetch.d.ts`: `fetch`, which needs no import.
 - `reference/api/gpui.d.ts`: elements and styles. It is huge: search it, never read all of it.
 - `reference/component-library/`: read it before you make a button, an address field, a button that copies text, suggestions for typed text, a context menu, also on right-click, or a blank part that moves the window. Import these from `core/component-library`. Only copy one into your mod if it must look or work differently.
 
@@ -222,6 +238,10 @@ Describe writes `reference/` again at every start. Never edit it.
 - `reference/app-mods/<name>/`: the code of each app mod. Read it before you change one, or for an example that works.
 - `reference/app-mod-links/<name>/`: a link to each app mod, to copy into a config that has none.
 - `reference/templates/`: what new configs begin as. Copy a file from there to get back what it was.
+
+### What changed in each version
+
+- `reference/CHANGELOG.md`: the newest first. Under "Breaking changes" is what a config that was made before needs.
 
 ### Why the browser crashed, or what it said
 
@@ -246,7 +266,6 @@ These come with the app, which keeps them up to date. One runs only if the confi
 ### View mods
 
 - `find-in-page`: the box that Cmd+F opens
-- `installed-mods-list`: the list of mods that are on, in the menu Mods
 - `how-to-modify-browser`: the page for the user about changing the browser with an agent, in a tab at `mod://how-to-modify-browser`. Mods → Modify Your Browser… opens it. That item is always there, so keep the folder
 
 ### Data mods

@@ -242,13 +242,24 @@ A mod can import only its own files and the browser's modules. To use code of an
   - `tab-list-for-horizontal-tabs.js`: for a row of tabs. Favorites and pinned tabs are both `pinned`, and closed pins are left out. A tab's `title` is its name, if it was given one
 - `core/theme`: colours, and light, dark or following macOS. Websites follow the theme: they are dark if its `background` is.
 - `core/downloads`: running downloads, cancel, show in Finder.
-- `core/mods`: the list of installed mods.
 - `core/panel`: `closeFloatingPanel`, `getPanelPosition`: what is beside the panel at each edge and which edges can be dragged, and `startDraggingEdgeOfPanel`.
 - `core/window`: `isFullScreen`, and `getCornerRadiusOfPages` for the corners of the page area.
 - `core/setup-folder`: the full path of the setup folder, to show or copy it.
 - `gpui-kit`, `gpui-base`: elements and styles.
 
-`reference/api/gpui.d.ts` has the elements and styles. It is huge, so never read all of it. Search for one name: `grep -nE '\btruncate[<(]' reference/api/gpui.d.ts`. **It also has things that mods may not use:** files, the network, programs, `localStorage` and reading the clipboard. Those fail when they run.
+`reference/api/gpui.d.ts` has the elements and styles. It is huge, so never read all of it. Search for one name: `grep -nE '\btruncate[<(]' reference/api/gpui.d.ts`. **It also has things that mods may not use:** files, programs, `localStorage`, reading the clipboard, and every kind of network except `fetch`. Those fail when they run.
+
+### What a mod may do
+
+A view or data mod says in its `mod.json` what it does beyond drawing and keeping data. It takes effect when you save, nobody is asked, and the user sees it in **Mods → Show All Mods…**. The error of a function that needs a line names the line.
+
+- `"permissions": ["tabs:open-any-page"]`: for `openTab` and `navigateTab` with a web address. `mod://` needs nothing. Also for `SearchSuggestions` and the menu of a tab in `core/component-library`, which open pages for your mod.
+- `"permissions": ["pages:read-text"]`: for `findInPage`. Colouring and scrolling need nothing.
+- `"websitesThisModMayFetchFrom": ["https://api.github.com/repos/"]`: for `fetch`, a global. `https`, one exact website, and the start of the path. No `*`. Read `reference/api/fetch.d.ts`.
+
+Fetch in a data mod, and keep the answer there for views. A website can take 30 seconds, but a data mod is stopped if an event or action takes 10. So give up earlier, with `wait` from `core/data`: `const answer = await Promise.race([fetch(url), wait(8000)])` is `undefined` if the website was too slow.
+
+A link with `"use"` has none of these lines: the app mod has its own. Site mods have others: see [Site mods](#site-mods).
 
 ### A view mod and its data mod
 
@@ -282,7 +293,7 @@ const dataMod = {
 export default dataMod;
 ```
 
-`configs/<config>/mods/bookmarks-list/main.js`, with `"type": "view"`:
+`configs/<config>/mods/bookmarks-list/main.js`, with `"type": "view"` and, because it opens pages, `"permissions": ["tabs:open-any-page"]`:
 
 ```js
 import { View, div } from "gpui-kit";
@@ -463,7 +474,7 @@ Import the parts in `core/component-library`, such as `renderReloadButton()`. Th
 
 ### Suggestions while the user types
 
-`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them. Right after each open tab (`tab`) comes its page (`page`), to open it without switching to that tab, so a tab takes two rows. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/templates/vertical-tabs/mods/search-box/main.js` is a complete example.
+`SearchSuggestions` from `core/component-library` finds the typed text, open tabs and visited pages, and opens them, so the mod needs `"permissions": ["tabs:open-any-page"]`. Right after each open tab (`tab`) comes its page (`page`), to open it without switching to that tab, so a tab takes two rows. It draws nothing: your mod decides how the rows look and which is chosen. To change how the search box looks, change only the mod. `reference/templates/vertical-tabs/mods/search-box/main.js` is a complete example.
 
 ## A mod in a tab
 
@@ -653,6 +664,7 @@ To go back to an app mod, put its link back, as "App mods" in `AGENTS.md` says. 
 
 - Run `check`. It has every error that the window shows.
 - The user may paste what **Copy for agent**, beside an error in the window, copied: the error, the setup folder, and what `config-problems` says. Fix that error first.
+- Some versions of the browser have breaking changes. If something that worked has stopped, read "Breaking changes" in `reference/CHANGELOG.md`.
 - "not installed" means that the config has no folder for that mod. If it is an app mod, `check` says how to add its link.
 - A mod that froze twice stays stopped until you save it.
 - If `check` warns that something isn't read, you wrote it outside the config in use, such as in `mods/` at the top or in `reference/`. Move it into `configs/<config>/`.
@@ -666,4 +678,4 @@ Ask the user if they want you to open an issue on the repo if it requires a core
 
 ## Not possible yet
 
-Files, the network, programs, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, HTML in a panel, a web page that fades, turns or grows, and a button in the window that controls a site mod. If a request needs one of these, say so.
+Files, programs, any network but `fetch`, reading the clipboard and notifications in view and data mods, opening a downloaded file, `props` for mods in `layout.json`, turning mods on or off in the window, HTML in a panel, a web page that fades, turns or grows, and a button in the window that controls a site mod. If a request needs one of these, say so.

@@ -4,7 +4,9 @@
 use super::{
     tests::*, tests_of_test_config::watch_for, tests_of_vertical_tabs_template::open_vertical_tabs,
 };
-use crate::styled_components_for_mods::is_text_field_focused;
+use crate::{
+    mod_list_window::read_open_mod_list, styled_components_for_mods::is_text_field_focused,
+};
 use gpui::{
     Action, Modifiers, OwnedMenu, OwnedMenuItem, TestAppContext, VisualTestContext, point, px,
 };
@@ -162,7 +164,6 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
             "Mods",
             items(&[
                 "Modify Your Browser…",
-                "-",
                 "Show All Mods…",
                 "-",
                 "Load Config",
@@ -180,7 +181,7 @@ fn the_shipped_menus_work(cx: &mut TestAppContext) {
         assert_eq!(setup.web.open_tabs().len(), tabs, "{title}");
     }
     choose_menu_item("Mods", "Show All Mods…", cx);
-    assert!(is_floating_panel_open(cx));
+    assert!(cx.update(|_, cx| read_open_mod_list(cx)).is_some());
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 
@@ -208,6 +209,7 @@ fn without_items_only_the_fixed_ones_are_there(cx: &mut TestAppContext) {
     assert_eq!(names, ["Describe", "Edit", "Mods"]);
     let fixed = [
         "Modify Your Browser…",
+        "Show All Mods…",
         "-",
         "Load Config",
         "New Config from Template",
@@ -226,7 +228,6 @@ fn with_your_files_ignored_the_menus_are_the_shipped_ones(cx: &mut TestAppContex
     let (_setup, cx) = open_in(folder, cx);
     let expected = [
         ("Modify Your Browser…".into(), true),
-        ("-".into(), false),
         ("Show All Mods…".into(), true),
         ("-".into(), false),
         ("Load Config".into(), true),

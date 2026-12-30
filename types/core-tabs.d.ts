@@ -90,7 +90,8 @@ declare module "core/tabs" {
   // isn't a full address, is an error.
 
   /**
-   * Opens a tab and shows it. `url` is a full address: "https://example.com", not "example.com".
+   * Opens a tab and shows it. Any address but `mod://` needs `"permissions": ["tabs:open-any-page"]`
+   * in this mod's `mod.json`. `url` is a full address: "https://example.com", not "example.com".
    * "mod://bookmarks-page" opens that view mod, in one more tab if there is one already. The
    * action `tab-opener.openTypedText` shows the one that is open.
    *
@@ -128,7 +129,10 @@ declare module "core/tabs" {
   export function loadTab(id: string): void;
   /** If the tab is on screen, the most recently viewed one is shown next. */
   export function closeTab(id: string): void;
-  /** Loads a full address in a tab. One like "mod://bookmarks-page" shows that view mod there. */
+  /**
+   * Loads a full address in a tab. One like "mod://bookmarks-page" shows that view mod there, and
+   * any other needs `"permissions": ["tabs:open-any-page"]` in this mod's `mod.json`.
+   */
   export function navigateTab(id: string, url: string): void;
   // These three do nothing in a tab that shows a mod.
   export function goBackInTab(id: string): void;

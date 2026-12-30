@@ -1,15 +1,40 @@
 # Changes
 
-The newest first. `release.sh` publishes the section of the version in `Cargo.toml` as the notes of its release.
+The newest first. `release.sh` publishes the section of the version in `Cargo.toml` as the notes of its release. What can stop working in a config that was made before is under "Breaking changes" of a version, with what to change. The browser writes this file to `reference/CHANGELOG.md` in the setup folder, for agents.
+
+## 0.5.0
+
+- Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, which websites it sends data to or changes, and which programs it can run.
+- View and data mods can get and send data with `fetch`, only from the websites in `websitesThisModMayFetchFrom` of their `mod.json`.
+
+### Breaking changes
+
+- A view or data mod that opens web pages needs a line in its `mod.json`: `"permissions": ["tabs:open-any-page"]`. Without it, `openTab` and `navigateTab` fail with `openTab() needs "tabs:open-any-page" in "permissions" of this mod's mod.json`. Only `mod://` addresses need nothing. In a config made from a template, add it to:
+  - every template: `tab-opener` and `history-page`
+  - `vertical-tabs`: also `vertical-tabs`, for Duplicate in the menu of a tab, and `search-box`
+  - `horizontal-tabs` and `windows-98`: also `horizontal-tabs`
+  - your own mods with `openTab`, `navigateTab`, or `SearchSuggestions` or the tab menu of `core/component-library`
+  - your own copy of `tab-organizer`, `history` or `how-to-modify-browser`. A link with `"use"` needs nothing
+- A view or data mod that finds text in pages with `findInPage` needs `"permissions": ["pages:read-text"]` in its `mod.json`. In `windows-98` that is `find-in-page`, and so is your own copy of it. A mod that needs both has `"permissions": ["tabs:open-any-page", "pages:read-text"]`.
+- The app mod `installed-mods-list` is gone, because the browser has the window instead. In a config that was made before:
+  - delete the folder `mods/installed-mods-list`
+  - in `layout.json`, delete the line with `"mod": "installed-mods-list"` in `floating`, and “Show All Mods…” in `menu`. The browser puts that item in the menu Mods itself
+  - delete lines in `shortcuts.json` and code in mods that run `installed-mods-list.openFloatingPanel`. In `windows-98`, that is the menu Help and the button Channels, in `mods/horizontal-tabs/bars-of-internet-explorer.js`
+- `core/mods`, with `getInstalledMods()`, is gone.
 
 ## 0.4.0
 
 - A website with a bad certificate gets a warning that says what is wrong. The way on is behind Show Details, and a revoked certificate has none.
-- A red lock with a cross shows beside the address when a connection is insecure. Click it to see why. A config that you made before needs `renderConnectionProblem` in its address field.
+- A red lock with a cross shows beside the address when a connection is insecure. Click it to see why.
 - A website that answers with an error and nothing to read gets a page that explains it.
-- Cmd+Shift+C copies the address of the tab in front, with `tab-organizer.copyAddressOfTabInFront`. A config that you made before needs the line in its `shortcuts.json`.
+- Cmd+Shift+C copies the address of the tab in front, with `tab-organizer.copyAddressOfTabInFront`.
 - Tabs tell mods about their `certificate`, and `renderConnectionProblem` from `core/component-library` draws the red lock.
 - View and data mods can copy text with `copyTextToClipboard` from `core/clipboard`.
+
+### Breaking changes
+
+- A config that you made before needs `renderConnectionProblem` from `core/component-library` in its address field, or no red lock shows.
+- A config that you made before needs the line `"cmd-shift-c": "tab-organizer.copyAddressOfTabInFront"` in its `shortcuts.json`.
 
 ## 0.3.0
 
@@ -18,10 +43,14 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 - A line in `shortcuts.json` can run another action when its keys are let go: `whenModifiersAreReleased` and `whenKeyIsReleased`.
 - The window follows macOS light and dark. Mods can choose system, light or dark.
 - The theme has `dimmed`, for what goes back behind something in front.
-- A tab's `label` is now `hiddenTabKind`, and a tab can be left out of tab lists with `isLeftOutOfTabLists`.
+- A tab can be left out of tab lists with `isLeftOutOfTabLists`.
 - `link.onPress` says `defaultWhere` too.
-- The Arc template is gone.
 - The guide sends agents to the source on GitHub when a problem needs a change to the browser, and lets them open an issue there if you agree.
+
+### Breaking changes
+
+- A tab's `label` is now `hiddenTabKind`.
+- The Arc template is gone. A config that was made from it stays.
 
 ## 0.2.0
 

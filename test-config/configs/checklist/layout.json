@@ -11,6 +11,7 @@
       { "mod": "theme-toggle-panel", "size": 48 },
       { "mod": "page-text-panel", "size": 48 },
       { "mod": "run-actions-panel", "size": 48 },
+      { "mod": "fetch-panel", "size": 48 },
       { "mod": "clear-website-data-panel", "size": 48 },
       { "mod": "component-library-panel", "size": 48 },
       { "mod": "config-images-panel", "size": 48 },
@@ -24,7 +25,6 @@
     { "mod": "search-box", "frameless": true },
     { "mod": "find-in-page", "position": "topRight", "frameless": true, "closeOnClickOutside": false },
     { "mod": "downloads-list", "position": "topRight", "width": 380, "height": 480, "closeOnClickOutside": false },
-    { "mod": "installed-mods-list", "width": 480, "height": 640 },
     { "mod": "pretend-search-box", "frameless": true },
     { "mod": "theme-toggle-panel", "width": 280, "height": 100 },
     { "mod": "edge-panel", "position": "bottomLeft", "width": 280, "height": 110 },
@@ -40,7 +40,6 @@
       { "title": "Open example.com", "action": "tab-opener.openTypedText", "arguments": { "text": "example.com" } }
     ],
     "mods": [
-      { "title": "Show All Mods…", "action": "installed-mods-list.openFloatingPanel" },
       { "title": "Show the Search Box…", "action": "pretend-search-box.openFloatingPanel" },
       { "title": "Show the Theme Switch…", "action": "theme-toggle-panel.openFloatingPanel" },
       { "title": "Show the Action Buttons", "action": "run-actions-panel.showPanel" },
