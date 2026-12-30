@@ -94,7 +94,8 @@ impl Caller {
         &self,
         function: &'static str,
         later: LaterSecret<Output>,
-    ) -> Result<impl Future<Output = Result<Output, HostError>> + Send + use<Output>, HostError> {
+    ) -> Result<impl Future<Output = Result<Output, HostError>> + Send + use<Output>, HostError>
+    {
         let (sender, answer) = oneshot::channel();
         let calling_mod = self.calling_mod.clone();
         let waits = with_current_app(|cx| {

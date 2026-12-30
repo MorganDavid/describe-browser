@@ -932,10 +932,14 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 23] = [
+    let checks: [(&str, Check); 24] = [
         (
             "a mod fetches from the websites it names",
             a_mod_fetches_from_the_websites_it_names,
+        ),
+        (
+            "a mod keeps a secret in a file only you can read",
+            a_mod_keeps_a_secret_in_a_file_only_you_can_read,
         ),
         (
             "the terminal starts your shell",
@@ -1294,6 +1298,34 @@ fn a_mod_fetches_from_the_websites_it_names(browser: &Browser) {
     refused("fetched /other: ", &format!("{SITE}:{port}/other"), "", SITE);
     refused("fetched /allowed/page: ", &away, "", "localhost");
     browser.assert_no_problems();
+}
+
+/// Saves a secret when a page opens, reads it back, and says only whether it was right.
+const SECRET_KEEPER: &str = r#"import { getSecret, saveSecret } from "core/secrets";
+export default {
+  events: {
+    async "page.onLoad"({ url }) {
+      if (!url.endsWith("?secret")) return;
+      await saveSecret("token", "hunter2");
+      console.log(`the secret came back: ${(await getSecret("token")) === "hunter2"}`);
+    },
+  },
+};
+"#;
+
+/// Not a site mod either. Only a release uses the Keychain, and this build isn't one.
+fn a_mod_keeps_a_secret_in_a_file_only_you_can_read(browser: &Browser) {
+    let description = r#"{ "type": "data", "entry": "main.js", "core": "1", "permissions": ["secrets"] }"#;
+    browser.write("mods/secret-keeper/mod.json", description);
+    browser.write("mods/secret-keeper/main.js", SECRET_KEEPER);
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?secret");
+    browser.wait_for_log("the secret came back: true");
+    let file = format!("{}/secrets-of-mods.json", find_data_folder(&browser.folder));
+    let kept: Value = serde_json::from_str(&browser.folder.read(&file)).unwrap();
+    assert_eq!(kept, json!({ "secret-keeper": { "token": "hunter2" } }));
+    let metadata = fs::metadata(browser.folder.path().join(&file)).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
 }
 
 /// Not a site mod either. WebKit shows the failure page at the address that failed.

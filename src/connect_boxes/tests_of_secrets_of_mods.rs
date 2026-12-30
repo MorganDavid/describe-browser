@@ -109,7 +109,11 @@ fn a_mod_can_not_read_the_secret_of_another(cx: &mut TestAppContext) {
     );
     let (setup, cx) = open_in(folder, cx);
     let of_other = name_secret("other-mod", "token");
-    drop(setup.secrets_of_mods.save(of_other.clone(), "hunter2".into()));
+    drop(
+        setup
+            .secrets_of_mods
+            .save(of_other.clone(), "hunter2".into()),
+    );
     assert_eq!(click_and_take_said(&setup, cx), ["null"; 4]);
     let kept = setup.secrets_of_mods.list_secrets_of_fake();
     assert_eq!(kept, [(of_other, "hunter2".into())]);

@@ -35,7 +35,10 @@ fn main() -> ExitCode {
     let never_asks = commands.iter().any(|command| command == "--never-ask");
     commands.retain(|command| command != "--never-ask");
     let _lock = never_asks.then(|| SecKeychain::disable_user_interaction().expect("it can be off"));
-    println!("build {}", NUMBER_OF_THE_BUILD.unwrap_or("without a number"));
+    println!(
+        "build {}",
+        NUMBER_OF_THE_BUILD.unwrap_or("without a number")
+    );
     let name = NameOfSecret {
         mod_id: "only-a-test".into(),
         name: "test".into(),

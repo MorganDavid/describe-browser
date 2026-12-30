@@ -476,7 +476,9 @@ mod tests {
         );
         assert_eq!(
             said,
-            ["Can keep secrets, in a file that isn't encrypted, because this build of Describe isn't a release"]
+            [
+                "Can keep secrets, in a file that isn't encrypted, because this build of Describe isn't a release"
+            ]
         );
     }
 
