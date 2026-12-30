@@ -4,5 +4,6 @@
   "description": "Remembers the order, folders and pins of your tabs.",
   "type": "data",
   "entry": "main.js",
-  "core": "1"
+  "core": "1",
+  "permissions": ["tabs:open-any-page"]
 }

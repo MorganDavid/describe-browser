@@ -17,7 +17,7 @@ use crate::{
     mod_runtime::{ModRuntime, SizeOfPanel},
     problem_list::{About, Freeze, LoadResult, ProblemList},
     shortcuts::Shortcuts,
-    site_mods::SiteMods,
+    site_mods::{SiteMods, find_where_site_mod_runs},
     theme::{Theme, choose_themes},
 };
 use anyhow::Result;
@@ -197,7 +197,9 @@ impl LiveReload {
     }
 
     fn describe_installed_mods(&self, cx: &mut App) {
-        let mods = self.mod_finder.describe_installed_mods();
+        let mods = self
+            .mod_finder
+            .describe_installed_mods(find_where_site_mod_runs);
         self.installed_mods
             .update(cx, |installed, cx| installed.set(mods, cx));
     }

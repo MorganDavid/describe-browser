@@ -44,7 +44,6 @@ const LINKS_TO_APP_MODS: [&str; 5] = [
     "downloads",
     "find-in-page",
     "history",
-    "installed-mods-list",
     "tab-organizer",
 ];
 

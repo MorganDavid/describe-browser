@@ -27,6 +27,7 @@ use crate::{
         WhatFixedItemsCall, show_only_quit,
     },
     mod_finder::ModFinder,
+    mod_list_window::make_mod_list_window,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{
         AskAboutCommand, AskAboutConnection, AskForText, IsWindowInFront, LineOfSheets, PageQuestion,
@@ -484,7 +485,6 @@ fn connect_boxes(
         downloads: &downloads,
         storage,
         theme: &theme,
-        installed_mods: &installed_mods,
         window_layout: &window_layout,
         run_action,
         setup_folder: mod_finder.setup_folder(),
@@ -648,6 +648,7 @@ fn connect_boxes(
     let running_downloads = downloads.clone();
     let count_running_downloads =
         Box::new(move |cx: &App| running_downloads.read(cx).running().count());
+    let show_mod_list = make_mod_list_window(&installed_mods, &theme, window.window_handle(), cx);
     let menu_bar = MenuBar::new(
         actions.clone(),
         problems.clone(),
@@ -657,6 +658,7 @@ fn connect_boxes(
             open_again_after_quitting,
             show_modify_your_browser_page,
             open_page_to_check_for_updates,
+            show_mod_list,
             permissions,
         },
         window.window_handle(),
@@ -1071,6 +1073,8 @@ mod tests_of_how_to_modify_browser;
 mod tests_of_mods_in_tabs;
 #[cfg(test)]
 mod tests_of_page_tools;
+#[cfg(test)]
+mod tests_of_permissions_of_mods;
 #[cfg(test)]
 mod tests_of_commands_of_site_mods;
 #[cfg(test)]
@@ -1588,7 +1592,8 @@ export default class TestMod extends View {{
     }
 
     pub(super) fn write_mod_of_kind(folder: &TemporaryFolder, kind: &str, name: &str, code: &str) {
-        let description = format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1" }}"#);
+        let description = format!(r#"{{ "type": "{kind}", "entry": "main.js", "core": "1",
+                "permissions": ["tabs:open-any-page", "pages:read-text"] }}"#);
         let config = name_config_in(folder);
         folder.write(
             &format!("setup/configs/{config}/mods/{name}/mod.json"),

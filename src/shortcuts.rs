@@ -14,8 +14,8 @@ use crate::{
     terminals::KEY_CONTEXT_OF_TERMINALS,
 };
 use gpui::{
-    Action, App, AppContext as _, Context, Entity, EntityId, KeyBinding,
-    KeyBindingContextPredicate, Modifiers, NativeView, NavigationDirection, NoAction,
+    Action, App, AppContext as _, Context, Div, Entity, EntityId, InteractiveElement as _,
+    KeyBinding, KeyBindingContextPredicate, Modifiers, NativeView, NavigationDirection, NoAction,
 };
 use serde_json::Value;
 use shortcut_files::{
@@ -41,6 +41,26 @@ struct RunShortcut {
 /// could keep our shortcuts.
 pub fn reserve_shortcuts(view: &NativeView) {
     view.reserve_action::<RunShortcut>();
+}
+
+/// For a window of the browser's own beside the one with the pages, such as the list of mods.
+/// Every shortcut is about the pages, so there none does anything. Cmd+W and Escape close it.
+/// `everything_in_window` must have the focus in it.
+pub fn keep_shortcuts_out_of_window(everything_in_window: Div) -> Div {
+    everything_in_window
+        .on_action(|pressed: &RunShortcut, window, _| {
+            if pressed.key == "cmd-w" {
+                window.remove_window();
+            }
+        })
+        // If nothing else is on these keys.
+        .on_key_down(|event, window, _| {
+            let (key, modifiers) = (event.keystroke.key.as_str(), event.keystroke.modifiers);
+            let is_cmd_w = key == "w" && modifiers == Modifiers::command();
+            if is_cmd_w || key == "escape" && !modifiers.modified() {
+                window.remove_window();
+            }
+        })
 }
 
 pub struct Shortcuts {

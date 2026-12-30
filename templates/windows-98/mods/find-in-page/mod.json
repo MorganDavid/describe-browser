@@ -4,5 +4,6 @@
   "description": "A small box to search the page on screen. Every match lights up while you type, and Enter goes to the next.",
   "type": "view",
   "entry": "main.js",
-  "core": "1"
+  "core": "1",
+  "permissions": ["pages:read-text"]
 }

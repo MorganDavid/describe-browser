@@ -211,7 +211,7 @@ const EVERY_KIND: [&str; 13] = [
 ];
 
 /// What each view mod reads while it draws, as JavaScript, and what a click in it does.
-const READERS: [(&str, &str, &str); 14] = [
+const READERS: [(&str, &str, &str); 13] = [
     ("reads-nothing", "", "setAppearance('dark')"),
     ("reads-tab-list", "getOpenTabs()", ""),
     // Which tab is on screen, and the facts of that one tab.
@@ -223,7 +223,6 @@ const READERS: [(&str, &str, &str); 14] = [
         "putTabInFront(getOpenTabs().find((tab) => tab.id !== getShownTab().id).id)",
     ),
     ("reads-theme", "getTheme()", ""),
-    ("reads-mod-list", "getInstalledMods()", ""),
     ("reads-downloads", "getRunningDownloads()", ""),
     // `SiteIcon` reads the icon when it is drawn, not when it is described.
     (
@@ -275,7 +274,6 @@ import {{ Image, SiteIcon }} from "core/ui";
 import {{ runAction }} from "core/actions";
 import {{ readFromDataMod }} from "core/data";
 import {{ getRunningDownloads }} from "core/downloads";
-import {{ getInstalledMods }} from "core/mods";
 import {{ getPanelPosition }} from "core/panel";
 import {{ isFullScreen }} from "core/window";
 import {{ getOpenTabs, getShownTab, getTabInFront, putTabInFront }} from "core/tabs";
@@ -437,7 +435,7 @@ fn every_kind_of_change_runs_only_the_mods_that_read_it(cx: &mut TestAppContext)
                 wait_until_saves_are_noticed(cx);
             },
             publishes: &["InstalledMods"],
-            runs: &["reads-mod-list"],
+            runs: &[],
         },
         // `DataModResult` is the answer of one query, with its arguments. After an action, all
         // queries of that data mod that are in use run again, but only an answer that is

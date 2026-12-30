@@ -5,11 +5,14 @@
 //! `mod.json` is read. See plans/22-configs-plan.md.
 
 mod configs_from_templates;
+mod permissions_of_mods;
 mod reference_folder;
 mod skills_for_agents;
 
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use configs_from_templates::copy_template_into_configs;
+use permissions_of_mods::read_permissions_of_mod;
+pub use permissions_of_mods::{PermissionOfMod, PermissionsOfMod, WebsiteToFetchFrom};
 use reference_folder::{ReferenceFolder, remove_old_types};
 pub use skills_for_agents::{
     FOLDER_OF_SKILLS_FOR_AGENTS, SkillForAgents, read_skills_for_agents,
@@ -238,7 +241,7 @@ pub struct FoundMod {
     /// [`MANIFEST_OF_SITE_MODS`] instead.
     pub code: Option<ModCode>,
     /// What a site mod asks for, as it is written. Nobody has looked at whether that
-    /// makes sense. Other mods have none yet.
+    /// makes sense. Empty for other mods, whose [`ModCode`] has theirs.
     pub permissions: Vec<String>,
     /// Of a site mod, from `commandsOnThisMac`: each name it asks with, and the program, as
     /// they are written. Nobody has looked at them yet. Other mods have none.
@@ -251,6 +254,7 @@ pub struct ModCode {
     pub entry_file: String,
     /// The version of the core API it was written for.
     pub core_version: String,
+    pub permissions: PermissionsOfMod,
 }
 
 /// What `use` in a `mod.json` starts with, such as `core/history` for the app's `history`.
@@ -271,6 +275,33 @@ pub struct InstalledMod {
     pub kind: Option<ModKind>,
     /// Whether it runs, or would if nothing was wrong with it.
     pub is_enabled: bool,
+    /// `None` if its `mod.json` doesn't make sense.
+    pub what_it_may_do: Option<WhatModMayDo>,
+}
+
+/// From a mod's own files. It isn't about drawing and keeping data, which need no permission.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WhatModMayDo {
+    /// Of a view or data mod.
+    WithPermissions(PermissionsOfMod),
+    /// Of a site mod.
+    OnWebsites {
+        /// `None` if its files have a mistake. Then it doesn't run.
+        runs_on: Option<WhereSiteModRuns>,
+        /// From `commandsOnThisMac`, each once. It can only ask the user to run one.
+        programs: BTreeSet<String>,
+    },
+}
+
+/// Which websites a site mod can read and change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WhereSiteModRuns {
+    pub is_every_website: bool,
+    /// Their names, such as `example.com`, also if it only runs on a part of one, or on its
+    /// subdomains too. Without those that stand for every website.
+    pub websites: BTreeSet<String>,
+    /// Whether it can block what any website loads, also where it doesn't run.
+    pub can_block_on_every_website: bool,
 }
 
 /// Why a mod can't be used.
@@ -303,6 +334,9 @@ struct ModDescriptionFile {
     /// Only in a site mod: the programs on this Mac it may ask to run, by the names it asks with.
     #[serde(default, rename = "commandsOnThisMac")]
     commands_on_this_mac: serde_json::Value,
+    /// Only in a view or data mod.
+    #[serde(default, rename = "websitesThisModMayFetchFrom")]
+    websites_this_mod_may_fetch_from: serde_json::Value,
 }
 
 impl ModFinder {
@@ -670,12 +704,23 @@ impl ModFinder {
             .collect()
     }
 
-    /// What to call each installed mod, and what it does, in the order of their IDs. Also if
-    /// its code doesn't work.
-    pub fn describe_installed_mods(&self) -> Vec<InstalledMod> {
+    /// What to call each installed mod, what it does and what it may do, in the order of their
+    /// IDs. Also if its code doesn't work. `find_where_site_mod_runs` understands the manifest
+    /// of a site mod, or returns `None` if it has a mistake.
+    pub fn describe_installed_mods(
+        &self,
+        find_where_site_mod_runs: impl Fn(&FoundMod) -> Option<WhereSiteModRuns>,
+    ) -> Vec<InstalledMod> {
         let describe = |id: String| {
             let found_mod = self.read_mod(&id).ok();
             let kind = found_mod.as_ref().map(|found_mod| found_mod.kind);
+            let what_it_may_do = found_mod.as_ref().map(|found_mod| match &found_mod.code {
+                Some(code) => WhatModMayDo::WithPermissions(code.permissions.clone()),
+                None => WhatModMayDo::OnWebsites {
+                    runs_on: find_where_site_mod_runs(found_mod),
+                    programs: found_mod.commands_on_this_mac.values().cloned().collect(),
+                },
+            });
             let (title, description) = found_mod
                 .map(|found_mod| (found_mod.title, found_mod.description))
                 .unwrap_or_default();
@@ -684,6 +729,7 @@ impl ModFinder {
                 description: description.unwrap_or_default(),
                 kind,
                 is_enabled: !self.is_turned_off(&id),
+                what_it_may_do,
                 id,
             }
         };
@@ -1017,7 +1063,7 @@ impl ModFinder {
 
 /// For the window and `check`.
 pub fn say_it_is_turned_off(mod_id: &str) -> String {
-    format!("\"{mod_id}\" is turned off. To turn it on, choose Mods → Show All Mods…")
+    format!("\"{mod_id}\" is turned off. To turn it on, take `\"enabled\": false` out of its mod.json")
 }
 
 /// A layout can ask for any name, but not for a folder somewhere else.
@@ -1230,7 +1276,8 @@ fn read_link(folder: &Path) -> Result<Option<String>> {
         || description.core.is_some()
         || description.title.is_some()
         || description.description.is_some()
-        || !description.permissions.is_null();
+        || !description.permissions.is_null()
+        || !description.websites_this_mod_may_fetch_from.is_null();
     ensure!(
         description.r#use.is_none() || !has_more,
         "{}: with \"use\", the app's own mod.json says everything else. To change the mod, \
@@ -1247,11 +1294,8 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     let kind = description.r#type.context("missing field `type`");
     let kind = kind.with_context(|| path.display().to_string())?;
     let (code, permissions) = match kind {
-        ModKind::Site => (None, read_permissions(&description)),
-        ModKind::View | ModKind::Data => (
-            Some(read_mod_code(description.entry.clone(), description.core.clone())),
-            Ok(Vec::new()),
-        ),
+        ModKind::Site => (None, read_permissions_of_site_mod(&description)),
+        ModKind::View | ModKind::Data => (Some(read_mod_code(&description)), Ok(Vec::new())),
     };
     let commands_on_this_mac = read_commands_on_this_mac(&description, kind);
     let keep_if_any = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
@@ -1287,9 +1331,11 @@ fn read_commands_on_this_mac(
     )
 }
 
-fn read_mod_code(entry: Option<String>, core: Option<String>) -> Result<ModCode> {
-    let entry_file = entry.context("missing field `entry`")?;
-    let core_version = core.context("missing field `core`")?;
+fn read_mod_code(description: &ModDescriptionFile) -> Result<ModCode> {
+    let entry_file = description.entry.clone();
+    let entry_file = entry_file.context("missing field `entry`")?;
+    let core_version = description.core.clone();
+    let core_version = core_version.context("missing field `core`")?;
     let is_inside_folder = Path::new(&entry_file)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
@@ -1299,13 +1345,23 @@ fn read_mod_code(entry: Option<String>, core: Option<String>) -> Result<ModCode>
     Ok(ModCode {
         entry_file,
         core_version,
+        permissions: read_permissions_of_mod(
+            &description.permissions,
+            &description.websites_this_mod_may_fetch_from,
+        )?,
     })
 }
 
-fn read_permissions(description: &ModDescriptionFile) -> Result<Vec<String>> {
+fn read_permissions_of_site_mod(description: &ModDescriptionFile) -> Result<Vec<String>> {
     if description.entry.is_some() || description.core.is_some() {
         bail!(
             "a site mod has no \"entry\" or \"core\". Its {MANIFEST_OF_SITE_MODS} names its files"
+        );
+    }
+    if !description.websites_this_mod_may_fetch_from.is_null() {
+        bail!(
+            "a site mod has no \"websitesThisModMayFetchFrom\". It fetches from the websites in \
+             its {MANIFEST_OF_SITE_MODS}"
         );
     }
     match &description.permissions {
@@ -1377,7 +1433,7 @@ mod tests {
             folder.write(&format!("shipped/mods/{name}/mod.json"), &in_the_app);
         }
         let finder = finder_in(&folder);
-        let mods = finder.describe_installed_mods().into_iter();
+        let mods = finder.describe_installed_mods(|_| None).into_iter();
         let described: Vec<_> = mods
             .inspect(|it| assert_eq!(it.is_enabled, it.id != "site"))
             .map(|it| (it.id, it.title, it.description, it.kind))
@@ -1416,6 +1472,7 @@ mod tests {
             code: Some(ModCode {
                 entry_file: entry_file.into(),
                 core_version: core_version.into(),
+                permissions: PermissionsOfMod::default(),
             }),
             permissions: Vec::new(),
             commands_on_this_mac: BTreeMap::new(),

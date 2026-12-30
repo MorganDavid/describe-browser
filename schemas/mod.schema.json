@@ -43,9 +43,14 @@
       "const": "1"
     },
     "permissions": {
-      "description": "Only for `site`. `site:access:all` is needed for a mod that runs on every website, or blocks what pages load. It can then read the user's bank and email, so use it only if the user wants that, and tell them.",
+      "description": "What the mod may do beyond drawing and keeping data. The user sees it in Mods → Show All Mods…. For `view` and `data`: `tabs:open-any-page` is needed for `openTab` and `navigateTab` with any address except `mod://`, also when the component library calls them for the mod, and `pages:read-text` for `findInPage`. For `site`: `site:access:all` is needed for a mod that runs on every website, or blocks what pages load. It can then read the user's bank and email, so use it only if the user wants that, and tell them.",
       "type": "array",
-      "items": { "const": "site:access:all" }
+      "items": { "enum": ["tabs:open-any-page", "pages:read-text", "site:access:all"] }
+    },
+    "websitesThisModMayFetchFrom": {
+      "description": "Only for `view` and `data`. Where `fetch` may get and send data: `https`, exactly one website, and the start of the path, such as `https://api.github.com/repos/`. Everything below that path is allowed, and `https://api.github.com/` is the whole website. No `*`: each subdomain is another website. The user sees the websites in Mods → Show All Mods….",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^https://[^/*?#@]+(/[^*?#]*)?$" }
     },
     "commandsOnThisMac": {
       "description": "Only for `site`. Programs on this Mac that the mod's background code may ask to run, by a name of its choosing: `{ \"openInZed\": \"zed\" }`. A program is a name, looked up in the PATH of the user's login shell (set in ~/.zprofile or ~/.zshenv, not only ~/.zshrc), or a whole path, outside the setup folder. The mod asks with `browser.runtime.sendNativeMessage(\"describe\", { command: \"openInZed\", arguments: [\"/path/to/file:42\"] })`, and gets back `{ exitCode, stdout, stderr }`: see `reference/site-mod-commands.d.ts`. Only the user can allow each command, in a dialog of the browser. Never try to allow one yourself.",
@@ -57,14 +62,25 @@
   "then": {
     "properties": {
       "title": false, "description": false, "type": false, "source": false, "entry": false, "core": false,
-      "permissions": false, "commandsOnThisMac": false
+      "permissions": false, "commandsOnThisMac": false, "websitesThisModMayFetchFrom": false
     }
   },
   "else": {
     "required": ["title", "description", "type"],
     "if": { "properties": { "type": { "const": "site" } } },
-    "then": { "properties": { "entry": false, "core": false } },
-    "else": { "required": ["entry", "core"], "properties": { "permissions": false, "commandsOnThisMac": false } }
+    "then": {
+      "properties": {
+        "entry": false, "core": false, "websitesThisModMayFetchFrom": false,
+        "permissions": { "items": { "const": "site:access:all" } }
+      }
+    },
+    "else": {
+      "required": ["entry", "core"],
+      "properties": {
+        "commandsOnThisMac": false,
+        "permissions": { "items": { "enum": ["tabs:open-any-page", "pages:read-text"] } }
+      }
+    }
   },
   "additionalProperties": false,
   "examples": [
@@ -74,7 +90,17 @@
       "description": "Lists the pages you saved. Click one to open it.",
       "type": "view",
       "entry": "main.js",
-      "core": "1"
+      "core": "1",
+      "permissions": ["tabs:open-any-page"]
+    },
+    {
+      "$schema": "../../../../reference/schemas/mod.schema.json",
+      "title": "Latest Releases",
+      "description": "Remembers the newest version of the projects you follow on GitHub.",
+      "type": "data",
+      "entry": "main.js",
+      "core": "1",
+      "websitesThisModMayFetchFrom": ["https://api.github.com/repos/"]
     },
     {
       "$schema": "../../../../reference/schemas/mod.schema.json",

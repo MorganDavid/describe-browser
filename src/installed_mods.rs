@@ -1,5 +1,6 @@
-//! Which mods there are, what they are called and what they do. It remembers that, because
-//! drawing must not read files. See plans/16-installed-mods-list-plan.md.
+//! Which mods there are, what they are called, what they do and what they may do. It remembers
+//! that, because drawing must not read files. See plans/16-installed-mods-list-plan.md and
+//! plans/45-mod-permissions-fetch-and-mod-list-plan.md.
 
 use crate::{
     mod_finder::InstalledMod,
@@ -48,6 +49,7 @@ mod tests {
             description: String::new(),
             kind: None,
             is_enabled: true,
+            what_it_may_do: None,
         };
         let told = Rc::new(Cell::new(0));
         let installed = cx.new(|_| InstalledMods::default());

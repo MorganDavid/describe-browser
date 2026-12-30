@@ -20,6 +20,7 @@ mod logging;
 mod memory_pressure;
 mod menu_bar;
 mod mod_finder;
+mod mod_list_window;
 mod mod_runtime;
 mod page_questions;
 mod page_tools_for_terminals;

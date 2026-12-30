@@ -44,6 +44,7 @@ use std::{
 };
 use uuid::Uuid;
 use what_is_allowed::decide_what_is_allowed;
+pub use what_is_allowed::find_where_site_mod_runs;
 
 /// Someone who asks what is wrong waits this long for mods that are still starting.
 const LONGEST_WAIT_FOR_AN_ANSWER: Duration = Duration::from_secs(5);

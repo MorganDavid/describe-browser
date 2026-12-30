@@ -1,8 +1,0 @@
-{
-  "$schema": "../../reference/schemas/mod.schema.json",
-  "title": "Mods",
-  "description": "Lists every installed mod, and what it does.",
-  "type": "view",
-  "entry": "main.js",
-  "core": "1"
-}

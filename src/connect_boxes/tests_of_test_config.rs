@@ -17,6 +17,7 @@ use super::{
 use crate::{
     browser::{LinkPress, PageEvent, WebsiteData},
     fake_web_engine::make_icon_file,
+    mod_list_window::read_open_mod_list,
     page_questions::{Asks, Devices, PageQuestion, TextDialog, WaitingAnswer},
     site_icons::{PageIconEvent, SiteIconNow, look_up_icon},
     styled_components_for_mods::is_text_field_focused,
@@ -26,7 +27,7 @@ use crate::{
     theme::Appearance,
 };
 use gpui::{
-    Bounds, Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
+    AnyWindowHandle, Bounds, Hsla, Modifiers, MouseButton, NavigationDirection, OwnedMenuItem, Pixels, Point, Rgba,
     TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::ActiveTheme as _;
@@ -4097,54 +4098,106 @@ fn turn_a_mod_off_and_on(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
+    let tabs = setup.web.open_tabs();
     choose_menu_item("Mods", "Show All Mods…", cx);
-    assert!(is_floating_panel_open(cx));
-    // What the list draws from. Pictures of text can't be read here.
-    let reader = r#"import { getInstalledMods } from "core/mods";"#;
-    let code = test_mod("this.mods = getInstalledMods();", "report(this.mods);");
-    setup.write_mod("vertical-tabs", &format!("{reader}\n{code}"));
-    wait_until_saves_are_noticed(cx);
-    let find = |cx: &mut VisualTestContext| {
-        press_keys("escape", cx);
-        let mods = setup.click_and_get_report(cx);
-        choose_menu_item("Mods", "Show All Mods…", cx);
-        let mods = mods.as_array().unwrap().clone();
-        mods.into_iter().find(|it| it["id"] == "hide-text")
+    // A window of its own, so no mod can draw in it or cover it.
+    assert!(!is_floating_panel_open(cx));
+    let read = |cx: &mut VisualTestContext| cx.update(|_, cx| read_open_mod_list(cx)).unwrap();
+    let find = |title: &str, cx: &mut VisualTestContext| {
+        let mods = read(cx).into_iter();
+        let mut found = mods.filter(|(it, _)| it == title);
+        found.next().map(|(_, what_it_can_do)| what_it_can_do)
     };
-    let found = find(cx).unwrap();
-    assert_eq!(found["title"], "Hide the text");
-    assert_eq!(found["type"], "site");
-    assert!(
-        found["description"]
-            .as_str()
-            .unwrap()
-            .contains("example.com")
-    );
+    // Every mod of the config.
+    let folders = fs::read_dir(setup.folder.path().join("setup/configs/checklist/mods"));
+    assert_eq!(read(cx).len(), folders.unwrap().count());
+    for (title, what_it_can_do) in [
+        ("Hide the text", "Can read and change example.com"),
+        ("Fetch", "Can send and receive data from example.com"),
+        ("Find in page", "Can read the text of open pages"),
+        ("Tab opener", "Can open any web page"),
+        ("Pretend ad blocker", "Can block what every website loads"),
+        ("Run a test command", "Can run /bin/echo on this Mac, after asking you"),
+    ] {
+        let found = find(title, cx).unwrap_or_else(|| panic!("no {title} in {:?}", read(cx)));
+        assert!(
+            found.iter().any(|it| it == what_it_can_do),
+            "{title}: {found:?}"
+        );
+    }
 
-    let file = "setup/configs/checklist/mods/hide-text/mod.json";
+    let folder = "setup/configs/checklist/mods/fetch-panel";
+    let file = &format!("{folder}/mod.json");
     let before = setup.folder.read(file);
-    let after = before.replace("Hide the text", "Another title");
-    setup.folder.write(file, &after);
-    wait_until_saves_are_noticed(cx);
-    assert_eq!(find(cx).unwrap()["title"], "Another title");
+    let change = |from: &str, to: &str, cx: &mut VisualTestContext| {
+        assert!(before.contains(from));
+        setup.folder.write(file, &before.replacen(from, to, 1));
+        wait_until_saves_are_noticed(cx);
+    };
+    change("Fetch", "Another title", cx);
+    assert!(find("Another title", cx).is_some());
+    let more = r#""permissions": ["tabs:open-any-page"], "websites"#;
+    change(r#""websites"#, more, cx);
+    let both = [
+        "Can open any web page",
+        "Can send and receive data from example.com",
+    ];
+    assert_eq!(find("Fetch", cx).unwrap(), both);
     // One that is turned off isn't listed.
-    let off = after.replacen('{', "{ \"enabled\": false,", 1);
-    setup.folder.write(file, &off);
-    wait_until_saves_are_noticed(cx);
-    assert_eq!(find(cx), None);
-    setup.folder.write(file, &after);
-    wait_until_saves_are_noticed(cx);
-    let folder = setup
-        .folder
-        .path()
-        .join("setup/configs/checklist/mods/hide-text");
+    change("{", r#"{ "enabled": false,"#, cx);
+    assert_eq!(find("Fetch", cx), None);
+    change("{", "{", cx);
+    let folder = setup.folder.path().join(folder);
     let elsewhere = setup.folder.path().join("elsewhere");
     fs::rename(&folder, &elsewhere).unwrap();
     wait_until_saves_are_noticed(cx);
-    assert_eq!(find(cx), None);
+    assert_eq!(find("Fetch", cx), None);
     fs::rename(&elsewhere, &folder).unwrap();
     wait_until_saves_are_noticed(cx);
-    assert_eq!(find(cx).unwrap()["title"], "Another title");
+    assert!(find("Fetch", cx).is_some());
+
+    // The menu brings the open one to the front instead of opening another.
+    let count_windows = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.windows().len());
+    assert_eq!(count_windows(cx), 2);
+    choose_menu_item("Mods", "Show All Mods…", cx);
+    assert_eq!(count_windows(cx), 2);
+    // Shortcuts are about the pages, so in the list they do nothing, but Cmd+W closes it.
+    press_keys_in_mod_list("cmd-t", cx);
+    assert_eq!(count_windows(cx), 2);
+    press_keys_in_mod_list("cmd-w", cx);
+    assert_eq!(count_windows(cx), 1);
+    assert_eq!(setup.web.open_tabs(), tabs);
+    choose_menu_item("Mods", "Show All Mods…", cx);
+    press_keys_in_mod_list("escape", cx);
+    assert_eq!(count_windows(cx), 1);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    // It goes with the browser, which would stay open without a window otherwise.
+    choose_menu_item("Mods", "Show All Mods…", cx);
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(cx.cx.windows().is_empty());
+}
+
+/// As when that window is in front.
+fn press_keys_in_mod_list(keys: &str, cx: &mut VisualTestContext) {
+    let list = cx.update(|window, cx| {
+        let others = |it: &AnyWindowHandle| it.window_id() != window.window_handle().window_id();
+        cx.windows().into_iter().find(others).unwrap()
+    });
+    VisualTestContext::from_window(list, cx).simulate_keystrokes(keys);
+    cx.run_until_parked();
+}
+
+/// That an answer arrives needs a website, so `tests/site_mods_in_webkit.rs` tries that with one
+/// on this Mac.
+#[gpui::test]
+fn fetch_only_from_websites_the_mod_names(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    setup.take_problems();
+    click_in("panel fetch-panel", 155., 24., cx);
+    let problems = setup.take_problems().join("\n");
+    let expected = r#"fetch() of https://example.org/ needs "https://example.org/" in "websitesThisModMayFetchFrom" of this mod's mod.json"#;
+    assert!(problems.contains(expected), "{problems}");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

@@ -406,6 +406,11 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "enabled": true })),
             describe(json!({ "source": "https://example.com/a-mod" })),
             describe(json!({ "enabled": false })),
+            describe(json!({ "permissions": [] })),
+            describe(json!({ "permissions": ["tabs:open-any-page", "pages:read-text"] })),
+            describe(json!({ "websitesThisModMayFetchFrom": [
+                "https://api.github.com/repos/", "https://example.com", "https://localhost:8443/a",
+            ] })),
         ],
         bad: vec![
             describe(json!({ "type": null })),
@@ -414,11 +419,20 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "core": null })),
             describe(json!({ "title": 5 })),
             describe(json!({ "enabled": "no" })),
+            describe(json!({ "permissions": ["site:access:all"] })),
+            describe(json!({ "permissions": "pages:read-text" })),
+            describe(json!({ "websitesThisModMayFetchFrom": "https://example.com/" })),
+            describe(json!({ "websitesThisModMayFetchFrom": ["http://example.com/"] })),
+            describe(json!({ "websitesThisModMayFetchFrom": ["example.com"] })),
+            describe(json!({ "websitesThisModMayFetchFrom": ["https://*.example.com/"] })),
+            describe(json!({ "websitesThisModMayFetchFrom": ["https://example.com/*"] })),
+            describe(json!({ "websitesThisModMayFetchFrom": ["https://example.com/?a=b"] })),
             // A site mod has neither `entry` nor `core`.
             describe(json!({ "type": "site" })),
             // A link has nothing else.
             describe(json!({ "use": "core/history" })),
             json!({ "use": "history" }),
+            json!({ "use": "core/history", "websitesThisModMayFetchFrom": [] }),
         ],
         // It can't know the name of the folder, or which mods the app has.
         bad_for_us: vec![

@@ -27,7 +27,7 @@ const WIDTH_OF_TOOLBAR_BUTTON = 56;
 const WIDTH_OF_MENU = 250;
 const MOST_FAVORITES_IN_MENU = 25;
 
-const MENUS = ["File", "Edit", "View", "Go", "Favorites", "Help"];
+const MENUS = ["File", "Edit", "View", "Go", "Favorites"];
 
 /** @typedef {import("./context-menu.js").Choice} Choice */
 
@@ -124,10 +124,7 @@ export class BarsOfInternetExplorer {
         { label: "Search the Web", image: "toolbar-colour/search.png", onChoose: () => this.addressField.startTyping("") },
         { label: "History", image: "toolbar-colour/history.png", onChoose: (cx) => this.openHistory(cx) },
       ];
-      case "Favorites": return this.listFavoriteChoices();
-      default: return [
-        { label: "Show All Mods", image: "toolbar-colour/help.png", onChoose: (cx) => this.run(cx, () => runAction("installed-mods-list.openFloatingPanel")) },
-      ];
+      default: return this.listFavoriteChoices();
     }
   }
 
@@ -164,7 +161,6 @@ export class BarsOfInternetExplorer {
         this.renderToolbarButton("Favorites", "favorites", false, (cx) => this.menu.open("toolbar-favorites", cx)),
         () => this.listFavoriteChoices(), { width: WIDTH_OF_MENU }))
       .child(this.renderToolbarButton("History", "history", false, (cx) => this.openHistory(cx)))
-      .child(this.renderToolbarButton("Channels", "channels", false, (cx) => this.run(cx, () => runAction("installed-mods-list.openFloatingPanel")), "Your mods"))
       .child(this.renderToolbarButton("Fullscreen", "fullscreen", false, () => window.toggle_fullscreen()))
       .when(problem !== "", (bar) => bar.child(
         div().id("problem").flex_1().min_w_0().truncate().px(8).text_color(getTheme().destructive)
@@ -198,11 +194,6 @@ export class BarsOfInternetExplorer {
     const hasGrayedOutPicture = picture === "back" || picture === "forward";
     if (isDisabled && hasGrayedOutPicture) {
       return Image.new(`windows-98/toolbar-disabled/${picture}.png`).size(20);
-    }
-    // Channels has a colour picture only in a smaller size.
-    if (isHovered && picture === "channels") {
-      return h_flex().size(20).items_center().justify_center()
-        .child(Image.new("windows-98/from-screenshot/channels-colour-16.png").size(16));
     }
     const image = Image.new(`windows-98/toolbar-${isHovered ? "colour" : "grey"}/${picture}.png`).size(20);
     return isDisabled ? div().opacity(0.5).child(image) : image;

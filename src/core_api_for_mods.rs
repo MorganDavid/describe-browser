@@ -1,5 +1,5 @@
 //! The only door between JavaScript and the browser: the functions that mods
-//! import from `core/tabs`, `core/data`, `core/theme`, `core/mods`, `core/panel`,
+//! import from `core/tabs`, `core/data`, `core/theme`, `core/panel`,
 //! `core/page`, `core/downloads`, `core/setup-folder`, `core/clipboard` and `core/actions`. Only plain data goes through. Also
 //! `core/component-library`, which is JavaScript that uses those. See
 //! plans/03-tabs.md and plans/11-data-mods-plan.md.
@@ -9,7 +9,6 @@ mod core_actions;
 mod core_clipboard;
 mod core_data;
 mod core_downloads;
-mod core_mods;
 mod core_page;
 mod core_panel;
 mod core_setup_folder;
@@ -24,9 +23,8 @@ use crate::{
     causes::{Cause, Chain},
     data_mods::DataMods,
     downloads::{DownloadEvent, Downloads},
-    installed_mods::InstalledMods,
     layout::WindowLayout,
-    mod_finder::ModKind,
+    mod_finder::{ModKind, PermissionOfMod},
     mod_runtime::{CallingMod, CoreApi},
     storage::Storage,
     tabs::{Certificate, CertificateProblem, Live, ShownInTab, Tab, TabId, TabStore},
@@ -41,7 +39,6 @@ use core_data::{
     make_core_data_for_view_mods, make_run_data_mod, to_json, with_data_mods,
 };
 use core_downloads::make_core_downloads;
-use core_mods::make_core_mods;
 pub use core_page::list_highlight_colors;
 use core_page::make_core_page;
 use core_panel::make_core_panel;
@@ -80,7 +77,6 @@ pub struct WhatModsActOn<'a> {
     pub downloads: &'a Entity<Downloads>,
     pub storage: Storage,
     pub theme: &'a Entity<Theme>,
-    pub installed_mods: &'a Entity<InstalledMods>,
     pub window_layout: &'a Entity<WindowLayout>,
     pub run_action: RunAction,
     pub setup_folder: &'a Path,
@@ -95,7 +91,6 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
         downloads,
         storage,
         theme,
-        installed_mods,
         window_layout,
         run_action,
         setup_folder,
@@ -104,7 +99,6 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
     let make_caller = {
         let (browser, data_mods) = (browser.downgrade(), data_mods.downgrade());
         let (downloads, theme) = (downloads.downgrade(), theme.downgrade());
-        let installed_mods = installed_mods.downgrade();
         let window_layout = window_layout.downgrade();
         let setup_folder: Rc<Path> = setup_folder.into();
         Rc::new(move |calling_mod| Caller {
@@ -114,7 +108,6 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             downloads: downloads.clone(),
             storage: storage.clone(),
             theme: theme.clone(),
-            installed_mods: installed_mods.clone(),
             window_layout: window_layout.clone(),
             run_action: run_action.clone(),
             setup_folder: setup_folder.clone(),
@@ -141,7 +134,6 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                         make_core_clipboard(caller.clone()),
                         make_core_data_for_view_mods(&caller),
                         make_core_downloads(caller.clone()),
-                        make_core_mods(caller.clone()),
                         make_core_panel(caller.clone()),
                         make_core_setup_folder(caller.clone()),
                         make_core_theme(caller.clone()),
@@ -169,7 +161,6 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                 make_core_data_for_types(&caller),
                 make_core_downloads(caller.clone()),
                 make_core_theme(caller.clone()),
-                make_core_mods(caller.clone()),
                 make_core_page(caller.clone()),
                 make_core_panel(caller.clone()),
                 make_core_setup_folder(caller.clone()),
@@ -276,6 +267,7 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             let caller = caller.clone();
             move |arguments| {
                 let url = read_address("openTab", arguments, 0)?;
+                caller.refuse_without_permission_for_address("openTab", &url)?;
                 let [show, opener, hidden_tab_kind, is_left_out_of_tab_lists] = read_options(
                     "openTab",
                     arguments,
@@ -365,6 +357,7 @@ fn make_core_tabs(caller: Caller) -> HostModule {
             move |arguments| {
                 let tab = read_tab_id("navigateTab", arguments, 0)?;
                 let url = read_address("navigateTab", arguments, 1)?;
+                caller.refuse_without_permission_for_address("navigateTab", &url)?;
                 caller.request("navigateTab", move |browser, cause, window, cx| {
                     browser.navigate(tab, &url, cause, window, cx)
                 })
@@ -408,7 +401,6 @@ struct Caller {
     downloads: WeakEntity<Downloads>,
     storage: Storage,
     theme: WeakEntity<Theme>,
-    installed_mods: WeakEntity<InstalledMods>,
     window_layout: WeakEntity<WindowLayout>,
     run_action: RunAction,
     setup_folder: Rc<Path>,
@@ -454,6 +446,29 @@ impl Caller {
         Err(HostError::new(format!(
             "{function}() can't be used {error}"
         )))
+    }
+
+    /// The error says which line is missing, because an agent has to add it.
+    fn refuse_without(&self, permission: PermissionOfMod, function: &str) -> Result<(), HostError> {
+        if self.calling_mod.has_permission(permission) {
+            return Ok(());
+        }
+        Err(HostError::new(format!(
+            "{function}() needs \"{}\" in \"permissions\" of this mod's mod.json",
+            permission.name()
+        )))
+    }
+
+    /// Mods in a tab, at `mod://`, can be opened by every mod.
+    fn refuse_without_permission_for_address(
+        &self,
+        function: &str,
+        address: &str,
+    ) -> Result<(), HostError> {
+        match ShownInTab::at_address(address) {
+            ShownInTab::Mod(_) => Ok(()),
+            _ => self.refuse_without(PermissionOfMod::OpenAnyPage, function),
+        }
     }
 
     /// Who asks, and what that came from. Fails if a data mod has nothing to do now, or

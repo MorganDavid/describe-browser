@@ -4,5 +4,6 @@
   "description": "Lists your bookmarks, and adds the page on screen.",
   "type": "view",
   "entry": "main.js",
-  "core": "1"
+  "core": "1",
+  "permissions": ["tabs:open-any-page"]
 }
