@@ -54,6 +54,10 @@ const GIT_IGNORE: &str = "# Describe writes this folder again at every start.\n*
 const GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS: &str =
     include_str!("../../.claude/skills/change-site-mod-finding/SKILL.md");
 
+/// So that an agent finds what broke a config that was made with an earlier version. It is in the
+/// browser itself, so that it is always about this version.
+const CHANGES_IN_EACH_VERSION: &str = include_str!("../../CHANGELOG.md");
+
 /// For an agent that comes here without having read the index in the folder above.
 const NOTE_FOR_AGENTS: &str = include_str!("note_in_reference_folder.md");
 /// Claude Code reads this file, and not `AGENTS.md`.
@@ -97,6 +101,8 @@ impl ReferenceFolder {
             &self.folder.join("adding-or-building-site-mods.md"),
             GUIDE_TO_ADDING_OR_BUILDING_SITE_MODS,
         )?;
+
+        write_file(&self.folder.join("CHANGELOG.md"), CHANGES_IN_EACH_VERSION)?;
 
         let api = self.make_empty_folder("api")?;
         for (name, text) in types {

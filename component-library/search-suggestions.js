@@ -14,6 +14,8 @@ import { getOpenTabs, getShownTab, openTab, showTab } from "core/tabs";
  */
 
 /**
+ * Your mod's `mod.json` needs `"permissions": ["tabs:open-any-page"]`, for `openRow()`.
+ *
  * What to suggest while someone types: the text itself, open tabs and visited pages. It draws
  * nothing, so each mod can show the rows in its own way, and decides which one is chosen.
  *

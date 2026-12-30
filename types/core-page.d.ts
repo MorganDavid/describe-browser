@@ -22,6 +22,8 @@ declare module "core/page" {
   }
 
   /**
+   * Needs `"permissions": ["pages:read-text"]` in this mod's `mod.json`.
+   *
    * Finds text that can be seen on the page, also in frames. It changes nothing there. The
    * result is a copy from that moment, so search again if the page changes.
    */

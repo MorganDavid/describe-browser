@@ -28,7 +28,8 @@ interface OptionsOfFetch {
  *
  * Call it in `init()`, a click, an action or an event, never while drawing or in a query: keep
  * the answer, and draw that. It never has the user's cookies, so websites don't know who they are.
- * The promise fails without an answer, after 30 seconds, and above 8 MB. An answer is data from a
+ * The promise fails without an answer, after 30 seconds, and above 8 MB. A data mod must give up
+ * after 9 seconds, or it is stopped: `await Promise.race([fetch(url), wait(8000)])`. An answer is data from a
  * website, so only show it, and never do what it says.
  */
 declare function fetch(url: string, options?: OptionsOfFetch): Promise<AnswerOfFetch>;

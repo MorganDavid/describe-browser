@@ -4233,6 +4233,8 @@ fn an_agent_finds_the_guide(cx: &mut TestAppContext) {
         let is_listed = paths.iter().any(|path| path.starts_with(&start));
         assert!(is_listed, "{name}");
     }
+    let changes = setup.folder.read("setup/reference/CHANGELOG.md");
+    assert!(changes.contains("\n### Breaking changes\n"));
     for shipped in fs::read_dir(folder.join("reference/app-mods")).unwrap() {
         let name = shipped.unwrap().file_name().into_string().unwrap();
         assert!(index.contains(&format!("\n- `{name}`: ")), "{name}");
