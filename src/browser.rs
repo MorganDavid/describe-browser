@@ -2,12 +2,18 @@
 //! in step, and is the only code that changes either. A tab that shows a mod has no page:
 //! the layout draws it. See plans/19-mods-in-tabs-plan.md.
 
+mod full_page_access;
 mod text_in_page;
 mod tools_of_pages;
 mod unloading_tabs;
 
 pub use text_in_page::{
     FoundText, HighlightColor, TextHighlight, TextMatch, TextRange, TextSearch,
+};
+pub use full_page_access::{
+    AnswerOfScript, ConsoleLine, LONGEST_RESULT_OF_A_SCRIPT, LaterAnswerOfScript,
+    LaterPictureOfPage, OutcomeOfScript, PictureOfPage, ShownPartOfPage, THE_TAB_IS_LOADING,
+    THE_TAB_WAS_NEVER_SHOWN, THE_TAB_WENT_TO_ANOTHER_SITE,
 };
 pub use tools_of_pages::{
     LONGEST_ANSWER_OF_A_PAGE_TOOL, LONGEST_WAIT_FOR_A_PAGE_TOOL, LaterResultOfTool,
@@ -127,6 +133,17 @@ pub trait WebPage {
         tool: &str,
         arguments_as_json: &str,
     ) -> LaterResultOfTool;
+    /// Runs this text as the body of an async function in the page's own world, only if its top
+    /// frame is at `site` at that moment. Refused if the text isn't exactly one function body.
+    /// Gives up after [`LONGEST_WAIT_FOR_A_PAGE_TOOL`].
+    fn run_script_at_site(&self, site: &str, script: &str) -> LaterAnswerOfScript;
+    /// The part of the page that it shows now, also if it isn't on screen, at most 1,280 pixels
+    /// wide. Refused while the page loads, if it was never shown, and unless its top frame is at
+    /// `site` before and after.
+    fn take_picture_at_site(&self, site: &str) -> LaterPictureOfPage;
+    /// From the next time it loads a page at one of these sites, that page keeps its console
+    /// lines and errors for [`Self::run_script_at_site`]. Replaces the sites before.
+    fn keep_console_lines_at_sites(&self, sites: &[String]);
 }
 
 /// Where a page was, so that a new page can come back there. Only the engine understands
@@ -367,6 +384,8 @@ pub struct Browser {
     titles_of_mods: HashMap<String, String>,
     /// Where the pages of unloaded tabs were. Only in memory.
     saved_states_of_unloaded_tabs: HashMap<TabId, SavedPageState>,
+    /// Where pages of a tab keep their console lines and errors, also of one that is unloaded.
+    sites_that_keep_console_lines: HashMap<TabId, Vec<String>>,
     settings_for_unloading_tabs: SettingsForUnloadingTabs,
     how_short_memory_is: HowShortMemoryIs,
     /// Whether the browser waits for pages to say whether they play something.
@@ -472,6 +491,7 @@ impl Browser {
             empty_focus: cx.focus_handle(),
             titles_of_mods: HashMap::new(),
             saved_states_of_unloaded_tabs: HashMap::new(),
+            sites_that_keep_console_lines: HashMap::new(),
             settings_for_unloading_tabs: SettingsForUnloadingTabs::default(),
             how_short_memory_is: HowShortMemoryIs::NotShort,
             is_deciding_which_tabs_to_unload: false,
@@ -649,6 +669,7 @@ impl Browser {
         };
         let page = self.pages.remove(&tab);
         self.saved_states_of_unloaded_tabs.remove(&tab);
+        self.sites_that_keep_console_lines.remove(&tab);
         let what = Happened::TabClosed {
             tab: closed.clone(),
             was_shown,
@@ -934,9 +955,7 @@ impl Browser {
         cx: &Context<Self>,
     ) -> LaterToolsOfPage {
         let Some(live) = self.pages.get(&tab) else {
-            let (sender, receiver) = oneshot::channel();
-            sender.send(Err("the tab isn't loaded".into())).ok();
-            return receiver;
+            return answer_that_the_tab_is_not_loaded();
         };
         let asked = live.page.ask_for_tools_of_page(checked_address);
         give_up_on_a_busy_page(asked, cx)
@@ -952,14 +971,53 @@ impl Browser {
         cx: &Context<Self>,
     ) -> LaterResultOfTool {
         let Some(live) = self.pages.get(&tab) else {
-            let (sender, receiver) = oneshot::channel();
-            sender.send(Err("the tab isn't loaded".into())).ok();
-            return receiver;
+            return answer_that_the_tab_is_not_loaded();
         };
         let called = live
             .page
             .call_tool_of_page(checked_address, tool, arguments_as_json);
         give_up_on_a_busy_page(called, cx)
+    }
+
+    /// Reads again what the tab's page says about itself: its address, whether it loads and its
+    /// certificate. Page events tell the tab store a moment later, which is too late for a
+    /// decision about what an agent may do now.
+    pub fn bring_tab_up_to_date(&mut self, tab: TabId, cx: &mut Context<Self>) {
+        self.refresh_tab(tab, cx);
+    }
+
+    /// Only if the tab's page is at `site` when the script runs.
+    pub fn run_script_in_page(
+        &self,
+        tab: TabId,
+        site: &str,
+        script: &str,
+        cx: &Context<Self>,
+    ) -> LaterAnswerOfScript {
+        let Some(live) = self.pages.get(&tab) else {
+            return answer_that_the_tab_is_not_loaded();
+        };
+        give_up_on_a_busy_page(live.page.run_script_at_site(site, script), cx)
+    }
+
+    /// Only if the tab's page is at `site`, before and after.
+    pub fn take_picture_of_page(&self, tab: TabId, site: &str, cx: &Context<Self>) -> LaterPictureOfPage {
+        let Some(live) = self.pages.get(&tab) else {
+            return answer_that_the_tab_is_not_loaded();
+        };
+        give_up_on_a_busy_page(live.page.take_picture_at_site(site), cx)
+    }
+
+    /// Pages that the tab loads from now on at one of these sites keep their console lines and
+    /// errors, also after the tab was unloaded. None of them if there are no sites.
+    pub fn keep_console_lines_of_page(&mut self, tab: TabId, sites: Vec<String>) {
+        if let Some(live) = self.pages.get(&tab) {
+            live.page.keep_console_lines_at_sites(&sites);
+        }
+        match sites.is_empty() {
+            true => self.sites_that_keep_console_lines.remove(&tab),
+            false => self.sites_that_keep_console_lines.insert(tab, sites),
+        };
     }
 
     /// Does nothing if the tab has gone or hasn't loaded.
@@ -1098,6 +1156,9 @@ impl Browser {
         // A page can open a window without an address, and write in it.
         let url = if url.is_empty() { "about:blank" } else { url };
         let page = self.engine.open_page(tab, url, saved.as_ref())?;
+        if let Some(sites) = self.sites_that_keep_console_lines.get(&tab) {
+            page.keep_console_lines_at_sites(sites);
+        }
         // It was there before, so coming back there isn't news.
         let last_page = self.tabs.tab(tab);
         let last_page = last_page.filter(|tab| tab.shows() == ShownInTab::WebPage);
@@ -1344,6 +1405,12 @@ impl Browser {
             tab.certificate = state.certificate;
         });
     }
+}
+
+fn answer_that_the_tab_is_not_loaded<Answer>() -> oneshot::Receiver<Result<Answer, String>> {
+    let (sender, receiver) = oneshot::channel();
+    sender.send(Err("the tab isn't loaded".into())).ok();
+    receiver
 }
 
 /// The page gives up by itself after [`LONGEST_WAIT_FOR_A_PAGE_TOOL`]. One that is too busy

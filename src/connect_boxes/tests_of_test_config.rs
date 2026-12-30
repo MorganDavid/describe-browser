@@ -6,6 +6,9 @@ use super::{
     tests::*,
     tests_of_floating_panels::*,
     tests_of_how_to_modify_browser::*,
+    tests_of_full_page_access::{
+        answer_full_page_access_dialog, request_full_access, run_script, take_screenshot,
+    },
     tests_of_page_tools::{
         answer_dialog, ask as ask_about_pages, call, list_tabs, request_pattern,
         secret_of_newest_shell, send,
@@ -4653,6 +4656,59 @@ fn an_agent_calls_a_tool_of_an_allowed_page(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(site.leak()).is_none());
     let answer = ask_about_pages(&setup, call(&secret, tab, "checklist_count_words", "{}"), cx);
     assert_eq!(answer.text, crate::page_tools_for_terminals::MAY_NOT_USE_THE_TAB);
+}
+
+#[gpui::test]
+fn an_agent_with_full_page_access_reads_the_heading_of_a_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let tab = open_example_com_with_tools(&setup, cx);
+    let script = "return document.querySelector('h1').textContent";
+    let refused = crate::page_tools_for_terminals::HAS_NO_FULL_PAGE_ACCESS;
+    assert_eq!(ask_about_pages(&setup, run_script(&secret, tab, script), cx).text, refused);
+    let waiting = send(&setup, request_full_access(&secret, tab), cx);
+    let dialog = setup.full_page_access_dialogs.borrow()[0].dialog.clone();
+    let (title, message) = crate::page_questions::describe_full_page_access_dialog(&dialog);
+    assert_eq!(title, "Full page access for debugging");
+    assert!(message.contains("everything on example.com"), "{message}");
+    assert!(message.ends_with("https://example.com/"), "{message}");
+    answer_full_page_access_dialog(&setup, crate::page_questions::FullPageAccessChoice::DontAllow, cx);
+    assert!(waiting.try_recv().unwrap().text.starts_with("refused"));
+    assert_eq!(ask_about_pages(&setup, run_script(&secret, tab, script), cx).text, refused);
+
+    let waiting = send(&setup, request_full_access(&secret, tab), cx);
+    answer_full_page_access_dialog(&setup, crate::page_questions::FullPageAccessChoice::AllowFor15Minutes, cx);
+    let answer = waiting.try_recv().unwrap();
+    assert!(answer.text.starts_with("allowed for 15 minutes, until "), "{}", answer.text);
+    let entry = "full access https://example.com of terminal main";
+    assert!(bounds_of("terminal main", cx).contains(&bounds_of(entry, cx).center()));
+    assert!(cx.debug_bounds("minutes left of full access https://example.com of terminal main").is_some());
+    // The fake web engine runs no JavaScript; tests/site_mods_in_webkit.rs runs scripts.
+    let heading = crate::browser::OutcomeOfScript::Returned("Example Domain".into());
+    setup.web.end_scripts_of_agents_with(tab, heading);
+    let answer = ask_about_pages(&setup, run_script(&secret, tab, script), cx);
+    let answer: Value = serde_json::from_str(&answer.text).unwrap();
+    assert_eq!(answer["result"], "Example Domain");
+    click(bounds_of("remove full access https://example.com of terminal main", cx).center(), cx);
+    assert!(cx.debug_bounds(entry).is_none());
+    assert_eq!(ask_about_pages(&setup, run_script(&secret, tab, script), cx).text, refused);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+#[gpui::test]
+fn an_agent_with_full_page_access_takes_a_picture_of_a_page(cx: &mut TestAppContext) {
+    let (setup, cx) = open_test_config(cx);
+    let secret = secret_of_newest_shell(&setup, cx);
+    let tab = open_example_com_with_tools(&setup, cx);
+    let refused = crate::page_tools_for_terminals::HAS_NO_FULL_PAGE_ACCESS;
+    assert_eq!(ask_about_pages(&setup, take_screenshot(&secret, tab), cx).text, refused);
+    let waiting = send(&setup, request_full_access(&secret, tab), cx);
+    answer_full_page_access_dialog(&setup, crate::page_questions::FullPageAccessChoice::AllowFor15Minutes, cx);
+    waiting.try_recv().unwrap();
+    let answer = ask_about_pages(&setup, take_screenshot(&secret, tab), cx);
+    assert_eq!(answer.exit_code, 0, "{}", answer.text);
+    assert!(answer.picture.starts_with(b"\x89PNG"));
+    assert!(answer.text.contains("pixels") && answer.text.contains("scrolled to"), "{}", answer.text);
 }
 
 #[gpui::test]

@@ -29,11 +29,11 @@ use crate::{
     mod_finder::ModFinder,
     mod_runtime::{ModEvent, ModNews, ModRuntime},
     page_questions::{
-        AskAboutCommand, AskAboutConnection, AskForText, IsWindowInFront, LineOfSheets, PageQuestion,
+        AskAboutCommand, AskAboutConnection, AskAboutFullPageAccess, AskForText, IsWindowInFront, LineOfSheets, PageQuestion,
         ask_questions_of_pages,
     },
     page_tools_for_terminals::{
-        ListSkillsOfSiteMods, PageToolRequest, PageToolsForTerminals, WantedConnection,
+        ListErrorsOfSiteMods, ListSkillsOfSiteMods, PageToolRequest, PageToolsForTerminals, WantedConnection,
         WhatPageToolsNeed,
     },
     permissions::Permissions,
@@ -96,6 +96,8 @@ pub struct OutsideWorld {
     pub questions_about_pages: UnboundedReceiver<Question>,
     /// Whether a terminal may use page tools on a site.
     pub ask_about_connection: AskAboutConnection,
+    /// Whether an agent in a terminal may do anything in one tab for 15 minutes.
+    pub ask_about_full_page_access: AskAboutFullPageAccess,
     /// Whether a site mod may run a program it declared.
     pub ask_about_command: AskAboutCommand,
     /// Whether the window is in front, also while one of those dialogs is on it.
@@ -252,6 +254,7 @@ fn connect_boxes(
         questions,
         questions_about_pages,
         ask_about_connection,
+        ask_about_full_page_access,
         ask_about_command,
         is_window_in_front,
         programs_on_this_mac,
@@ -407,21 +410,29 @@ fn connect_boxes(
         problems.clone(),
         cx,
     );
-    // One sheet at a time, for both.
+    // One sheet at a time, for all of them.
     let line_of_sheets = LineOfSheets::default();
     let skills_of = site_mods.downgrade();
     let list_skills_of_site_mods: ListSkillsOfSiteMods = Rc::new(move |cx: &App| {
         let skills = skills_of.upgrade().map(|site_mods| site_mods.read(cx).list_skills_for_agents());
         skills.unwrap_or_default()
     });
+    let errors_of = site_mods.downgrade();
+    let list_errors_of_site_mods: ListErrorsOfSiteMods = Rc::new(move |address: &str, cx: &App| {
+        let site_mods = errors_of.upgrade();
+        let errors = site_mods.map(|it| it.read(cx).list_errors_of_site_mods_on_page_at(address));
+        errors.unwrap_or_default()
+    });
     let page_tools = PageToolsForTerminals::new(
         WhatPageToolsNeed {
             list_skills_of_site_mods,
+            list_errors_of_site_mods,
             permissions: permissions.clone(),
             terminals: terminals.clone(),
             browser: browser.clone(),
             config: mod_finder.choose_config_from_settings().name.clone(),
             ask_about_connection,
+            ask_about_full_page_access,
             line_of_sheets: line_of_sheets.clone(),
             window: window.window_handle(),
         },
@@ -729,10 +740,9 @@ fn answer_questions_about_pages(
                 Ok(request) => {
                     cx.update(|cx| PageToolsForTerminals::answer(&page_tools, request, cx))
                 }
-                Err(why) => Task::ready(crate::page_tools_for_terminals::AnswerOfPageTools {
-                    text: why.into(),
-                    is_error: true,
-                }),
+                Err(why) => {
+                    Task::ready(crate::page_tools_for_terminals::AnswerOfPageTools::failed(why))
+                }
             };
             cx.spawn(async move |_| {
                 let answer = answered.await;
@@ -742,7 +752,7 @@ fn answer_questions_about_pages(
                         true => SOMETHING_IS_WRONG,
                         false => ALL_IS_WELL,
                     },
-                    picture: Vec::new(),
+                    picture: answer.picture,
                 });
             })
             .detach();
@@ -787,6 +797,21 @@ fn understand_request_about_pages(request: &Request) -> Result<PageToolRequest, 
             with_the_tab_on_screen,
         },
         Request::ListSkills { secret } => PageToolRequest::ListSkills { secret },
+        Request::RequestFullPageAccessForDebugging { secret, tab } => {
+            PageToolRequest::RequestFullPageAccessForDebugging { secret, tab }
+        }
+        Request::RunScriptInPage {
+            secret,
+            tab,
+            script,
+        } => PageToolRequest::RunScriptInPage {
+            secret,
+            tab,
+            script,
+        },
+        Request::TakeScreenshotOfPage { secret, tab } => {
+            PageToolRequest::TakeScreenshotOfPage { secret, tab }
+        }
         Request::ConfigProblems | Request::Picture => return Err("That isn't about pages."),
     })
 }
@@ -821,7 +846,10 @@ async fn answer_questions(
             | Request::RequestConnection { .. }
             | Request::CallPageTool { .. }
             | Request::ReadSkill { .. }
-            | Request::ListSkills { .. } => Answer {
+            | Request::ListSkills { .. }
+            | Request::RequestFullPageAccessForDebugging { .. }
+            | Request::RunScriptInPage { .. }
+            | Request::TakeScreenshotOfPage { .. } => Answer {
                 text: "That question is about pages, and goes another way.".into(),
                 exit_code: COULD_NOT_TELL,
                 picture: Vec::new(),
@@ -1062,6 +1090,8 @@ mod tests_of_downloads;
 #[cfg(test)]
 mod tests_of_floating_panels;
 #[cfg(test)]
+mod tests_of_full_page_access;
+#[cfg(test)]
 mod tests_of_hooks;
 #[cfg(test)]
 mod tests_of_horizontal_tabs_template;
@@ -1151,6 +1181,8 @@ mod tests {
         pub(super) questions_about_pages: UnboundedSender<Question>,
         /// Each connection dialog that was shown, in order. A test answers them.
         pub(super) connection_dialogs: Rc<RefCell<Vec<FakeConnectionDialog>>>,
+        /// Each dialog about full page access, in order. A test answers them.
+        pub(super) full_page_access_dialogs: Rc<RefCell<Vec<FakeFullPageAccessDialog>>>,
         /// Each dialog about a command of a site mod, in order. A test answers them.
         pub(super) command_dialogs: Rc<RefCell<Vec<FakeCommandDialog>>>,
         /// Stands in for the programs on this Mac.
@@ -1241,6 +1273,14 @@ mod tests {
         pub(super) dialog: crate::page_questions::ConnectionDialog,
         /// Closing it answers Don't Allow, as AppKit does.
         pub(super) answer: Rc<RefCell<Option<futures::channel::oneshot::Sender<crate::page_questions::ConnectionChoice>>>>,
+        pub(super) is_closed: Rc<Cell<bool>>,
+    }
+
+    /// A dialog about full page access of a test, until it answers it.
+    pub(super) struct FakeFullPageAccessDialog {
+        pub(super) dialog: crate::page_questions::FullPageAccessDialog,
+        /// Closing it answers Don't Allow, as AppKit does.
+        pub(super) answer: Rc<RefCell<Option<futures::channel::oneshot::Sender<crate::page_questions::FullPageAccessChoice>>>>,
         pub(super) is_closed: Rc<Cell<bool>>,
     }
 
@@ -1359,6 +1399,7 @@ mod tests {
             terminals: FakeTerminals::default(),
             questions_about_pages: sender_about_pages,
             connection_dialogs: Rc::default(),
+            full_page_access_dialogs: Rc::default(),
             command_dialogs: Rc::default(),
             programs: Rc::default(),
             web,
@@ -1447,6 +1488,26 @@ mod tests {
             });
             crate::page_questions::OpenConnectionDialog { choice, close }
         };
+        let shown_dialogs = setup.full_page_access_dialogs.clone();
+        let ask_about_full_page_access = move |dialog, _: &mut Window| {
+            let (sender, choice) = futures::channel::oneshot::channel();
+            let is_closed = Rc::new(Cell::new(false));
+            let answer = Rc::new(RefCell::new(Some(sender)));
+            shown_dialogs.borrow_mut().push(FakeFullPageAccessDialog {
+                dialog,
+                answer: answer.clone(),
+                is_closed: is_closed.clone(),
+            });
+            let close = Box::new(move || {
+                is_closed.set(true);
+                if let Some(answer) = answer.borrow_mut().take() {
+                    answer
+                        .send(crate::page_questions::FullPageAccessChoice::DontAllow)
+                        .ok();
+                }
+            });
+            crate::page_questions::OpenFullPageAccessDialog { choice, close }
+        };
         let shown_dialogs = setup.command_dialogs.clone();
         let ask_about_command = move |dialog, _: &mut Window| {
             let (sender, choice) = futures::channel::oneshot::channel();
@@ -1506,6 +1567,7 @@ mod tests {
                 questions,
                 questions_about_pages,
                 ask_about_connection: Rc::new(ask_about_connection),
+                ask_about_full_page_access: Rc::new(ask_about_full_page_access),
                 ask_about_command: Rc::new(ask_about_command),
                 // The window of a test is in front once it is told, and its dialogs don't change it.
                 is_window_in_front: Rc::new(|window: &Window| window.is_window_active()),

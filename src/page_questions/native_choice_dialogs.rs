@@ -1,11 +1,13 @@
-//! The dialogs of macOS that ask whether a terminal may use page tools on a site, and whether a
-//! site mod may run a program, as sheets on the window. Drawn by the browser: no page and no
+//! The dialogs of macOS that ask whether a terminal may use page tools on a site or do anything
+//! in a page, and whether a site mod may run a program, as sheets on the window. Drawn by the browser: no page and no
 //! mod can draw them, change them or press them.
 
 use super::{
-    ALLOW_FOR_A_WHILE, ALLOW_UNTIL_QUIT, ALWAYS_ALLOW, CommandChoice, CommandDialog,
-    ConnectionChoice, ConnectionDialog, DONT_ALLOW, DONT_ASK_AGAIN, OpenCommandDialog,
-    OpenConnectionDialog, describe_command_dialog, describe_connection_dialog,
+    ALLOW_FOR_15_MINUTES, ALLOW_FOR_A_WHILE, ALLOW_UNTIL_QUIT, ALWAYS_ALLOW, CommandChoice,
+    CommandDialog, ConnectionChoice, ConnectionDialog, DONT_ALLOW, DONT_ASK_AGAIN,
+    FullPageAccessChoice, FullPageAccessDialog, OpenCommandDialog, OpenConnectionDialog,
+    OpenFullPageAccessDialog, describe_command_dialog, describe_connection_dialog,
+    describe_full_page_access_dialog,
 };
 use block2::RcBlock;
 use futures::channel::oneshot;
@@ -38,6 +40,24 @@ pub fn ask_about_connection_with_appkit(
         sender.send(choice).ok();
     });
     OpenConnectionDialog { choice, close }
+}
+
+/// An [`super::AskAboutFullPageAccess`]. Return and Escape both press Don't Allow.
+pub fn ask_about_full_page_access_with_appkit(
+    dialog: FullPageAccessDialog,
+    window: &mut Window,
+) -> OpenFullPageAccessDialog {
+    let (title, message) = describe_full_page_access_dialog(&dialog);
+    let buttons = [DONT_ALLOW, ALLOW_FOR_15_MINUTES];
+    let (sender, choice) = oneshot::channel();
+    let close = show_sheet_with_buttons(&title, &message, &buttons, window, move |pressed| {
+        let choice = match pressed {
+            Some(1) => FullPageAccessChoice::AllowFor15Minutes,
+            _ => FullPageAccessChoice::DontAllow,
+        };
+        sender.send(choice).ok();
+    });
+    OpenFullPageAccessDialog { choice, close }
 }
 
 /// An [`super::AskAboutCommand`]. Return and Escape both press Don't Allow.

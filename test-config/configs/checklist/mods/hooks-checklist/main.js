@@ -555,6 +555,18 @@ const STEPS = [
     expected: "list_tabs shows the tab on screen first, and example.com with three tools: checklist_say_hello, checklist_count_words and checklist_change_heading. The hello names the page. The text you gave is the heading at the top of example.com. After ×, the site leaves the bar, and the call is refused: the terminal may not use that tab.",
   },
   {
+    id: "an_agent_with_full_page_access_reads_the_heading_of_a_page",
+    title: "Give an agent full access to a page",
+    todo: "Open https://example.com/. Ask your agent in the terminal what the heading of example.com says, and to use run_script_in_page. Press Don't Allow in the dialog, ask again, and press Allow for 15 Minutes. At the end, press × beside “Full access” in the bar, and ask once more.",
+    expected: "The dialog is called “Full page access for debugging”, and says that the agent can read everything on example.com and do anything there that you can, and the tab's address, https://example.com/. Return or Escape would refuse. After Don't Allow the agent has no access. After Allow it answers “Example Domain”, and the bar starts with “Full access: https://example.com” and “15 min”, which counts down. After ×, that leaves the bar, and the agent has to ask you again.",
+  },
+  {
+    id: "an_agent_with_full_page_access_takes_a_picture_of_a_page",
+    title: "Have an agent look at a page",
+    todo: "With full access to example.com, ask the agent for a picture of the page, with take_screenshot_of_page. Then show another tab, and ask again.",
+    expected: "Both times it describes what is on example.com: a heading, a paragraph and a link.",
+  },
+  {
     id: "an_agent_reads_the_skill_of_the_tab_on_screen",
     title: "An agent reads the skill of the page",
     todo: "Open https://example.com/ and show it. In the terminal, with `describe-browser mcp` added to your agent, start the agent and ask: “What can you do on this page?” If your agent shows MCP prompts, as a command or in a menu, also start the prompt try-the-example-tools.",

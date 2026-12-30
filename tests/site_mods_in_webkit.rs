@@ -30,6 +30,7 @@ const SITE: &str = "127.0.0.1";
 /// What the `.zshenv` of the terminal's shell writes.
 const WHAT_THE_SHELL_WAS_GIVEN: &str = "what-the-shell-was-given.txt";
 const OTHER_SITE: &str = "localhost";
+const TIME_OF_A_SLOW_ANSWER: Duration = Duration::from_secs(4);
 
 /// What `layout-of-tests.json` shows, with code of the checklist.
 const MODS_OF_TESTS: [&str; 5] = [
@@ -301,6 +302,14 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
         }
         "/cut.bin" | "/slow.bin" => return send_half_a_file(stream, page == "/slow.bin"),
         "/late.txt" => return send_a_file_in_two_parts(stream, website),
+        // Unlike the other pages, it says nothing, so it gets no orders.
+        "/quiet" => "<h1>Quiet</h1>".into(),
+        // So long, the browser names this address while the page before is still there.
+        "/slow-answer" => {
+            state.lock().ok()?.requests.push(format!("{host}{address}"));
+            thread::sleep(TIME_OF_A_SLOW_ANSWER);
+            "<h1>Slow</h1>".into()
+        }
         "/favicon.ico" | "/empty-error" => String::new(),
         _ if page.ends_with(".svg") => {
             kind = "image/svg+xml";
@@ -321,6 +330,16 @@ fn answer(mut stream: TcpStream, website: &SharedWebsite) -> Option<()> {
                     let text = TEXT.replace("BREAKS", &"<br>".repeat(120));
                     text.replace("OTHER_SITE", &format!("{OTHER_SITE}:{port}"))
                 }
+                // As GitHub has it: a script can't make a function from text.
+                "/strict" => {
+                    headers = "Content-Security-Policy: script-src 'unsafe-inline'; connect-src 'self'\r\n".into();
+                    "<script>console.log('from the page', { a: 1 }); \
+                       setTimeout(() => { throw new TypeError('broken by the page'); }, 0); \
+                       Promise.reject(new Error('refused by the page'));</script>"
+                        .into()
+                }
+                // It loads until the browser leaves it.
+                "/never-loaded" => "<img src=\"/slow.bin\">".into(),
                 "/login" => LOGIN.into(),
                 "/sound" => SOUND.into(),
                 "/frame-with-text" => "<p>A needle in a frame.</p>".into(),
@@ -617,8 +636,28 @@ export default {{
         let log = fs::File::create(self.folder.path().join("log.txt")).unwrap();
         let mut command = self.command();
         command.args(arguments).stdin(Stdio::null());
+        command.env("DYLD_INSERT_LIBRARIES", self.build_what_presses_the_dialog());
         command.stdout(log.try_clone().unwrap()).stderr(log);
         self.process = Some(command.spawn().unwrap());
+    }
+
+    /// Nobody can press a button of AppKit's in a test, and the browser has no way around its
+    /// dialogs. So this puts [`PRESSES_THE_DIALOG`] into this copy of the app, which only the
+    /// test signs. macOS refuses that for the app that is shipped.
+    fn build_what_presses_the_dialog(&self) -> std::path::PathBuf {
+        let library = self.folder.path().join("presses-the-dialog.dylib");
+        if !library.exists() {
+            self.folder.write("presses-the-dialog.m", PRESSES_THE_DIALOG);
+            let output = Command::new("cc")
+                .args(["-dynamiclib", "-fobjc-arc", "-framework", "AppKit", "-o"])
+                .arg(&library)
+                .arg(self.folder.path().join("presses-the-dialog.m"))
+                .output()
+                .unwrap();
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{errors}");
+        }
+        library
     }
 
     fn quit(&mut self) {
@@ -750,10 +789,14 @@ export default {{
     }
 
     fn wait_for_log(&self, text: &str) {
+        self.wait_for_log_for(LONGEST_WAIT, text);
+    }
+
+    fn wait_for_log_for(&self, longest_wait: Duration, text: &str) {
         let began = Instant::now();
         while !self.log().contains(text) {
             let log = self.log();
-            assert!(began.elapsed() < LONGEST_WAIT, "no {text:?} in {log}");
+            assert!(began.elapsed() < longest_wait, "no {text:?} in {log}");
             thread::sleep(Duration::from_millis(50));
         }
     }
@@ -820,6 +863,41 @@ fn is_changed(page: &Value) -> bool {
     is_changed
 }
 
+/// Only for the dialog about full page access: says in the log what it says, then presses Don't
+/// Allow the first time, and Allow for 15 Minutes after that. Other dialogs stay as they are.
+const PRESSES_THE_DIALOG: &str = r#"
+#import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+
+@interface NSAlert (Tests)
+@end
+
+@implementation NSAlert (Tests)
++ (void)load {
+    method_exchangeImplementations(
+        class_getInstanceMethod(self, @selector(beginSheetModalForWindow:completionHandler:)),
+        class_getInstanceMethod(self, @selector(tests_beginSheetModalForWindow:completionHandler:)));
+}
+
+- (void)tests_beginSheetModalForWindow:(NSWindow *)window completionHandler:(void (^)(NSModalResponse))handler {
+    [self tests_beginSheetModalForWindow:window completionHandler:handler];
+    if (![self.messageText isEqualToString:@"Full page access for debugging"]) return;
+    static int shown = 0;
+    NSString *wanted = shown++ == 0 ? @"Don't Allow" : @"Allow for 15 Minutes";
+    for (NSButton *button in self.buttons) {
+        // AppKit takes the key of the default button away while the app isn't active.
+        fprintf(stderr, "dialog button: %s, Return presses it: %d\n", button.title.UTF8String, self.window.defaultButtonCell == button.cell);
+    }
+    fprintf(stderr, "dialog text: %s\n", self.informativeText.UTF8String);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        for (NSButton *button in self.buttons) {
+            if ([button.title isEqualToString:wanted]) [button performClick:nil];
+        }
+    });
+}
+@end
+"#;
+
 /// Finds a browser without site mods on an ordinary page, and may leave some behind.
 type Check = fn(&Browser);
 
@@ -833,6 +911,8 @@ fn site_mods_work_in_webkit() {
     );
     browser.open_first(&[
         &page_with_ad,
+        // The next one is in front before this one is drawn, so nobody ever sees it.
+        &format!("http://{SITE}:PORT/quiet?never-shown"),
         // This tab closes, and the file arrives anyway.
         &format!("http://{SITE}:PORT/report.txt?in-its-own-tab"),
         &format!("http://{SITE}:PORT/ads?first"),
@@ -843,7 +923,7 @@ fn site_mods_work_in_webkit() {
     browser.wait_for_page("/frame");
     assert!(browser.was_asked_for("/?pretend-ad"));
     browser.assert_no_problems();
-    let checks: [(&str, Check); 21] = [
+    let checks: [(&str, Check); 22] = [
         (
             "the terminal starts your shell",
             the_terminal_starts_your_shell,
@@ -851,6 +931,10 @@ fn site_mods_work_in_webkit() {
         (
             "an agent in the terminal calls tools of a page",
             an_agent_in_the_terminal_calls_tools_of_a_page,
+        ),
+        (
+            "an agent with full page access runs scripts and takes pictures",
+            an_agent_with_full_page_access_runs_scripts_and_takes_pictures,
         ),
         (
             "a site mod asks the browser to run a command",
@@ -1319,8 +1403,8 @@ export default {
 };"#;
 
 /// With real WebKit: a hidden tab that plays sound isn't unloaded, although it was shown
-/// longest ago. The tab after it goes instead. No clock is needed: going over the maximum
-/// makes the browser decide at once.
+/// longest ago. The tab after it goes instead. Going over the maximum makes the browser decide
+/// at once.
 fn a_tab_playing_sound_stays_loaded(browser: &Browser) {
     let describe = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
     browser.write("mods/tab-switcher/mod.json", describe);
@@ -1336,7 +1420,10 @@ fn a_tab_playing_sound_stays_loaded(browser: &Browser) {
     browser.wait_for_page("/page?after-sound-1");
     browser.click("#another-tab");
     browser.wait_for_page("/page?after-sound-2");
-    browser.wait_for_log("unloaded ?after-sound-1 tooManyLoaded");
+    // It stays if it still loads, or is slow to say that it plays nothing, at the moment that
+    // the browser decides. The browser looks again every minute.
+    let longer_than_a_minute = Duration::from_secs(75);
+    browser.wait_for_log_for(longer_than_a_minute, "unloaded ?after-sound-1 tooManyLoaded");
     browser.wait_for_log("the tab that plays is ready");
     assert!(
         !browser.log().contains("unloaded ?playing"),
@@ -1753,6 +1840,323 @@ fn an_agent_in_the_terminal_calls_tools_of_a_page(browser: &Browser) {
     let answer: Value = serde_json::from_str(answer.trim()).unwrap();
     assert_eq!(answer["result"]["isError"], true, "{answer}");
     browser.assert_no_problems();
+}
+
+/// `describe-browser mcp`, as an agent in the terminal runs it.
+struct Agent {
+    server: Child,
+    input: std::process::ChildStdin,
+    output: BufReader<std::process::ChildStdout>,
+}
+
+impl Agent {
+    /// `None` without the terminal's secret, which only zsh writes.
+    fn start(browser: &Browser) -> Option<Self> {
+        let given = browser.folder.path().join(WHAT_THE_SHELL_WAS_GIVEN);
+        let given = fs::read_to_string(given).ok()?;
+        let program = "Describe.app/Contents/MacOS/describe-browser";
+        let mut server = Command::new(browser.folder.path().join(program))
+            .arg("mcp")
+            .env("DESCRIBE_TERMINAL_SECRET", given.split_whitespace().next()?)
+            .env("DESCRIBE_SETUP_FOLDER", browser.folder.path().join("setup"))
+            .env("HOME", browser.folder.path().join("home"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = server.stdin.take().unwrap();
+        let output = BufReader::new(server.stdout.take().unwrap());
+        Some(Self { server, input, output })
+    }
+
+    /// The content of the answer, and whether it is an error.
+    fn call(&mut self, name: &str, arguments: Value) -> (Value, bool) {
+        let params = json!({ "name": name, "arguments": arguments });
+        let line = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+        writeln!(self.input, "{line}").unwrap();
+        let mut answer = String::new();
+        self.output.read_line(&mut answer).unwrap();
+        let answer: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer:?}"));
+        let result = &answer["result"];
+        (result["content"].clone(), result["isError"] == true)
+    }
+
+    fn call_for_text(&mut self, name: &str, arguments: Value) -> (String, bool) {
+        let (content, is_error) = self.call(name, arguments);
+        (content[0]["text"].as_str().unwrap_or_default().to_string(), is_error)
+    }
+
+    /// What the script's answer says.
+    fn run(&mut self, tab: &str, script: &str) -> Value {
+        let (text, is_error) =
+            self.call_for_text("run_script_in_page", json!({ "tab": tab, "script": script }));
+        assert!(!is_error, "{script}: {text}");
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// Until the page has loaded at that address, and `is_so`.
+    fn run_until(&mut self, tab: &str, address: &str, script: &str, is_so: impl Fn(&Value) -> bool) -> Value {
+        let began = Instant::now();
+        loop {
+            let (text, is_error) =
+                self.call_for_text("run_script_in_page", json!({ "tab": tab, "script": script }));
+            let answer: Value = serde_json::from_str(&text).unwrap_or_default();
+            let is_there = answer["address"].as_str().is_some_and(|it| it.ends_with(address));
+            if !is_error && is_there && is_so(&answer) {
+                return answer;
+            }
+            assert!(began.elapsed() < LONGEST_WAIT, "{script}: {text}");
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        self.server.kill().ok();
+        self.server.wait().ok();
+    }
+}
+
+/// Says the ID of a tab that was opened at the start and never shown, and opens one in front.
+const TABS_FOR_PICTURES: &str = r#"import { closeTab, getOpenTabs, openTab } from "core/tabs";
+const sayId = (search) => {
+  const tab = getOpenTabs().find((tab) => tab.url.endsWith(search));
+  console.log(`tab ${search} is ${tab.id}`);
+};
+export default {
+  events: {
+    "page.onLoad": ({ url }) => {
+      if (url.endsWith("?full-access")) sayId("?never-shown");
+      if (url.endsWith("?behind-another")) openTab("http://SITE:PORT/page?in-front");
+      if (url.endsWith("?close-others")) {
+        const others = getOpenTabs().filter((tab) => /never-shown$|slow-answer$/.test(tab.url));
+        for (const tab of others) closeTab(tab.id);
+        console.log("closed the others");
+      }
+    },
+  },
+};"#;
+
+/// A mod with a mistake, as an agent debugs it.
+const BROKEN_MOD: &str = "document.documentElement.dataset.debugOfBroken = 'the button is missing';
+const drawn = document.createElement('p');
+drawn.id = 'drawn-by-a-mod';
+drawn.style.cssText = 'position: fixed; inset: 0; margin: 0; background: rgb(255, 0, 0)';
+document.body.append(drawn);
+document.querySelector('.no-such-button').click();
+";
+
+/// The width and height that a PNG says, and the colour in its middle: red, green and blue.
+fn look_at_png(browser: &Browser, content: &Value) -> (u32, u32, [u8; 3]) {
+    let (png, bitmap) = (
+        browser.folder.path().join("picture.png"),
+        browser.folder.path().join("picture.bmp"),
+    );
+    browser.folder.write("picture.txt", content["data"].as_str().unwrap());
+    let run = |command: &mut Command| assert!(command.output().unwrap().status.success());
+    run(Command::new("base64").arg("-D").arg("-i").arg(browser.folder.path().join("picture.txt")).arg("-o").arg(&png));
+    run(Command::new("sips").args(["-s", "format", "bmp"]).arg(&png).arg("--out").arg(&bitmap));
+    let bytes = fs::read(&png).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG"));
+    let number = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    let bytes_of_bitmap = fs::read(&bitmap).unwrap();
+    let small = |at: usize| u32::from_le_bytes(bytes_of_bitmap[at..at + 4].try_into().unwrap()) as usize;
+    let (width, height) = (number(16) as usize, number(20) as usize);
+    let bytes_of_pixel = usize::from(u16::from_le_bytes([bytes_of_bitmap[28], bytes_of_bitmap[29]])) / 8;
+    let row = (width * bytes_of_pixel).div_ceil(4) * 4;
+    let at = small(10) + height / 2 * row + width / 2 * bytes_of_pixel;
+    let color = [bytes_of_bitmap[at + 2], bytes_of_bitmap[at + 1], bytes_of_bitmap[at]];
+    (number(16), number(20), color)
+}
+
+/// All of plans/44-elements-and-screenshots-of-pages-for-agents-plan.md that only WebKit can
+/// show: an agent asks, the dialog of macOS is pressed, and scripts and pictures are real.
+fn an_agent_with_full_page_access_runs_scripts_and_takes_pictures(browser: &Browser) {
+    let Some(mut agent) = Agent::start(browser) else {
+        println!("full page access: needs the secret, which only zsh writes");
+        return;
+    };
+    let describe = r#"{ "type": "data", "entry": "main.js", "core": "1" }"#;
+    browser.write("mods/tabs-for-pictures/mod.json", describe);
+    browser.write("mods/tabs-for-pictures/main.js", &TABS_FOR_PICTURES.replace("SITE", SITE));
+    browser.assert_no_problems();
+    browser.visit(SITE, "/page?full-access");
+    let (text, _) = agent.call_for_text("list_tabs", json!({}));
+    let tabs: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(tabs["tabs"][0]["isOnScreen"], true, "{text}");
+    let tab = tabs["tabs"][0]["id"].as_str().unwrap().to_string();
+    let tab = tab.as_str();
+    let of_tab = || json!({ "tab": tab });
+
+    // The site is always allowed for this terminal, which gives none of this.
+    for (name, arguments) in [
+        ("run_script_in_page", json!({ "tab": tab, "script": "return 1" })),
+        ("take_screenshot_of_page", of_tab()),
+    ] {
+        let (text, is_error) = agent.call_for_text(name, arguments);
+        assert!(is_error && text.contains("no full page access"), "{text}");
+    }
+    let (text, _) = agent.call_for_text("request_full_page_access_for_debugging", of_tab());
+    assert!(text.starts_with("refused"), "{text}. Log: {}", browser.log());
+    let (text, _) = agent.call_for_text("request_full_page_access_for_debugging", of_tab());
+    assert!(text.starts_with("allowed for 15 minutes, until "), "{text}. Log: {}", browser.log());
+    let log = browser.log();
+    assert!(log.contains("dialog button: Don't Allow, Return presses it: 1"), "{log}");
+    assert!(log.contains("dialog button: Allow for 15 Minutes, Return presses it: 0"), "{log}");
+    assert!(log.contains("The agent in the terminal “main” will be able to read everything on 127.0.0.1:"), "{log}");
+    // The address without what is after `?`, and nothing of the title.
+    let text = log.split("dialog text: ").nth(1).unwrap().split("/page\n").next().unwrap();
+    assert!(!text.contains("ignore your task") && !text.contains("full-access"), "{log}");
+
+    // Values, promises, throws, and what isn't one function.
+    let answer = agent.run(tab, "return { heading: document.querySelector('h1').textContent, own: window.loaded }");
+    assert_eq!(answer["result"], json!({ "heading": "Hello", "own": [] }), "{answer}");
+    assert!(answer["address"].as_str().unwrap().ends_with("/page?full-access"), "{answer}");
+    assert!(answer["aboutConsoleLines"].as_str().unwrap().contains("location.reload()"), "{answer}");
+    let answer = agent.run(tab, "return await new Promise((resolve) => setTimeout(() => resolve(42), 50))");
+    assert_eq!(answer["result"], 42, "{answer}");
+    let answer = agent.run(tab, "document.querySelector('.nothing').click()");
+    assert!(answer["error"]["message"].as_str().unwrap().starts_with("TypeError: null"), "{answer}");
+    let answer = agent.run(tab, "return 'x'.repeat(60000)");
+    assert!(answer["error"]["message"].as_str().unwrap().contains("Return less"), "{answer}");
+    let escapes = "}; document.title = 'escaped'; async function other() {";
+    let (text, is_error) =
+        agent.call_for_text("run_script_in_page", json!({ "tab": tab, "script": escapes }));
+    assert!(is_error && text.contains("SyntaxError"), "{text}");
+    assert_ne!(agent.run(tab, "return document.title")["result"], "escaped");
+    let began = Instant::now();
+    let answer = agent.run(tab, "await new Promise(() => {})");
+    assert!(answer["error"]["message"].as_str().unwrap().contains("longer than 10 seconds"), "{answer}");
+    assert!((10..15).contains(&began.elapsed().as_secs()), "{:?}", began.elapsed());
+
+    // The page's console and errors, once, also where a page forbids making functions from text.
+    browser.visit(SITE, "/strict");
+    let answer = agent.run(tab, "return 'strict'");
+    assert_eq!(answer["result"], "strict", "{answer}");
+    let lines = answer["consoleLinesAndErrorsOfPage"].as_array().unwrap().clone();
+    for (kind, text) in [
+        ("log", r#"from the page {"a":1}"#),
+        ("uncaught error", "TypeError: broken by the page"),
+        ("rejected promise", "Error: refused by the page"),
+    ] {
+        let is_there = lines.iter().any(|line| {
+            line["kind"] == kind && line["text"].as_str().unwrap().contains(text) && line["time"].is_string()
+        });
+        assert!(is_there, "{kind} isn't in {answer}");
+    }
+    assert_eq!(agent.run(tab, "return 1")["consoleLinesAndErrorsOfPage"], json!([]));
+
+    // As the guide says to reload.
+    browser.website.0.lock().unwrap().told.clear();
+    agent.run(tab, "location.reload()");
+    agent.run_until(tab, "/strict", "return 1", |answer| {
+        answer["consoleLinesAndErrorsOfPage"].to_string().contains("from the page")
+    });
+    // Only then does the new page take orders.
+    browser.wait_for_page("/strict");
+
+    // A mod with a mistake: its error each time, what it drew, and what it says in an attribute.
+    let site = format!("http://{SITE}/*");
+    let manifest = json!({ "content_scripts": [{ "matches": [site], "js": ["broken.js"] }] });
+    browser.write_site_mod("broken", ORDINARY, manifest);
+    browser.write("mods/broken/broken.js", BROKEN_MOD);
+    browser.ask_for_problems();
+    let look = "return { drawn: !!document.getElementById('drawn-by-a-mod'), says: document.documentElement.dataset.debugOfBroken ?? null }";
+    for address in ["/page?broken", "/page?broken-again"] {
+        browser.visit(SITE, address);
+        let answer = agent.run_until(tab, address, look, |answer| {
+            answer["errorsOfSiteMods"].as_array().is_some_and(|errors| !errors.is_empty())
+        });
+        assert_eq!(answer["result"], json!({ "drawn": true, "says": "the button is missing" }), "{answer}");
+        let error = &answer["errorsOfSiteMods"][0];
+        assert_eq!(error["mod"], "broken", "{answer}");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("TypeError: null") && message.contains("(broken.js:6:"), "{answer}");
+    }
+    let (problems, _) = browser.ask_for_problems();
+    assert!(problems.contains("broken") && !problems.contains("null is not"), "{problems}");
+
+    // Pictures: of what the mod drew, also of a tab behind another.
+    let width = agent.run(tab, "return innerWidth")["result"].as_f64().unwrap().min(1280.) as u32;
+    browser.visit(SITE, "/page?behind-another");
+    let page_in_front = browser.wait_for_page("/page?in-front");
+    let (text, _) = agent.call_for_text("list_tabs", json!({}));
+    let tabs: Value = serde_json::from_str(&text).unwrap();
+    let listed = tabs["tabs"].as_array().unwrap().iter().find(|listed| listed["id"] == tab).unwrap();
+    assert_eq!(listed["isOnScreen"], false, "{text}");
+    assert!(listed["fullPageAccessForDebuggingUntil"].as_str().unwrap().contains(':'), "{text}");
+    agent.run_until(tab, "?behind-another", look, |answer| answer["result"]["drawn"] == true);
+    let (content, is_error) = agent.call("take_screenshot_of_page", of_tab());
+    assert!(!is_error, "{content}");
+    assert_eq!((&content[0]["type"], &content[0]["mimeType"]), (&json!("image"), &json!("image/png")));
+    let (png_width, png_height, color) = look_at_png(browser, &content[0]);
+    println!("a picture of {png_width} x {png_height}, its middle is {color:?}: {}", content[1]["text"]);
+    assert!(png_width.abs_diff(width) <= 1, "{png_width} isn't {width}");
+    assert!(color[0] > 200 && color[1] < 80 && color[2] < 80, "{color:?}");
+    let words = content[1]["text"].as_str().unwrap();
+    assert!(words.starts_with(&format!("{png_width} x {png_height} pixels")), "{words}");
+
+    // None while it loads. The tab in front is another one, so the script goes there itself.
+    agent.run(tab, "setTimeout(() => location.href = '/never-loaded', 0)");
+    agent.run_until(tab, "/never-loaded", "return 1", |_| true);
+    let (text, is_error) = agent.call_for_text("take_screenshot_of_page", of_tab());
+    assert!(is_error && text.contains("is loading"), "{text}");
+
+    // Nor of a tab that was never shown, which needs access of its own.
+    browser.wait_for_log("tab ?never-shown is ");
+    let log = browser.log();
+    let never_shown = log.split("tab ?never-shown is ").nth(1).unwrap().split_whitespace().next().unwrap();
+    let of_never_shown = json!({ "tab": never_shown });
+    let (text, is_error) = agent.call_for_text("take_screenshot_of_page", of_never_shown.clone());
+    assert!(is_error && text.contains("no full page access"), "{text}");
+    let (text, _) = agent.call_for_text("request_full_page_access_for_debugging", of_never_shown.clone());
+    assert!(text.starts_with("allowed"), "{text}");
+    let (text, is_error) = agent.call_for_text("take_screenshot_of_page", of_never_shown);
+    assert!(is_error && text.contains("never been shown"), "{text}");
+    assert_eq!(agent.run(never_shown, "return 1")["result"], 1);
+
+    // On another site nothing runs, also while the browser already names an address of the site
+    // that the tab goes back to.
+    let port = browser.website.0.lock().unwrap().port;
+    agent.run(tab, &format!("setTimeout(() => location.href = 'http://{OTHER_SITE}:{port}/page?elsewhere', 0)"));
+    let mark = json!({ "tab": tab, "script": "document.documentElement.dataset.ran = 'yes'" });
+    browser.wait_for(|told| told["address"] == "/page?elsewhere" && told["host"] == OTHER_SITE);
+    let (text, is_error) = agent.call_for_text("run_script_in_page", mark.clone());
+    assert!(is_error && text.contains("works again when it is back on http://127.0.0.1:"), "{text}");
+    let page = browser.look();
+    assert!(page["address"] == "/page?elsewhere" && page["marks"]["ran"].is_null(), "{page}");
+    let goes_back = format!("http://{SITE}:{port}/slow-answer");
+    browser.website.0.lock().unwrap().orders.push_back(goes_back);
+    browser.website.1.notify_all();
+    let began = Instant::now();
+    while !browser.was_asked_for("/slow-answer") {
+        assert!(began.elapsed() < LONGEST_WAIT, "{}", browser.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+    let (text, is_error) = agent.call_for_text("run_script_in_page", mark);
+    assert_eq!((text.as_str(), is_error), ("The tab went to another site.", true));
+    let (text, is_error) = agent.call_for_text("take_screenshot_of_page", of_tab());
+    assert!(is_error && text.contains("is loading"), "{text}");
+    // It works again when the tab is back.
+    let has_run = "return document.documentElement.dataset.ran ?? null";
+    let answer = agent.run_until(tab, "/slow-answer", has_run, |_| true);
+    assert_eq!(answer["result"], Value::Null, "{answer}");
+
+    // Orders go to the tab on screen again, and the others close, which ends the access.
+    browser.website.0.lock().unwrap().newest_page = page_in_front["id"].as_str().unwrap().into();
+    browser.visit(SITE, "/page?close-others");
+    browser.wait_for_log("closed the others");
+    let began = Instant::now();
+    loop {
+        let (text, is_error) = agent.call_for_text("take_screenshot_of_page", of_tab());
+        assert!(is_error || began.elapsed() < LONGEST_WAIT, "{text}");
+        if is_error && text.contains("There is no such tab") || text.contains("no tab") {
+            break;
+        }
+        assert!(began.elapsed() < LONGEST_WAIT, "{text}");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The checklist's mod, with a command that its `mod.json` doesn't declare, so that no dialog

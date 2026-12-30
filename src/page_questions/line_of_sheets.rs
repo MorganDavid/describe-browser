@@ -1,6 +1,7 @@
 //! One sheet of the browser's own questions on the window at a time: whether a terminal may use
-//! a site, and whether a site mod may run a program. macOS would queue a second sheet out of
-//! sight, where it can't be closed and its time to answer would run. First come, first served.
+//! a site, or do anything in a page, and whether a site mod may run a program. macOS would queue
+//! a second sheet out of sight, where it can't be closed and its time to answer would run. First
+//! come, first served.
 
 use futures::{FutureExt as _, channel::oneshot, select_biased};
 use gpui::BackgroundExecutor;
