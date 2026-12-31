@@ -77,5 +77,5 @@ For a config with the mod `vertical-tabs`. In another config, use the two classe
 
 - Spotify only lets Premium accounts play, pause and skip
 - It plays nothing itself: Spotify must be open in a tab, in its app or on another device
-- No real covers: a mod can't show pictures from a website, so each song has a coloured tile
+- No real covers: each song has a coloured tile. To show them, name the website of the covers in `websitesThisModMayShowImagesFrom` and read "Images from websites" in `SKILL.md`
 - The order of the queue can't be changed: Spotify doesn't offer it

@@ -4,6 +4,13 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 
 ## 0.5.0
 
+- A terminal in the window, with your login shell. In a new `vertical-tabs` or `horizontal-tabs` config, Cmd+J shows and hides it. It runs only once you allow it, with the button in the terminal or Describe → Allow Terminals. It starts in `scratchpad/` in the browser's data folder, whose `AGENTS.md` names your setup folder.
+- An agent in a terminal can use the tools that web pages offer, on the sites you allow in a dialog. Add `describe-browser mcp` as an MCP server of your agent once, in that terminal, such as `claude mcp add describe -- describe-browser mcp`.
+- Site mods can hold skills for agents, in `skills/<name>/SKILL.md`. They tell an agent in a terminal how to work on the sites of the mod.
+- While it works on a site mod, an agent in a terminal can ask you for full access to one tab on one site, for 15 minutes, to run scripts, take pictures and read the console.
+- Site mods can run programs on your Mac that you allow, named in `commandsOnThisMac` of their `mod.json`.
+- Themes can set the 16 colours of terminals, `terminal_black` to `terminal_bright_white`.
+- In a terminal, only keys with Cmd run shortcuts, and those in `shortcutsThatAlsoWorkInsideTerminals` of `shortcuts.json`. The shell gets the others.
 - Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, keep secrets, which websites it sends data to or changes, and which programs it can run.
 - View and data mods can get and send data with `fetch`, only from the websites in `websitesThisModMayFetchFrom` of their `mod.json`.
 - View mods can show images from websites with `Image.new("https://…")`, such as the cover of an album, only from the websites in `websitesThisModMayShowImagesFrom` of their `mod.json`. Mods → Show All Mods… lists them.
@@ -15,18 +22,55 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 
 ### Breaking changes
 
-- A view or data mod that opens web pages needs a line in its `mod.json`: `"permissions": ["tabs:open-any-page"]`. Without it, `openTab` and `navigateTab` fail with `openTab() needs "tabs:open-any-page" in "permissions" of this mod's mod.json`. Only `mod://` addresses need nothing. In a config made from a template, add it to:
+For an agent whose user has a config from before 0.5.0: do each part below that fits `configs/<config>/`, in this order. Parts 1 to 4 mend what stopped working. Part 5 adds the terminal, which a config made before doesn't have. Then run `check`, as `SKILL.md` says, until it finds nothing. The browser never changes a config by itself.
+
+#### 1. A mod that opens web pages needs a permission
+
+- What you see: `openTab() needs "tabs:open-any-page" in "permissions" of this mod's mod.json`, or the same with `navigateTab()`. New tabs, the search box, History and Duplicate do nothing.
+- What to do: add `"permissions": ["tabs:open-any-page"]` to the `mod.json` of each view or data mod that opens web pages. Only `mod://` addresses need nothing.
+- In a config made from a template, these are:
   - every template: `tab-opener` and `history-page`
   - `vertical-tabs`: also `vertical-tabs`, for Duplicate in the menu of a tab, and `search-box`
   - `horizontal-tabs` and `windows-98`: also `horizontal-tabs`
+- Also:
   - your own mods with `openTab`, `navigateTab`, or `SearchSuggestions` or the tab menu of `core/component-library`
-  - your own copy of `tab-organizer`, `history` or `how-to-modify-browser`. A link with `"use"` needs nothing
-- A view or data mod that finds text in pages with `findInPage` needs `"permissions": ["pages:read-text"]` in its `mod.json`. In `windows-98` that is `find-in-page`, and so is your own copy of it. A mod that needs both has `"permissions": ["tabs:open-any-page", "pages:read-text"]`.
-- The app mod `installed-mods-list` is gone, because the browser has the window instead. In a config that was made before:
+  - your own copy of `tab-organizer`, `history` or `how-to-modify-browser`
+- A mod whose `mod.json` is only a link, with `"use"`, needs nothing: the mod in the app has it.
+
+#### 2. A mod that finds text in pages needs a permission
+
+- What you see: `findInPage() needs "pages:read-text" in "permissions" of this mod's mod.json`. Find in the page finds nothing.
+- What to do: add `"permissions": ["pages:read-text"]` to the `mod.json` of each view or data mod with `findInPage`. In `windows-98` that is `find-in-page`, and so is your own copy of it. A link with `"use"` needs nothing.
+- A mod that needs both has `"permissions": ["tabs:open-any-page", "pages:read-text"]`.
+
+#### 3. The app mod `installed-mods-list` is gone
+
+The browser has the window Mods → Show All Mods… instead, and puts that item in the menu Mods itself.
+
+- What you see: `the app has no mod "core/installed-mods-list"`.
+- What to do:
   - delete the folder `mods/installed-mods-list`
-  - in `layout.json`, delete the line with `"mod": "installed-mods-list"` in `floating`, and “Show All Mods…” in `menu`. The browser puts that item in the menu Mods itself
-  - delete lines in `shortcuts.json` and code in mods that run `installed-mods-list.openFloatingPanel`. In `windows-98`, that is the menu Help and the button Channels, in `mods/horizontal-tabs/bars-of-internet-explorer.js`
-- `core/mods`, with `getInstalledMods()`, is gone.
+  - in `layout.json`, delete the line with `"mod": "installed-mods-list"` in `floating`
+  - in `layout.json`, delete the item “Show All Mods…” in `menu`, and `"mods": [ ]` around it if nothing else is in it
+  - delete lines in `shortcuts.json` and code in mods that run `installed-mods-list.openFloatingPanel`
+  - in `windows-98`, that code is the menu Help and the button Channels, in `mods/horizontal-tabs/bars-of-internet-explorer.js`
+
+#### 4. Other things that are gone
+
+- `core/mods`, with `getInstalledMods()`, is gone, and nothing takes its place. Delete the import and what used it. The user sees their mods in Mods → Show All Mods….
+- A mod in a folder that starts with a dot, such as `mods/.mine`, no longer runs: `the folder of a mod can't start with a dot`. Give its folder another name, and use that name in `layout.json`.
+
+#### 5. Add the terminal
+
+Nothing stops working without these. Ask the user if they want a terminal first.
+
+- `vertical-tabs`: in `layout.json`, add this as the last item of the outer `row`, after the `column` with the page: `{ "terminalId": "main", "size": 480, "min": 240, "hidden": true }`
+- `horizontal-tabs`: in `layout.json`, put the page in a row with the terminal. In place of `{ "pages": true }`: `{ "row": [ { "pages": true }, { "terminalId": "main", "size": 480, "min": 240, "hidden": true } ] }`
+- `windows-98` has no terminal. It can get one in the same way, in a `row` or `column`.
+- In `shortcuts.json`, add both lines:
+  - `"cmd-j": { "action": "terminal.showOrHidePanel", "arguments": { "terminalId": "main" } }`
+  - `"shortcutsThatAlsoWorkInsideTerminals": ["ctrl-tab", "ctrl-shift-tab"]`. Without it, Ctrl+Tab goes to the shell and doesn't change tabs while the terminal has the keyboard
+- Tell the user to allow terminals themselves: the button in the terminal, or Describe → Allow Terminals. Never try to allow them yourself.
 
 ## 0.4.0
 

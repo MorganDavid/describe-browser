@@ -6,11 +6,11 @@
 
 **A browser where you and your agent can change every detail.**
 
-Free and open source, for macOS.
+Everything is a mod. Your agent can change almost any behaviour or UI through GPUI-shell. Just point any agent at the config folder and it will know what to do!
+
+Free and open source, for macOS Apple silicon.
 
 <a href="https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg"><img src="docs/images/readme/download-for-mac.svg" width="220" alt="Download for Mac"></a>
-
-<sub>Apple silicon, macOS 14 or later</sub>
 
 [Website](https://describebrowser.com) · [About](#about) · [Change your browser](#change-your-browser) · [Get help](#my-agent-isnt-doing-what-i-expect) · [Build from source](#build-from-source)
 

@@ -775,6 +775,10 @@ impl ModFinder {
         if !is_mod_name(mod_id) {
             bail!("not a mod's name. It should be the name of a folder in \"mods\"");
         }
+        // `list_mods` leaves these out, so Mods → Show All Mods… couldn't say what it may do.
+        if mod_id.starts_with('.') {
+            bail!("the folder of a mod can't start with a dot. Give its folder another name");
+        }
         if mod_id == NAME_OF_THE_BROWSER || mod_id == NAME_OF_TERMINALS {
             bail!(
                 "no mod can be called \"{mod_id}\", because the browser's own actions start with \
@@ -1557,6 +1561,17 @@ mod tests {
             folder.write(&file, &on);
             assert!(finder.find_mod(mod_id).is_ok());
         }
+    }
+
+    #[test]
+    fn a_mod_in_a_folder_that_starts_with_a_dot_is_refused_because_the_list_of_mods_leaves_it_out()
+    {
+        let folder = TemporaryFolder::new();
+        folder.write("setup/configs/test/mods/.hidden/mod.json", GOOD);
+        let finder = finder_in(&folder);
+        assert!(!finder.list_mods().contains(".hidden"));
+        let failure = finder.find_mod(".hidden").unwrap_err();
+        assert!(failure.message.contains("can't start with a dot"), "{failure}");
     }
 
     #[test]
