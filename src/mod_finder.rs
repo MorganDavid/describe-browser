@@ -12,7 +12,9 @@ mod skills_for_agents;
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use configs_from_templates::copy_template_into_configs;
 use permissions_of_mods::read_permissions_of_mod;
-pub use permissions_of_mods::{PermissionOfMod, PermissionsOfMod, WebsiteToFetchFrom};
+pub use permissions_of_mods::{
+    PermissionOfMod, PermissionsOfMod, WebsiteThatModMayUse, WebsitesToShowImagesFrom,
+};
 use reference_folder::{ReferenceFolder, remove_old_types};
 pub use skills_for_agents::{
     FOLDER_OF_SKILLS_FOR_AGENTS, SkillForAgents, read_skills_for_agents,
@@ -337,6 +339,9 @@ struct ModDescriptionFile {
     /// Only in a view or data mod.
     #[serde(default, rename = "websitesThisModMayFetchFrom")]
     websites_this_mod_may_fetch_from: serde_json::Value,
+    /// Only in a view mod.
+    #[serde(default, rename = "websitesThisModMayShowImagesFrom")]
+    websites_this_mod_may_show_images_from: serde_json::Value,
 }
 
 impl ModFinder {
@@ -1277,7 +1282,8 @@ fn read_link(folder: &Path) -> Result<Option<String>> {
         || description.title.is_some()
         || description.description.is_some()
         || !description.permissions.is_null()
-        || !description.websites_this_mod_may_fetch_from.is_null();
+        || !description.websites_this_mod_may_fetch_from.is_null()
+        || !description.websites_this_mod_may_show_images_from.is_null();
     ensure!(
         description.r#use.is_none() || !has_more,
         "{}: with \"use\", the app's own mod.json says everything else. To change the mod, \
@@ -1295,7 +1301,9 @@ pub fn read_mod_description(mod_id: &str, folder: &Path) -> Result<FoundMod> {
     let kind = kind.with_context(|| path.display().to_string())?;
     let (code, permissions) = match kind {
         ModKind::Site => (None, read_permissions_of_site_mod(&description)),
-        ModKind::View | ModKind::Data => (Some(read_mod_code(&description)), Ok(Vec::new())),
+        ModKind::View | ModKind::Data => {
+            (Some(read_mod_code(&description, kind)), Ok(Vec::new()))
+        },
     };
     let commands_on_this_mac = read_commands_on_this_mac(&description, kind);
     let keep_if_any = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
@@ -1331,7 +1339,7 @@ fn read_commands_on_this_mac(
     )
 }
 
-fn read_mod_code(description: &ModDescriptionFile) -> Result<ModCode> {
+fn read_mod_code(description: &ModDescriptionFile, kind: ModKind) -> Result<ModCode> {
     let entry_file = description.entry.clone();
     let entry_file = entry_file.context("missing field `entry`")?;
     let core_version = description.core.clone();
@@ -1342,12 +1350,19 @@ fn read_mod_code(description: &ModDescriptionFile) -> Result<ModCode> {
     if entry_file.is_empty() || !is_inside_folder {
         bail!("\"entry\" must be a file in the mod's own folder");
     }
+    if kind == ModKind::Data && !description.websites_this_mod_may_show_images_from.is_null() {
+        bail!(
+            "a data mod has no \"websitesThisModMayShowImagesFrom\", because it draws nothing. Put it \
+             in the view mod that shows the images"
+        );
+    }
     Ok(ModCode {
         entry_file,
         core_version,
         permissions: read_permissions_of_mod(
             &description.permissions,
             &description.websites_this_mod_may_fetch_from,
+            &description.websites_this_mod_may_show_images_from,
         )?,
     })
 }
@@ -1362,6 +1377,12 @@ fn read_permissions_of_site_mod(description: &ModDescriptionFile) -> Result<Vec<
         bail!(
             "a site mod has no \"websitesThisModMayFetchFrom\". It fetches from the websites in \
              its {MANIFEST_OF_SITE_MODS}"
+        );
+    }
+    if !description.websites_this_mod_may_show_images_from.is_null() {
+        bail!(
+            "a site mod has no \"websitesThisModMayShowImagesFrom\", because it changes pages, which \
+             load their own images"
         );
     }
     match &description.permissions {

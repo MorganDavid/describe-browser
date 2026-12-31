@@ -28,6 +28,9 @@ pub enum Key {
     SiteIcons,
     /// Changes when a file in `images/` of the config does.
     ConfigImages,
+    /// Changes when an image from a website arrives, fails or is forgotten. Mods draw again for
+    /// it without running, because they mustn't know.
+    ImagesFromWebsites,
     /// Changes when a download starts, goes on or ends. At most twice a second for progress.
     Downloads,
     /// Changes when `layout.json` is used again, or a panel is hidden or shown.

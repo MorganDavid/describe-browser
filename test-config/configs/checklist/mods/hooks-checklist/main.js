@@ -873,6 +873,12 @@ const STEPS = [
     expected: "First it says “200: Example Domain”. Then it says that fetch() needs \"https://example.org/\" in \"websitesThisModMayFetchFrom\" of this mod's mod.json.",
   },
   {
+    id: "a_mod_shows_images_only_from_websites_it_names",
+    title: "See an image from a website",
+    todo: "Press “Show image” at the right, then “Not listed”, and then “Show image” again.",
+    expected: "First there is a gray box for a moment, and then the logo of GitHub, sharp and with round corners, in the same place. “Not listed” is only a gray box, and the panel says that it needs \"https://example.org/\" in \"websitesThisModMayShowImagesFrom\" of this mod's mod.json. Then the logo is back at once, and the message is gone.",
+  },
+  {
     id: "turn_a_mod_off_and_on",
     title: "Turn a mod off, and on again",
     todo: "Add \"enabled\": false to test-config/configs/checklist/mods/address-bar/mod.json, and save. Then take it out again.",

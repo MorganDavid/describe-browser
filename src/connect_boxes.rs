@@ -19,6 +19,7 @@ use crate::{
     deciding_which_tabs_to_unload::HowShortMemoryIs,
     downloads::{DownloadEvent, Downloads, FileEvent, FoldersForDownloads, ShowFile},
     first_start_screen::FirstStartScreen,
+    images_from_websites::ImagesFromWebsites,
     installed_mods::InstalledMods,
     layout::{KeysLetGo, WindowLayout},
     live_reload::{FrozenMod, LiveReload},
@@ -41,7 +42,7 @@ use crate::{
     problem_list::{About, LoadResult, ProblemList},
     reactivity::{Key, when_something_changes},
     shortcuts::{Shortcuts, reserve_shortcuts},
-    site_icons::{IconDownloader, PageIconEvent, SiteIcons},
+    site_icons::{PictureDownloader, PageIconEvent, SiteIcons},
     site_mods::{SiteModEngine, SiteModEvent, SiteMods},
     storage::Storage,
     styled_components_for_mods::make_components_for_mods,
@@ -79,7 +80,7 @@ pub struct OutsideWorld {
     pub page_events: UnboundedReceiver<PageEvent>,
     /// From the same web engine.
     pub icon_events: UnboundedReceiver<PageIconEvent>,
-    pub icon_downloader: Rc<dyn IconDownloader>,
+    pub picture_downloader: Rc<dyn PictureDownloader>,
     /// From the same web engine, for you.
     pub page_questions: UnboundedReceiver<PageQuestion>,
     /// For those of them with a text field.
@@ -244,7 +245,7 @@ fn connect_boxes(
         engine,
         page_events,
         icon_events,
-        icon_downloader,
+        picture_downloader,
         page_questions,
         ask_for_text,
         file_events,
@@ -330,7 +331,7 @@ fn connect_boxes(
             ));
         }
     }
-    let site_icons = SiteIcons::start(icon_downloader, icon_events, storage.clone(), cx);
+    let site_icons = SiteIcons::start(picture_downloader.clone(), icon_events, storage.clone(), cx);
     save_everything_before_quitting(
         tab_saver,
         site_icons,
@@ -385,6 +386,7 @@ fn connect_boxes(
     let_data_mods_decide(&browser, &downloads, &data_mods, cx);
     let theme = cx.new(|cx| Theme::new(window, cx));
     let config_images = ConfigImages::start(cx);
+    ImagesFromWebsites::start(picture_downloader, cx);
     let installed_mods = cx.new(|_| InstalledMods::default());
     let window_layout = cx.new(|cx| {
         let (browser, problems) = (browser.clone(), problems.clone());
@@ -548,7 +550,11 @@ fn connect_boxes(
         });
     });
     let redrawn = mod_runtime.clone();
-    let redraw_mods = move |key, cx: &mut App| redrawn.redraw_mods_that_read(&key, cx);
+    let redraw_mods = move |key, cx: &mut App| match key {
+        // Mods mustn't learn whether an image from a website is there, or when it came.
+        Key::ImagesFromWebsites => redrawn.redraw_mods_that_read_without_running_them(&key, cx),
+        key => redrawn.redraw_mods_that_read(&key, cx),
+    };
     when_something_changes(redraw_mods, cx);
     let told = data_mods.downgrade();
     let tell_that_facts_changed = move |key, cx: &mut App| match key {
@@ -560,6 +566,7 @@ fn connect_boxes(
         | Key::InstalledMods
         | Key::SiteIcons
         | Key::ConfigImages
+        | Key::ImagesFromWebsites
         | Key::Downloads
         | Key::Layout
         | Key::FullScreen => {}
@@ -1447,7 +1454,7 @@ mod tests {
         setup.web.site_mods.are_never_ready.set(is_never_ready);
         let (site_mod_engine, site_mod_events) = setup.web.site_mod_engine();
         let icon_events = setup.web.icons.listen();
-        let icon_downloader = setup.web.icons.clone();
+        let picture_downloader = setup.web.icons.clone();
         let page_questions = setup.web.listen_to_questions();
         let file_events = setup.web.files.listen();
         let folder = setup.folder.path();
@@ -1560,7 +1567,7 @@ mod tests {
                 engine,
                 page_events,
                 icon_events,
-                icon_downloader,
+                picture_downloader,
                 page_questions,
                 ask_for_text: Rc::new(ask_for_text),
                 file_events,

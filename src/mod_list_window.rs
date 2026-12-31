@@ -7,7 +7,8 @@ use crate::{
     installed_mods::InstalledMods,
     layout::{describe_title_bar, render_strip_that_moves_window},
     mod_finder::{
-        InstalledMod, ModKind, PermissionOfMod, PermissionsOfMod, WhatModMayDo, WhereSiteModRuns,
+        InstalledMod, ModKind, PermissionOfMod, PermissionsOfMod, WebsiteThatModMayUse,
+        WhatModMayDo, WhereSiteModRuns,
     },
     reactivity::{Key, when_something_changes},
     shortcuts::keep_shortcuts_out_of_window,
@@ -316,17 +317,25 @@ fn say_permissions(permissions: &PermissionsOfMod) -> Vec<String> {
             PermissionOfMod::ReadTextOfPages => "Can read the text of open pages".into(),
             PermissionOfMod::OpenAnyPage => "Can open any web page".into(),
         });
-    let websites = permissions.websites_to_fetch_from.iter();
-    let websites: BTreeSet<_> = websites
-        .map(|website| match website.port {
-            Some(port) => format!("{}:{port}", website.host),
-            None => website.host.clone(),
-        })
-        .collect();
-    let websites = websites
+    let to_fetch_from = name_websites(&permissions.websites_to_fetch_from)
         .into_iter()
         .map(|website| format!("Can send and receive data from {website}"));
-    granted.chain(websites).collect()
+    let to_show_images_from = name_websites(permissions.websites_to_show_images_from.list())
+        .into_iter()
+        .map(|website| format!("Can show images from {website}"));
+    granted
+        .chain(to_fetch_from)
+        .chain(to_show_images_from)
+        .collect()
+}
+
+/// Each once, by name.
+fn name_websites(websites: &[WebsiteThatModMayUse]) -> BTreeSet<String> {
+    let names = websites.iter().map(|website| match website.port {
+        Some(port) => format!("{}:{port}", website.host),
+        None => website.host.clone(),
+    });
+    names.collect()
 }
 
 fn say_where_site_mod_runs(runs_on: &WhereSiteModRuns) -> Vec<String> {
@@ -408,7 +417,6 @@ pub fn read_open_mod_list(cx: &mut App) -> Option<Vec<(String, Vec<String>)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mod_finder::WebsiteToFetchFrom;
 
     fn say(what_it_may_do: WhatModMayDo) -> Vec<String> {
         say_what_mod_can_do(&InstalledMod {
@@ -424,7 +432,7 @@ mod tests {
     #[test]
     fn what_a_mod_with_code_can_do_is_said_in_plain_words() {
         assert!(say(WhatModMayDo::WithPermissions(PermissionsOfMod::default())).is_empty());
-        let website = |host: &str, port, path: &str| WebsiteToFetchFrom {
+        let website = |host: &str, port, path: &str| WebsiteThatModMayUse {
             host: host.into(),
             port,
             path: path.into(),
@@ -440,6 +448,7 @@ mod tests {
                 website("api.github.com", None, "/repos/"),
                 website("api.github.com", None, "/users/"),
             ],
+            websites_to_show_images_from: vec![website("i.scdn.co", None, "/")].into(),
         };
         assert_eq!(
             say(WhatModMayDo::WithPermissions(permissions)),
@@ -448,6 +457,7 @@ mod tests {
                 "Can open any web page",
                 "Can send and receive data from api.github.com",
                 "Can send and receive data from localhost:8443",
+                "Can show images from i.scdn.co",
             ]
         );
     }

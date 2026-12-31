@@ -1,5 +1,5 @@
-//! Turns whatever a website calls its icon into a small PNG that we made ourselves. Only Rust
-//! code reads the file, and it can't make that code open another one.
+//! Reads pictures of websites. Only Rust code reads the file, and it can't make that code open
+//! another one. Whatever a website calls its icon becomes a small PNG that we made ourselves.
 
 use anyhow::{Context as _, Result, bail, ensure};
 use gpui::RenderImage;
@@ -26,18 +26,54 @@ const ROOM_FOR_NESTING: usize = 32 * 1024 * 1024;
 
 /// Returns a PNG. Call this away from the UI thread, because it can take a while.
 pub fn make_small_png(file: Vec<u8>) -> Result<Vec<u8>> {
+    read_on_a_thread_of_its_own(move || {
+        let mut png = Vec::new();
+        read_any(&file)?.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
+        Ok(png)
+    })
+}
+
+/// Reads a PNG, JPEG, WebP, BMP, ICO or the first frame of a GIF, of at most 2048 pixels along
+/// each side. Nothing else, and so no SVG. Call this away from the UI thread.
+pub fn read_pixels_of_picture_from_website(file: Arc<[u8]>) -> Result<RgbaImage> {
+    read_on_a_thread_of_its_own(move || {
+        let format = image::guess_format(&file).ok();
+        let is_allowed = matches!(
+            format,
+            Some(
+                ImageFormat::Png
+                    | ImageFormat::Jpeg
+                    | ImageFormat::Gif
+                    | ImageFormat::WebP
+                    | ImageFormat::Bmp
+                    | ImageFormat::Ico
+            )
+        );
+        if !is_allowed && String::from_utf8_lossy(&file).contains("<svg") {
+            bail!("it is an SVG, which can't be shown from a website. Use a PNG, JPEG or WebP");
+        }
+        ensure!(
+            is_allowed,
+            "it isn't a PNG, JPEG, GIF, WebP, BMP or ICO file"
+        );
+        let picture = read_pixels(&file)?;
+        ensure!(picture.width() > 0 && picture.height() > 0, "it is empty");
+        Ok(picture)
+    })
+}
+
+/// So that a panic there is only an error, and a nested file has enough room.
+fn read_on_a_thread_of_its_own<Output: Send + 'static>(
+    read: impl FnOnce() -> Result<Output> + Send + 'static,
+) -> Result<Output> {
     let reader = thread::Builder::new()
-        .name("icon of a website".into())
+        .name("picture of a website".into())
         .stack_size(ROOM_FOR_NESTING)
-        .spawn(move || {
-            let mut png = Vec::new();
-            read_any(&file)?.write_to(&mut Cursor::new(&mut png), ImageFormat::Png)?;
-            Ok(png)
-        })?;
-    let Ok(png) = reader.join() else {
+        .spawn(read)?;
+    let Ok(read) = reader.join() else {
         bail!("the code that reads pictures failed");
     };
-    png
+    read
 }
 
 /// Reads a PNG from [`make_small_png`].
@@ -187,6 +223,52 @@ mod tests {
         // A small one stays sharp.
         let file = write(RgbaImage::from_pixel(16, 16, RED), ImageFormat::Png);
         assert_eq!(read_small(file).unwrap().dimensions(), (16, 16));
+    }
+
+    #[test]
+    fn a_picture_that_a_mod_shows_keeps_its_size_and_is_never_a_drawing() {
+        let read = |file: Vec<u8>| read_pixels_of_picture_from_website(file.into());
+        for format in [
+            ImageFormat::Png,
+            ImageFormat::Jpeg,
+            ImageFormat::Gif,
+            ImageFormat::WebP,
+            ImageFormat::Bmp,
+            ImageFormat::Ico,
+        ] {
+            let file = write(RgbaImage::from_pixel(200, 100, RED), format);
+            assert_eq!(read(file).unwrap().dimensions(), (200, 100), "{format:?}");
+        }
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#;
+        let mut broken = write(RgbaImage::new(50, 50), ImageFormat::Png);
+        broken.truncate(60);
+        for (file, expected) in [
+            (svg.into(), "it is an SVG"),
+            (b"II*\0\x08\0\0\0".to_vec(), "it isn't a PNG"),
+            (b"hello".to_vec(), "it isn't a PNG"),
+            (Vec::new(), "it isn't a PNG"),
+            (broken, ""),
+            (
+                write(RgbaImage::new(LARGEST_SIDE + 1, 1), ImageFormat::Png),
+                "",
+            ),
+        ] {
+            let error = format!("{:#}", read(file).unwrap_err());
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn only_the_first_frame_of_a_gif_is_read() {
+        let mut file = Vec::new();
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut file);
+        for color in [RED, Rgba([0, 0, 255, 255])] {
+            let picture = RgbaImage::from_pixel(4, 4, color);
+            encoder.encode_frame(Frame::new(picture)).unwrap();
+        }
+        drop(encoder);
+        let picture = read_pixels_of_picture_from_website(file.into()).unwrap();
+        assert_eq!(*picture.get_pixel(1, 1), RED);
     }
 
     #[test]

@@ -15,6 +15,7 @@
       { "mod": "clear-website-data-panel", "size": 48 },
       { "mod": "component-library-panel", "size": 48 },
       { "mod": "config-images-panel", "size": 48 },
+      { "mod": "website-images-panel", "size": 48 },
       { "mod": "redraw-counter-panel", "size": 48 },
       { "mod": "checklist-panel" },
       { "terminalId": "main", "size": 160 },

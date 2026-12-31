@@ -10,7 +10,7 @@ use crate::{
     },
     downloads::{ComingFile, FileEvent, FileTransfer},
     page_questions::PageQuestion,
-    site_icons::{IconDownloader, IconLink, PageIconEvent},
+    site_icons::{CheckRedirect, IconLink, PageIconEvent, PictureDownloader},
     site_mods::{ReplyToSiteMod, SiteModEngine, SiteModEvent, SiteModNews, SiteModToRun},
     tabs::{Certificate, Live, TabId},
 };
@@ -81,13 +81,20 @@ impl FakeWebsiteData {
     }
 }
 
-/// What pages say about their icons, and the websites that those come from.
+struct UnansweredDownload {
+    address: String,
+    check_redirect: CheckRedirect,
+    answer: oneshot::Sender<FileOrProblem>,
+}
+
+/// What pages say about their icons, and the websites that those come from. Also the websites that
+/// mods show images from.
 #[derive(Default)]
 pub struct FakeIcons {
     events: RefCell<Option<UnboundedSender<PageIconEvent>>>,
     /// The addresses, in the order they were asked for.
     asked: RefCell<Vec<String>>,
-    unanswered: RefCell<Vec<(String, oneshot::Sender<FileOrProblem>)>>,
+    unanswered: RefCell<Vec<UnansweredDownload>>,
 }
 
 /// The files that websites send.
@@ -473,9 +480,30 @@ impl FakeIcons {
     /// Returns whether someone still waited for it.
     pub fn answer(&self, icon: &str, answer: FileOrProblem) -> bool {
         let mut unanswered = self.unanswered.borrow_mut();
-        let place = unanswered.iter().position(|(address, _)| address == icon);
-        let (_, sender) = unanswered.remove(place.expect("nobody asked for this icon"));
-        sender.send(answer).is_ok()
+        let place = unanswered.iter().position(|it| it.address == icon);
+        let download = unanswered.remove(place.expect("nobody asked for this icon"));
+        download.answer.send(answer).is_ok()
+    }
+
+    /// The website sends this download on to another address, and that one answers, unless the
+    /// browser doesn't want to go there.
+    pub fn send_on(&self, address: &str, to: &str, answer: FileOrProblem) {
+        let check = {
+            let unanswered = self.unanswered.borrow();
+            let download = unanswered.iter().find(|it| it.address == address);
+            download.unwrap().check_redirect.clone()
+        };
+        let answer = check(&to.parse().unwrap()).and(answer);
+        self.answer(address, answer);
+    }
+
+    /// How many still wait for an answer.
+    pub fn count_unanswered(&self) -> usize {
+        let unanswered = self.unanswered.borrow();
+        unanswered
+            .iter()
+            .filter(|it| !it.answer.is_canceled())
+            .count()
     }
 }
 
@@ -562,11 +590,20 @@ impl Drop for FakeTransferOfFile {
     }
 }
 
-impl IconDownloader for FakeIcons {
-    fn download(&self, address: &str, _: usize) -> LocalBoxFuture<'static, FileOrProblem> {
+impl PictureDownloader for FakeIcons {
+    fn download(
+        &self,
+        address: &str,
+        _: usize,
+        check_redirect: CheckRedirect,
+    ) -> LocalBoxFuture<'static, FileOrProblem> {
         let (sender, answer) = oneshot::channel();
         self.asked.borrow_mut().push(address.into());
-        self.unanswered.borrow_mut().push((address.into(), sender));
+        self.unanswered.borrow_mut().push(UnansweredDownload {
+            address: address.into(),
+            check_redirect,
+            answer: sender,
+        });
         async move { answer.await.unwrap() }.boxed_local()
     }
 }

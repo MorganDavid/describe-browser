@@ -1,0 +1,9 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Images from websites",
+  "description": "Shows a picture from the website in its mod.json, and tries another one.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1",
+  "websitesThisModMayShowImagesFrom": ["https://avatars.githubusercontent.com/u/"]
+}

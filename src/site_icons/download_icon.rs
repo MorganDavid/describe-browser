@@ -1,7 +1,6 @@
-//! Downloads an icon, as a stranger: without cookies, logins or anything saved. It stops as
-//! soon as a file is too large.
+//! Downloads a picture, as a stranger: without cookies, logins, a `Referer` or anything saved. It
+//! stops as soon as a file is too large, or it is sent on to a place that isn't allowed.
 
-use super::choose_icon::is_allowed_address;
 use crate::user_agent::USER_AGENT_THAT_WEBSITES_SEE;
 use block2::DynBlock;
 use futures::{FutureExt, channel::oneshot, future::LocalBoxFuture};
@@ -16,29 +15,36 @@ use objc2_foundation::{
     NSURLSessionDataTask, NSURLSessionDelegate, NSURLSessionResponseDisposition, NSURLSessionTask,
     NSURLSessionTaskDelegate, ns_string,
 };
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use url::Url;
 
 const MOST_REDIRECTS: usize = 5;
 
-/// Gets files from websites. Tests have their own.
-pub trait IconDownloader {
-    /// Stops when the future is dropped. The error is for people.
+/// Says whether a download may be sent on to this address, or why not. It is asked about every
+/// redirect before anything is sent there, on a thread of the session.
+pub type CheckRedirect = Arc<dyn Fn(&Url) -> Result<(), String> + Send + Sync>;
+
+/// Gets pictures from websites. Tests have their own.
+pub trait PictureDownloader {
+    /// Stops when the future is dropped. The error is for people. The caller checks `address`,
+    /// and this only the places that it leads to. An encrypted download always stays encrypted.
     fn download(
         &self,
         address: &str,
         most_bytes: usize,
+        check_redirect: CheckRedirect,
     ) -> LocalBoxFuture<'static, Result<Vec<u8>, String>>;
 }
 
 /// The real one.
 pub struct DownloadWithoutCookies;
 
-impl IconDownloader for DownloadWithoutCookies {
+impl PictureDownloader for DownloadWithoutCookies {
     fn download(
         &self,
         address: &str,
         most_bytes: usize,
+        check_redirect: CheckRedirect,
     ) -> LocalBoxFuture<'static, Result<Vec<u8>, String>> {
         let (sender, answer) = oneshot::channel();
         let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) else {
@@ -51,7 +57,7 @@ impl IconDownloader for DownloadWithoutCookies {
             ns_string!("User-Agent"),
         );
         request.setValue_forHTTPHeaderField(Some(ns_string!("image/*")), ns_string!("Accept"));
-        let receiver = Receiver::new(sender, most_bytes);
+        let receiver = Receiver::new(sender, most_bytes, check_redirect);
         // SAFETY: Without a queue, the session makes one of its own.
         let session = unsafe {
             NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
@@ -99,6 +105,7 @@ struct Received {
 
 struct ReceiverState {
     most_bytes: usize,
+    check_redirect: CheckRedirect,
     received: Mutex<Received>,
 }
 
@@ -130,17 +137,20 @@ define_class!(
                 received.redirects += 1;
                 received.redirects
             };
-            // An encrypted download stays encrypted.
-            let may_follow = is_allowed(request)
-                && task
-                    .originalRequest()
-                    .is_some_and(|first| is_encrypted(request) || !is_encrypted(&first));
-            if may_follow && redirects <= MOST_REDIRECTS {
+            let was_encrypted = task
+                .originalRequest()
+                .is_none_or(|first| is_encrypted(&first));
+            let may_follow = match read_url(request) {
+                _ if redirects > MOST_REDIRECTS => Err("it was sent on too often".into()),
+                Some(url) if url.scheme() == "https" || !was_encrypted => {
+                    (self.ivars().check_redirect)(&url)
+                }
+                _ => Err("it was sent on to a place that isn't allowed".into()),
+            };
+            let Err(problem) = may_follow else {
                 return follow.call((ptr_of(request),));
-            }
-            self.answer(Err(
-                "it was sent on too often, or to a place that isn't allowed".into(),
-            ));
+            };
+            self.answer(Err(problem));
             follow.call((std::ptr::null_mut(),));
         }
 
@@ -213,7 +223,11 @@ define_class!(
 const TOO_LARGE: &str = "the file is too large";
 
 impl Receiver {
-    fn new(sender: oneshot::Sender<Result<Vec<u8>, String>>, most_bytes: usize) -> Retained<Self> {
+    fn new(
+        sender: oneshot::Sender<Result<Vec<u8>, String>>,
+        most_bytes: usize,
+        check_redirect: CheckRedirect,
+    ) -> Retained<Self> {
         let received = Mutex::new(Received {
             sender: Some(sender),
             bytes: Vec::new(),
@@ -221,6 +235,7 @@ impl Receiver {
         });
         let receiver = Self::alloc().set_ivars(ReceiverState {
             most_bytes,
+            check_redirect,
             received,
         });
         // SAFETY: This is NSObject's initializer.
@@ -244,10 +259,6 @@ fn read_url(request: &NSURLRequest) -> Option<Url> {
     Url::parse(&address.to_string()).ok()
 }
 
-fn is_allowed(request: &NSURLRequest) -> bool {
-    read_url(request).is_some_and(|url| is_allowed_address(&url))
-}
-
 fn is_encrypted(request: &NSURLRequest) -> bool {
     read_url(request).is_some_and(|url| url.scheme() == "https")
 }
@@ -260,7 +271,6 @@ mod tests {
     use std::{
         io::{BufRead, BufReader, Write},
         net::TcpListener,
-        sync::Arc,
         thread,
     };
 
@@ -291,6 +301,7 @@ mod tests {
                     ("/to-the-internet", _) => {
                         "302 Found\r\nLocation: http://a.invalid/\r\n\r\n".into()
                     }
+                    ("/to-a-secret", _) => "302 Found\r\nLocation: /secret\r\n\r\n".into(),
                     ("/icon", _) => "200 OK\r\nSet-Cookie: who=you\r\n\r\npicture".into(),
                     ("/says-large", _) => format!(
                         "200 OK\r\nContent-Length: 10001\r\n\r\n{}",
@@ -314,7 +325,11 @@ mod tests {
         let (home, asked) = open_website();
         let download = |address: &str| {
             let address = format!("{home}{address}");
-            block_on(DownloadWithoutCookies.download(&address, MOST_BYTES))
+            let only_this_mac: CheckRedirect = Arc::new(|url| match url.host_str() {
+                Some("127.0.0.1") if url.path() != "/secret" => Ok(()),
+                _ => Err(format!("{url} isn't allowed")),
+            });
+            block_on(DownloadWithoutCookies.download(&address, MOST_BYTES, only_this_mac))
         };
         for address in ["/icon", "/icon", "/redirect/4"] {
             assert_eq!(download(address).unwrap(), b"picture", "{address}");
@@ -324,6 +339,7 @@ mod tests {
         for asked in asked.lock().unwrap().iter() {
             let asked = asked.to_lowercase();
             assert!(!asked.contains("cookie"), "{asked}");
+            assert!(!asked.contains("referer"), "{asked}");
             let is_ours = |line: &str| line == says_who_we_are.to_lowercase();
             assert!(asked.lines().any(is_ours), "{asked}");
         }
@@ -331,12 +347,16 @@ mod tests {
             ("/says-large", TOO_LARGE),
             ("/is-large", TOO_LARGE),
             ("/redirect/5", "sent on too often"),
-            ("/to-the-internet", "isn't allowed"),
+            ("/to-the-internet", "http://a.invalid/ isn't allowed"),
+            ("/to-a-secret", "/secret isn't allowed"),
             ("/missing", "404"),
             ("/needs-login", "401"),
         ] {
             let error = download(address).unwrap_err();
             assert!(error.contains(problem), "{address}: {error}");
         }
+        // Not even asked for.
+        let asked = asked.lock().unwrap();
+        assert!(!asked.iter().any(|asked| asked.contains("GET /secret")));
     }
 }

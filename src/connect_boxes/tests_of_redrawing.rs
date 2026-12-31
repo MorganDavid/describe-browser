@@ -6,6 +6,7 @@ use super::{
     tests_of_test_config::{color_at, watch_for},
 };
 use crate::{
+    fake_web_engine::make_icon_file,
     reactivity::{Key, when_something_changes},
     site_icons::PageIconEvent,
     temporary_folder::TemporaryFolder,
@@ -186,6 +187,7 @@ fn name_kind_of(key: &Key) -> &'static str {
         Key::InstalledMods => "InstalledMods",
         Key::SiteIcons => "SiteIcons",
         Key::ConfigImages => "ConfigImages",
+        Key::ImagesFromWebsites => "ImagesFromWebsites",
         Key::Downloads => "Downloads",
         Key::DataMod(_) => "DataMod",
         Key::DataModResult { .. } => "DataModResult",
@@ -194,7 +196,7 @@ fn name_kind_of(key: &Key) -> &'static str {
     }
 }
 
-const EVERY_KIND: [&str; 13] = [
+const EVERY_KIND: [&str; 14] = [
     "Tabs",
     "Tab",
     "ShownTab",
@@ -203,6 +205,7 @@ const EVERY_KIND: [&str; 13] = [
     "InstalledMods",
     "SiteIcons",
     "ConfigImages",
+    "ImagesFromWebsites",
     "Downloads",
     "DataMod",
     "DataModResult",
@@ -210,8 +213,10 @@ const EVERY_KIND: [&str; 13] = [
     "FullScreen",
 ];
 
+const SHOWS_IMAGE_FROM_WEBSITE: &str = "reads-image-from-website";
+
 /// What each view mod reads while it draws, as JavaScript, and what a click in it does.
-const READERS: [(&str, &str, &str); 13] = [
+const READERS: [(&str, &str, &str); 14] = [
     ("reads-nothing", "", "setAppearance('dark')"),
     ("reads-tab-list", "getOpenTabs()", ""),
     // Which tab is on screen, and the facts of that one tab.
@@ -232,6 +237,11 @@ const READERS: [(&str, &str, &str); 13] = [
     ),
     // The same for `Image`.
     ("reads-image", "icon = Image.new('logo.svg')", ""),
+    (
+        SHOWS_IMAGE_FROM_WEBSITE,
+        "icon = Image.new('https://i.example/a.png')",
+        "",
+    ),
     (
         "reads-apples",
         "readFromDataMod('fruit', 'apples')",
@@ -289,6 +299,11 @@ export default class Reader extends View {{
         );
         write_mod_in(&folder, name, &code);
     }
+    folder.write(
+        &format!("setup/configs/test/mods/{SHOWS_IMAGE_FROM_WEBSITE}/mod.json"),
+        r#"{ "type": "view", "entry": "main.js", "core": "1",
+            "websitesThisModMayShowImagesFrom": ["https://i.example/"] }"#,
+    );
     write_mod_of_kind(&folder, "data", "fruit", FRUIT);
     write_mod_of_kind(&folder, "data", "letters", LETTERS);
     folder.write(LOGO, &make_logo("red"));
@@ -413,6 +428,23 @@ fn every_kind_of_change_runs_only_the_mods_that_read_it(cx: &mut TestAppContext)
             },
             publishes: &["ConfigImages"],
             runs: &["reads-image"],
+        },
+        // An image from a website is there. Its mod is drawn again from what it described before,
+        // and no code runs: a mod mustn't know whether or when an image came.
+        Change {
+            what: "an image from a website arrives",
+            make: &|cx| {
+                let address = "https://i.example/a.png";
+                assert!(cx.debug_bounds("image https://i.example/a.png").is_none());
+                setup
+                    .web
+                    .icons
+                    .answer(address, Ok(make_icon_file([255, 0, 0])));
+                cx.run_until_parked();
+                assert!(cx.debug_bounds("image https://i.example/a.png").is_some());
+            },
+            publishes: &["ImagesFromWebsites"],
+            runs: &[],
         },
         // The files that are arriving now. Progress is looked at twice a second, so this is one
         // such look. The list of ended downloads is in a data mod.

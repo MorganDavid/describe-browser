@@ -4123,6 +4123,10 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
     for (title, what_it_can_do) in [
         ("Hide the text", "Can read and change example.com"),
         ("Fetch", "Can send and receive data from example.com"),
+        (
+            "Images from websites",
+            "Can show images from avatars.githubusercontent.com",
+        ),
         ("Find in page", "Can read the text of open pages"),
         ("Tab opener", "Can open any web page"),
         ("Pretend ad blocker", "Can block what every website loads"),
@@ -4208,6 +4212,42 @@ fn fetch_only_from_websites_the_mod_names(cx: &mut TestAppContext) {
     let expected = r#"fetch() of https://example.org/ needs "https://example.org/" in "websitesThisModMayFetchFrom" of this mod's mod.json"#;
     assert!(problems.contains(expected), "{problems}");
     assert_eq!(setup.ask_for_problems(cx).1, 0);
+}
+
+/// The website is a pretend one. That the real downloader follows its rules is tried in
+/// `src/site_icons/download_icon.rs`, with a website on this Mac.
+#[gpui::test]
+fn a_mod_shows_images_only_from_websites_it_names(cx: &mut TestAppContext) {
+    const ADDRESS: &str = "https://avatars.githubusercontent.com/u/9919?s=128";
+    const IMAGE: &str = "image https://avatars.githubusercontent.com/u/9919?s=128";
+    const GRAY_BOX: &str = "gray box of image https://avatars.githubusercontent.com/u/9919?s=128";
+    const NOT_LISTED: &str = "gray box of image https://example.org/image.png";
+    const PANEL: &str = "panel website-images-panel";
+    let (setup, cx) = open_test_config(cx);
+    setup.web.icons.take_asked();
+    click_in(PANEL, 60., 24., cx);
+    assert_eq!(setup.web.icons.take_asked(), [ADDRESS]);
+    let gray_box = bounds_of(GRAY_BOX, cx);
+    assert_eq!(gray_box.size, size(px(36.), px(36.)));
+    setup.web.icons.answer(ADDRESS, Ok(make_icon_file([255, 0, 0])));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds(GRAY_BOX).is_none());
+    assert_eq!(bounds_of(IMAGE, cx), gray_box);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+
+    click_in(PANEL, 168., 24., cx);
+    assert!(cx.debug_bounds(NOT_LISTED).is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    let expected = r#"an image from https://example.org needs "https://example.org/" in "websitesThisModMayShowImagesFrom" of this mod's mod.json"#;
+    assert!(exit_code == 1 && text.contains(expected), "{text}");
+
+    // The message above the panel moved the buttons.
+    let button = bounds_of(NOT_LISTED, cx).center() - point(px(190.), px(0.));
+    click(button, cx);
+    assert!(cx.debug_bounds(IMAGE).is_some());
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    assert_eq!(exit_code, 0, "{text}");
+    assert!(setup.web.icons.take_asked().is_empty());
 }
 
 /// Whether an agent follows it can't be tried here.

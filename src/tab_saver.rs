@@ -77,6 +77,7 @@ impl TabSaver {
             | Key::InstalledMods
             | Key::SiteIcons
             | Key::ConfigImages
+            | Key::ImagesFromWebsites
             | Key::Downloads
             | Key::Layout
             | Key::FullScreen
