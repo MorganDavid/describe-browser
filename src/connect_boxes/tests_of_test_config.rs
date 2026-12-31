@@ -1640,29 +1640,23 @@ fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
     }
 }
 
-/// Playing one needs an account, so this looks at the rules. In WebKit, Spotify loads songs as
-/// media from these addresses.
+/// Playing one needs an account, so this looks for the rule that allows everything there.
 #[gpui::test]
 fn the_ad_blocker_lets_spotify_play_songs(cx: &mut TestAppContext) {
     let (setup, _) = open_test_config_with_the_shipped_ad_blocker(cx);
     let rules = format!("{SHIPPED_AD_BLOCKER}/rulesets/main/ublock-filters.json");
     let rules: Vec<Value> = serde_json::from_str(&setup.folder.read(&rules)).unwrap();
-    let replaced_on_spotify: Vec<&str> = rules
+    let allows: Vec<&Value> = rules
         .iter()
-        .filter(|rule| rule["action"]["type"] == "redirect")
-        .filter(|rule| {
-            let websites = rule["condition"]["initiatorDomains"].as_array();
-            websites.is_some_and(|it| it.iter().any(|website| website == "open.spotify.com"))
-        })
-        .filter_map(|rule| rule["condition"]["urlFilter"].as_str())
+        .filter(|rule| rule["condition"]["urlFilter"] == "||open.spotify.com^")
         .collect();
-    for songs in ["||akamaized.net/audio/", "||scdn.co/audio/", "||spotifycdn.com/audio/"] {
-        assert!(!replaced_on_spotify.contains(&songs), "{replaced_on_spotify:?}");
-    }
-    // Ads are still replaced.
-    for ads in ["||scdn.co/mp3-ad/", "||adstudio-assets.scdn.co/"] {
-        assert!(replaced_on_spotify.contains(&ads), "{replaced_on_spotify:?}");
-    }
+    assert_eq!(allows.len(), 1, "{allows:?}");
+    assert_eq!(allows[0]["action"]["type"], "allowAllRequests");
+    let priority = allows[0]["priority"].as_i64();
+    let others = rules.iter().filter(|rule| *rule != allows[0]);
+    assert!(others.map(|rule| rule["priority"].as_i64()).max().unwrap() < priority);
+    let same_id = rules.iter().filter(|rule| rule["id"] == allows[0]["id"]);
+    assert_eq!(same_id.count(), 1);
 }
 
 /// That they do stay away is also tested in tests/site_mods_in_webkit.rs.
