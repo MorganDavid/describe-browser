@@ -11,7 +11,7 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 - Agents get finished example mods in `reference/example-mods/`, each with a README. The first is Spotify controls: a small player below the tabs, and a box with what is up next.
 - A `TextField` can hide what is typed, with `hide_what_is_typed()`.
 - A panel or terminal that you resize no longer jumps back to its old size in the middle of a drag.
-- The ad blocker no longer takes songs on Spotify for ads, which made Spotify say that it “can't play this right now”.
+- The ad blocker allows everything that open.spotify.com loads, also ads, because it took songs for ads and Spotify said that it “can't play this right now”.
 
 ### Breaking changes
 
