@@ -16,16 +16,19 @@ pub enum PermissionOfMod {
     ReadTextOfPages,
     /// To open or show any address in a tab. Mods in a tab, at `mod://`, need nothing.
     OpenAnyPage,
+    /// To keep secrets, such as a token, in the Keychain.
+    KeepSecrets,
 }
 
 impl PermissionOfMod {
-    const ALL: [Self; 2] = [Self::OpenAnyPage, Self::ReadTextOfPages];
+    const ALL: [Self; 3] = [Self::OpenAnyPage, Self::ReadTextOfPages, Self::KeepSecrets];
 
     /// As it is in `mod.json`.
     pub fn name(self) -> &'static str {
         match self {
             Self::OpenAnyPage => "tabs:open-any-page",
             Self::ReadTextOfPages => "pages:read-text",
+            Self::KeepSecrets => "secrets",
         }
     }
 }
@@ -163,8 +166,8 @@ mod tests {
     fn unknown_permissions_and_other_things_are_refused() {
         let read = |permissions: Value| read_permissions_of_mod(&permissions, &Value::Null);
         assert_eq!(read(Value::Null).unwrap(), PermissionsOfMod::default());
-        let both = read(json!(["pages:read-text", "tabs:open-any-page"])).unwrap();
-        assert_eq!(both.granted, PermissionOfMod::ALL.into());
+        let all = read(json!(["pages:read-text", "secrets", "tabs:open-any-page"])).unwrap();
+        assert_eq!(all.granted, PermissionOfMod::ALL.into());
         for (permissions, expected) in [
             (
                 json!(["site:access:all"]),

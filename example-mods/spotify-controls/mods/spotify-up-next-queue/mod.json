@@ -1,0 +1,8 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Spotify up next",
+  "description": "What plays on Spotify now and what is up next, in a box over the page. The small player below the tabs opens it.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1"
+}

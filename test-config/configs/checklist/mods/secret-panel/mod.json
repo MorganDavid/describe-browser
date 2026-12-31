@@ -1,0 +1,9 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Secret",
+  "description": "Keeps a secret that you type, and shows only whether there is one.",
+  "type": "view",
+  "entry": "main.js",
+  "core": "1",
+  "permissions": ["secrets"]
+}

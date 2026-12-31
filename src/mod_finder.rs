@@ -1789,6 +1789,8 @@ mod tests {
             "a mod",
         );
         folder.write("shipped/themes/light.json", "a theme");
+        folder.write("shipped/example-mods/music/README.md", "an example");
+        folder.write("shipped/example-mods/music/mods/player/main.js", "a player");
         let in_the_app = r#"{ "$schema": "../../reference/schemas/mod.schema.json" }"#;
         folder.write("shipped/mods/tabs/mod.json", in_the_app);
         folder.write("shipped/mods/tabs/parts/row.js", "a row");
@@ -1804,6 +1806,7 @@ mod tests {
         folder.write("setup/jsconfig.json", "out of date");
         folder.write("setup/reference/app-mods/gone/main.js", "");
         folder.write("setup/reference/configs/default-modern/layout.json", "old");
+        folder.write("setup/reference/example-mods/gone/README.md", "old");
         folder.write("setup/types/mine.d.ts", "mine");
         write("new");
         let reference = |path: &str| folder.read(&format!("setup/reference/{path}"));
@@ -1818,6 +1821,13 @@ mod tests {
             reference("templates/vertical-tabs/mods/tabs/mod.json"),
             "a mod"
         );
+        assert_eq!(reference("example-mods/music/README.md"), "an example");
+        assert_eq!(
+            reference("example-mods/music/mods/player/main.js"),
+            "a player"
+        );
+        let old_example = folder.path().join("setup/reference/example-mods/gone");
+        assert!(!old_example.exists());
         assert!(reference("schemas/config.schema.json").contains("theme"));
         assert_eq!(reference("defaults/themes/light.json"), "a theme");
         let in_a_config = r#"{ "$schema": "../../../../reference/schemas/mod.schema.json" }"#;

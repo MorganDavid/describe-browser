@@ -22,6 +22,17 @@ A new config is a copy of a template in `templates/`. The user opens them for ed
 
 For a new template, also add it to `TEMPLATES` in `src/mod_finder.rs`, and its link: `ln -s ../../templates/<template> edit-templates/configs/edit-<template>`.
 
+# Example mods
+
+`example-mods/<name>/` has a finished mod, or several that belong together, for users' agents to copy or learn from. The browser copies it to `reference/example-mods/`, and never runs it. `examples/` is something else: setups for tests.
+
+For a new one:
+
+- Lay it out like `example-mods/spotify-controls/`, with a short `README.md`: what to read it for, what is in it, how to add it, what to tell the user, its limits
+- Leave out anything personal, such as a Client ID
+- Add a line to "Examples of mods" in `src/mod_finder/index_for_agents.md`. It should also say for which similar requests to read it
+- Test that it works when added as its README says, as `src/connect_boxes/tests_of_example_mods.rs` does
+
 # Build with black boxes
 
 The code is split into black boxes with clear inputs and outputs, mapped in [docs/architecture.html](docs/architecture.html). Read the map before changing `src/`.

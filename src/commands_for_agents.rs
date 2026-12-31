@@ -14,6 +14,8 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
 };
+#[cfg(test)]
+pub use type_checker::check_types_of_config_for_tests;
 use type_checker::{TypeCheck, check_types};
 
 /// As the terminals box gives them to each shell.

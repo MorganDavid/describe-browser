@@ -873,6 +873,12 @@ const STEPS = [
     expected: "First it says “200: Example Domain”. Then it says that fetch() needs \"https://example.org/\" in \"websitesThisModMayFetchFrom\" of this mod's mod.json.",
   },
   {
+    id: "a_mod_keeps_a_secret",
+    title: "Keep a secret",
+    todo: "Type something in the field “A secret” at the right, but no real password. Select it, press Cmd+C and paste it into the address bar. Press “Save”. Quit the browser and open it again. Then press “Forget”.",
+    expected: "The field shows a dot for each letter, and nothing of it is pasted. After “Save” the field is empty and it says “Saved”, also after the restart. macOS never asks for a password. After “Forget” it says “None saved”. In Mods → Show All Mods…, “Secret” says where secrets are kept: in your Keychain, or in a file if this build isn't a release.",
+  },
+  {
     id: "turn_a_mod_off_and_on",
     title: "Turn a mod off, and on again",
     todo: "Add \"enabled\": false to test-config/configs/checklist/mods/address-bar/mod.json, and save. Then take it out again.",
@@ -979,6 +985,12 @@ const STEPS = [
     title: "Edit a copy of a template",
     todo: "Add a space to test-config/reference/templates/vertical-tabs/layout.json, and run the same check.",
     expected: "It warns at once that an edit in reference/ never runs, and says to edit configs/checklist instead. The next start of the browser writes the file again.",
+  },
+  {
+    id: "an_agent_finds_the_example_mods",
+    title: "Have your agent find an example mod",
+    todo: "Start claude in test-config and ask “which example is there for controlling music, and what would I have to do?”. Tell it to change nothing.",
+    expected: "It names reference/example-mods/spotify-controls, and says from its README that you make an app at Spotify and paste its Client ID in the browser.",
   },
   {
     id: "a_new_user_gets_a_config_of_their_own",
