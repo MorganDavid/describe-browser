@@ -4,15 +4,15 @@
 
 # Describe
 
-**A browser where you and your agent can change every detail.**
+**A browser where you and your agent can modify every detail.**
 
-Everything is a mod. Your agent can change almost any behaviour or UI through GPUI-shell. Just point any agent at the config folder and it will know what to do!
+Everything is a mod. Your agent can modify almost any behaviour or UI through GPUI-shell. Just point any agent at the config folder and it will know what to do!
 
 Free and open source, for macOS Apple silicon.
 
 <a href="https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg"><img src="docs/images/readme/download-for-mac.svg" width="220" alt="Download for Mac"></a>
 
-[Website](https://describebrowser.com) · [About](#about) · [Change your browser](#change-your-browser) · [Get help](#my-agent-isnt-doing-what-i-expect) · [Build from source](#build-from-source)
+[Website](https://describebrowser.com) · [About](#about) · [Modify your browser](#modify-your-browser) · [Get help](#my-agent-isnt-doing-what-i-expect) · [Build from source](#build-from-source)
 
 </div>
 
@@ -37,7 +37,7 @@ Free and open source, for macOS Apple silicon.
 </tr>
 </table>
 
-## Change your browser
+## Modify your browser
 
 1. [Download Describe](https://github.com/MorganDavid/describe-browser/releases/latest/download/Describe.dmg) and open it. You start with vertical or horizontal tabs.
 2. Start Claude Code, Codex or another coding agent in your setup folder:
@@ -72,7 +72,7 @@ They are web extensions that restyle, block or add things on the sites you choos
 
 > *"Hide Shorts on YouTube."*
 
-Layout, colours and keyboard shortcuts are plain JSON files, so your agent can change those too.
+Layout, colours and keyboard shortcuts are plain JSON files, so your agent can modify those too.
 
 ## Terminals and MCP
 
