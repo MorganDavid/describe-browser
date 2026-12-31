@@ -6,6 +6,7 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 
 - Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, which websites it sends data to or changes, and which programs it can run.
 - View and data mods can get and send data with `fetch`, only from the websites in `websitesThisModMayFetchFrom` of their `mod.json`.
+- A panel or terminal that you resize no longer jumps back to its old size in the middle of a drag.
 
 ### Breaking changes
 
