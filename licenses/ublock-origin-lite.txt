@@ -1,9 +1,12 @@
 uBlock Origin Lite, by Raymond Hill and contributors, is in mods/ublock-origin-lite.
 
 It is free software under the GNU General Public License, version 3 or later. The full
-text is in mods/ublock-origin-lite/LICENSE.txt. Its own files are unchanged. We only
-added mod.json. While the browser runs, it uses a copy to which it adds rules for the
-websites that you name in settings.json.
+text is in mods/ublock-origin-lite/LICENSE.txt. We changed it on 31 December 2026: we added
+mod.json, and removed three rules from rulesets/main/ublock-filters.json that stopped songs
+on Spotify. get-ublock-origin-lite.sh does this:
+https://github.com/MorganDavid/describe-browser/blob/main/get-ublock-origin-lite.sh
+Its other files are unchanged. While the browser runs, it uses a copy to which it adds rules
+for the websites that you name in settings.json.
 
 The download that we use: https://github.com/uBlockOrigin/uBOL-home/releases
 Its source code:          https://github.com/gorhill/uBlock
