@@ -4,10 +4,14 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 
 ## 0.5.0
 
-- Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, which websites it sends data to or changes, and which programs it can run.
+- Mods → Show All Mods… opens a window of the browser's own that no mod can change. It says what each mod can do: open any web page, read the text of pages, keep secrets, which websites it sends data to or changes, and which programs it can run.
 - View and data mods can get and send data with `fetch`, only from the websites in `websitesThisModMayFetchFrom` of their `mod.json`.
 - View mods can show images from websites with `Image.new("https://…")`, such as the cover of an album, only from the websites in `websitesThisModMayShowImagesFrom` of their `mod.json`. Mods → Show All Mods… lists them.
+- View and data mods can keep secrets, such as a token, in your Keychain, with `core/secrets` and `"permissions": ["secrets"]` in their `mod.json`.
+- Agents get finished example mods in `reference/example-mods/`, each with a README. The first is Spotify controls: a small player below the tabs, and a box with what is up next.
+- A `TextField` can hide what is typed, with `hide_what_is_typed()`.
 - A panel or terminal that you resize no longer jumps back to its old size in the middle of a drag.
+- The ad blocker no longer takes songs on Spotify for ads, which made Spotify say that it “can't play this right now”.
 
 ### Breaking changes
 

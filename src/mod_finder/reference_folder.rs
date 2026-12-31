@@ -149,6 +149,11 @@ impl ReferenceFolder {
                 &copies.join(name),
             )?;
         }
+        let example_mods = self.make_empty_folder("example-mods")?;
+        for example in list_folder(&shipped_folder.join("example-mods"))? {
+            let name = example.file_name().unwrap_or_default();
+            copy_if_there(&example, &example_mods.join(name))?;
+        }
         // From earlier versions, so that no agent reads old ones.
         for old in ["configs", "built-in-mods"] {
             fs::remove_dir_all(self.folder.join(old)).ok();

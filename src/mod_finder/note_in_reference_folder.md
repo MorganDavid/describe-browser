@@ -7,4 +7,6 @@ To change an app mod, put its folder from `app-mods/` in the place of its folder
 
 `configs/default-modern/` here is only to read, or to start another config from. `AGENTS.md` in the folder above says how.
 
+`example-mods/` has finished mods to copy or learn from. Read the `README.md` of each first.
+
 `check` also uses the types in it to find mistakes in mods.

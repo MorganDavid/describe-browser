@@ -1091,6 +1091,15 @@ fn edits_to_a_template_are_explained(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_agent_finds_the_example_mods(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(cx);
+    let example = "reference/example-mods/spotify-controls/";
+    assert!(setup.folder.read("setup/AGENTS.md").contains(example));
+    let readme = setup.folder.read(&format!("setup/{example}README.md"));
+    assert!(readme.contains("Client ID"));
+}
+
+#[gpui::test]
 fn a_config_links_to_a_mod_of_the_app(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let mods = setup.folder.path().join("setup/configs/checklist/mods");
@@ -1596,10 +1605,11 @@ fn a_site_mod_blocks_an_ad(cx: &mut TestAppContext) {
     assert!(find_blocker().is_none());
 }
 
-/// Needs the internet the first time. That the shipped one does block is tested in
-/// tests/site_mods_in_webkit.rs.
-#[gpui::test]
-fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
+/// The test config with the ad blocker that ships in place of its link. Needs the internet the
+/// first time.
+fn open_test_config_with_the_shipped_ad_blocker(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("get-ublock-origin-lite.sh");
     let output = Command::new(script).output().unwrap();
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -1607,23 +1617,51 @@ fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
     let ad_blocker = String::from_utf8(output.stdout).unwrap();
 
     let (setup, cx) = open_test_config(cx);
-    let link = "setup/configs/checklist/mods/ublock-origin-lite";
-    fs::remove_dir_all(setup.folder.path().join(link)).unwrap();
+    let link = setup.folder.path().join(SHIPPED_AD_BLOCKER);
+    fs::remove_dir_all(&link).unwrap();
     let mut copy = Command::new("cp");
-    copy.args(["-R", ad_blocker.trim()]);
-    copy.arg(
-        setup
-            .folder
-            .path()
-            .join("setup/configs/checklist/mods/ublock-origin-lite"),
-    );
+    copy.args(["-R", ad_blocker.trim()]).arg(&link);
     assert!(copy.status().unwrap().success());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
+    (setup, cx)
+}
+
+const SHIPPED_AD_BLOCKER: &str = "setup/configs/checklist/mods/ublock-origin-lite";
+
+/// That the shipped one does block is tested in tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config_with_the_shipped_ad_blocker(cx);
     let running = setup.web.site_mods.running.borrow();
     let permissions = &running["ublock-origin-lite"].permissions;
     for needed in ["declarativeNetRequestWithHostAccess", "scripting"] {
         assert!(permissions.iter().any(|it| it == needed), "{permissions:?}");
+    }
+}
+
+/// Playing one needs an account, so this looks at the rules. In WebKit, Spotify loads songs as
+/// media from these addresses.
+#[gpui::test]
+fn the_ad_blocker_lets_spotify_play_songs(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config_with_the_shipped_ad_blocker(cx);
+    let rules = format!("{SHIPPED_AD_BLOCKER}/rulesets/main/ublock-filters.json");
+    let rules: Vec<Value> = serde_json::from_str(&setup.folder.read(&rules)).unwrap();
+    let replaced_on_spotify: Vec<&str> = rules
+        .iter()
+        .filter(|rule| rule["action"]["type"] == "redirect")
+        .filter(|rule| {
+            let websites = rule["condition"]["initiatorDomains"].as_array();
+            websites.is_some_and(|it| it.iter().any(|website| website == "open.spotify.com"))
+        })
+        .filter_map(|rule| rule["condition"]["urlFilter"].as_str())
+        .collect();
+    for songs in ["||akamaized.net/audio/", "||scdn.co/audio/", "||spotifycdn.com/audio/"] {
+        assert!(!replaced_on_spotify.contains(&songs), "{replaced_on_spotify:?}");
+    }
+    // Ads are still replaced.
+    for ads in ["||scdn.co/mp3-ad/", "||adstudio-assets.scdn.co/"] {
+        assert!(replaced_on_spotify.contains(&ads), "{replaced_on_spotify:?}");
     }
 }
 
@@ -4127,6 +4165,7 @@ fn the_list_of_mods_follows_your_files(cx: &mut TestAppContext) {
             "Images from websites",
             "Can show images from avatars.githubusercontent.com",
         ),
+        ("Secret", "Can keep secrets in your Keychain"),
         ("Find in page", "Can read the text of open pages"),
         ("Tab opener", "Can open any web page"),
         ("Pretend ad blocker", "Can block what every website loads"),
@@ -4248,6 +4287,52 @@ fn a_mod_shows_images_only_from_websites_it_names(cx: &mut TestAppContext) {
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
     assert!(setup.web.icons.take_asked().is_empty());
+}
+
+#[gpui::test]
+fn a_mod_keeps_a_secret(cx: &mut TestAppContext) {
+    const TYPED: &str = "hunter2";
+    let (setup, cx) = open_test_config(cx);
+    let take_said = |cx: &mut VisualTestContext| {
+        wait_until_saves_are_noticed(cx);
+        setup.take_problems().join("\n")
+    };
+    let mut everything_said = take_said(cx);
+    assert!(everything_said.contains("secret: None saved"), "{everything_said}");
+    let copy = |cx: &mut VisualTestContext| {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("nothing".into()));
+        press_keys("cmd-a", cx);
+        press_keys("cmd-c", cx);
+        cx.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap())
+    };
+    // A field that hides nothing is copied.
+    click_in("panel address-bar", 300., 22., cx);
+    cx.simulate_input("shown");
+    assert_eq!(copy(cx), "shown");
+    click_in("panel secret-panel", 60., 24., cx);
+    cx.simulate_input(TYPED);
+    assert_eq!(copy(cx), "nothing");
+    click_in("panel secret-panel", 210., 24., cx);
+    let said = take_said(cx);
+    assert!(said.contains("secret: Saved"), "{said}");
+    everything_said += &said;
+    let kept = setup.secrets_of_mods.list_secrets_of_fake();
+    let [(name, secret)] = &kept[..] else {
+        panic!("{} secrets", kept.len());
+    };
+    assert_eq!(name.mod_id, "secret-panel");
+    assert_eq!(secret, TYPED);
+    // The field is empty now, so this saves nothing.
+    click_in("panel secret-panel", 210., 24., cx);
+    let (report, problems) = setup.ask_for_problems(cx);
+    assert_eq!(problems, 0);
+    click_in("panel secret-panel", 280., 24., cx);
+    let said = take_said(cx);
+    assert!(said.contains("secret: None saved"), "{said}");
+    assert!(setup.secrets_of_mods.list_secrets_of_fake().is_empty());
+    everything_said += &said;
+    everything_said += &report;
+    assert!(!everything_said.contains(TYPED), "{everything_said}");
 }
 
 /// Whether an agent follows it can't be tried here.

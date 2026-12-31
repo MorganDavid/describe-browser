@@ -30,6 +30,7 @@ mod permissions;
 mod problem_list;
 mod reactivity;
 mod restart;
+mod secrets_of_mods;
 mod shortcuts;
 mod site_icons;
 mod site_mods;
@@ -55,6 +56,7 @@ use downloads::FoldersForDownloads;
 use gpui::{App, QuitMode, WindowOptions};
 use memory_pressure::MemoryPressure;
 use mod_finder::ModFinder;
+use secrets_of_mods::SecretsOfMods;
 use site_icons::DownloadWithoutCookies;
 use std::{process::ExitCode, rc::Rc};
 use storage::{IsInUse, Storage};
@@ -212,6 +214,7 @@ fn main() -> ExitCode {
                 mod_finder,
                 storage,
                 storage_news,
+                secrets_of_mods: SecretsOfMods::open(&data_folder),
                 open_again_after_quitting: Rc::new(restart::open_again_after_quitting),
                 memory_levels,
                 notice_about_last_run,

@@ -11,6 +11,7 @@ use crate::{
         WhatModMayDo, WhereSiteModRuns,
     },
     reactivity::{Key, when_something_changes},
+    secrets_of_mods::WhereSecretsAreKept,
     shortcuts::keep_shortcuts_out_of_window,
     theme::{Colors, Theme, size_of_one_rem},
 };
@@ -69,6 +70,7 @@ const GROUPS: [Group; 4] = [
 pub fn make_mod_list_window(
     installed_mods: &Entity<InstalledMods>,
     theme: &Entity<Theme>,
+    where_secrets_are_kept: WhereSecretsAreKept,
     window_of_browser: AnyWindowHandle,
     cx: &mut App,
 ) -> ShowModList {
@@ -129,7 +131,7 @@ pub fn make_mod_list_window(
                 window_min_size: Some(size(px(SMALLEST_WIDTH), px(SMALLEST_HEIGHT))),
                 ..Default::default()
             };
-            let made = cx.open_window(options, |window, cx| {
+            let made = cx.open_window(options, move |window, cx| {
                 cx.new(|cx| {
                     let focus = cx.focus_handle();
                     // So that keys come here.
@@ -137,6 +139,7 @@ pub fn make_mod_list_window(
                     ModListWindow {
                         installed_mods,
                         theme,
+                        where_secrets_are_kept,
                         focus,
                     }
                 })
@@ -158,6 +161,7 @@ pub fn make_mod_list_window(
 pub struct ModListWindow {
     installed_mods: Entity<InstalledMods>,
     theme: Entity<Theme>,
+    where_secrets_are_kept: WhereSecretsAreKept,
     focus: FocusHandle,
 }
 
@@ -203,7 +207,9 @@ impl ModListWindow {
                     .child(group.about),
             );
         let rows = mods.iter().enumerate();
-        let rows = rows.map(|(place, installed)| render_mod(installed, place == 0, colors));
+        let rows = rows.map(|(place, installed)| {
+            render_mod(installed, place == 0, self.where_secrets_are_kept, colors)
+        });
         div()
             .flex()
             .flex_col()
@@ -230,8 +236,14 @@ impl ModListWindow {
     }
 }
 
-fn render_mod(installed: &InstalledMod, is_first: bool, colors: &Colors) -> Div {
-    let what_it_can_do = say_what_mod_can_do(installed).into_iter().map(|line| {
+fn render_mod(
+    installed: &InstalledMod,
+    is_first: bool,
+    where_secrets_are_kept: WhereSecretsAreKept,
+    colors: &Colors,
+) -> Div {
+    let what_it_can_do = say_what_mod_can_do(installed, where_secrets_are_kept).into_iter();
+    let what_it_can_do = what_it_can_do.map(|line| {
         div()
             .flex()
             .items_start()
@@ -290,10 +302,15 @@ fn render_mod(installed: &InstalledMod, is_first: bool, colors: &Colors) -> Div 
 }
 
 /// In plain words, a line for each thing. Empty for a mod that only draws or keeps data.
-fn say_what_mod_can_do(installed: &InstalledMod) -> Vec<String> {
+fn say_what_mod_can_do(
+    installed: &InstalledMod,
+    where_secrets_are_kept: WhereSecretsAreKept,
+) -> Vec<String> {
     match &installed.what_it_may_do {
         None => Vec::new(),
-        Some(WhatModMayDo::WithPermissions(permissions)) => say_permissions(permissions),
+        Some(WhatModMayDo::WithPermissions(permissions)) => {
+            say_permissions(permissions, where_secrets_are_kept)
+        }
         Some(WhatModMayDo::OnWebsites { runs_on, programs }) => {
             let mut lines = match runs_on {
                 Some(runs_on) => say_where_site_mod_runs(runs_on),
@@ -309,13 +326,24 @@ fn say_what_mod_can_do(installed: &InstalledMod) -> Vec<String> {
     }
 }
 
-fn say_permissions(permissions: &PermissionsOfMod) -> Vec<String> {
+fn say_permissions(
+    permissions: &PermissionsOfMod,
+    where_secrets_are_kept: WhereSecretsAreKept,
+) -> Vec<String> {
     let granted = permissions
         .granted
         .iter()
         .map(|permission| match permission {
             PermissionOfMod::ReadTextOfPages => "Can read the text of open pages".into(),
             PermissionOfMod::OpenAnyPage => "Can open any web page".into(),
+            PermissionOfMod::KeepSecrets => match where_secrets_are_kept {
+                WhereSecretsAreKept::InTheKeychain => "Can keep secrets in your Keychain".into(),
+                WhereSecretsAreKept::InAFileThatIsNotEncrypted => {
+                    "Can keep secrets, in a file that isn't encrypted, because this build of \
+                     Describe isn't a release"
+                        .into()
+                }
+            },
         });
     let to_fetch_from = name_websites(&permissions.websites_to_fetch_from)
         .into_iter()
@@ -404,9 +432,11 @@ pub fn read_open_mod_list(cx: &mut App) -> Option<Vec<(String, Vec<String>)>> {
     let read = |list: &mut ModListWindow, _: &mut Window, cx: &mut Context<ModListWindow>| {
         let mods = GROUPS
             .iter()
-            .flat_map(|group| list.list_mods_of_kind(group.kind, cx));
+            .flat_map(|group| list.list_mods_of_kind(group.kind, cx))
+            .collect::<Vec<_>>()
+            .into_iter();
         let say = |installed: InstalledMod| {
-            let lines = say_what_mod_can_do(&installed);
+            let lines = say_what_mod_can_do(&installed, list.where_secrets_are_kept);
             (installed.title, lines)
         };
         mods.map(say).collect()
@@ -419,14 +449,45 @@ mod tests {
     use super::*;
 
     fn say(what_it_may_do: WhatModMayDo) -> Vec<String> {
-        say_what_mod_can_do(&InstalledMod {
+        say_with_secrets_in(WhereSecretsAreKept::InTheKeychain, what_it_may_do)
+    }
+
+    fn say_with_secrets_in(
+        where_secrets_are_kept: WhereSecretsAreKept,
+        what_it_may_do: WhatModMayDo,
+    ) -> Vec<String> {
+        let installed = InstalledMod {
             id: "a".into(),
             title: "A".into(),
             description: String::new(),
             kind: None,
             is_enabled: true,
             what_it_may_do: Some(what_it_may_do),
-        })
+        };
+        say_what_mod_can_do(&installed, where_secrets_are_kept)
+    }
+
+    #[test]
+    fn a_mod_with_secrets_says_where_they_are_kept() {
+        let permissions = PermissionsOfMod {
+            granted: [PermissionOfMod::KeepSecrets].into(),
+            ..PermissionsOfMod::default()
+        };
+        let keeps_secrets = WhatModMayDo::WithPermissions(permissions);
+        assert_eq!(
+            say(keeps_secrets.clone()),
+            ["Can keep secrets in your Keychain"]
+        );
+        let said = say_with_secrets_in(
+            WhereSecretsAreKept::InAFileThatIsNotEncrypted,
+            keeps_secrets,
+        );
+        assert_eq!(
+            said,
+            [
+                "Can keep secrets, in a file that isn't encrypted, because this build of Describe isn't a release"
+            ]
+        );
     }
 
     #[test]

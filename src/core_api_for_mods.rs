@@ -1,6 +1,7 @@
 //! The only door between JavaScript and the browser: the functions that mods
 //! import from `core/tabs`, `core/data`, `core/theme`, `core/panel`,
-//! `core/page`, `core/downloads`, `core/setup-folder`, `core/clipboard` and `core/actions`. Only plain data goes through. Also
+//! `core/page`, `core/downloads`, `core/setup-folder`, `core/clipboard`, `core/secrets` and
+//! `core/actions`. Only plain data goes through. Also
 //! `core/component-library`, which is JavaScript that uses those. See
 //! plans/03-tabs.md and plans/11-data-mods-plan.md.
 
@@ -11,6 +12,7 @@ mod core_data;
 mod core_downloads;
 mod core_page;
 mod core_panel;
+mod core_secrets;
 mod core_setup_folder;
 mod core_theme;
 mod core_window;
@@ -26,6 +28,7 @@ use crate::{
     layout::WindowLayout,
     mod_finder::{ModKind, PermissionOfMod},
     mod_runtime::{CallingMod, CoreApi},
+    secrets_of_mods::SecretsOfMods,
     storage::Storage,
     tabs::{Certificate, CertificateProblem, Live, ShownInTab, Tab, TabId, TabStore},
     theme::Theme,
@@ -42,6 +45,7 @@ use core_downloads::make_core_downloads;
 pub use core_page::list_highlight_colors;
 use core_page::make_core_page;
 use core_panel::make_core_panel;
+use core_secrets::make_core_secrets;
 use core_setup_folder::make_core_setup_folder;
 use core_theme::make_core_theme;
 use core_window::make_core_window;
@@ -76,6 +80,7 @@ pub struct WhatModsActOn<'a> {
     pub data_mods: &'a Entity<DataMods>,
     pub downloads: &'a Entity<Downloads>,
     pub storage: Storage,
+    pub secrets: SecretsOfMods,
     pub theme: &'a Entity<Theme>,
     pub window_layout: &'a Entity<WindowLayout>,
     pub run_action: RunAction,
@@ -90,6 +95,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
         data_mods,
         downloads,
         storage,
+        secrets,
         theme,
         window_layout,
         run_action,
@@ -107,6 +113,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
             data_mods: data_mods.clone(),
             downloads: downloads.clone(),
             storage: storage.clone(),
+            secrets: secrets.clone(),
             theme: theme.clone(),
             window_layout: window_layout.clone(),
             run_action: run_action.clone(),
@@ -135,6 +142,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                         make_core_data_for_view_mods(&caller),
                         make_core_downloads(caller.clone()),
                         make_core_panel(caller.clone()),
+                        make_core_secrets(caller.clone()),
                         make_core_setup_folder(caller.clone()),
                         make_core_theme(caller.clone()),
                         make_core_window(caller),
@@ -143,6 +151,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                         make_core_actions(caller.clone()),
                         make_core_clipboard(caller.clone()),
                         make_core_data_for_data_mods(&caller),
+                        make_core_secrets(caller.clone()),
                         make_run_data_mod(
                             &caller.calling_mod,
                             &caller.data_mods,
@@ -163,6 +172,7 @@ pub fn core_api_for_mods(acts_on: WhatModsActOn) -> CoreApi {
                 make_core_theme(caller.clone()),
                 make_core_page(caller.clone()),
                 make_core_panel(caller.clone()),
+                make_core_secrets(caller.clone()),
                 make_core_setup_folder(caller.clone()),
                 make_core_window(caller.clone()),
                 make_core_tabs(caller),
@@ -400,6 +410,7 @@ struct Caller {
     data_mods: WeakEntity<DataMods>,
     downloads: WeakEntity<Downloads>,
     storage: Storage,
+    secrets: SecretsOfMods,
     theme: WeakEntity<Theme>,
     window_layout: WeakEntity<WindowLayout>,
     run_action: RunAction,

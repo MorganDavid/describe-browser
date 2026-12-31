@@ -209,13 +209,19 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### See or change what a mod may do
 
 - The user sees it in Mods → Show All Mods…, a window of the browser's own that no mod can change: it lists each mod that is on, with what it can do
-- Edit: `configs/<config>/mods/<name>/mod.json`. `"permissions"` for opening web pages and reading their text, `"websitesThisModMayFetchFrom"` for `fetch`, and `"websitesThisModMayShowImagesFrom"` for images from websites. Add only what the mod needs, and tell the user
+- Edit: `configs/<config>/mods/<name>/mod.json`. `"permissions"` for opening web pages, reading their text and keeping secrets, `"websitesThisModMayFetchFrom"` for `fetch`, and `"websitesThisModMayShowImagesFrom"` for images from websites. Add only what the mod needs, and tell the user
 - Read first: "What a mod may do" in `SKILL.md`, and `reference/schemas/mod.schema.json`
 
 ### Get data from a website's API, or send some
 
 - Edit: a mod that uses `fetch`, usually a `data` mod, with the website in `"websitesThisModMayFetchFrom"` of its `mod.json`
 - Read first: `reference/api/fetch.d.ts`, and "What a mod may do" in `SKILL.md`
+
+### Keep a token or password for a website's API
+
+- Never ask the user to paste one into the chat or a file. Build a field for it in the mod's panel, which hides what is typed, and tell the user to paste it there
+- Edit: the mod that uses it, with `"permissions": ["secrets"]` in its `mod.json`. `core/secrets` keeps it in the user's Keychain
+- Read first: "Secrets, such as a token" in `SKILL.md`, and `reference/api/core-secrets.d.ts`
 
 ### Something that worked before has stopped
 
@@ -243,6 +249,12 @@ Describe writes `reference/` again at every start. Never edit it.
 - `reference/app-mods/<name>/`: the code of each app mod. Read it before you change one, or for an example that works.
 - `reference/app-mod-links/<name>/`: a link to each app mod, to copy into a config that has none.
 - `reference/templates/`: what new configs begin as. Copy a file from there to get back what it was.
+
+### Examples of mods
+
+Finished mods that no config has at first. If the user asks for one, or for something similar, read its `README.md` before you build: it says what to learn from it, and how to add it. Copy what fits, and change it to what the user asked for.
+
+- `reference/example-mods/spotify-controls/`: a small Spotify player below the tabs, and a box with what is up next. Also for other music players, and for a mod that signs in to a website's API
 
 ### What changed in each version
 

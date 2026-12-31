@@ -111,7 +111,8 @@ cargo test --locked --test pinned_versions
 # 3. Build, with the ad blocker and TypeScript, and 4. the version, which make-app.sh sets.
 
 say_which_step_this_is "Building"
-cargo build --locked --release
+# So that the secrets of mods are kept in the Keychain: see src/secrets_of_mods.rs.
+DESCRIBE_IS_A_RELEASE=yes cargo build --locked --release
 ./make-app.sh release --stop-if-anything-is-missing >/dev/null
 
 # 5. Sign, with the hardened runtime that notarising needs.

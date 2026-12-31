@@ -407,7 +407,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "source": "https://example.com/a-mod" })),
             describe(json!({ "enabled": false })),
             describe(json!({ "permissions": [] })),
-            describe(json!({ "permissions": ["tabs:open-any-page", "pages:read-text"] })),
+            describe(json!({ "permissions": ["tabs:open-any-page", "pages:read-text", "secrets"] })),
             describe(json!({ "websitesThisModMayFetchFrom": [
                 "https://api.github.com/repos/", "https://example.com", "https://localhost:8443/a",
             ] })),
@@ -427,6 +427,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "enabled": "no" })),
             describe(json!({ "permissions": ["site:access:all"] })),
             describe(json!({ "permissions": "pages:read-text" })),
+            describe(json!({ "permissions": ["secrets:keep"] })),
             describe(json!({ "websitesThisModMayFetchFrom": "https://example.com/" })),
             describe(
                 json!({ "type": "view", "websitesThisModMayShowImagesFrom": "https://example.com/" }),
@@ -520,6 +521,10 @@ fn the_files_in_this_repository_fit_their_schemas() {
     files.extend(list("themes").into_iter().map(|theme| ("theme", theme)));
     let mods = list("mods").into_iter();
     files.extend(mods.map(|folder| ("mod", folder.join("mod.json"))));
+    for example in list("example-mods") {
+        let mods = fs::read_dir(example.join("mods")).unwrap().flatten();
+        files.extend(mods.map(|folder| ("mod", folder.path().join("mod.json"))));
+    }
     files.retain(|(_, file)| file.is_file());
     assert!(files.len() > 20);
     for (name, file) in files {
