@@ -411,6 +411,12 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "websitesThisModMayFetchFrom": [
                 "https://api.github.com/repos/", "https://example.com", "https://localhost:8443/a",
             ] })),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": [
+                "https://i.scdn.co/image/", "https://example.com:8443", "https://1.example.com",
+                "https://localhost.example.com/",
+            ] }),
+            ),
         ],
         bad: vec![
             describe(json!({ "type": null })),
@@ -423,6 +429,38 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "permissions": "pages:read-text" })),
             describe(json!({ "permissions": ["secrets:keep"] })),
             describe(json!({ "websitesThisModMayFetchFrom": "https://example.com/" })),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": "https://example.com/" }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["http://example.com/"] }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["https://*.example.com/"] }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["https://10.0.0.1/a"] }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["https://10.0.0.1:8443"] }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["https://[::1]/"] }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["https://localhost:8443/"] }),
+            ),
+            describe(
+                json!({ "type": "view", "websitesThisModMayShowImagesFrom": ["https://a.localhost/"] }),
+            ),
+            // Only a view mod draws.
+            describe(json!({
+                "type": "data", "websitesThisModMayShowImagesFrom": ["https://example.com/"],
+            })),
+            json!({
+                "title": "A", "description": "B", "type": "site",
+                "websitesThisModMayShowImagesFrom": ["https://example.com/"],
+            }),
             describe(json!({ "websitesThisModMayFetchFrom": ["http://example.com/"] })),
             describe(json!({ "websitesThisModMayFetchFrom": ["example.com"] })),
             describe(json!({ "websitesThisModMayFetchFrom": ["https://*.example.com/"] })),
@@ -434,6 +472,7 @@ fn the_schema_of_mods_agrees_with_the_browser(cx: &mut TestAppContext) {
             describe(json!({ "use": "core/history" })),
             json!({ "use": "history" }),
             json!({ "use": "core/history", "websitesThisModMayFetchFrom": [] }),
+            json!({ "use": "core/history", "websitesThisModMayShowImagesFrom": [] }),
         ],
         // It can't know the name of the folder, or which mods the app has.
         bad_for_us: vec![

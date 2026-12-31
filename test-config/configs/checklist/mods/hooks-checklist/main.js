@@ -879,6 +879,12 @@ const STEPS = [
     expected: "First it says “200: Example Domain”. Then it says that fetch() needs \"https://example.org/\" in \"websitesThisModMayFetchFrom\" of this mod's mod.json.",
   },
   {
+    id: "a_mod_shows_images_only_from_websites_it_names",
+    title: "See an image from a website",
+    todo: "Press “Show image” at the right, then “Not listed”, and then “Show image” again.",
+    expected: "First there is a gray box for a moment, and then the logo of GitHub, sharp and with round corners, in the same place. “Not listed” is only a gray box, and the panel says that it needs \"https://example.org/\" in \"websitesThisModMayShowImagesFrom\" of this mod's mod.json. Then the logo is back at once, and the message is gone.",
+  },
+  {
     id: "a_mod_keeps_a_secret",
     title: "Keep a secret",
     todo: "Type something in the field “A secret” at the right, but no real password. Select it, press Cmd+C and paste it into the address bar. Press “Save”. Quit the browser and open it again. Then press “Forget”.",

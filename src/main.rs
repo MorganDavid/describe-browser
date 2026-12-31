@@ -10,9 +10,11 @@ mod data_mods;
 mod deciding_which_tabs_to_unload;
 mod default_browser;
 mod downloads;
+mod drawing_pictures_sharply;
 #[cfg(test)]
 mod fake_web_engine;
 mod first_start_screen;
+mod images_from_websites;
 mod installed_mods;
 mod layout;
 mod live_reload;
@@ -195,7 +197,7 @@ fn main() -> ExitCode {
                 file_events,
                 folders_for_downloads,
                 show_file: Box::new(|file, cx| cx.reveal_path(file)),
-                icon_downloader: Rc::new(DownloadWithoutCookies),
+                picture_downloader: Rc::new(DownloadWithoutCookies),
                 questions: questions.about_the_browser,
                 questions_about_pages: questions.about_pages,
                 ask_about_connection: Rc::new(page_questions::ask_about_connection_with_appkit),

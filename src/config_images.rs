@@ -2,13 +2,16 @@
 //! The only box that reads them. It makes each as large as it is drawn, because GPUI blurs a
 //! picture that it has to enlarge, and leaves out pixels of one that it makes much smaller.
 
-use crate::reactivity::{Key, publish, read};
+use crate::{
+    drawing_pictures_sharply::{count_pixels, prepare_to_draw, resize},
+    reactivity::{Key, publish, read},
+};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
     App, AppContext as _, Context, Entity, Global, ParsedSvg, Pixels, RenderImage, Size, SvgSize,
     px, size,
 };
-use image::{Frame, ImageReader, Limits, Rgba, Rgba32FImage, RgbaImage, imageops};
+use image::{ImageReader, Limits, RgbaImage};
 use resvg::usvg;
 use std::{
     collections::HashMap,
@@ -230,48 +233,6 @@ fn choose_space(image: Size<Pixels>, wanted: WantedSize) -> Size<Pixels> {
     }
 }
 
-/// How many pixels of the screen the image has when it fits in `space`.
-fn count_pixels(image: Size<Pixels>, space: Size<Pixels>, scale_factor: f32) -> Size<u32> {
-    let scale = (space.width / image.width).min(space.height / image.height) * scale_factor;
-    image.map(|side| {
-        let side = (f32::from(side) * scale).round() as u32;
-        side.clamp(1, LARGEST_SIDE)
-    })
-}
-
-fn resize(picture: &RgbaImage, to: Size<u32>) -> RgbaImage {
-    let (width, height) = picture.dimensions();
-    if (width, height) == (to.width, to.height) {
-        return picture.clone();
-    }
-    if to.width >= width && to.height >= height {
-        // Old icons have so few pixels that each one matters, so they stay sharp squares.
-        return imageops::resize(picture, to.width, to.height, imageops::Nearest);
-    }
-    // Otherwise the colours of pixels that can't be seen would show at the edges.
-    let premultiplied = Rgba32FImage::from_fn(width, height, |x, y| {
-        // `resize` wants everything between 0 and 1.
-        let [red, green, blue, alpha] =
-            picture.get_pixel(x, y).0.map(|part| f32::from(part) / 255.);
-        Rgba([red * alpha, green * alpha, blue * alpha, alpha])
-    });
-    let smaller = imageops::resize(&premultiplied, to.width, to.height, imageops::CatmullRom);
-    RgbaImage::from_fn(to.width, to.height, |x, y| {
-        let [red, green, blue, alpha] = smaller.get_pixel(x, y).0;
-        let seen = alpha.max(1. / 255.);
-        // Rust keeps these between 0 and 255.
-        Rgba([red / seen, green / seen, blue / seen, alpha].map(|part| (part * 255.).round() as u8))
-    })
-}
-
-fn prepare_to_draw(mut picture: RgbaImage) -> Arc<RenderImage> {
-    // GPUI wants blue first.
-    for pixel in picture.pixels_mut() {
-        pixel.0.swap(0, 2);
-    }
-    Arc::new(RenderImage::new(vec![Frame::new(picture)]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +241,7 @@ mod tests {
         HeadlessAppContext, IntoElement, Render, TestAppContext, Window, div, img, prelude::*,
         white,
     };
+    use image::Rgba;
     use std::{cell::Cell, rc::Rc};
 
     const RED: Rgba<u8> = Rgba([255, 0, 0, 255]);

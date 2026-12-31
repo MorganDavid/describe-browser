@@ -12,7 +12,8 @@ mod open_popovers;
 use crate::{
     actions::{OfferedAction, list_actions_given_to_panels},
     mod_finder::{
-        FoundMod, ModFailure, ModKind, PermissionOfMod, PermissionsOfMod, WebsiteToFetchFrom,
+        FoundMod, ModFailure, ModKind, PermissionOfMod, PermissionsOfMod, WebsiteThatModMayUse,
+        WebsitesToShowImagesFrom,
     },
     reactivity::{Key, WhatWasRead, note_what_is_read},
 };
@@ -85,10 +86,17 @@ pub struct CallingMod {
     drawing: Rc<RefCell<Rc<()>>>,
     /// Whether the next time it draws, it describes all of itself.
     draws_everything_next: Rc<Cell<bool>>,
+    /// Whether the next time it draws, all that it described before is drawn again.
+    draws_every_component_next: Rc<Cell<bool>>,
+    /// Whether it did so the last time. Otherwise what components noted may be out of date.
+    drew_every_component: Rc<Cell<bool>>,
     /// By any of its views, since all of it was last drawn.
     what_was_read: WhatWasRead,
-    /// Noted since all of it was last drawn.
+    /// Noted by its code since all of it was last drawn.
     problems_while_drawing: Rc<RefCell<Vec<String>>>,
+    /// Noted by components since all of them were last drawn.
+    problems_of_components: Rc<RefCell<Vec<String>>>,
+    warnings_of_components: Rc<RefCell<Vec<String>>>,
     /// Whether one was drawn when its panel was last drawn.
     has_open_popover: Rc<Cell<bool>>,
     version: Rc<str>,
@@ -100,9 +108,8 @@ pub struct CallingMod {
 }
 
 thread_local! {
-    /// Those of the mod that is being drawn. `None` while none is.
-    static PROBLEMS_OF_THE_MOD_THAT_DRAWS: RefCell<Option<Rc<RefCell<Vec<String>>>>> =
-        const { RefCell::new(None) };
+    /// `None` while none is being drawn.
+    static THE_MOD_THAT_DRAWS: RefCell<Option<WhatComponentsMayUse>> = const { RefCell::new(None) };
     /// Of the panel that is being drawn. `None` while none is, or while a version on trial is.
     static PLACE_OF_SYSTEM_TRAFFIC_LIGHT_BUTTONS_IN_THE_PANEL_THAT_DRAWS:
         RefCell<Option<PlaceOfSystemTrafficLightButtons>> = const { RefCell::new(None) };
@@ -145,11 +152,41 @@ fn while_noting_system_traffic_light_buttons_in<Output>(
 /// The same as [`CallingMod::note_problem_while_drawing`], for a component, which doesn't know
 /// whose it is. While no mod is being drawn, it does nothing.
 pub fn note_problem_of_the_mod_that_draws(problem: String) {
-    PROBLEMS_OF_THE_MOD_THAT_DRAWS.with_borrow(|problems| {
-        if let Some(problems) = problems {
-            add_if_new(problems, problem);
+    THE_MOD_THAT_DRAWS.with_borrow(|drawing| {
+        if let Some(drawing) = drawing {
+            add_if_new(&drawing.problems, problem);
         }
     });
+}
+
+/// The same, for what the mod mustn't find out, such as that an image from a website failed. Only
+/// the report for agents has it. A problem is also shown above the mod, which leaves less room for
+/// what it draws, and it can notice that.
+pub fn note_warning_of_the_mod_that_draws(warning: String) {
+    THE_MOD_THAT_DRAWS.with_borrow(|drawing| {
+        if let Some(drawing) = drawing {
+            add_if_new(&drawing.warnings, warning);
+        }
+    });
+}
+
+/// What components find out about the mod that they are drawn for.
+struct WhatComponentsMayUse {
+    problems: Rc<RefCell<Vec<String>>>,
+    warnings: Rc<RefCell<Vec<String>>>,
+    shows_images: ModThatShowsImages,
+}
+
+/// Who shows an image from a website, and from which ones it may.
+#[derive(Clone)]
+pub struct ModThatShowsImages {
+    pub mod_id: Rc<str>,
+    pub may_show_images_from: WebsitesToShowImagesFrom,
+}
+
+/// For `Image`, which doesn't know whose it is. `None` while no mod is being drawn.
+pub fn find_who_shows_images_while_drawing() -> Option<ModThatShowsImages> {
+    THE_MOD_THAT_DRAWS.with_borrow(|drawing| Some(drawing.as_ref()?.shows_images.clone()))
 }
 
 fn add_if_new(problems: &RefCell<Vec<String>>, problem: String) {
@@ -179,8 +216,12 @@ impl CallingMod {
             is_drawing: Rc::default(),
             drawing: Rc::default(),
             draws_everything_next: Rc::default(),
+            draws_every_component_next: Rc::default(),
+            drew_every_component: Rc::default(),
             what_was_read: WhatWasRead::default(),
             problems_while_drawing: Rc::default(),
+            problems_of_components: Rc::default(),
+            warnings_of_components: Rc::default(),
             has_open_popover: Rc::default(),
             version: version.name.as_str().into(),
             file_names: version.file_names.clone(),
@@ -243,11 +284,27 @@ impl CallingMod {
     fn begin_drawing(&self) {
         // Otherwise only some of it may run, or none. Then what the rest read before
         // is still on screen.
-        if self.draws_everything_next.take() {
+        let draws_every_component = self.draws_every_component_next.take();
+        let draws_everything = self.draws_everything_next.take();
+        let draws_every_component = draws_every_component || draws_everything;
+        self.drew_every_component.set(draws_every_component);
+        if draws_every_component {
+            self.problems_of_components.take();
+            self.warnings_of_components.take();
+        }
+        if draws_everything {
             self.drawing.take();
             self.problems_while_drawing.take();
             self.what_was_read.forget_everything();
         }
+    }
+
+    /// Whether components noted something that may not be so any more, because only some of the
+    /// mod was drawn since.
+    fn may_have_old_notes_of_components(&self) -> bool {
+        let has_notes = !self.problems_of_components.borrow().is_empty()
+            || !self.warnings_of_components.borrow().is_empty();
+        has_notes && !self.drew_every_component.get()
     }
 
     /// Runs `draw` with [`Self::is_drawing`] true, and notes what it reads.
@@ -256,19 +313,27 @@ impl CallingMod {
         struct PutBack<'a> {
             is_drawing: &'a Cell<bool>,
             was_drawing: bool,
-            problems_before: Option<Rc<RefCell<Vec<String>>>>,
+            drew_before: Option<WhatComponentsMayUse>,
         }
         impl Drop for PutBack<'_> {
             fn drop(&mut self) {
                 self.is_drawing.set(self.was_drawing);
-                PROBLEMS_OF_THE_MOD_THAT_DRAWS.set(self.problems_before.take());
+                THE_MOD_THAT_DRAWS.set(self.drew_before.take());
             }
         }
-        let problems = Some(self.problems_while_drawing.clone());
+        let websites = &self.permissions.websites_to_show_images_from;
+        let drawing = WhatComponentsMayUse {
+            problems: self.problems_of_components.clone(),
+            warnings: self.warnings_of_components.clone(),
+            shows_images: ModThatShowsImages {
+                mod_id: self.id.clone(),
+                may_show_images_from: websites.clone(),
+            },
+        };
         let _put_back = PutBack {
             is_drawing: &self.is_drawing,
             was_drawing: self.is_drawing.replace(true),
-            problems_before: PROBLEMS_OF_THE_MOD_THAT_DRAWS.replace(problems),
+            drew_before: THE_MOD_THAT_DRAWS.replace(Some(drawing)),
         };
         note_what_is_read(&self.what_was_read, || {
             messages_from_mods::keep_as_messages_of(&self.capabilities, draw)
@@ -584,12 +649,22 @@ impl ModRuntime {
     /// there is. macOS asks for no frames while a window is covered, which is when
     /// an agent is likely to be working.
     pub fn draw_now(&self, window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
+        cx.update(|cx| self.draw_mods_again_whose_notes_may_be_old(cx));
         window.update(cx, |_, window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);
         })?;
         cx.update(|cx| self.pass_on_messages(cx));
         Ok(())
+    }
+
+    fn draw_mods_again_whose_notes_may_be_old(&self, cx: &mut App) {
+        let panels: Vec<_> = self.panels.borrow().values().cloned().collect();
+        for panel in panels.iter().filter_map(WeakEntity::upgrade) {
+            panel.update(cx, |panel, cx| {
+                panel.draw_again_if_notes_may_be_old(cx);
+            });
+        }
     }
 
     /// Collects what mods and gpui-shell said, and finds out whose it was.
@@ -746,8 +821,25 @@ impl ModRuntime {
                 // Not only with the others, in case it is drawn before this update ends.
                 let main_view = running_mod.script_view.clone();
                 main_view.update(cx, |main_view, cx| main_view.refresh(cx));
-                self.script_views.refresh(version, cx);
+                self.script_views
+                    .change_all_of(version, ScriptView::refresh, cx);
             }
+        }
+    }
+
+    /// Draws each mod that read `key` again in the next frame, from what it described before.
+    /// None of its code runs, so it can't notice that something changed, or when. Only the rows
+    /// of long lists are described again, as in every frame that draws them.
+    pub fn redraw_mods_that_read_without_running_them(&self, key: &Key, cx: &mut App) {
+        let panels: Vec<_> = self.panels.borrow().values().cloned().collect();
+        for panel in panels.iter().filter_map(WeakEntity::upgrade) {
+            panel.update(cx, |panel, cx| {
+                if let Some(shown) = &panel.shown
+                    && shown.calling_mod.what_was_read.includes(key)
+                {
+                    panel.script_views.draw_again_without_running(shown, cx);
+                }
+            });
         }
     }
 
@@ -1028,7 +1120,7 @@ impl Version {
     }
 }
 
-fn allow_fetch(website: &WebsiteToFetchFrom) -> HttpRequestGrant {
+fn allow_fetch(website: &WebsiteThatModMayUse) -> HttpRequestGrant {
     const NO_SINGLE_PATHS: [&str; 0] = [];
     let start_of_path = [website.path.as_str()];
     let grant = HttpRequestGrant::new(
@@ -1082,14 +1174,19 @@ impl ScriptViews {
         script_views
     }
 
-    /// Makes all views of this version of a mod describe themselves again, as soon as the
-    /// current update ends.
+    /// Runs `change` for all views of this version of a mod, such as to make them describe
+    /// themselves again, as soon as the current update ends.
     ///
     /// A view that was only just made isn't in the list yet, and may have been drawn
     /// already. If it were left out, what it read would be forgotten with the rest, and it
     /// would miss every change from then on. GPUI does what was asked of it in order, so by
     /// the time this runs, every view that is there now is in the list.
-    fn refresh(&self, version: String, cx: &mut App) {
+    fn change_all_of(
+        &self,
+        version: String,
+        change: fn(&mut ScriptView, &mut Context<ScriptView>),
+        cx: &mut App,
+    ) {
         let script_views = self.clone();
         cx.defer(move |cx| {
             let script_views: Vec<_> = {
@@ -1101,10 +1198,19 @@ impl ScriptViews {
             };
             for script_view in script_views {
                 if script_view.read(cx).policy().application() == version {
-                    script_view.update(cx, |script_view, cx| script_view.refresh(cx));
+                    script_view.update(cx, change);
                 }
             }
         });
+    }
+
+    /// Draws all of a mod again in the next frame, from what it described before.
+    fn draw_again_without_running(&self, running_mod: &RunningMod, cx: &mut App) {
+        let calling_mod = &running_mod.calling_mod;
+        calling_mod.draws_every_component_next.set(true);
+        let main_view = running_mod.script_view.clone();
+        main_view.update(cx, |_, cx| cx.notify());
+        self.change_all_of(running_mod.version.clone(), |_, cx| cx.notify(), cx);
     }
 
     /// Why views of this mod can't be drawn.
@@ -1253,7 +1359,18 @@ impl ModPanel {
         (self.tell)(news, cx);
     }
 
+    /// A mod can draw one of its views again by itself. That doesn't say whether something that
+    /// a component noted before is still so. No code of the mod runs for this.
+    fn draw_again_if_notes_may_be_old(&self, cx: &mut Context<Self>) {
+        if let Some(shown) = &self.shown
+            && shown.calling_mod.may_have_old_notes_of_components()
+        {
+            self.script_views.draw_again_without_running(shown, cx);
+        }
+    }
+
     fn tell_how_drawing_went(&mut self, cx: &mut Context<Self>) {
+        self.draw_again_if_notes_may_be_old(cx);
         let has_something_to_show = self.has_something_to_show(cx);
         let Some(shown) = &self.shown else {
             return;
@@ -1276,10 +1393,19 @@ impl ModPanel {
         }
         // These don't stop it from drawing.
         if let Some(shown) = &self.shown {
-            let noted = shown.calling_mod.problems_while_drawing.borrow();
-            problems.extend(noted.iter().cloned());
+            let calling_mod = &shown.calling_mod;
+            for noted in [
+                &calling_mod.problems_while_drawing,
+                &calling_mod.problems_of_components,
+            ] {
+                problems.extend(noted.borrow().iter().cloned());
+            }
         }
-        let warnings = self.find_mistakes_in_look(cx);
+        let mut warnings = self.find_mistakes_in_look(cx);
+        if let Some(shown) = &self.shown {
+            let noted = shown.calling_mod.warnings_of_components.borrow();
+            warnings.extend(noted.iter().cloned());
+        }
         self.tell(ModEvent::Drawn { problems, warnings }, cx);
     }
 

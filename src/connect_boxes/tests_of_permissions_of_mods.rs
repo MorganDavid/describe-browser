@@ -2,8 +2,8 @@
 //! and fetch. The errors matter most, because an agent fixes an old config with them.
 
 use super::{tests::*, tests_of_floating_panels::*};
-use crate::temporary_folder::TemporaryFolder;
-use gpui::{TestAppContext, VisualTestContext};
+use crate::{fake_web_engine::make_icon_file, temporary_folder::TemporaryFolder};
+use gpui::{TestAppContext, VisualTestContext, px, size};
 use std::time::Duration;
 
 const DESCRIPTION: &str = "setup/configs/test/mods/vertical-tabs/mod.json";
@@ -144,6 +144,128 @@ fn a_mod_fetches_only_from_what_its_file_names(cx: &mut TestAppContext) {
     );
 }
 
+/// A view that shows four images from websites, one for each way to give a size, and says each
+/// time that its code runs.
+const SHOWS_IMAGES: &str = r#"
+import { View } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { Image } from "core/ui";
+export default class extends View {
+  render() {
+    console.log("ran");
+    return v_flex().items_start()
+      .child(Image.new("https://i.example/none"))
+      .child(Image.new("https://i.example/width").w(40))
+      .child(Image.new("https://i.example/height").h(20))
+      .child(Image.new("https://i.example/both").w(40).h(10));
+  }
+}"#;
+
+fn write_wide_picture() -> Vec<u8> {
+    let mut file = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(200, 50)
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    file.into_inner()
+}
+
+/// It could tell someone which images the user's Mac can get, or when. So its code doesn't run,
+/// nothing that it draws moves, and no message takes away some of its panel.
+#[gpui::test]
+fn a_mod_can_not_find_out_whether_an_image_from_a_website_came(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_mod_in(&folder, "vertical-tabs", SHOWS_IMAGES);
+    let list = r#", "websitesThisModMayShowImagesFrom": ["https://i.example/"]"#;
+    folder.write(DESCRIPTION, &describe(list));
+    let (setup, cx) = open_in(folder, cx);
+    let gray_boxes = [
+        "gray box of image https://i.example/none",
+        "gray box of image https://i.example/width",
+        "gray box of image https://i.example/height",
+        "gray box of image https://i.example/both",
+    ];
+    let before = gray_boxes.map(|name| bounds_of(name, cx));
+    let sizes = [(16., 16.), (40., 40.), (20., 20.), (40., 10.)];
+    assert_eq!(
+        before.map(|it| it.size),
+        sizes.map(|(width, height)| size(px(width), px(height)))
+    );
+    let panel = bounds_of("mod-contents", cx);
+    setup.take_problems();
+
+    let icons = &setup.web.icons;
+    for address in ["https://i.example/none", "https://i.example/both"] {
+        icons.answer(address, Err("the answer was 404".into()));
+        cx.run_until_parked();
+    }
+    icons.answer("https://i.example/width", Ok(write_wide_picture()));
+    icons.answer("https://i.example/height", Ok(make_icon_file([255, 0, 0])));
+    cx.run_until_parked();
+    let after = [
+        gray_boxes[0],
+        "image https://i.example/width",
+        "image https://i.example/height",
+        gray_boxes[3],
+    ];
+    assert_eq!(after.map(|name| bounds_of(name, cx)), before);
+    assert_eq!(bounds_of("mod-contents", cx), panel);
+    assert!(cx.debug_bounds("mod-problems").is_none());
+    let said = setup.take_problems();
+    assert!(
+        !said.iter().any(|said| said.ends_with("info: ran")),
+        "{said:?}"
+    );
+    // An agent still finds out what is wrong.
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    let warning = "the image https://i.example/none can't be shown: the answer was 404";
+    assert!(exit_code == 0 && text.contains(warning), "{text}");
+}
+
+/// The other list says nothing about images, and this one nothing about `fetch`.
+#[gpui::test]
+fn an_image_needs_a_line_of_its_own(cx: &mut TestAppContext) {
+    let folder = TemporaryFolder::new();
+    write_mod_in(&folder, "vertical-tabs", SHOWS_IMAGES);
+    let other = r#", "websitesThisModMayFetchFrom": ["https://i.example/"]"#;
+    folder.write(DESCRIPTION, &describe(other));
+    let (setup, cx) = open_in(folder, cx);
+    let (text, exit_code) = setup.ask_for_problems(cx);
+    let expected = r#"an image from https://i.example needs "https://i.example/" in "websitesThisModMayShowImagesFrom" of this mod's mod.json"#;
+    assert!(exit_code == 1 && text.contains(expected), "{text}");
+    assert!(setup.web.icons.take_asked().is_empty());
+    // All of the mod still draws.
+    assert!(
+        cx.debug_bounds("gray box of image https://i.example/both")
+            .is_some()
+    );
+
+    let line = r#", "websitesThisModMayShowImagesFrom": ["https://i.example/"]"#;
+    setup.folder.write(DESCRIPTION, &describe(line));
+    wait_until_saves_are_noticed(cx);
+    assert_eq!(setup.ask_for_problems(cx).1, 0);
+    assert_eq!(setup.web.icons.take_asked().len(), 4);
+
+    // Only a view mod draws, so for the others the line is a mistake.
+    for (kind, expected) in [
+        ("data", "it draws nothing"),
+        ("site", "load their own images"),
+    ] {
+        let entry = match kind {
+            "data" => r#", "entry": "main.js", "core": "1""#,
+            _ => "",
+        };
+        let description = format!(r#"{{ "type": "{kind}"{entry}{line} }}"#);
+        setup
+            .folder
+            .write("setup/configs/test/mods/other/mod.json", &description);
+        setup
+            .folder
+            .write("setup/configs/test/mods/other/main.js", "");
+        let (text, _) = setup.ask_for_problems(cx);
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
 /// A mistake there names the line, and the mod before it goes on.
 #[gpui::test]
 fn a_mistake_in_the_permissions_is_told(cx: &mut TestAppContext) {
@@ -153,6 +275,10 @@ fn a_mistake_in_the_permissions_is_told(cx: &mut TestAppContext) {
         (
             r#", "websitesThisModMayFetchFrom": ["https://*.github.com/"]"#,
             "https://*.github.com/",
+        ),
+        (
+            r#", "websitesThisModMayShowImagesFrom": ["https://127.0.0.1/"]"#,
+            r#""https://127.0.0.1/" in "websitesThisModMayShowImagesFrom" isn't allowed"#,
         ),
     ] {
         setup.folder.write(DESCRIPTION, &describe(line));

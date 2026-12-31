@@ -3,14 +3,17 @@
 //! `core/ui` asks what to draw. Asking never downloads anything. See
 //! plans/17-site-icons-plan.md.
 //!
-//! Websites choose the addresses and the files, so nothing about them is trusted.
+//! Websites choose the addresses and the files, so nothing about them is trusted. Every picture
+//! from a website is downloaded and read with the code in here, also those that mods show, which
+//! the box in `images_from_websites.rs` asks for.
 
 mod choose_icon;
 mod download_icon;
 mod read_picture;
 
 pub use choose_icon::IconLink;
-pub use download_icon::{DownloadWithoutCookies, IconDownloader};
+pub use download_icon::{CheckRedirect, DownloadWithoutCookies, PictureDownloader};
+pub use read_picture::read_pixels_of_picture_from_website;
 
 use crate::{
     reactivity::{Key, publish, read},
@@ -18,7 +21,7 @@ use crate::{
     tabs::TabId,
 };
 use anyhow::{Context as _, Result, ensure};
-use choose_icon::choose_icon;
+use choose_icon::{choose_icon, is_allowed_address};
 use data_url::DataUrl;
 use futures::{
     StreamExt,
@@ -145,7 +148,7 @@ struct PageInTab {
 }
 
 pub struct SiteIcons {
-    downloader: Rc<dyn IconDownloader>,
+    downloader: Rc<dyn PictureDownloader>,
     storage: Storage,
     pages: HashMap<PageInMode, Page>,
     icons: HashMap<IconId, Icon>,
@@ -180,7 +183,7 @@ pub fn look_up_icon(url: &str, is_dark: bool, cx: &mut App) -> SiteIconNow {
 impl SiteIcons {
     /// Reads the saved icons before it returns, so that the first drawing has them.
     pub fn start(
-        downloader: Rc<dyn IconDownloader>,
+        downloader: Rc<dyn PictureDownloader>,
         mut events: UnboundedReceiver<PageIconEvent>,
         storage: Storage,
         cx: &mut App,
@@ -548,7 +551,7 @@ fn load_saved(storage: &Storage) -> (HashMap<PageInMode, Page>, HashMap<IconId, 
 
 /// Returns a small PNG.
 async fn download_icon(
-    downloader: Rc<dyn IconDownloader>,
+    downloader: Rc<dyn PictureDownloader>,
     address: String,
     cx: &mut AsyncApp,
 ) -> Result<Vec<u8>> {
@@ -557,7 +560,13 @@ async fn download_icon(
         let file = match address.starts_with("data:") {
             true => executor.spawn(async move { read_data(&address) }).await?,
             false => {
-                let file = downloader.download(&address, MOST_BYTES).await;
+                let check_redirect: CheckRedirect = Arc::new(|url| match is_allowed_address(url) {
+                    true => Ok(()),
+                    false => Err("it was sent on to a place that isn't allowed".into()),
+                });
+                let file = downloader
+                    .download(&address, MOST_BYTES, check_redirect)
+                    .await;
                 file.map_err(anyhow::Error::msg)?
             }
         };

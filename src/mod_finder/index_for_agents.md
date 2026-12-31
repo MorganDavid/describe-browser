@@ -124,6 +124,11 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 - Put the files in `configs/<config>/images/`. Show them in a copy of the mod for that part of the window, in `configs/<config>/mods/<name>/`
 - Read first: "Images" in `SKILL.md`
 
+### Pictures from a website, such as covers of albums
+
+- Edit: a `view` mod that uses `Image.new("https://…")`, with the website in `"websitesThisModMayShowImagesFrom"` of its `mod.json`
+- Read first: "Images from websites" in `SKILL.md`
+
 ### Which theme is used, what the config is called
 
 - Edit: `configs/<config>/config.json`
@@ -204,7 +209,7 @@ Find what the user wants below. Read what it says to read first, then edit. `<co
 ### See or change what a mod may do
 
 - The user sees it in Mods → Show All Mods…, a window of the browser's own that no mod can change: it lists each mod that is on, with what it can do
-- Edit: `configs/<config>/mods/<name>/mod.json`. `"permissions"` for opening web pages, reading their text and keeping secrets, and `"websitesThisModMayFetchFrom"` for `fetch`. Add only what the mod needs, and tell the user
+- Edit: `configs/<config>/mods/<name>/mod.json`. `"permissions"` for opening web pages, reading their text and keeping secrets, `"websitesThisModMayFetchFrom"` for `fetch`, and `"websitesThisModMayShowImagesFrom"` for images from websites. Add only what the mod needs, and tell the user
 - Read first: "What a mod may do" in `SKILL.md`, and `reference/schemas/mod.schema.json`
 
 ### Get data from a website's API, or send some
