@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../../reference/schemas/mod.schema.json",
+  "title": "Spotify remote",
+  "description": "Signs in to your Spotify account, reads what plays and what is up next, and plays, pauses, skips and shuffles for the player below your tabs. Your sign-in is kept in the Keychain.",
+  "type": "data",
+  "entry": "main.js",
+  "core": "1",
+  "permissions": ["tabs:open-any-page", "secrets"],
+  "websitesThisModMayFetchFrom": ["https://accounts.spotify.com/api/token", "https://api.spotify.com/v1/me/player"]
+}
