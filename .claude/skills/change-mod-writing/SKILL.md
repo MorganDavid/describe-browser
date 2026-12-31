@@ -224,7 +224,7 @@ A theme has the colours, font and text size of the whole window. There is one fo
 2. Put a view mod in `layout.json`, or open it [in a tab](#a-mod-in-a-tab). Data and site mods need neither, and start by themselves.
 3. Run `check`.
 
-A mod can import only its own files and the browser's modules. To use code of another mod, copy it. The mods in `reference/app-mods/` are good examples.
+A mod can import only its own files and the browser's modules. To use code of another mod, copy it. The mods in `reference/app-mods/` are good examples. `reference/example-mods/` has finished ones to copy or learn from, each with a `README.md`: "Examples of mods" in `AGENTS.md` lists them.
 
 ### Modules for view and data mods
 
@@ -268,7 +268,7 @@ A link with `"use"` has none of these lines: the app mod has its own. Site mods 
 `core/secrets` keeps a token in the user's Keychain, where other programs, backups and agents can't read it. Read `reference/api/core-secrets.d.ts`.
 
 - **Never ask the user to paste a token into the chat or a file, and never write one in the config.** Build a field for it in the mod's panel, and tell the user to paste it there: `TextField.new(this.token).hide_what_is_typed()`, with `await saveSecret("githubToken", this.token.value())` and then `this.token.set_value("")` in the click of a button.
-- Or sign in with the website's own page, if it has one: a button opens it with `openTab`, the mod reads the code from the address that the website sends the tab to, swaps it for a token with `fetch`, and saves that.
+- Or sign in with the website's own page, if it has one: a button opens it with `openTab`, the mod reads the code from the address that the website sends the tab to, swaps it for a token with `fetch`, and saves that. `reference/example-mods/spotify-controls/` does this.
 - Never show or log a secret, put it in an error, keep it with `saveItem`, or return it from a query. Show only whether there is one.
 - Each mod has its own, by its name. If a data mod fetches, it should keep the token: the view gives it what was typed, with `runAction`.
 - macOS or the user can refuse, so catch errors.

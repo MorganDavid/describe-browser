@@ -1091,6 +1091,15 @@ fn edits_to_a_template_are_explained(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_agent_finds_the_example_mods(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config(cx);
+    let example = "reference/example-mods/spotify-controls/";
+    assert!(setup.folder.read("setup/AGENTS.md").contains(example));
+    let readme = setup.folder.read(&format!("setup/{example}README.md"));
+    assert!(readme.contains("Client ID"));
+}
+
+#[gpui::test]
 fn a_config_links_to_a_mod_of_the_app(cx: &mut TestAppContext) {
     let (setup, cx) = open_test_config(cx);
     let mods = setup.folder.path().join("setup/configs/checklist/mods");

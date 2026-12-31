@@ -50,6 +50,8 @@ else
     say_what_is_missing "could not get uBlock Origin Lite, so this browser doesn't block ads"
 fi
 cp -R templates "$app/Contents/Resources/templates"
+# Only for agents, who read them in `reference/`.
+cp -R example-mods "$app/Contents/Resources/example-mods"
 cp shortcuts.json "$app/Contents/Resources/shortcuts.json"
 cp -R themes "$app/Contents/Resources/themes"
 # Of the icons and the font, which are inside the program, and of the ad blocker.

@@ -1102,6 +1102,8 @@ mod tests_of_core_page;
 #[cfg(test)]
 mod tests_of_downloads;
 #[cfg(test)]
+mod tests_of_example_mods;
+#[cfg(test)]
 mod tests_of_floating_panels;
 #[cfg(test)]
 mod tests_of_full_page_access;
@@ -1707,7 +1709,7 @@ export default class TestMod extends View {{
         let manifest = r#"{ "manifest_version": 3, "name": "uBlock Origin Lite", "version": "1" }"#;
         folder.write(&format!("{ad_blocker}/manifest.json"), manifest);
         let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
-        for name in ["templates", "shortcuts.json", "themes"] {
+        for name in ["templates", "example-mods", "shortcuts.json", "themes"] {
             symlink(repository.join(name), app.join(name)).unwrap();
         }
         for app_mod in std::fs::read_dir(repository.join("mods"))

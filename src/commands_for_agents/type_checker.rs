@@ -96,6 +96,15 @@ fn read_output(output: &Output, setup_folder: &Path) -> TypeCheck {
     TypeCheck::Mistakes(mistakes)
 }
 
+/// The mistakes in the config in use, for tests of other boxes.
+#[cfg(test)]
+pub fn check_types_of_config_for_tests(setup_folder: &Path) -> Vec<String> {
+    match check_types(setup_folder, &tests::get_typescript()) {
+        TypeCheck::Mistakes(mistakes) => mistakes,
+        TypeCheck::Skipped(why) => panic!("{why}"),
+    }
+}
+
 /// These need Node, and the internet the first time.
 #[cfg(test)]
 mod tests {
@@ -104,7 +113,7 @@ mod tests {
     use gpui::TestAppContext;
     use std::path::PathBuf;
 
-    fn get_typescript() -> PathBuf {
+    pub(super) fn get_typescript() -> PathBuf {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("get-typescript.sh");
         let output = Command::new(script).output().unwrap();
         let errors = String::from_utf8_lossy(&output.stderr);

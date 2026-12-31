@@ -482,6 +482,10 @@ fn the_files_in_this_repository_fit_their_schemas() {
     files.extend(list("themes").into_iter().map(|theme| ("theme", theme)));
     let mods = list("mods").into_iter();
     files.extend(mods.map(|folder| ("mod", folder.join("mod.json"))));
+    for example in list("example-mods") {
+        let mods = fs::read_dir(example.join("mods")).unwrap().flatten();
+        files.extend(mods.map(|folder| ("mod", folder.path().join("mod.json"))));
+    }
     files.retain(|(_, file)| file.is_file());
     assert!(files.len() > 20);
     for (name, file) in files {

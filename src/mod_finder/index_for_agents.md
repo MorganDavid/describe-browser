@@ -245,6 +245,12 @@ Describe writes `reference/` again at every start. Never edit it.
 - `reference/app-mod-links/<name>/`: a link to each app mod, to copy into a config that has none.
 - `reference/templates/`: what new configs begin as. Copy a file from there to get back what it was.
 
+### Examples of mods
+
+Finished mods that no config has at first. If the user asks for one, or for something similar, read its `README.md` before you build: it says what to learn from it, and how to add it. Copy what fits, and change it to what the user asked for.
+
+- `reference/example-mods/spotify-controls/`: a small Spotify player below the tabs, and a box with what is up next. Also for other music players, and for a mod that signs in to a website's API
+
 ### What changed in each version
 
 - `reference/CHANGELOG.md`: the newest first. Under "Breaking changes" is what a config that was made before needs.

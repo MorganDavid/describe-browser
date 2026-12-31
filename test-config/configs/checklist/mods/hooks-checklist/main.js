@@ -987,6 +987,12 @@ const STEPS = [
     expected: "It warns at once that an edit in reference/ never runs, and says to edit configs/checklist instead. The next start of the browser writes the file again.",
   },
   {
+    id: "an_agent_finds_the_example_mods",
+    title: "Have your agent find an example mod",
+    todo: "Start claude in test-config and ask “which example is there for controlling music, and what would I have to do?”. Tell it to change nothing.",
+    expected: "It names reference/example-mods/spotify-controls, and says from its README that you make an app at Spotify and paste its Client ID in the browser.",
+  },
+  {
     id: "a_new_user_gets_a_config_of_their_own",
     title: "Start as a new user",
     todo: "Quit the browser. Make an empty folder somewhere, and open it with ./run.sh --config <folder>. Choose “Vertical tabs”. Then change the size of vertical-tabs in configs/my-config/layout.json in it, and save.",
