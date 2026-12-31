@@ -173,6 +173,14 @@ fn shorten(address: &str) -> String {
     }
 }
 
+/// For what may end up in the log. What comes after the `?` is often a key to the image.
+fn tell_address(address: &str) -> String {
+    match address.split_once('?') {
+        Some((before, _)) => format!("{}?…", shorten(before)),
+        None => shorten(address),
+    }
+}
+
 impl ImagesFromWebsites {
     pub fn start(downloader: Rc<dyn PictureDownloader>, cx: &mut App) -> Entity<Self> {
         let images = cx.new(|_| Self {
@@ -371,8 +379,7 @@ impl ImagesFromWebsites {
         }
     }
 
-    /// Keeps `newest`, and of the others those that were drawn last. The caller publishes, and
-    /// one that is still on screen after all is downloaded again.
+    /// Keeps `newest`, and of the others those that were drawn last. The caller publishes.
     fn forget_what_is_too_much(&mut self, newest: &ImageId, now: Instant, cx: &mut App) {
         self.images.retain(|_, image| {
             !matches!(
@@ -389,7 +396,7 @@ impl ImagesFromWebsites {
             });
             let oldest = ready.min_by_key(|(_, image)| image.last_used);
             if let Some(oldest) = oldest.map(|(id, _)| id.clone()) {
-                self.forget(&oldest, cx);
+                self.set_aside_for_lack_of_memory(&oldest, now, cx);
                 continue;
             }
             match self.images.get_mut(newest).map(|image| &mut image.state) {
@@ -399,6 +406,27 @@ impl ImagesFromWebsites {
                 _ => return,
             }
         }
+    }
+}
+
+impl ImagesFromWebsites {
+    /// It counts as failed, so it is downloaded again only when it is drawn after
+    /// [`TRY_AGAIN_AFTER`]. If it were forgotten, one that is still on screen would be downloaded
+    /// again at once, and take the place of another one on screen, without an end.
+    fn set_aside_for_lack_of_memory(&mut self, id: &ImageId, now: Instant, cx: &mut App) {
+        let Some(image) = self.images.get_mut(id) else {
+            return;
+        };
+        let problem = format!(
+            "the image {} was forgotten, because the images from websites together need more \
+             than {} MB. It is downloaded again after {} seconds, if it is still shown. Show \
+             fewer or smaller images at once",
+            tell_address(&id.address),
+            MOST_MEMORY / 1024 / 1024,
+            TRY_AGAIN_AFTER.as_secs()
+        );
+        let failed = StateOfImage::Failed { at: now, problem };
+        forget_pictures_of(std::mem::replace(&mut image.state, failed), cx);
     }
 }
 
@@ -465,7 +493,7 @@ impl ReadyImage {
 
 /// The address was chosen by a website, so this says no more of it than needed.
 fn explain_failure(id: &ImageId, error: &anyhow::Error) -> String {
-    let address = shorten(&id.address);
+    let address = tell_address(&id.address);
     format!("the image {address} can't be shown: {error:#}")
 }
 

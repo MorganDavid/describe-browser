@@ -369,5 +369,30 @@ fn those_that_were_not_drawn_for_long_are_forgotten(cx: &mut TestAppContext) {
         let seen = look(&number(place), cx);
         assert_eq!(matches!(seen, Seen::Image(..)), is_kept, "{place}");
     }
+    // One that is still shown isn't downloaded again at once: it would take the place of
+    // another one that is shown, and that one of the next, without an end.
+    let Seen::Failed(problem) = look(&number(1), cx) else {
+        panic!("it was shown");
+    };
+    assert!(problem.contains("was forgotten"), "{problem}");
+    assert!(setup.websites.take_asked().is_empty());
+    wait(TRY_AGAIN_AFTER, cx);
+    assert_eq!(look(&number(1), cx), Seen::OnItsWay);
     assert_eq!(setup.websites.take_asked(), [number(1)]);
+}
+
+#[gpui::test]
+fn what_is_told_of_an_address_has_no_key(cx: &mut TestAppContext) {
+    let setup = open(cx);
+    let address = "https://i.example/cover.png?key=secret";
+    look(address, cx);
+    setup.fail(address, cx);
+    let Seen::Failed(problem) = look(address, cx) else {
+        panic!("it was shown");
+    };
+    assert!(
+        problem.contains("https://i.example/cover.png?…"),
+        "{problem}"
+    );
+    assert!(!problem.contains("secret"), "{problem}");
 }
