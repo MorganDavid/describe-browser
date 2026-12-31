@@ -870,10 +870,10 @@ impl WindowLayout {
         let Some(drag) = &self.line_drag else {
             return;
         };
-        if event.pressed_button != Some(MouseButton::Left) {
-            // We missed the release, so we can't tell where it was.
-            self.cancel_line_drag();
-            cx.notify();
+        // macOS can send a move without a button in the middle of a drag, so ask it. If the button
+        // is up, we missed the release, and the line stays where the pointer last dragged it.
+        if event.pressed_button != Some(MouseButton::Left) && !is_left_button_held_down() {
+            self.stop_dragging_line(cx);
             return;
         }
         let moved_by = event.position.along(drag.line.axis) - drag.started_at;
@@ -1602,6 +1602,17 @@ fn put_back_sizes_from_file(
     }
 }
 
+/// Asks macOS, whatever the events said.
+#[cfg(not(test))]
+fn is_left_button_held_down() -> bool {
+    objc2_app_kit::NSEvent::pressedMouseButtons() & 1 != 0
+}
+
+#[cfg(test)]
+fn is_left_button_held_down() -> bool {
+    tests::IS_LEFT_BUTTON_HELD_DOWN.get()
+}
+
 fn resize_cursor(axis: Axis) -> CursorStyle {
     match axis {
         Axis::Horizontal => CursorStyle::ResizeColumn,
@@ -1694,6 +1705,12 @@ mod tests {
         tabs::TabId,
     };
     use gpui::{Bounds, Focusable, Modifiers, TestAppContext, VisualTestContext, point};
+    use std::cell::Cell;
+
+    thread_local! {
+        /// What macOS would answer.
+        pub static IS_LEFT_BUTTON_HELD_DOWN: Cell<bool> = const { Cell::new(false) };
+    }
 
     const ADDRESS: &str = "https://example.com/";
     const PANEL_AND_PAGES: &str =
@@ -2131,14 +2148,34 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_drag_whose_release_was_missed_changes_nothing(cx: &mut TestAppContext) {
+    fn a_drag_whose_release_was_missed_keeps_its_size(cx: &mut TestAppContext) {
         let (_, _, cx) = open(cx);
         let edge = edge_of("pages", Axis::Horizontal, cx);
         press(edge, cx);
-        move_to(ON_PAGE, cx);
-        cx.simulate_mouse_move(IN_PANEL, None, Modifiers::default());
-        release(IN_PANEL, cx);
-        assert_eq!(width_of("panel panel", cx), 240.);
+        move_to(edge + point(px(60.), px(0.)), cx);
+        // The button is up now, and the line no longer follows.
+        for by in [200., -100.] {
+            cx.simulate_mouse_move(edge + point(px(by), px(0.)), None, Modifiers::default());
+            assert_eq!(width_of("panel panel", cx), 300.);
+        }
+        move_to(edge, cx);
+        assert_eq!(width_of("panel panel", cx), 300.);
+    }
+
+    #[gpui::test]
+    fn a_drag_goes_on_after_a_move_without_a_button(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(cx);
+        let edge = edge_of("pages", Axis::Horizontal, cx);
+        press(edge, cx);
+        move_to(edge + point(px(60.), px(0.)), cx);
+        IS_LEFT_BUTTON_HELD_DOWN.set(true);
+        cx.simulate_mouse_move(edge + point(px(70.), px(0.)), None, Modifiers::default());
+        assert_eq!(width_of("panel panel", cx), 310.);
+        move_to(edge + point(px(-40.), px(0.)), cx);
+        assert_eq!(width_of("panel panel", cx), 200.);
+        IS_LEFT_BUTTON_HELD_DOWN.set(false);
+        release(edge + point(px(-40.), px(0.)), cx);
+        assert_eq!(width_of("panel panel", cx), 200.);
     }
 
     #[gpui::test]

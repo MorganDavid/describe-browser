@@ -3364,6 +3364,12 @@ fn the_panes_follow_the_pointer(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(line + point(px(50.), px(0.)), left, none);
     cx.run_until_parked();
     assert_eq!(bounds_of("pages", cx).left(), pages.left() + px(50.));
+    // Again to the left, and this time the browser never hears that the button came up.
+    let line = line + point(px(50.), px(0.));
+    cx.simulate_mouse_down(line, left, none);
+    cx.simulate_mouse_move(line - point(px(30.), px(0.)), left, none);
+    cx.simulate_mouse_move(line - point(px(90.), px(0.)), None, none);
+    assert_eq!(bounds_of("pages", cx).left(), pages.left() + px(20.));
     assert_eq!(setup.ask_for_problems(cx).1, 0);
 }
 

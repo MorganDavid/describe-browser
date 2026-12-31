@@ -9,6 +9,7 @@ The newest first. `release.sh` publishes the section of the version in `Cargo.to
 - View and data mods can keep secrets, such as a token, in your Keychain, with `core/secrets` and `"permissions": ["secrets"]` in their `mod.json`.
 - Agents get finished example mods in `reference/example-mods/`, each with a README. The first is Spotify controls: a small player below the tabs, and a box with what is up next.
 - A `TextField` can hide what is typed, with `hide_what_is_typed()`.
+- A panel or terminal that you resize no longer jumps back to its old size in the middle of a drag.
 
 ### Breaking changes
 

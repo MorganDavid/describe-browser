@@ -419,8 +419,8 @@ const STEPS = [
   {
     id: "the_panes_follow_the_pointer",
     title: "Resize the list of tabs",
-    todo: "Slowly drag the line between the list of tabs and the page far to the right, over the page, then back a little, and let go.",
-    expected: "The list of tabs and the page follow the pointer the whole time, and there is no blue line. A heavy page may lag a little, with the window's background colour beside it, never black. Both stay where you let go.",
+    todo: "Slowly drag the line between the list of tabs and the page far to the right, over the page, then back a little, and let go. Do it again quickly, to the left, and keep moving after you let go.",
+    expected: "The list of tabs and the page follow the pointer the whole time, and there is no blue line. A heavy page may lag a little, with the window's background colour beside it, never black. Both stay where you let go, and never jump back to where they were before.",
   },
   {
     id: "double_click_a_line_to_put_back_its_size",
