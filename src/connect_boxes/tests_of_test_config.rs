@@ -1605,10 +1605,11 @@ fn a_site_mod_blocks_an_ad(cx: &mut TestAppContext) {
     assert!(find_blocker().is_none());
 }
 
-/// Needs the internet the first time. That the shipped one does block is tested in
-/// tests/site_mods_in_webkit.rs.
-#[gpui::test]
-fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
+/// The test config with the ad blocker that ships in place of its link. Needs the internet the
+/// first time.
+fn open_test_config_with_the_shipped_ad_blocker(
+    cx: &mut TestAppContext,
+) -> (Setup, &mut VisualTestContext) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("get-ublock-origin-lite.sh");
     let output = Command::new(script).output().unwrap();
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -1616,23 +1617,51 @@ fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
     let ad_blocker = String::from_utf8(output.stdout).unwrap();
 
     let (setup, cx) = open_test_config(cx);
-    let link = "setup/configs/checklist/mods/ublock-origin-lite";
-    fs::remove_dir_all(setup.folder.path().join(link)).unwrap();
+    let link = setup.folder.path().join(SHIPPED_AD_BLOCKER);
+    fs::remove_dir_all(&link).unwrap();
     let mut copy = Command::new("cp");
-    copy.args(["-R", ad_blocker.trim()]);
-    copy.arg(
-        setup
-            .folder
-            .path()
-            .join("setup/configs/checklist/mods/ublock-origin-lite"),
-    );
+    copy.args(["-R", ad_blocker.trim()]).arg(&link);
     assert!(copy.status().unwrap().success());
     let (text, exit_code) = setup.ask_for_problems(cx);
     assert_eq!(exit_code, 0, "{text}");
+    (setup, cx)
+}
+
+const SHIPPED_AD_BLOCKER: &str = "setup/configs/checklist/mods/ublock-origin-lite";
+
+/// That the shipped one does block is tested in tests/site_mods_in_webkit.rs.
+#[gpui::test]
+fn the_browser_comes_with_an_ad_blocker(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config_with_the_shipped_ad_blocker(cx);
     let running = setup.web.site_mods.running.borrow();
     let permissions = &running["ublock-origin-lite"].permissions;
     for needed in ["declarativeNetRequestWithHostAccess", "scripting"] {
         assert!(permissions.iter().any(|it| it == needed), "{permissions:?}");
+    }
+}
+
+/// Playing one needs an account, so this looks at the rules. In WebKit, Spotify loads songs as
+/// media from these addresses.
+#[gpui::test]
+fn the_ad_blocker_lets_spotify_play_songs(cx: &mut TestAppContext) {
+    let (setup, _) = open_test_config_with_the_shipped_ad_blocker(cx);
+    let rules = format!("{SHIPPED_AD_BLOCKER}/rulesets/main/ublock-filters.json");
+    let rules: Vec<Value> = serde_json::from_str(&setup.folder.read(&rules)).unwrap();
+    let replaced_on_spotify: Vec<&str> = rules
+        .iter()
+        .filter(|rule| rule["action"]["type"] == "redirect")
+        .filter(|rule| {
+            let websites = rule["condition"]["initiatorDomains"].as_array();
+            websites.is_some_and(|it| it.iter().any(|website| website == "open.spotify.com"))
+        })
+        .filter_map(|rule| rule["condition"]["urlFilter"].as_str())
+        .collect();
+    for songs in ["||akamaized.net/audio/", "||scdn.co/audio/", "||spotifycdn.com/audio/"] {
+        assert!(!replaced_on_spotify.contains(&songs), "{replaced_on_spotify:?}");
+    }
+    // Ads are still replaced.
+    for ads in ["||scdn.co/mp3-ad/", "||adstudio-assets.scdn.co/"] {
+        assert!(replaced_on_spotify.contains(&ads), "{replaced_on_spotify:?}");
     }
 }
 

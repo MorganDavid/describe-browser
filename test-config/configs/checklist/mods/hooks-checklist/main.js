@@ -297,6 +297,12 @@ const STEPS = [
     expected: "About 90 points of 100. That is uBlock Origin Lite, which comes with the browser.",
   },
   {
+    id: "the_ad_blocker_lets_spotify_play_songs",
+    title: "Play a song on Spotify",
+    todo: "Some seconds after the browser opened, go to https://open.spotify.com, log in, and play a few songs.",
+    expected: "They play. Spotify doesn't say that it can't play this right now.",
+  },
+  {
     id: "site_mods_stay_away_from_a_site",
     title: "Keep site mods away from a website",
     todo: "Add \"siteMods\": { \"neverOn\": [\"example.com\"] } to test-config/settings.json. On the test page, click “Ordinary link”.",
